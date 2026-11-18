@@ -220,6 +220,18 @@ pub const FSB5_NAME_BYTES_MAX: usize = 1_024;
 /// Subsound headers parsed in one FSB5 bank.
 pub const FSB5_SUBSOUNDS_MAX: usize = 10_000;
 
+/// Rows read from one protected-bundle manifest.
+pub const MPAB_MANIFEST_ROWS_MAX: usize = 10_000;
+
+/// Aligned 16-byte blocks of one MPAB1 body scanned for
+/// repeats (the ECB indicator); the scan covers the
+/// first blocks and says when it stopped short.
+pub const MPAB_REPEAT_SCAN_BLOCKS_MAX: usize = 1_048_576;
+
+/// Largest protected-bundle sidecar (manifest, crypto
+/// metadata, scene list) the MPAB reader reads whole.
+pub const MPAB_SIDECAR_BYTES_MAX: u64 = 1_048_576;
+
 /// Largest single RPG Maker MV encrypted file the MV
 /// audio extractor will read whole.
 pub const MV_FILE_BYTES_MAX: u64 = 268_435_456;

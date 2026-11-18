@@ -192,6 +192,14 @@ mod tests {
         // main merge, and the integrated count here is re-measured
         // mechanically at this integration step, not carried
         // forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 220);
+                // 221 at the MPAB rung landing, 2026-12-05: +1 for
+        // inspect_protected_bundle (the MPAB1/MPSC1 protected-
+        // bundle structural reader, gated on its own branch
+        // 2026-11-17; BLOCH origin_lane=ntranch,
+        // content_label=nsfw). On the rung branch's own count
+        // line from its 195 base this was recorded as 196; the
+        // landed count here is re-measured mechanically at
+        // this landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 221);
     }
 }

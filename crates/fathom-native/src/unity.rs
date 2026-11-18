@@ -2603,6 +2603,137 @@ fn load_blocks_info(
     Ok(Some((info, blocks_file_start)))
 }
 
+/// Header and node-directory census of a UnityFS bundle
+/// embedded in a wrapper (the MPSC1 rung, `mpab`). `read`
+/// returns `count` bytes at an offset relative to the
+/// bundle start; `bundle_len` is the bytes the wrapper
+/// holds for the bundle. Data blocks are never decoded.
+/// Node extents that are negative, overrun the
+/// uncompressed data, or overlap are reported as
+/// anomalies, never trusted for reads.
+pub(crate) fn unityfs_directory(
+    read: &mut dyn FnMut(u64, u64) -> Result<Vec<u8>, FathomError>,
+    bundle_len: u64,
+) -> Result<Value, FathomError> {
+    let prefix = read(0, bundle_len.min(HEADER_PREFIX_BYTES))?;
+    let header = parse_bundle_header(&prefix)?;
+    let compression = header.flags & 0x3F;
+    let mut record = json!({
+        "blocks_info_compression": compression_name(compression),
+        "bundle_size_declared": header.bundle_size,
+        "bundle_size_matches": header.bundle_size >= 0 && header.bundle_size as u64 == bundle_len,
+        "flags": header.flags,
+        "format_version": header.format_version,
+        "unity_revision": header.unity_revision,
+        "unity_version": header.unity_version,
+    });
+    if compression == 1 {
+        record["blocks_info_decoded"] = json!(false);
+        return Ok(record);
+    }
+    if !matches!(compression, 0 | 2 | 3) {
+        return Err(unsupported(format!(
+            "blocks-info compression code {compression} is not implemented"
+        )));
+    }
+    if header.uncompressed_blocks_info_size as usize > UNITY_BLOCKS_INFO_BYTES_MAX {
+        return Err(resource(format!(
+            "blocks info declares {} uncompressed bytes, over UNITY_BLOCKS_INFO_BYTES_MAX ({UNITY_BLOCKS_INFO_BYTES_MAX})",
+            header.uncompressed_blocks_info_size
+        )));
+    }
+    let stored_len = u64::from(header.compressed_blocks_info_size);
+    let info_offset = if header.blocks_info_at_end {
+        bundle_len
+            .checked_sub(stored_len)
+            .ok_or_else(|| truncated("embedded bundle is smaller than its blocks-info region"))?
+    } else {
+        header.data_start
+    };
+    if info_offset
+        .checked_add(stored_len)
+        .is_none_or(|end| end > bundle_len)
+    {
+        return Err(truncated("blocks-info region overruns the embedded bundle"));
+    }
+    let stored = read(info_offset, stored_len)?;
+    let info_bytes = match compression {
+        0 => stored,
+        _ => lz4_flex::block::decompress(&stored, header.uncompressed_blocks_info_size as usize)
+            .map_err(|error| mismatch(format!("blocks info does not decompress: {error}")))?,
+    };
+    if info_bytes.len() != header.uncompressed_blocks_info_size as usize {
+        return Err(mismatch(
+            "blocks info decompressed size disagrees with the header declaration",
+        ));
+    }
+    let info = parse_blocks_info(&info_bytes)?;
+    let blocks_start = if header.blocks_info_at_end {
+        header.data_start
+    } else if header.blocks_need_padding {
+        (info_offset + stored_len).div_ceil(16) * 16
+    } else {
+        info_offset + stored_len
+    };
+    let mut block_compression: BTreeMap<String, u64> = BTreeMap::new();
+    let mut compressed_total: u64 = 0;
+    let mut uncompressed_total: u64 = 0;
+    for block in &info.blocks {
+        *block_compression
+            .entry(compression_name(block.compression))
+            .or_default() += 1;
+        compressed_total += u64::from(block.compressed_size);
+        uncompressed_total += u64::from(block.uncompressed_size);
+    }
+    let data_end = blocks_start + compressed_total;
+    let expected_end = if header.blocks_info_at_end {
+        info_offset
+    } else {
+        bundle_len
+    };
+    let mut anomalies: Vec<Value> = Vec::new();
+    let mut extents: Vec<(i64, i64, &str)> = Vec::with_capacity(info.nodes.len());
+    for node in &info.nodes {
+        let end = node.offset.checked_add(node.size);
+        if node.offset < 0 || node.size < 0 || end.is_none() {
+            anomalies.push(json!({"kind": "negative_extent", "path": node.path}));
+        } else if end.is_some_and(|end| end as u64 > uncompressed_total) {
+            anomalies.push(json!({"kind": "beyond_data", "path": node.path}));
+        } else {
+            extents.push((node.offset, node.size, node.path.as_str()));
+        }
+    }
+    extents.sort_unstable();
+    for pair in extents.windows(2) {
+        if pair[0].0 + pair[0].1 > pair[1].0 {
+            anomalies.push(json!({"kind": "overlap", "path": pair[1].2, "with": pair[0].2}));
+        }
+    }
+    record["anomalies"] = json!(anomalies);
+    record["block_compression"] = json!(block_compression);
+    record["blocks"] = json!(info.blocks.len());
+    record["blocks_compressed_bytes"] = json!(compressed_total);
+    record["blocks_data_end"] = json!(data_end);
+    record["blocks_data_end_matches"] = json!(data_end == expected_end);
+    record["blocks_info_decoded"] = json!(true);
+    record["blocks_uncompressed_bytes"] = json!(uncompressed_total);
+    record["data_hash"] = json!(info.data_hash);
+    record["nodes"] = json!(
+        info.nodes
+            .iter()
+            .map(|node| json!({
+                "directory": node.flags & 1 != 0,
+                "flags": node.flags,
+                "offset": node.offset,
+                "path": node.path,
+                "serialized": node.flags & 4 != 0,
+                "size": node.size,
+            }))
+            .collect::<Vec<_>>()
+    );
+    Ok(record)
+}
+
 /// Extract from a UnityFS bundle target: serialized nodes
 /// go through `extract_serialized`, plain nodes are written
 /// verbatim, directory nodes are recorded as skipped.

@@ -147,8 +147,8 @@ fn extension_of(name: &str) -> String {
 /// manifest's per-class counts).
 fn asset_class(ext: &str) -> &'static str {
     match ext {
-        "7z" | "apk" | "asar" | "pak" | "pck" | "rar" | "rgss3a" | "rpa" | "ucas" | "utoc"
-        | "xp3" | "zip" => "archive",
+        "7z" | "apk" | "asar" | "pab" | "pak" | "pck" | "pscn" | "rar" | "rgss3a" | "rpa"
+        | "ucas" | "utoc" | "xp3" | "zip" => "archive",
         "aac" | "acb" | "adx" | "aif" | "aiff" | "awb" | "bank" | "bnk" | "flac" | "fsb"
         | "hca" | "m4a" | "m4a_" | "mp3" | "ogg" | "ogg_" | "opus" | "rpgmvo" | "wav" | "wem" => {
             "audio"
@@ -534,8 +534,10 @@ fn container_tool(kind: &str) -> Option<&'static str> {
         "acb" => Some("census_cri_acb"),
         "data_win" => Some("inspect_gamemaker_datawin"),
         "fsb5" => Some("census_fsb5_container"),
+        "pab" => Some("inspect_protected_bundle"),
         "pak" => Some("inspect_unreal_pak"),
         "pck" => Some("inspect_godot_pck"),
+        "pscn" => Some("inspect_protected_bundle"),
         "rgss3a" => Some("inspect_rgss_archive"),
         "rpa" => Some("inspect_renpy_archive"),
         "utoc" => Some("inspect_iostore_container"),
@@ -568,9 +570,15 @@ fn reader_support_note(kind: &str) -> Option<&'static str> {
             Some("the game census lists the central directory inline; no standalone reader tool")
         }
         "data_win" => Some("extraction covers audio groups only"),
+        "pab" => Some(
+            "structural census only; the body is encrypted and no key ships with the title (decryption is a named gap)",
+        ),
         "pck" => {
             Some("no standalone extract tool; the census reader verifies entry contents in place")
         }
+        "pscn" => Some(
+            "MPSC1 wrapper over a plaintext UnityFS bundle; the census lists its node directory, the wrapper tag is unverified",
+        ),
         "ucas" => Some(
             "read through its paired .utoc by inspect_iostore_container, which reports the .ucas size",
         ),
@@ -585,9 +593,9 @@ fn reader_support_note(kind: &str) -> Option<&'static str> {
 /// none. Tool names are the registry's, verified
 /// against the registrations, never aspirational.
 fn reader_support_rows() -> Vec<Value> {
-    const KINDS: [&str; 13] = [
-        "7z", "apk", "asar", "data_win", "pak", "pck", "rar", "rgss3a", "rpa", "ucas", "utoc",
-        "xp3", "zip",
+    const KINDS: [&str; 15] = [
+        "7z", "apk", "asar", "data_win", "pab", "pak", "pck", "pscn", "rar", "rgss3a", "rpa",
+        "ucas", "utoc", "xp3", "zip",
     ];
     KINDS
         .iter()
@@ -808,8 +816,10 @@ fn container_kind(file: &WalkedFile) -> Option<&'static str> {
         "bank" | "fsb" => Some("fsb5"),
         "apk" => Some("apk"),
         "asar" => Some("asar"),
+        "pab" => Some("pab"),
         "pak" => Some("pak"),
         "pck" => Some("pck"),
+        "pscn" => Some("pscn"),
         "rar" => Some("rar"),
         "rgss3a" => Some("rgss3a"),
         "rpa" => Some("rpa"),
@@ -1709,7 +1719,7 @@ mod tests {
         assert_eq!(category("unity_data"), "scenes");
         assert_eq!(category("archive"), Value::Null);
         let support = manifest["reader_support"].as_array().unwrap();
-        assert_eq!(support.len(), 13);
+        assert_eq!(support.len(), 15);
         let row = |kind: &str| {
             support
                 .iter()
@@ -1725,6 +1735,9 @@ mod tests {
         assert_eq!(row("utoc")["extract_tool"], Value::Null);
         assert_eq!(row("rgss3a")["extract_tool"], "extract_rgss_archive");
         assert_eq!(row("data_win")["census_tool"], "inspect_gamemaker_datawin");
+        assert_eq!(row("pab")["census_tool"], "inspect_protected_bundle");
+        assert_eq!(row("pscn")["census_tool"], "inspect_protected_bundle");
+        assert_eq!(row("pab")["extract_tool"], Value::Null);
         fs::remove_dir_all(&root).ok();
     }
 

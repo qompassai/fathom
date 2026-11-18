@@ -40,6 +40,7 @@ pub mod keyhunt;
 pub mod kirikiri;
 pub mod layout;
 pub mod mesh;
+pub mod mpab;
 pub mod mvmz;
 pub mod pgmmv;
 pub mod python;
@@ -1862,6 +1863,21 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(resources::inspect_pe_resources),
+    );
+    registry.register(
+        descriptor(
+            "inspect_protected_bundle",
+            ToolClass::Read,
+            "unity",
+            "Unity protected-bundle census (MPAB1 .pab, MPSC1 .pscn): header \
+             fields, body/payload extents and hashes, encryption indicators \
+             (entropy, chi-square, block alignment, repeated-block scan), the \
+             MPSC1 embedded UnityFS node directory, and the join against the \
+             sidecar manifests. No decryption is attempted; a missing key is \
+             stated per file, never guessed",
+            target_schema(),
+        ),
+        Arc::new(mpab::inspect_protected_bundle),
     );
     registry.register(
         descriptor(
