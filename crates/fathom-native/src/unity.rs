@@ -1450,6 +1450,21 @@ pub(crate) fn walk_mb_candidates(root: &Path) -> (Vec<PathBuf>, bool, usize) {
 /// `inspect_unity_bundle`: LZMA blocks info and undecodable
 /// blocks are named errors, never worked around.
 pub(crate) fn bundle_serialized_nodes(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+    Ok(bundle_nodes(path, false)?
+        .into_iter()
+        .map(|(node_path, bytes, _serialized)| (node_path, bytes))
+        .collect())
+}
+
+/// Decode one UnityFS bundle's nodes to (node path, bytes,
+/// is-serialized) triples. With `include_streams` the
+/// non-serialized nodes (`.resS` / `.resource` streams that
+/// streamed textures and audio address) are decoded too;
+/// without it the result is exactly `bundle_serialized_nodes`.
+pub(crate) fn bundle_nodes(
+    path: &Path,
+    include_streams: bool,
+) -> Result<Vec<(String, Vec<u8>, bool)>, String> {
     let file_len = std::fs::metadata(path)
         .map_err(|error| format!("cannot stat bundle: {error}"))?
         .len();
@@ -1527,11 +1542,12 @@ pub(crate) fn bundle_serialized_nodes(path: &Path) -> Result<Vec<(String, Vec<u8
     };
     let mut out = Vec::new();
     for node in &info.nodes {
-        if node.flags & 4 == 0 {
+        let serialized = node.flags & 4 != 0;
+        if !serialized && !include_streams {
             continue;
         }
         let bytes = node_bytes(&mut reader, blocks_file_start, &info, node)?;
-        out.push((node.path.clone(), bytes));
+        out.push((node.path.clone(), bytes, serialized));
     }
     Ok(out)
 }

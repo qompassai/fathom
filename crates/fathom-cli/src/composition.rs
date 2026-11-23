@@ -105,6 +105,8 @@ mod tests {
         // decode_unity_textures).
         // 198 at the D-1651 MV/MZ landing, 2026-11-17: +1 for
         // the RPG Maker MV/MZ encrypted-image lane.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 198);
+        // 199 at the Cubism-recovery rung (Owner ruling N1),
+        // 2026-11-22: +1, recover_cubism_models.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 199);
     }
 }

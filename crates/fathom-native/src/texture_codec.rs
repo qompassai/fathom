@@ -343,6 +343,8 @@ pub enum TextureLayout {
     Legacy8,
     /// Unity 2020.x - 2022.x: 8 prefix bytes + mips-stripped.
     Modern,
+    /// Unity 2022.3.62f3: modern prefix and a 15-word settings tail.
+    ModernExtended,
     /// Unity 6000.x: 4 prefix bytes + mips-stripped.
     Unity6,
 }
@@ -352,6 +354,9 @@ impl TextureLayout {
     /// (the census era map). `None` = unmeasured era, a typed
     /// boundary for the caller, never a guess.
     pub fn pinned_for_generator_version(version: &str) -> Option<TextureLayout> {
+        if version == "2022.3.62f3" {
+            return Some(TextureLayout::ModernExtended);
+        }
         if version == "0.0.0" {
             // Measured in the census: files reporting 0.0.0
             // size-check as modern (296/296 exact).
@@ -375,6 +380,7 @@ impl TextureLayout {
             TextureLayout::Legacy => "legacy",
             TextureLayout::Legacy8 => "legacy8",
             TextureLayout::Modern => "modern",
+            TextureLayout::ModernExtended => "modern_extended",
             TextureLayout::Unity6 => "unity6",
         }
     }
@@ -383,7 +389,7 @@ impl TextureLayout {
     fn prefix_skip_bytes(self) -> usize {
         match self {
             TextureLayout::Legacy => 0,
-            TextureLayout::Legacy8 | TextureLayout::Modern => 8,
+            TextureLayout::Legacy8 | TextureLayout::Modern | TextureLayout::ModernExtended => 8,
             TextureLayout::Unity6 => 4,
         }
     }
@@ -391,7 +397,10 @@ impl TextureLayout {
     /// Whether an m_MipsStripped field sits between the
     /// complete image size and the format code.
     fn has_mips_stripped(self) -> bool {
-        matches!(self, TextureLayout::Modern | TextureLayout::Unity6)
+        matches!(
+            self,
+            TextureLayout::Modern | TextureLayout::ModernExtended | TextureLayout::Unity6
+        )
     }
 
     /// I32 words between the mip count and the image-data
@@ -402,7 +411,7 @@ impl TextureLayout {
             TextureLayout::Legacy => 9,
             TextureLayout::Legacy8 => 12,
             TextureLayout::Modern => 13,
-            TextureLayout::Unity6 => 15,
+            TextureLayout::ModernExtended | TextureLayout::Unity6 => 15,
         }
     }
 
@@ -410,7 +419,7 @@ impl TextureLayout {
     fn stream_offset_bytes(self) -> usize {
         match self {
             TextureLayout::Legacy | TextureLayout::Legacy8 => 4,
-            TextureLayout::Modern | TextureLayout::Unity6 => 8,
+            TextureLayout::Modern | TextureLayout::ModernExtended | TextureLayout::Unity6 => 8,
         }
     }
 }
@@ -1674,11 +1683,25 @@ mod tests {
     }
 
     #[test]
+    fn adversarial_extended_texture_cannot_use_short_tail() {
+        let version = "2022.3.62f3";
+        let layout = TextureLayout::pinned_for_generator_version(version).unwrap();
+        assert_eq!(layout, TextureLayout::ModernExtended);
+        let mut payload = synthetic_object(layout, 12, 8, 8, 1, &[], true);
+        let short_tail_image_length = 12 + 8 + 6 * 4 + 13 * 4;
+        payload[short_tail_image_length..short_tail_image_length + 4]
+            .copy_from_slice(&1_i32.to_le_bytes());
+        assert!(parse_texture2d_object(&payload, true, TextureLayout::Modern).is_err());
+        assert!(parse_texture2d_object(&payload, true, layout).is_ok());
+    }
+
+    #[test]
     fn validation_parse_inline_and_streamed_objects() {
         for layout in [
             TextureLayout::Legacy,
             TextureLayout::Legacy8,
             TextureLayout::Modern,
+            TextureLayout::ModernExtended,
             TextureLayout::Unity6,
         ] {
             let image = vec![0_u8; 32]; // 8x8 DXT1, 1 mip

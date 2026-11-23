@@ -64,6 +64,36 @@ pub const CUBISM_PARAMETERS_MAX: usize = 100_000;
 /// Parts censused in one Cubism moc3 (game-extract lane).
 pub const CUBISM_PARTS_MAX: usize = 100_000;
 
+/// AnimationClips one `recover_cubism_models` call converts
+/// (Cubism-recovery rung); clips past the bound are recorded
+/// as REVIEW, never silently dropped.
+pub const CUBISM_RECOVER_CLIPS_MAX: usize = 100_000;
+
+/// Bytes of one loose companion JSON (model3 / physics3 /
+/// motion3 / cdi3 …) the recovery rung reads.
+pub const CUBISM_RECOVER_JSON_BYTES_MAX: u64 = 67_108_864;
+
+/// Models one `recover_cubism_models` call recovers.
+pub const CUBISM_RECOVER_MODELS_MAX: usize = 10_000;
+
+/// Total bytes one `recover_cubism_models` call writes.
+pub const CUBISM_RECOVER_OUTPUT_BYTES_MAX: u64 = 17_179_869_184;
+
+/// Frames in one AnimationClip's streamed curve data.
+pub const CUBISM_RECOVER_STREAM_FRAMES_MAX: usize = 1_000_000;
+
+/// Depth of one model's GameObject hierarchy walk.
+pub const CUBISM_RECOVER_TREE_DEPTH_MAX: usize = 64;
+
+/// GameObjects in one model's hierarchy walk.
+pub const CUBISM_RECOVER_TREE_NODES_MAX: usize = 200_000;
+
+/// Directory depth the loose-model walk descends.
+pub const CUBISM_RECOVER_WALK_DEPTH_MAX: usize = 8;
+
+/// Central-directory entries one zip ingest reads.
+pub const CUBISM_RECOVER_ZIP_ENTRIES_MAX: usize = 1_000_000;
+
 /// Hops walked from one function in a call-graph neighborhood or
 /// an API call-chain search.
 pub const CALL_GRAPH_DEPTH_MAX: usize = 8;

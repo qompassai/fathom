@@ -2182,6 +2182,69 @@ fn load_managed_schemas(target: &Path) -> (Vec<AssemblySchema>, Vec<String>) {
     (assemblies, notes)
 }
 
+/// A title's Managed-metadata field expander for single
+/// payloads (cubism recovery rung): the same layout
+/// reconstruction and exact-consumption decoder that
+/// `expand_unity_monobehaviours` runs over a whole title,
+/// addressed one MonoBehaviour at a time by script identity.
+/// Class layouts are built once per identity and cached.
+pub(crate) struct FieldExpander<'a> {
+    builder: &'a LayoutBuilder<'a>,
+    classes: BTreeMap<ScriptIdentity, ClassEntry>,
+    decoder: Decoder<'a>,
+    index: &'a TypeIndex,
+}
+
+impl FieldExpander<'_> {
+    /// Decode one MonoBehaviour's script field data (the
+    /// bytes after its fixed header and m_Name) against its
+    /// class layout. Err names the refused construct.
+    pub(crate) fn decode(
+        &mut self,
+        identity: &ScriptIdentity,
+        field_data: &[u8],
+        little: bool,
+    ) -> Result<Value, String> {
+        if !self.classes.contains_key(identity) {
+            let entry = build_class_entry(self.index, self.builder, identity);
+            self.classes.insert(identity.clone(), entry);
+        }
+        let Some(entry) = self.classes.get(identity) else {
+            return Err("class entry missing".to_string());
+        };
+        let Some(root) = &entry.node else {
+            let construct = entry
+                .info
+                .get("construct")
+                .and_then(Value::as_str)
+                .unwrap_or("class tree refused");
+            return Err(format!("class tree refused: {construct}"));
+        };
+        self.decoder
+            .decode_object(root, field_data, little)
+            .map_err(|error| truncate_chars(&error.render(), 160))
+    }
+}
+
+/// Load `data_dir`'s Managed DLL schemas and run `f` with a
+/// field expander over them. Returns `f`'s result and the
+/// DLL notes (unparseable assemblies, named).
+pub(crate) fn with_field_expander<R>(
+    data_dir: &Path,
+    f: impl FnOnce(&mut FieldExpander<'_>) -> R,
+) -> (R, Vec<String>) {
+    let (schemas, notes) = load_managed_schemas(data_dir);
+    let index = TypeIndex::new(schemas);
+    let builder = LayoutBuilder::new(&index);
+    let mut expander = FieldExpander {
+        builder: &builder,
+        classes: BTreeMap::new(),
+        decoder: Decoder::new(&builder),
+        index: &index,
+    };
+    (f(&mut expander), notes)
+}
+
 /// Expand the MonoBehaviours of one Unity data directory:
 /// reconstruct each script class's serialized layout from
 /// the directory's Managed DLLs and decode every payload
