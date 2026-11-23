@@ -312,6 +312,11 @@ mod tests {
         // its a9d7ea8 base this is recorded as 252). The
         // landed count is re-measured mechanically at the
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 252);
-    }
-}
+        // 253 at the Cubism-recovery landing, 2026-12-07:
+        // +1 for recover_cubism_models (the N1 recovery rung,
+        // gated 2026-11-29 at 57/57 models and re-gated on
+        // this branch; composed onto the post-train main's
+        // 252 — the count here is re-measured mechanically
+        // at this landing, not carried forward by arithmetic).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 253);
+    }}

@@ -502,7 +502,11 @@ pub enum TextureLayout {
     /// group string and the platform blob are
     /// variable-length fields.
     Modern22,
-    /// Unity 6000.x: 4 prefix bytes + mips-stripped.
+    /// Unity 2022.3.62f3: modern prefix and a 15-word settings tail.
+    /// The exact-version pin in `pinned_for_generator_version`
+    /// keeps this measured fixed-tail form for that version
+    /// alongside the structural 2022.2+ walk (Modern22).
+    ModernExtended,    /// Unity 6000.x: 4 prefix bytes + mips-stripped.
     Unity6,
 }
 
@@ -511,6 +515,9 @@ impl TextureLayout {
     /// (the census era map). `None` = unmeasured era, a typed
     /// boundary for the caller, never a guess.
     pub fn pinned_for_generator_version(version: &str) -> Option<TextureLayout> {
+        if version == "2022.3.62f3" {
+            return Some(TextureLayout::ModernExtended);
+        }
         if version == "0.0.0" {
             // Measured in the census: files reporting 0.0.0
             // size-check as modern (296/296 exact).
@@ -538,7 +545,7 @@ impl TextureLayout {
             TextureLayout::Modern => "modern",
             TextureLayout::Modern21 => "modern21",
             TextureLayout::Modern22 => "modern22",
-            TextureLayout::Unity6 => "unity6",
+            TextureLayout::ModernExtended => "modern_extended",            TextureLayout::Unity6 => "unity6",
         }
     }
 
@@ -549,8 +556,8 @@ impl TextureLayout {
             TextureLayout::Legacy8
             | TextureLayout::Modern
             | TextureLayout::Modern21
-            | TextureLayout::Modern22 => 8,
-            TextureLayout::Unity6 => 4,
+            | TextureLayout::Modern22
+            | TextureLayout::ModernExtended => 8,            TextureLayout::Unity6 => 4,
         }
     }
 
@@ -562,8 +569,8 @@ impl TextureLayout {
             TextureLayout::Modern
                 | TextureLayout::Modern21
                 | TextureLayout::Modern22
-                | TextureLayout::Unity6
-        )
+                | TextureLayout::ModernExtended
+                | TextureLayout::Unity6        )
     }
 
     /// I32 words between the mip count and the image-data
@@ -581,8 +588,8 @@ impl TextureLayout {
             TextureLayout::Modern => 13,
             TextureLayout::Modern21 => 13,
             TextureLayout::Modern22 => 15,
-            TextureLayout::Unity6 => 15,
-        }
+            TextureLayout::ModernExtended => 15,
+            TextureLayout::Unity6 => 15,        }
     }
 
     /// Whether the era's tail carries the mipmap-limit
@@ -651,8 +658,8 @@ impl TextureLayout {
             TextureLayout::Modern
             | TextureLayout::Modern21
             | TextureLayout::Modern22
-            | TextureLayout::Unity6 => 8,
-        }
+            | TextureLayout::ModernExtended
+            | TextureLayout::Unity6 => 8,        }
     }
 }
 
@@ -4071,11 +4078,25 @@ mod tests {
     }
 
     #[test]
+    fn adversarial_extended_texture_cannot_use_short_tail() {
+        let version = "2022.3.62f3";
+        let layout = TextureLayout::pinned_for_generator_version(version).unwrap();
+        assert_eq!(layout, TextureLayout::ModernExtended);
+        let mut payload = synthetic_object(layout, 12, 8, 8, 1, &[], true);
+        let short_tail_image_length = 12 + 8 + 6 * 4 + 13 * 4;
+        payload[short_tail_image_length..short_tail_image_length + 4]
+            .copy_from_slice(&1_i32.to_le_bytes());
+        assert!(parse_texture2d_object(&payload, true, TextureLayout::Modern).is_err());
+        assert!(parse_texture2d_object(&payload, true, layout).is_ok());
+    }
+
+    #[test]
     fn validation_parse_inline_and_streamed_objects() {
         for layout in [
             TextureLayout::Legacy,
             TextureLayout::Legacy8,
             TextureLayout::Modern,
+            TextureLayout::ModernExtended,
             TextureLayout::Unity6,
         ] {
             let image = vec![0_u8; 32]; // 8x8 DXT1, 1 mip

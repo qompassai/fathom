@@ -1508,8 +1508,7 @@ pub(crate) fn bundle_all_nodes(
 
 fn bundle_nodes(
     path: &Path,
-    serialized_only: bool,
-) -> Result<Vec<(String, Vec<u8>, bool)>, String> {
+    serialized_only: bool,) -> Result<Vec<(String, Vec<u8>, bool)>, String> {
     let file_len = std::fs::metadata(path)
         .map_err(|error| format!("cannot stat bundle: {error}"))?
         .len();
@@ -1594,8 +1593,7 @@ fn bundle_nodes(
             continue;
         }
         let bytes = node_bytes(&mut reader, blocks_file_start, &info, node)?;
-        out.push((node.path.clone(), bytes, is_serialized));
-    }
+        out.push((node.path.clone(), bytes, is_serialized));    }
     Ok(out)
 }
 

@@ -26,6 +26,7 @@ pub mod blob_decrypt;
 pub mod blutter;
 pub mod crypto_construction;
 pub mod cubism;
+pub mod cubism_recover;
 pub mod dialogue;
 pub mod dragonbones;
 pub mod engine;
@@ -445,6 +446,29 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(cubism::census_cubism_model),
+    );
+    registry.register(
+        descriptor(
+            "recover_cubism_models",
+            ToolClass::Observe,
+            "cubism",
+            "Recover Live2D Cubism model sets from a Unity install (its *_Data \
+             directory: CubismMoc byte arrays, prefab hierarchy, renderer \
+             textures decoded to PNG, physics rig, display info, user data, \
+             CubismParameter-bound AnimationClips converted to motion3), a \
+             loose model directory, or a zip archive, into an empty \
+             output_dir: one directory per model with a synthesized or \
+             copied model3.json, plus manifest.json carrying per-model gates \
+             (moc3 opaque-blob integrity, two-directional reference closure, \
+             graph completeness, companion schema checks) and the per-title \
+             census reconciliation. The moc3 is never parsed; nothing from the \
+             target is executed",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Empty output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(cubism_recover::recover_cubism_models),
     );
     registry.register(
         descriptor(
