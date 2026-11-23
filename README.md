@@ -50,7 +50,10 @@ nix build          # or: nix develop, then cargo build --workspace
 cargo test --workspace
 ```
 
+## Cubism recovery
+
+[Recover Cubism models](docs/book/src/cubism-recovery.md) from Unity data, loose files, or ZIP archives.
+
 ## License
 
 This project is licensed under the [Apache License, Version 2.0](./LICENSE).
-
