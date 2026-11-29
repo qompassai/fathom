@@ -783,6 +783,39 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
     })
 }
 
+/// Structural validation of one moc3's bytes, for callers
+/// that hold the blob but not a model directory (the Cubism
+/// recovery loose path, F2 fix). Reuses `parse_moc3` whole:
+/// `Ok(())` only when the header-declared structure parses
+/// against the bytes present. Supported versions are exactly
+/// `parse_moc3`'s (5 today); callers gate on the version byte
+/// first and treat other versions as "check unavailable",
+/// never as a failure of this function.
+pub(crate) fn check_moc3_structure(bytes: &[u8]) -> Result<(), String> {
+    parse_moc3(bytes).map_err(|error| error.to_string())?;
+    // The census reader reads only the tables it censuses; a
+    // truncated moc3 whose census tables survive can still
+    // parse while later sections are gone (F2: the half-size
+    // control parsed clean). The header's own offset table is
+    // the declared structure: every entry must point inside
+    // the bytes present. An entry may point exactly at EOF
+    // (empty trailing sections do in shipped files); beyond
+    // EOF is truncation or inconsistency.
+    let count_info_at =
+        read_u32le(bytes, 64 + COUNT_INFO_ENTRY * 4).map_err(|error| error.to_string())? as usize;
+    let entry_count = (count_info_at - 64) / 4;
+    for index in 0..entry_count {
+        let offset = read_u32le(bytes, 64 + index * 4).map_err(|error| error.to_string())?;
+        if offset as usize > bytes.len() {
+            return Err(format!(
+                "moc3 offset table entry {index} points at {offset}, beyond the {} bytes present (truncated or inconsistent)",
+                bytes.len()
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn eye_parameters(parameters: &[String]) -> Vec<Value> {
     parameters
         .iter()
