@@ -23,7 +23,15 @@
 //!   exact array consumption, magic `MOC3` (corpus-derived, no
 //!   primary source publishes it — dossier U1), version byte in
 //!   the published `csmMocVersion` range 1..=5. The moc3 is never
-//!   parsed (dossier D1).
+//!   parsed (dossier D1). Loose-path exception (F2 fix): a loose
+//!   or zipped moc3 has no host array to consume exactly, so a
+//!   version the census parser supports (5) is additionally
+//!   validated structurally with that parser
+//!   (`cubism::check_moc3_structure`); a structural failure
+//!   fails G1 by name. Other versions record the check as
+//!   unavailable in the model's notes and proceed on the blob
+//!   checks alone. A mid-payload byte flip remains undetectable
+//!   on the loose path (named limit F1).
 //! - G2 closure: (a) every model3 reference resolves inside the
 //!   model's file set, confined; (b) no unreferenced file; (c)
 //!   every graph reference (renderer texture, physics controller,
@@ -172,6 +180,43 @@ fn moc3_gate(bytes: &[u8]) -> Value {
         "version_byte": version,
         "version_in_published_enum": version_known,
     })
+}
+
+/// Loose-path G1 structural check (F2 fix): validate a staged
+/// moc3 with the census parser (`crate::cubism`, D-565) when
+/// its version is one that parser supports (5). A parse failure
+/// flips the gate to `pass: false` and names the failure in
+/// `problems`; an unsupported version is never a failure — it
+/// is recorded in `notes` and the blob checks stand. No-op when
+/// the blob checks already failed (magic / version range), so
+/// the original G1 failure shape is preserved.
+fn moc3_structure_check(
+    bytes: &[u8],
+    gate: &mut Value,
+    problems: &mut Vec<String>,
+    notes: &mut Vec<String>,
+) {
+    if gate["pass"] != true {
+        return;
+    }
+    let version = bytes.get(4).copied().unwrap_or(0);
+    if version != 5 {
+        notes.push(format!(
+            "moc3 structural check unavailable for version {version} (census parser supports version 5); G1 proceeded on magic + version byte"
+        ));
+        return;
+    }
+    match crate::cubism::check_moc3_structure(bytes) {
+        Ok(()) => {
+            gate["structure"] = json!({"pass": true, "parser": "cubism census (D-565)"});
+        }
+        Err(error) => {
+            gate["structure"] =
+                json!({"pass": false, "parser": "cubism census (D-565)", "error": error});
+            gate["pass"] = json!(false);
+            problems.push(format!("G1 moc3 structure: {error}"));
+        }
+    }
 }
 
 /// Read a Unity byte array that must be the payload's last field.
@@ -1323,6 +1368,8 @@ fn recover_loose(
         }
         let mut files: BTreeMap<String, Vec<u8>> = model.files.iter().cloned().collect();
         files.insert(model.model3_name.clone(), model.model3.clone());
+        let mut problems: Vec<String> = model.problems.clone();
+        let mut notes: Vec<String> = Vec::new();
         let present: BTreeSet<String> = files.keys().cloned().collect();
         let doc = parse_json(&model.model3);
         let (g2, moc_gate) = match &doc {
@@ -1335,7 +1382,9 @@ fn recover_loose(
                 (
                     model3::closure(doc, &model.model3_name, &present),
                     moc.map_or(json!({"pass": false, "error": "moc3 absent"}), |b| {
-                        moc3_gate(b)
+                        let mut gate = moc3_gate(b);
+                        moc3_structure_check(b, &mut gate, &mut problems, &mut notes);
+                        gate
                     }),
                 )
             }
@@ -1370,7 +1419,7 @@ fn recover_loose(
             "name": name, "status": if pass { "recovered" } else { "review" },
             "source_model3": model.source_path, "motions": motions,
             "gates": {"g1_moc3": moc_gate, "g2_closure": g2, "g5_schema": schema, "g5_pass": g5_pass},
-            "problems": model.problems, "files": written,
+            "problems": problems, "notes": notes, "files": written,
         }));
     }
     Ok(json!({
@@ -1511,6 +1560,203 @@ mod tests {
         assert_eq!(safe_component("a/b\\c:d", "f"), "a_b_c_d");
         assert_eq!(safe_component("", "f"), "f");
         assert_eq!(safe_component("アリア", "f"), "アリア");
+    }
+
+    /// Version-5 moc3 builder mirroring the census parser's
+    /// own fixture layout (cubism.rs tests): count info first,
+    /// canvas after it, ID tables at their format entries.
+    fn build_moc3_v5() -> Vec<u8> {
+        const ENTRY_COUNT: usize = 480;
+        const SLOT: usize = 64;
+        fn write_u32(bytes: &mut [u8], at: usize, value: u32) {
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        fn write_f32(bytes: &mut [u8], at: usize, value: f32) {
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        fn id_table(ids: &[&str]) -> Vec<u8> {
+            let mut out = Vec::new();
+            for id in ids {
+                let mut slot = [0_u8; SLOT];
+                slot[..id.len()].copy_from_slice(id.as_bytes());
+                out.extend_from_slice(&slot);
+            }
+            out
+        }
+        let parts = ["PartBody", "PartEye"];
+        let drawables = ["ArtMeshEye", "ArtMeshBody"];
+        let parameters = ["ParamAngleX", "ParamEyeLOpen"];
+        let parents = [0_i32, -1];
+        let count_info_at = 64 + ENTRY_COUNT * 4;
+        let canvas_at = count_info_at + 256;
+        let parts_at = canvas_at + 720;
+        let drawables_at = parts_at + parts.len() * SLOT;
+        let parents_at = drawables_at + drawables.len() * SLOT;
+        let parameters_at = parents_at + parents.len() * 4;
+        let maxima_at = parameters_at + parameters.len() * SLOT;
+        let minima_at = maxima_at + parameters.len() * 4;
+        let defaults_at = minima_at + parameters.len() * 4;
+        let total = defaults_at + parameters.len() * 4;
+        let mut out = vec![0_u8; total];
+        out[..4].copy_from_slice(b"MOC3");
+        out[4] = 5;
+        for (entry, offset) in [
+            (0_usize, count_info_at),
+            (1, canvas_at),
+            (3, parts_at),
+            (33, drawables_at),
+            (34, parents_at),
+            (50, parameters_at),
+            (51, maxima_at),
+            (52, minima_at),
+            (53, defaults_at),
+        ] {
+            write_u32(&mut out, 64 + entry * 4, offset as u32);
+        }
+        let counts: [u32; 8] = [2, 3, 2, 1, 2, 2, 2, 0];
+        for (index, count) in counts.iter().enumerate() {
+            write_u32(&mut out, count_info_at + index * 4, *count);
+        }
+        for (index, value) in [1000.0_f32, 500.0, 500.0, 1000.0, 1000.0]
+            .iter()
+            .enumerate()
+        {
+            write_f32(&mut out, canvas_at + index * 4, *value);
+        }
+        out[parts_at..parts_at + parts.len() * SLOT].copy_from_slice(&id_table(&parts));
+        out[drawables_at..drawables_at + drawables.len() * SLOT]
+            .copy_from_slice(&id_table(&drawables));
+        for (index, parent) in parents.iter().enumerate() {
+            write_u32(&mut out, parents_at + index * 4, *parent as u32);
+        }
+        out[parameters_at..parameters_at + parameters.len() * SLOT]
+            .copy_from_slice(&id_table(&parameters));
+        for index in 0..parameters.len() {
+            write_f32(&mut out, maxima_at + index * 4, 1.0);
+            write_f32(&mut out, minima_at + index * 4, 0.0);
+            write_f32(&mut out, defaults_at + index * 4, 0.0);
+        }
+        out
+    }
+
+    /// Run the loose path over a one-model directory holding
+    /// `moc` as its moc3; returns the manifest model row.
+    fn run_loose_model(test_name: &str, moc: &[u8]) -> Value {
+        let root = std::env::temp_dir().join(format!(
+            "fathom-cubism-recover-{test_name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let src = root.join("src");
+        std::fs::create_dir_all(src.join("m.1024")).unwrap();
+        std::fs::write(
+            src.join("m.model3.json"),
+            br#"{"Version":3,"FileReferences":{"Moc":"m.moc3","Textures":["m.1024/texture_00.png"]}}"#,
+        )
+        .unwrap();
+        std::fs::write(src.join("m.moc3"), moc).unwrap();
+        std::fs::write(src.join("m.1024/texture_00.png"), b"png").unwrap();
+        let out_root = root.join("out");
+        std::fs::create_dir_all(&out_root).unwrap();
+        let (mut set, problems) = loose::DirSet::open(&src);
+        let mut out = Output {
+            root: out_root,
+            written: 0,
+        };
+        let report = recover_loose(&mut set, "loose_dir", problems, &mut out).unwrap();
+        report["models"][0].clone()
+    }
+
+    #[test]
+    fn validation_loose_v5_model_recovers_fully() {
+        let row = run_loose_model("v5-ok", &build_moc3_v5());
+        assert_eq!(row["status"], "recovered");
+        assert_eq!(row["gates"]["g1_moc3"]["pass"], true);
+        assert_eq!(row["gates"]["g1_moc3"]["structure"]["pass"], true);
+        assert_eq!(row["problems"], json!([]));
+    }
+
+    #[test]
+    fn validation_v3_moc3_noted_not_declined() {
+        let row = run_loose_model("v3-note", b"MOC3\x03\x00\x00\x00rest");
+        assert_eq!(row["status"], "recovered");
+        assert_eq!(row["gates"]["g1_moc3"]["pass"], true);
+        let notes = row["notes"].as_array().unwrap();
+        assert!(
+            notes.iter().any(|n| n
+                .as_str()
+                .is_some_and(|t| t.contains("structural check unavailable for version 3"))),
+            "notes: {notes:?}"
+        );
+    }
+
+    #[test]
+    fn adversarial_truncated_v5_moc3_caught_by_g1() {
+        let full = build_moc3_v5();
+        let row = run_loose_model("v5-trunc", &full[..full.len() / 2]);
+        assert_eq!(row["status"], "review");
+        assert_eq!(row["gates"]["g1_moc3"]["pass"], false);
+        assert_eq!(row["gates"]["g1_moc3"]["structure"]["pass"], false);
+        assert!(
+            row["problems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p.as_str().is_some_and(|t| t.contains("G1 moc3 structure"))),
+            "problems: {}",
+            row["problems"]
+        );
+    }
+
+    #[test]
+    fn adversarial_overstated_header_counts_caught() {
+        let mut moc = build_moc3_v5();
+        // Parameter count (count-info entry 5) far beyond what
+        // the file's ID table can hold.
+        let count_info_at = 64 + 480 * 4;
+        moc[count_info_at + 5 * 4..count_info_at + 5 * 4 + 4]
+            .copy_from_slice(&4_000_u32.to_le_bytes());
+        let row = run_loose_model("v5-overstate", &moc);
+        assert_eq!(row["status"], "review");
+        assert_eq!(row["gates"]["g1_moc3"]["pass"], false);
+        assert_eq!(row["gates"]["g1_moc3"]["structure"]["pass"], false);
+    }
+
+    #[test]
+    fn adversarial_dangling_offset_entry_caught() {
+        // An unused offset-table entry pointing past EOF: the
+        // census parse alone does not read it, so this pins the
+        // offset-table bound in check_moc3_structure.
+        let mut moc = build_moc3_v5();
+        let at = 64 + 100 * 4;
+        let beyond = (moc.len() + 64) as u32;
+        moc[at..at + 4].copy_from_slice(&beyond.to_le_bytes());
+        let mut gate = moc3_gate(&moc);
+        let (mut problems, mut notes) = (Vec::new(), Vec::new());
+        moc3_structure_check(&moc, &mut gate, &mut problems, &mut notes);
+        assert_eq!(gate["pass"], false);
+        assert!(
+            problems[0].contains("beyond the"),
+            "problem: {}",
+            problems[0]
+        );
+    }
+
+    #[test]
+    fn adversarial_garbage_after_header_fails_closed_without_panic() {
+        let mut moc = b"MOC3\x05\x00\x00\x00".to_vec();
+        moc.extend((0..512_u32).map(|i| (i * 37 % 251) as u8));
+        let mut gate = moc3_gate(&moc);
+        assert_eq!(gate["pass"], true); // blob checks alone pass
+        let (mut problems, mut notes) = (Vec::new(), Vec::new());
+        moc3_structure_check(&moc, &mut gate, &mut problems, &mut notes);
+        assert_eq!(gate["pass"], false);
+        assert_eq!(gate["structure"]["pass"], false);
+        assert_eq!(problems.len(), 1);
+        assert!(notes.is_empty());
+        // Empty and one-byte inputs also fail closed.
+        assert!(crate::cubism::check_moc3_structure(b"").is_err());
+        assert!(crate::cubism::check_moc3_structure(b"M").is_err());
     }
 
     #[test]
