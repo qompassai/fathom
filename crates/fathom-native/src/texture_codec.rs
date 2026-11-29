@@ -2046,6 +2046,7 @@ mod corpus_tests {
     }
 
     #[test]
+    #[ignore = "D-1654 ground-truth data lost: the manifest references sex_ed_r2_07_baseNoise.data, which is absent from the tree; only the renamed fixture_r2_07_baseNoise.data survives and its bytes differ. The manifest is the oracle per Owner ruling 2026-11-29 (decision walk #2 item 3); the fixture is preserved untouched and is NOT the oracle. Returns to active if the true corpus data resurfaces."]
     fn corpus_differential_bit_exact() {
         let dir = fixtures_dir();
         let manifest: Value =
