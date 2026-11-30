@@ -33,6 +33,7 @@ pub mod renpy;
 pub mod resources;
 pub mod rpgmaker;
 pub mod sections;
+pub mod source;
 pub mod spec;
 pub mod uasset;
 pub mod ui;
@@ -1540,6 +1541,54 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(kirikiri::inspect_xp3_archive),
+    );
+    registry.register(
+        descriptor(
+            "inspect_vpk_archive",
+            ToolClass::Read,
+            "source",
+            "Census one Source engine .vpk directory archive: version, \
+             the full entry table (path, name, CRC-32, preload bytes, \
+             archive location, offset, length), and for version 2 the \
+             archive MD5 section with per-archive verification against \
+             sibling files plus the tree and section MD5 checks",
+            target_schema(),
+        ),
+        Arc::new(source::inspect_vpk_archive),
+    );
+    registry.register(
+        descriptor(
+            "extract_vpk_archive",
+            ToolClass::Observe,
+            "source",
+            "Extract one Source engine .vpk under the output rules: \
+             every entry is resolved (in-dir data section or numbered \
+             sibling archive), CRC-32 verified over preload+data, and \
+             named in a manifest with its outcome (extracted, \
+             crc_mismatch, missing_archive, skipped_budget, \
+             refused_path, unreadable); a CRC mismatch is never written",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(source::extract_vpk_archive),
+    );
+    registry.register(
+        descriptor(
+            "inspect_mdl_model",
+            ToolClass::Read,
+            "source",
+            "Census one Source engine .mdl model header (versions \
+             44-49 and 54 in detail; other versions return vitals \
+             with the detail refusal named): internal name, bones, \
+             textures and $CDMaterials paths, bodyparts/models/meshes, \
+             first sequence and animation records, flex descriptors \
+             and controllers, pose parameters, and the companion set \
+             (VVD/VTX/PHY/ANI) by filesystem presence",
+            target_schema(),
+        ),
+        Arc::new(source::inspect_mdl_model),
     );
     registry.register(
         descriptor(
