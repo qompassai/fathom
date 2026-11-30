@@ -603,7 +603,7 @@ pub fn extract_vpk_archive(_registry: &Registry, config: &Config, args: &Value) 
             finish(&mut rows, &mut counts, &mut row, "refused_path");
             continue;
         };
-        if spent + u64::from(entry.length) > GAME_EXTRACT_BYTES_MAX {
+        if spent + u64::from(entry.length) + entry.preload.len() as u64 > GAME_EXTRACT_BYTES_MAX {
             finish(&mut rows, &mut counts, &mut row, "skipped_budget");
             continue;
         }
@@ -637,6 +637,9 @@ pub fn extract_vpk_archive(_registry: &Registry, config: &Config, args: &Value) 
                 continue;
             }
         };
+        // The entry's content is the preload bytes followed by
+        // the data bytes; the CRC covers that concatenation,
+        // and the concatenation is what extraction writes.
         let mut whole = entry.preload.clone();
         whole.extend_from_slice(&body);
         if crc32(&whole) != entry.crc32 {
@@ -644,12 +647,12 @@ pub fn extract_vpk_archive(_registry: &Registry, config: &Config, args: &Value) 
             continue;
         }
         let destination = output_dir.join(&relative);
-        match write_atomic(&destination, &body) {
+        match write_atomic(&destination, &whole) {
             Ok(()) => {
-                spent += u64::from(entry.length);
-                row["bytes"] = json!(body.len());
+                spent += whole.len() as u64;
+                row["bytes"] = json!(whole.len());
                 row["path"] = json!(relative.display().to_string());
-                row["sha256"] = json!(sha256_hex(&body));
+                row["sha256"] = json!(sha256_hex(&whole));
                 finish(&mut rows, &mut counts, &mut row, "extracted");
             }
             Err(_) => finish(&mut rows, &mut counts, &mut row, "unreadable"),
