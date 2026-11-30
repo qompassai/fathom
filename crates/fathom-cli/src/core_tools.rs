@@ -894,6 +894,7 @@ mod tests {
                 http_bind: "127.0.0.1:8731".parse().unwrap(),
                 ooz_decoder: None,
                 signing_key_file: None,
+                source_engine: None,
                 state_dir: self.state_dir.clone(),
                 target_roots: vec![self.root.canonicalize().unwrap()],
                 tool_profile: fathom_core::profile::ToolProfile::default(),

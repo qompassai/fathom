@@ -372,6 +372,27 @@ pub const SPEC_VIOLATIONS_MAX: usize = 256;
 /// is ~113; the cap is headroom, not a target).
 pub const SPEC_CHECKS_MAX: usize = 4_096;
 
+/// Seconds one Crowbar X decompile invocation may run
+/// before the process group is killed.
+pub const SOURCE_DECOMPILE_TIMEOUT_SECS: u64 = 300;
+
+/// Bytes in one MDL target the Source census will read.
+pub const SOURCE_MDL_BYTES_MAX: u64 = 268_435_456;
+
+/// Records in one MDL table (bones, textures, ...) before
+/// the census refuses the file as corrupt.
+pub const SOURCE_MDL_RECORDS_MAX: usize = 100_000;
+
+/// Files one decompile run may deposit before the set is
+/// refused as a runaway.
+pub const SOURCE_OUTPUT_FILES_MAX: usize = 4_096;
+
+/// Entries in one VPK tree before the census refuses it.
+pub const SOURCE_VPK_ENTRIES_MAX: usize = 300_000;
+
+/// Bytes in one VPK tree (the index region read into memory).
+pub const SOURCE_VPK_TREE_BYTES_MAX: u64 = 268_435_456;
+
 /// Strings retained from one program inventory.
 pub const STRING_COUNT_MAX: usize = 5_000;
 

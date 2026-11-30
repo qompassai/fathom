@@ -333,6 +333,7 @@ mod tests {
                 http_bind: "127.0.0.1:8731".parse().unwrap(),
                 ooz_decoder: None,
                 signing_key_file: None,
+                source_engine: None,
                 state_dir: state_dir.clone(),
                 target_roots: vec![target_root],
                 tool_profile: fathom_core::profile::ToolProfile::default(),

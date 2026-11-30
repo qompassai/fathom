@@ -33,6 +33,7 @@ pub mod renpy;
 pub mod resources;
 pub mod rpgmaker;
 pub mod sections;
+pub mod source;
 pub mod spec;
 pub mod uasset;
 pub mod ui;
@@ -794,6 +795,28 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "decompile_mdl_model",
+            ToolClass::Execute,
+            "source",
+            "Decompile a Source .mdl model set with the pinned \
+             Crowbar X engine (operator-configured source_engine \
+             path, hashed into the evidence): refuses incomplete \
+             sets (missing .vvd or .dx90.vtx) and unsupported \
+             versions before the engine runs, bounds the \
+             invocation (process group, capped output, timeout), \
+             and censuses the emitted QC/SMD/VTA set with the \
+             server's own census code, cross-checked against \
+             the MDL census, before depositing it with a \
+             manifest",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(source::decompile_mdl_model),
+    );
+    registry.register(
+        descriptor(
             "extract_gamemaker_audio",
             ToolClass::Observe,
             "gamemaker",
@@ -954,6 +977,24 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(kirikiri::extract_xp3_archive),
+    );
+    registry.register(
+        descriptor(
+            "extract_vpk_archive",
+            ToolClass::Observe,
+            "source",
+            "Extract a Valve .vpk archive's entries into an output \
+             directory under a target root, with a manifest: entry \
+             content is preload bytes followed by the data-section \
+             bytes, written only when its CRC-32 verifies; \
+             crc-mismatched, missing-archive, and out-of-bounds \
+             entries are recorded, never written",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(source::extract_vpk_archive),
     );
     registry.register(
         descriptor(
@@ -1413,6 +1454,23 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "inspect_mdl_model",
+            ToolClass::Read,
+            "source",
+            "Census a Source .mdl model header and tables per \
+             studio.h: bones, textures and $CDMaterials paths, \
+             bodyparts/models/meshes, flex descriptions and \
+             controllers, pose parameters, animations and \
+             sequences with durations, and the companion-file \
+             set present/missing beside the model; versions \
+             outside 44-49/54 census vitals only, with the \
+             detail refusal named",
+            target_schema(),
+        ),
+        Arc::new(source::inspect_mdl_model),
+    );
+    registry.register(
+        descriptor(
             "inspect_pe_resources",
             ToolClass::Read,
             "pe",
@@ -1528,6 +1586,21 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(unreal::inspect_unreal_pak),
+    );
+    registry.register(
+        descriptor(
+            "inspect_vpk_archive",
+            ToolClass::Read,
+            "source",
+            "Census a Valve .vpk archive (versions 1 and 2): the \
+             entry tree with per-entry CRC-32 verification over \
+             preload + data wherever the bytes are reachable \
+             (directory file or sibling _NNN parts), plus the \
+             v2 MD5 section checks (tree, archive-MD5 section, \
+             signature section, per-archive spans)",
+            target_schema(),
+        ),
+        Arc::new(source::inspect_vpk_archive),
     );
     registry.register(
         descriptor(
