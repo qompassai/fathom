@@ -206,13 +206,20 @@ fn fixed_name(bytes: &[u8], at: usize, width: usize) -> Option<String> {
 }
 
 /// A studio name field: the i32 at `struct_off + field_off`
-/// is an offset relative to `struct_off`.
+/// is a signed offset relative to `struct_off`. The offset
+/// may be negative: the string pool can sit before the
+/// struct that names it (the programme fixtures place it
+/// there, and the independent census reads it the same way).
 fn rel_name(bytes: &[u8], struct_off: usize, field_off: usize) -> Option<String> {
     let rel = i32_at(bytes, struct_off + field_off)?;
-    if rel <= 0 {
+    if rel == 0 {
         return None;
     }
-    cstr_at(bytes, struct_off + usize::try_from(rel).ok()?)
+    let target = (struct_off as i64).checked_add(i64::from(rel))?;
+    if target < 0 {
+        return None;
+    }
+    cstr_at(bytes, usize::try_from(target).ok()?)
 }
 
 fn read_file_bounded(path: &Path, bound: u64) -> Result<Vec<u8>> {
