@@ -142,6 +142,10 @@ pub(crate) fn inspect_android_apk(
         Confidence::Observed,
         contents_facts(&entries),
     ));
+    let entry_names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+    if let Some(fingerprint) = crate::fingerprint::fyrox_fingerprint(&entry_names) {
+        evidence.add_finding(fingerprint);
+    }
     match entries
         .iter()
         .find(|entry| entry.name == "AndroidManifest.xml")
@@ -1036,5 +1040,40 @@ mod tests {
         // The file header still claims the full size; chunk parsing
         // must fail typed, never panic.
         assert!(parse_axml(&axml).is_err());
+    }
+
+    #[test]
+    fn validation_fyrox_shaped_apk_fingerprints() {
+        let zip = build_zip(&[
+            ("AndroidManifest.xml", 0, fixture_axml(), fixture_axml()),
+            ("assets/data/scene.rgs", 0, vec![1], vec![1]),
+            ("assets/data/textures/bricks.png", 0, vec![2], vec![2]),
+            ("lib/arm64-v8a/libexecutor_android.so", 0, vec![3], vec![3]),
+        ]);
+        let entries = parse_zip(&zip).unwrap();
+        let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        let finding = crate::fingerprint::fyrox_fingerprint(&names)
+            .expect("a Fyrox-shaped archive must fingerprint");
+        assert_eq!(finding.kind, "framework_fingerprint");
+        assert_eq!(finding.confidence, Confidence::Derived);
+        assert_eq!(finding.facts["framework"], "fyrox");
+        assert_eq!(finding.facts["identification"], "identified");
+    }
+
+    #[test]
+    fn adversarial_tauri_shaped_apk_has_no_fyrox_fingerprint() {
+        let zip = build_zip(&[
+            ("AndroidManifest.xml", 0, fixture_axml(), fixture_axml()),
+            ("classes.dex", 0, vec![1], vec![1]),
+            (
+                "lib/arm64-v8a/libtauri_shell_smoke_lib.so",
+                0,
+                vec![2],
+                vec![2],
+            ),
+        ]);
+        let entries = parse_zip(&zip).unwrap();
+        let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert!(crate::fingerprint::fyrox_fingerprint(&names).is_none());
     }
 }

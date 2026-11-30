@@ -10,6 +10,7 @@ mod android;
 mod browser;
 mod capture;
 mod evm;
+mod fingerprint;
 mod firmware;
 mod har;
 
