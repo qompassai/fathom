@@ -99,7 +99,9 @@ mod tests {
         // IoStore rung, extract_iostore_chunks; 195 at the
         // media-discernment landing, 2026-11-27: +2 from the
         // art provider, census_media_file and
-        // discern_hand_animation).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 195);
+        // discern_hand_animation; 196 at the DMX census
+        // landing, 2026-11-30: +1 from the source provider,
+        // inspect_dmx_file).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 196);
     }
 }

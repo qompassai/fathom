@@ -16,6 +16,7 @@ pub mod beam;
 pub mod blend;
 pub mod cubism;
 pub mod dialogue;
+pub mod dmx;
 pub mod engine;
 pub mod game;
 pub mod gamemaker;
@@ -1456,6 +1457,23 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(iostore::inspect_iostore_container),
+    );
+    registry.register(
+        descriptor(
+            "inspect_dmx_file",
+            ToolClass::Read,
+            "source",
+            "Census one DMX file (Valve Datamodel eXchange): the header and \
+             encoding facts for the keyvalues2 text encoding and binary \
+             versions 1-5 and 9, the full element and attribute census with \
+             reference accounting, and the Source 1 model / animation / \
+             session sections \u{2014} joints, the combination-operator flex \
+             system (input controls, domination rules, vertex delta states \
+             with their corrected flags), channels and logs, and session \
+             structure \u{2014} when that vocabulary is present",
+            target_schema(),
+        ),
+        Arc::new(dmx::inspect_dmx_file),
     );
     registry.register(
         descriptor(

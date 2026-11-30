@@ -104,6 +104,14 @@ pub const GAME_EXTRACT_BYTES_MAX: u64 = 4_294_967_296;
 /// chunks while keeping the parse a bounded memory event.
 pub const IOSTORE_TOC_BYTES_MAX: u64 = 1_073_741_824;
 
+/// Largest DMX target the Source census will open. DMX
+/// model sources and SFM sessions are text or compact
+/// binary element graphs; the largest real file in the
+/// oracle corpus is under 5 MB, and this bound admits
+/// session files two hundred times that size while keeping
+/// the parse a bounded memory event.
+pub const DMX_TARGET_BYTES_MAX: u64 = 1_073_741_824;
+
 /// Largest pak target the Unreal reader will open. The
 /// pak reader streams bounded ranges (footer, SHA-1-
 /// verified index, per-entry spans) and never
