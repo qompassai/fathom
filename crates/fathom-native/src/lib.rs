@@ -33,6 +33,8 @@ pub mod renpy;
 pub mod resources;
 pub mod rpgmaker;
 pub mod sections;
+pub mod source;
+pub mod source_decompile;
 pub mod spec;
 pub mod uasset;
 pub mod ui;
@@ -1540,6 +1542,70 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(kirikiri::inspect_xp3_archive),
+    );
+    registry.register(
+        descriptor(
+            "inspect_vpk_archive",
+            ToolClass::Read,
+            "source",
+            "Census one Valve VPK _dir archive: version, tree size, \
+             per-entry paths, CRC32s, preload sizes, archive \
+             placement (embedded vs numbered chunk), totals",
+            target_schema(),
+        ),
+        Arc::new(source::inspect_vpk_archive),
+    );
+    registry.register(
+        descriptor(
+            "extract_vpk_archive",
+            ToolClass::Observe,
+            "source",
+            "Extract a Valve VPK _dir archive's entries into an \
+             output directory under a target root, with a manifest: \
+             an entry is written only when its stored CRC32 \
+             verifies over preload + remainder; CRC mismatches, \
+             missing external chunks, unsafe paths and budget \
+             overruns are recorded by name, never written",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(source::extract_vpk_archive),
+    );
+    registry.register(
+        descriptor(
+            "inspect_mdl_model",
+            ToolClass::Read,
+            "source",
+            "Census one Source .mdl model (versions 44-49, 54): \
+             header, bones, hitbox sets, textures and CD paths, \
+             skin families, body parts and meshes, the flex \
+             system (descriptors, controllers, rules with \
+             reconstructed expressions), pose parameters, \
+             attachments, IK chains, animations and sequences, \
+             plus companion-file presence",
+            target_schema(),
+        ),
+        Arc::new(source::inspect_mdl_model),
+    );
+    registry.register(
+        descriptor(
+            "extract_mdl_model",
+            ToolClass::Observe,
+            "source",
+            "Decompile one Source .mdl with its .vvd/.vtx (and \
+             .ani) companions into QC + SMD + VTA under an output \
+             directory, with a manifest gating each stage \
+             (skeleton, geometry incl. LODs, flexes, animations) \
+             separately; companion checksums must agree with the \
+             MDL or the run refuses",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(source_decompile::extract_mdl_model),
     );
     registry.register(
         descriptor(

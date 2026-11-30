@@ -153,6 +153,25 @@ pub const XP3_INDEX_BYTES_MAX: u64 = 268_435_456;
 /// Largest segment count accepted for one XP3 entry.
 pub const XP3_SEGMENTS_MAX: usize = 1_024;
 
+/// Largest VPK directory tree the Source census will
+/// materialise.
+pub const SOURCE_TREE_BYTES_MAX: u64 = 268_435_456;
+
+/// Largest entry count the Source census will walk in
+/// one VPK.
+pub const SOURCE_ENTRIES_MAX: usize = 100_000;
+
+/// Largest bone count the MDL census will walk.
+pub const SOURCE_BONES_MAX: usize = 4_096;
+
+/// Largest count for any one MDL section array (meshes,
+/// flexes, sequences, and peers).
+pub const SOURCE_SECTIONS_MAX: usize = 100_000;
+
+/// Largest single MDL (or companion) file the Source
+/// tools will read whole.
+pub const MDL_BYTES_MAX: u64 = 268_435_456;
+
 /// Largest file count the audio census will process in
 /// one tree.
 pub const AUDIO_FILES_MAX: usize = 100_000;
