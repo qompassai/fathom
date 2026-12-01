@@ -3,7 +3,7 @@
   "name": "ai.qompass/fathom",
   "title": "Fathom",
   "description": "Reverse-engineering tools for agents over MCP/A2A, with evidence-carrying findings.",
-  "version": "1.0.0",
+  "version": "0.2.0",
   "websiteUrl": "https://qompass.ai/solutions/fathom/",
   "repository": {
     "url": "https://github.com/qompassai/fathom",
