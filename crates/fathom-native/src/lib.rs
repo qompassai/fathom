@@ -18,7 +18,9 @@ pub mod audio;
 pub mod audio_re;
 pub mod beam;
 pub mod blend;
+pub mod blob_decrypt;
 pub mod blutter;
+pub mod crypto_construction;
 pub mod cubism;
 pub mod dialogue;
 pub mod dragonbones;
@@ -30,6 +32,7 @@ pub mod glbpack;
 pub mod godot;
 pub mod gpu;
 pub mod il2cpp;
+pub mod il2cpp_crypto;
 pub mod iostore;
 pub mod jadart;
 pub mod keyhunt;
@@ -40,6 +43,7 @@ pub mod mvmz;
 pub mod python;
 pub mod renpy;
 pub mod resources;
+pub mod rijndael;
 pub mod rpgmaker;
 pub mod sections;
 pub mod spec;
@@ -523,6 +527,35 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(asset_normalize::normalize_asset_tree),
+    );
+    registry.register(
+        descriptor(
+            "census_il2cpp_crypto",
+            ToolClass::Observe,
+            "game",
+            "IL2CPP crypto-construction census over a title's indexed IL2CPP artefacts (an il2cpp-index JSON target): locates non-framework types holding a cipher object (RijndaelManaged/Aes-class field) together with const string fragments, then, with the GameAssembly binary, global-metadata and a Resources-carrying assets file supplied, evidences the full construction: cipher parameter setters proven by solving the metadata vtable slots against the native virtual-call offsets, key/IV string assembly (Resources.Load + String.Concat over a MonoBehaviour's serialized strings and the consts) closed by length arithmetic and a unique serialized string pair. Emits a fathom-crypto-construction/1 spec; any element it cannot fully evidence is named in the spec's missing list with complete=false, and the spec is then a report, not a decrypt input. Decrypts nothing",
+            target_and(
+                json!({"assets": {"type": "string", "description": "Optional loose serialized assets file carrying Resources payloads, under a configured target root"},
+                       "binary": {"type": "string", "description": "Optional GameAssembly PE under a configured target root, for the bounded native-body scan"},
+                       "metadata": {"type": "string", "description": "Optional global-metadata.dat under a configured target root, for vtable slot attribution"}}),
+                &[],
+            ),
+        ),
+        Arc::new(il2cpp_crypto::census_il2cpp_crypto),
+    );
+    registry.register(
+        descriptor(
+            "decrypt_blob_set",
+            ToolClass::Observe,
+            "game",
+            "Decrypt a whole blob set (a tree, or one file) under a CONFIRMED fathom-crypto-construction/1 spec supplied as the spec argument: Rijndael CBC with PKCS7 padding at the spec's key/block sizes, key and IV assembled from the spec's ordered parts. The spec is validated before any file is touched: an incomplete or malformed spec is a whole-call refusal naming the failing element. Every output is verified mechanically (UnityFS magic at offset 0 and the header's declared bundle size equal to the decrypted length exactly, via the census classifier); a file failing decryption or verification is refused by name, written nowhere, and named in the deterministic decryption-manifest.json at the output root (per-file action, declared size, output SHA-256), which is also the verb's evidence finding. Outputs are written to the mirrored relative path with a .bundle suffix; originals are never modified; the spec (key material) is never copied into the output tree",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"},
+                       "spec": {"type": "object", "description": "A complete fathom-crypto-construction/1 construction spec object"}}),
+                &["output_dir", "spec"],
+            ),
+        ),
+        Arc::new(blob_decrypt::decrypt_blob_set),
     );
     registry.register(
         descriptor(

@@ -128,6 +128,12 @@ mod tests {
         // census_animator_graph (the W3/W12 proving-ground
         // harvest verbs; BLOCH origin_lane=ntranch,
         // content_label=sfw mechanism).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 206);
+        // 208 at the WS3 decrypt front-end landing, 2026-12-01:
+        // +2 for census_il2cpp_crypto and decrypt_blob_set (the
+        // IL2CPP crypto-construction census and the spec-driven
+        // blob-set decryptor generalizing the W12 construction
+        // recovery; BLOCH origin_lane=ntranch, content_label=sfw
+        // mechanism).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 208);
     }
 }
