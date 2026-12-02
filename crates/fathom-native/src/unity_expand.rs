@@ -27,11 +27,23 @@
 //!   4 after their variable-length data; alignment is
 //!   min(natural, 4) throughout;
 //! - [SerializeReference] fields carry only i64 reference
-//!   ids in the field stream; the referenced objects live in
+//!   ids in the field stream, except on a primitive-typed
+//!   field (corpus-proven: EnemyConfig.Level and
+//!   SideQuestConfiguration.Relationship are int32), where
+//!   the attribute is inert and the field serializes
+//!   inline as an ordinary field; the referenced objects live in
 //!   a block at the end of the root object (i32 marker 2,
 //!   i32 count, then per entry an i64 id, three aligned
 //!   type-name strings, and the object's field data against
 //!   the named concrete class);
+//! - a field whose declared type is an abstract class
+//!   (or an array/List of one) carries no bytes at all:
+//!   Unity cannot instantiate the declared type, so it
+//!   writes nothing for the field (corpus-proven:
+//!   EnemyConfig.Conditions, an abstract
+//!   BaseBattleConditionData[], is absent from all 45
+//!   EnemyConfig streams, which consume exactly without
+//!   it and refuse with it);
 //! - types whose serialized form is written by Unity's
 //!   native side (their managed class carries only an m_Ptr)
 //!   are refused by name unless a corpus-derived layout
@@ -118,6 +130,7 @@ const FIELD_LITERAL: u16 = 0x0040;
 const FIELD_NOT_SERIALIZED: u16 = 0x0080;
 const FIELD_STATIC: u16 = 0x0010;
 /// TypeDef flags (ECMA-335 II.23.1.15).
+const TYPE_ABSTRACT: u32 = 0x80;
 const TYPE_EXPLICIT_LAYOUT: u32 = 0x10;
 const TYPE_INTERFACE: u32 = 0x20;
 const TYPE_LAYOUT_MASK: u32 = 0x18;
@@ -940,11 +953,40 @@ impl<'a> LayoutBuilder<'a> {
                     // an interface, so the node is built from
                     // the signature shape alone; the concrete
                     // class comes from the block entry.
-                    fields.push(FieldLayout {
-                        name: field.name.clone(),
-                        node: Rc::new(self.ref_node(&sig, &field.name)?),
-                    });
-                    continue;
+                    match self.ref_node(&sig, &field.name) {
+                        Ok(node) => {
+                            fields.push(FieldLayout {
+                                name: field.name.clone(),
+                                node: Rc::new(node),
+                            });
+                            continue;
+                        }
+                        Err(error) => {
+                            // Corpus rule (Aura2 EnemyConfig
+                            // <Level>k__BackingField and
+                            // SideQuestConfiguration
+                            // <Relationship>k__BackingField,
+                            // both int32): [SerializeReference]
+                            // on a primitive-typed field is
+                            // inert — Unity serializes the
+                            // field inline as an ordinary
+                            // field, proven by the hand-layout
+                            // parse reading Level inline for
+                            // all 45 EnemyConfigs. Only this
+                            // shape falls through to ordinary
+                            // node construction; any other
+                            // non-reference shape still refuses
+                            // by name, and exact consumption
+                            // still governs the inline decode.
+                            let inert = matches!(
+                                &sig.kind,
+                                SigKind::Prim(name) if prim_info(name).is_some()
+                            );
+                            if !inert {
+                                return Err(error);
+                            }
+                        }
+                    }
                 }
                 let Some(node) = self.node_for_type(level_asm, &sig, &field.name)? else {
                     skipped.push((
@@ -953,6 +995,32 @@ impl<'a> LayoutBuilder<'a> {
                     ));
                     continue;
                 };
+                let inline_class_shape = match node.kind {
+                    NodeKind::Class => true,
+                    NodeKind::Array => node
+                        .elem
+                        .as_ref()
+                        .is_some_and(|elem| elem.kind == NodeKind::Class),
+                    _ => false,
+                };
+                if inline_class_shape && self.sig_declares_abstract_class(&sig) {
+                    // Corpus rule (Aura2 EnemyConfig
+                    // <Conditions>k__BackingField, an
+                    // abstract BaseBattleConditionData[]):
+                    // Unity writes no bytes for a field
+                    // whose declared type is an abstract
+                    // class, so the field is absent from
+                    // the stream; all 45 EnemyConfig
+                    // payloads consume exactly with the
+                    // field skipped and refuse with it
+                    // present. The skip is recorded by
+                    // name, never silent.
+                    skipped.push((
+                        field.name.clone(),
+                        "abstract class type not serialized by Unity".to_string(),
+                    ));
+                    continue;
+                }
                 if !in_struct
                     && node.kind == NodeKind::Prim
                     && matches!(node.prim, Some("u1" | "i1"))
@@ -991,6 +1059,59 @@ impl<'a> LayoutBuilder<'a> {
             ));
         }
         Ok((Rc::new(fields), Rc::new(skipped)))
+    }
+
+    /// Whether a field signature's declared type is an
+    /// abstract class: directly, as an array element, or
+    /// as a List element. Unity writes no bytes for such a
+    /// field (it cannot instantiate the declared type);
+    /// [SerializeReference] fields never reach this check
+    /// (they carry reference ids and are handled first),
+    /// and UnityEngine.Object-derived types decode as
+    /// PPtrs, not inline class nodes, so they are not
+    /// affected either.
+    fn sig_declares_abstract_class(&self, sig: &SigType) -> bool {
+        match &sig.kind {
+            SigKind::Class(token) | SigKind::ValueType(token) => {
+                match self.index.resolve_token(sig.assembly, *token) {
+                    Some(Resolved::Def(def_asm, def_td)) => {
+                        self.assembly(def_asm).type_defs[def_td].flags & TYPE_ABSTRACT != 0
+                    }
+                    _ => false,
+                }
+            }
+            SigKind::GenericInst { args, base } => {
+                let token = match &base.kind {
+                    SigKind::Class(token) | SigKind::ValueType(token) => *token,
+                    _ => return false,
+                };
+                match self.index.resolve_token(base.assembly, token) {
+                    Some(Resolved::Def(def_asm, def_td)) => {
+                        let def = &self.assembly(def_asm).type_defs[def_td];
+                        if type_display(&def.namespace, &def.name)
+                            == "System.Collections.Generic.List`1"
+                        {
+                            args.first()
+                                .is_some_and(|arg| self.sig_declares_abstract_class(arg))
+                        } else {
+                            def.flags & TYPE_ABSTRACT != 0
+                        }
+                    }
+                    Some(Resolved::Ref {
+                        name, namespace, ..
+                    }) => {
+                        name == "List`1"
+                            && namespace == "System.Collections.Generic"
+                            && args
+                                .first()
+                                .is_some_and(|arg| self.sig_declares_abstract_class(arg))
+                    }
+                    _ => false,
+                }
+            }
+            SigKind::SzArray(elem) => self.sig_declares_abstract_class(elem),
+            _ => false,
+        }
     }
 
     fn node_for_type(
@@ -3121,6 +3242,178 @@ mod tests {
             "{\"@r4\":\"3f800000\",\"label\":\"café \\\"quoted\\\"\\nline\",\"nested\":{\"a\":[true,null],\"b\":1},\"nums\":[1,-2,3]}"
         );
         assert_eq!(value_digest(&value), sha256_hex(canonical.as_bytes()));
+    }
+
+    #[test]
+    fn validation_serialize_reference_on_int_field_decodes_inline() {
+        // Corpus shape (Aura2 EnemyConfig.Level, int32): a
+        // [SerializeReference] attribute on a primitive field
+        // is inert; the field occupies its ordinary inline
+        // slot and carries no managed-reference id, so the
+        // object carries no reference block either.
+        let assembly = fixture_assembly(
+            ("System", "Object"),
+            vec![(0, "level", sig_i4()), (FIELD_PUBLIC, "hp", sig_i4())],
+            vec![(1, "UnityEngine.SerializeReference")],
+        );
+        let index = TypeIndex::new(vec![assembly]);
+        let builder = LayoutBuilder::new(&index);
+        let (fields, _skipped) = builder.class_fields(0, 0, None).unwrap();
+        assert_eq!(fields.len(), 2);
+        assert_eq!(fields[0].node.kind.as_str(), "prim");
+        let root = class_node((*fields).clone());
+        let mut decoder = Decoder::new(&builder);
+        let mut data = Vec::new();
+        data.extend_from_slice(&7_i32.to_le_bytes());
+        data.extend_from_slice(&150_i32.to_le_bytes());
+        let value = decoder.decode_object(&root, &data, true).unwrap();
+        assert_eq!(value, json!({"hp": 150, "level": 7}));
+    }
+
+    #[test]
+    fn adversarial_serialize_reference_on_int_trailing_garbage_refused() {
+        // Planted control for the inert-primitive shape: the
+        // inline decode is still governed by exact
+        // consumption, so trailing garbage refuses by name
+        // rather than decoding a prefix.
+        let assembly = fixture_assembly(
+            ("System", "Object"),
+            vec![(0, "level", sig_i4()), (FIELD_PUBLIC, "hp", sig_i4())],
+            vec![(1, "UnityEngine.SerializeReference")],
+        );
+        let index = TypeIndex::new(vec![assembly]);
+        let builder = LayoutBuilder::new(&index);
+        let (fields, _skipped) = builder.class_fields(0, 0, None).unwrap();
+        let root = class_node((*fields).clone());
+        let mut decoder = Decoder::new(&builder);
+        let mut data = Vec::new();
+        data.extend_from_slice(&7_i32.to_le_bytes());
+        data.extend_from_slice(&150_i32.to_le_bytes());
+        data.push(0);
+        let error = decoder.decode_object(&root, &data, true).unwrap_err();
+        assert_eq!(error.construct, "byte consumption mismatch");
+        assert_eq!(error.detail, "consumed 8 of 9");
+    }
+
+    #[test]
+    fn adversarial_serialize_reference_on_string_still_refused_by_name() {
+        // The inert shape is primitive-only: a string field
+        // carrying [SerializeReference] is not a reference
+        // shape this builder teaches, and still refuses by
+        // the original named construct.
+        let assembly = fixture_assembly(
+            ("System", "Object"),
+            vec![(0, "label", sig_string())],
+            vec![(1, "UnityEngine.SerializeReference")],
+        );
+        let index = TypeIndex::new(vec![assembly]);
+        let builder = LayoutBuilder::new(&index);
+        let Err(error) = builder.class_fields(0, 0, None) else {
+            panic!("[SerializeReference] on a string field must refuse by name");
+        };
+        assert_eq!(
+            error.construct,
+            "[SerializeReference] on non-reference type"
+        );
+        assert_eq!(error.detail, "label");
+    }
+
+    /// Field signature: SZARRAY of CLASS TypeDef row 2.
+    fn sig_array_of_typedef2() -> Vec<u8> {
+        vec![0x06, 0x1D, 0x12, 0x08]
+    }
+
+    /// Append a second typedef (row 2) named `Entry` in
+    /// namespace `Game` to a fixture assembly, with one
+    /// public i4 field `v` and the given TypeDef flags.
+    fn add_entry_typedef(assembly: &mut AssemblySchema, flags: u32) {
+        assembly.fields.push(FieldSchema {
+            flags: FIELD_PUBLIC,
+            name: "v".to_string(),
+            signature: sig_i4(),
+        });
+        let field_row = assembly.fields.len();
+        assembly.type_defs.push(TypeDefSchema {
+            extends: Some((TABLE_TYPE_REF, 1)),
+            field_begin: field_row,
+            field_end: field_row + 1,
+            flags,
+            method_begin: 1,
+            method_end: 1,
+            name: "Entry".to_string(),
+            namespace: "Game".to_string(),
+        });
+    }
+
+    #[test]
+    fn validation_abstract_class_array_field_carries_no_bytes() {
+        // Corpus shape (Aura2 EnemyConfig.Conditions, an
+        // abstract BaseBattleConditionData[]): Unity writes
+        // no bytes for the field, so the layout skips it by
+        // name and the remaining fields decode exactly.
+        let mut assembly = fixture_assembly(
+            ("System", "Object"),
+            vec![
+                (FIELD_PUBLIC, "items", sig_array_of_typedef2()),
+                (FIELD_PUBLIC, "hp", sig_i4()),
+            ],
+            Vec::new(),
+        );
+        add_entry_typedef(&mut assembly, TYPE_ABSTRACT);
+        let index = TypeIndex::new(vec![assembly]);
+        let builder = LayoutBuilder::new(&index);
+        let (fields, skipped) = builder.class_fields(0, 0, None).unwrap();
+        let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, vec!["hp"]);
+        assert_eq!(
+            skipped.as_slice(),
+            &[(
+                "items".to_string(),
+                "abstract class type not serialized by Unity".to_string()
+            )]
+        );
+        let root = class_node((*fields).clone());
+        let mut decoder = Decoder::new(&builder);
+        let data = 150_i32.to_le_bytes().to_vec();
+        let value = decoder.decode_object(&root, &data, true).unwrap();
+        assert_eq!(value, json!({"hp": 150}));
+        // Exact consumption still governs: trailing garbage
+        // after the skipped field's object refuses by name.
+        let mut data = 150_i32.to_le_bytes().to_vec();
+        data.push(0);
+        let error = decoder.decode_object(&root, &data, true).unwrap_err();
+        assert_eq!(error.construct, "byte consumption mismatch");
+    }
+
+    #[test]
+    fn adversarial_concrete_class_array_field_not_skipped() {
+        // Control: the abstract skip must not swallow an
+        // array of a concrete class, which Unity serializes
+        // inline element by element.
+        let mut assembly = fixture_assembly(
+            ("System", "Object"),
+            vec![
+                (FIELD_PUBLIC, "items", sig_array_of_typedef2()),
+                (FIELD_PUBLIC, "hp", sig_i4()),
+            ],
+            Vec::new(),
+        );
+        add_entry_typedef(&mut assembly, 0);
+        let index = TypeIndex::new(vec![assembly]);
+        let builder = LayoutBuilder::new(&index);
+        let (fields, skipped) = builder.class_fields(0, 0, None).unwrap();
+        let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, vec!["items", "hp"]);
+        assert!(skipped.is_empty());
+        let root = class_node((*fields).clone());
+        let mut decoder = Decoder::new(&builder);
+        let mut data = Vec::new();
+        data.extend_from_slice(&2_i32.to_le_bytes());
+        data.extend_from_slice(&5_i32.to_le_bytes());
+        data.extend_from_slice(&6_i32.to_le_bytes());
+        data.extend_from_slice(&9_i32.to_le_bytes());
+        let value = decoder.decode_object(&root, &data, true).unwrap();
+        assert_eq!(value, json!({"hp": 9, "items": [{"v": 5}, {"v": 6}]}));
     }
 
     #[test]
