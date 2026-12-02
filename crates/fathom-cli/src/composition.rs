@@ -105,6 +105,10 @@ mod tests {
         // decode_unity_textures).
         // 198 at the D-1651 MV/MZ landing, 2026-11-17: +1 for
         // the RPG Maker MV/MZ encrypted-image lane.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 198);
+        // 199 at the W8 Spine-census landing, 2026-12-01: +1 for
+        // census_spine_json (the Censor F3 Spine 4.1 JSON census
+        // parser, harvested from the proving ground; BLOCH
+        // origin_lane=ntranch, content_label=sfw mechanism).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 199);
     }
 }

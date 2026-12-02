@@ -38,6 +38,7 @@ pub mod resources;
 pub mod rpgmaker;
 pub mod sections;
 pub mod spec;
+pub mod spine;
 pub mod texture_codec;
 pub mod uasset;
 pub mod ui;
@@ -414,6 +415,21 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(game::census_game_tree),
+    );
+    registry.register(
+        descriptor(
+            "census_spine_json",
+            ToolClass::Observe,
+            "game",
+            "Census one Spine skeleton JSON export (Spine 4.1 only): skeleton \
+             hash and dimensions, bone/slot/IK/transform/path counts, skins \
+             with attachment counts, and per-animation duration, timeline, \
+             and key counts. Fail-closed: a non-Spine payload is \
+             refused_format, a non-4.1 version is refused_version, and a \
+             parse counts only when the JSON consumes the payload exactly",
+            target_schema(),
+        ),
+        Arc::new(spine::census_spine_json),
     );
     registry.register(
         descriptor(
