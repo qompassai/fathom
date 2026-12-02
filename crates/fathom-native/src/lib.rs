@@ -20,6 +20,7 @@ pub mod blend;
 pub mod blutter;
 pub mod cubism;
 pub mod dialogue;
+pub mod dragonbones;
 pub mod engine;
 pub mod game;
 pub mod gamemaker;
@@ -41,6 +42,7 @@ pub mod rpgmaker;
 pub mod sections;
 pub mod spec;
 pub mod spine;
+pub mod spine_grammar;
 pub mod texture_codec;
 pub mod uasset;
 pub mod ui;
@@ -432,6 +434,44 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(spine::census_spine_json),
+    );
+    registry.register(
+        descriptor(
+            "census_dragonbones",
+            ToolClass::Observe,
+            "game",
+            "Census one DragonBones skeleton JSON export (*_ske.json; \
+             export versions 4.5 / 5.0 / 5.5 / 5.6), or every *_ske.json \
+             rig under a directory in one aggregate: per-armature bone, \
+             slot, skin, and skin-display counts, per-animation names \
+             with durations in authored frames, corpus totals, and the \
+             animation-kind vocabulary (rigs carrying each animation \
+             name). Fail-closed: a non-DragonBones payload is \
+             refused_format, an unsupported version is refused_version \
+             by name, and a parse counts only when the JSON consumes \
+             the payload exactly",
+            target_schema(),
+        ),
+        Arc::new(dragonbones::census_dragonbones),
+    );
+    registry.register(
+        descriptor(
+            "census_spine_interaction_grammar",
+            ToolClass::Observe,
+            "game",
+            "Interaction-grammar census over Spine skeleton JSON (one \
+             file, or every .json skeleton under a directory): the \
+             pose-vs-timed split (a held pose is an animation whose \
+             duration is exactly 0.00 s) and the timeline vocabulary — \
+             how many animations carry each timeline section (slots, \
+             bones, attachments, drawOrder, deform, ik, transform, \
+             path, events), deform counted like every other section, \
+             never assumed. Extends census_spine_json over its \
+             fail-closed parser: refused or failed files are named in \
+             the report, never counted",
+            target_schema(),
+        ),
+        Arc::new(spine_grammar::census_spine_interaction_grammar),
     );
     registry.register(
         descriptor(

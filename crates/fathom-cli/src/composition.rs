@@ -117,6 +117,12 @@ mod tests {
         // +1 for normalize_asset_tree (the bundle normalization
         // pre-pass over the WS1 census classes; BLOCH
         // origin_lane=ntranch, content_label=sfw mechanism).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 201);
+        // 203 at the Fathom-A landing, 2026-12-01: +2 for
+        // census_dragonbones (the W3 DragonBones *_ske.json census)
+        // and census_spine_interaction_grammar (the Kotama
+        // pose-vs-timed / timeline-vocabulary census extending
+        // census_spine_json); BLOCH origin_lane=ntranch,
+        // content_label=sfw mechanism for both.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 203);
     }
 }
