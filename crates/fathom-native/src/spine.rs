@@ -1,4 +1,4 @@
-//! Spine skeleton-data census (Spine 4.1 JSON).
+//! Spine skeleton-data census (Spine 4.1 / 4.2 JSON).
 //!
 //! Clean-room parser for Esoteric Software's publicly documented
 //! Spine JSON export format, landed from the Censor F-closure F3
@@ -13,11 +13,45 @@
 //!
 //! Fail-closed discipline, kept exactly from the F3 crate: a payload
 //! counts as parsed only when the JSON document consumes the payload
-//! exactly (trailing data fails) and the Spine version is 4.1.x.
+//! exactly (trailing data fails) and the Spine version is supported.
 //! A non-JSON payload (binary `.skel`) is `refused_format`; a JSON
 //! payload with no Spine `skeleton` object is likewise
-//! `refused_format` (it is not a Spine document); any non-4.1
+//! `refused_format` (it is not a Spine document); any unsupported
 //! version is `refused_version` by name. Nothing is guessed.
+//!
+//! 4.2 support (2026-12-02, widened on evidence, not on the version
+//! string alone — diffed against the official spine-runtimes 4.1
+//! and 4.2 `SkeletonJson` readers and a full field census of the
+//! 34-skeleton Kotama 4.2.20 corpus of record):
+//! - Surfaces this census reads that are shape-identical in 4.2:
+//!   `bones`/`slots` array counts, the `skins` array form
+//!   (`{name, attachments:{slot:{att:{...}}}}`), `ik`/`transform`/
+//!   `path` array counts, keyframe objects carrying `time`, and the
+//!   animation sections `slots`/`bones`/`ik`/`transform`/`path`/
+//!   `attachments`/`drawOrder`/`events` in their existing
+//!   `{entity:{type:[keys]}}` / `{entity:[keys]}` shapes. Timeline
+//!   *type* names are counted generically, so the 4.2 slot
+//!   `rgba`/`rgb`/`alpha` splits and the 4.2 bone `translatex`/
+//!   `translatey`/`scalex`/`scaley`/`shearx`/`sheary` splits count
+//!   exactly as their 4.1 parents did.
+//! - 4.2 additions this census now reads: the top-level `physics`
+//!   constraint array (counted, like `ik`/`transform`/`path`) and
+//!   the animation `physics` section (`{constraint:{type:[keys]}}`,
+//!   types `reset`/`inertia`/`strength`/`damping`/`mass`/`wind`/
+//!   `gravity`/`mix` per the 4.2 reader). A `physics` animation
+//!   section in a 4.1 document still fails closed by name — it is
+//!   not a 4.1 field.
+//! - 4.2 renames that do not reach this census's surfaces: the bone
+//!   setup field `transform` is `inherit` in 4.2 (bone fields are
+//!   counted, never read) and the new bone `inherit` timeline rides
+//!   the generic typed walk; the skeleton object's new
+//!   `referenceScale` field is not a census surface (`hash`/`width`/
+//!   `height` keep their 4.1 names).
+//! - Retained superset, unchanged from the F3 reader: a top-level
+//!   animation `deform` section is counted for both versions (in
+//!   the official readers deform timelines live under
+//!   `attachments`; the F3 shape stays accepted so the record's
+//!   fixtures keep their meaning).
 
 use serde_json::{Value, json};
 use std::path::Path;
@@ -50,6 +84,7 @@ pub struct SkeletonCensus {
     pub ik: usize,
     pub transform: usize,
     pub path: usize,
+    pub physics: usize,
     pub skins: Vec<(String, usize)>, // (name, attachment count)
     pub animations: Vec<AnimCensus>,
 }
@@ -163,12 +198,18 @@ pub fn parse_spine_json(bytes: &[u8]) -> Outcome {
         Some(s) => s.to_string(),
         None => return Outcome::Failed("missing skeleton.spine version string".into()),
     };
-    // Version gate: this reader implements the Spine 4.1 JSON format.
+    // Version gate: this reader implements the Spine 4.1 and 4.2
+    // JSON formats (see the module header for the evidenced delta).
     let mut parts = version.split('.');
-    let supported = matches!((parts.next(), parts.next()), (Some("4"), Some("1")));
-    if !supported {
-        return Outcome::RefusedVersion(version);
-    }
+    let minor = match (parts.next(), parts.next()) {
+        (Some("4"), Some(m)) => m,
+        _ => return Outcome::RefusedVersion(version),
+    };
+    let is_42 = match minor {
+        "1" => false,
+        "2" => true,
+        _ => return Outcome::RefusedVersion(version),
+    };
     let bones = match root.get("bones").and_then(|b| b.as_array()) {
         Some(a) => a.len(),
         None => return Outcome::Failed("missing bones array".into()),
@@ -230,6 +271,15 @@ pub fn parse_spine_json(bytes: &[u8]) -> Outcome {
                     }
                     "ik" | "transform" => {
                         walk_direct(val, section, &mut per_timeline, &mut duration, &mut keys)
+                    }
+                    // 4.2 physics timelines: {constraint:{type:[keys]}},
+                    // the walk_typed shape. Not a 4.1 field: a 4.1
+                    // document carrying it fails closed by name.
+                    "physics" if is_42 => {
+                        walk_typed(val, section, &mut per_timeline, &mut duration, &mut keys)
+                    }
+                    "physics" => {
+                        Err("physics animation section is Spine 4.2; not in the 4.1 format".into())
                     }
                     // 4.1 attachment timelines: {skin:{slot:{att:{type:[keys]}}}}
                     "attachments" | "deform" => {
@@ -309,6 +359,7 @@ pub fn parse_spine_json(bytes: &[u8]) -> Outcome {
         ik: count_of("ik"),
         transform: count_of("transform"),
         path: count_of("path"),
+        physics: count_of("physics"),
         skins,
         animations,
     })
@@ -332,6 +383,7 @@ pub fn census_value(outcome: &Outcome, bytes_len: usize) -> Value {
                 "ik": c.ik,
                 "transform": c.transform,
                 "path": c.path,
+                "physics": c.physics,
                 "skins": c.skins.iter().map(|(n, a)| json!({"name": n, "attachments": a})).collect::<Vec<_>>(),
                 "animations_count": c.animations.len(),
                 "total_keys": total_keys,
@@ -363,7 +415,7 @@ pub fn census_value(outcome: &Outcome, bytes_len: usize) -> Value {
     }
 }
 
-/// `census_spine_json` — census one Spine 4.1 JSON skeleton file.
+/// `census_spine_json` — census one Spine 4.1 / 4.2 JSON skeleton file.
 pub fn census_spine_json(
     _registry: &Registry,
     config: &Config,
@@ -438,6 +490,44 @@ mod tests {
         }
     }
 
+    // Synthetic 4.2 mini fixture: exercises every 4.2 surface this
+    // census reads that differs from 4.1 — the top-level `physics`
+    // array, the animation `physics` section, the bone `inherit`
+    // timeline, a split `translatex` timeline, the slot `rgba`
+    // timeline, and deform under `attachments`.
+    const MINI42: &[u8] = br#"{"skeleton":{"hash":"def","spine":"4.2.20","width":10.0,"height":20.0,"referenceScale":100},
+      "bones":[{"name":"root"},{"name":"hair","parent":"root","inherit":"onlyTranslation"}],
+      "slots":[{"name":"s1","bone":"root"}],
+      "physics":[{"name":"p1","bone":"hair"},{"name":"p2","bone":"hair"}],
+      "skins":[{"name":"default","attachments":{"s1":{"a1":{"type":"region"}}}}],
+      "animations":{"idle":{"bones":{"hair":{"inherit":[{"time":0.0,"inherit":"normal"},{"time":1.0,"inherit":"onlyTranslation"}],
+                                              "translatex":[{"time":0.0,"value":0.0},{"time":1.0,"value":2.0}]}},
+                            "slots":{"s1":{"rgba":[{"time":0.0,"color":"ffffffff"}]}},
+                            "physics":{"p1":{"gravity":[{"time":0.0,"value":0.0},{"time":1.0,"value":1.0}],
+                                              "reset":[{"time":1.0}]}},
+                            "attachments":{"default":{"s1":{"a1":{"deform":[{"time":0.0,"vertices":[0,0]},{"time":1.0,"vertices":[0,0]}]}}}}}}}"#;
+
+    #[test]
+    fn valid_mini_42_parses_exact() {
+        match parse_spine_json(MINI42) {
+            Outcome::Parsed(c) => {
+                assert_eq!(c.version, "4.2.20");
+                assert_eq!(c.bones, 2);
+                assert_eq!(c.slots, 1);
+                assert_eq!(c.physics, 2);
+                assert_eq!(c.skins.len(), 1);
+                assert_eq!(c.skins[0].1, 1);
+                assert_eq!(c.animations.len(), 1);
+                let a = &c.animations[0];
+                assert_eq!(a.duration, 1.0);
+                assert_eq!(a.timelines, 6);
+                assert_eq!(a.keys, 10);
+                assert_eq!(a.keys_per_sec, Some(10.0));
+            }
+            o => panic!("expected Parsed, got {o:?}"),
+        }
+    }
+
     // ---- adversarial ----
     #[test]
     fn truncated_refuses() {
@@ -456,6 +546,32 @@ mod tests {
             Outcome::RefusedVersion(v) => assert_eq!(v, "3.8.99"),
             o => panic!("expected RefusedVersion, got {o:?}"),
         }
+    }
+
+    // Planted controls for the widened gate: the next versions up
+    // still refuse by name — the widening is 4.2.x, not open-ended.
+    #[test]
+    fn version_43_and_50_refused_by_name() {
+        for v in ["4.3.0", "5.0.0"] {
+            let doc = format!(
+                r#"{{"skeleton":{{"spine":"{v}"}},"bones":[],"slots":[],"skins":[],"animations":{{}}}}"#
+            );
+            match parse_spine_json(doc.as_bytes()) {
+                Outcome::RefusedVersion(got) => assert_eq!(got, v),
+                o => panic!("expected RefusedVersion({v}), got {o:?}"),
+            }
+        }
+    }
+
+    // A `physics` animation section is a 4.2 field; in a 4.1
+    // document it keeps failing closed rather than being counted
+    // under the wrong format's semantics.
+    #[test]
+    fn physics_section_in_41_fails_closed() {
+        let doc = br#"{"skeleton":{"spine":"4.1.20"},"bones":[],"slots":[],
+          "skins":[{"name":"default"}],
+          "animations":{"a":{"physics":{"p1":{"gravity":[{"time":1.0,"value":1.0}]}}}}}"#;
+        assert!(matches!(parse_spine_json(doc), Outcome::Failed(_)));
     }
 
     #[test]
@@ -532,6 +648,15 @@ mod tests {
         let c = run_spine("triple", "mini.json", MINI).to_string();
         assert_eq!(a, b);
         assert_eq!(b, c);
+    }
+
+    #[test]
+    fn handler_censuses_42_fixture() {
+        let value = run_spine("mini42", "mini42.json", MINI42);
+        let text = value.to_string();
+        assert!(text.contains("\"parsed_exact\""), "{text}");
+        assert!(text.contains("\"version\":\"4.2.20\""), "{text}");
+        assert!(text.contains("\"physics\":2"), "{text}");
     }
 
     #[test]

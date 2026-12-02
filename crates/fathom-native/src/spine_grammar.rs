@@ -371,6 +371,70 @@ mod tests {
         assert!(census["refused_or_failed"].as_array().unwrap().is_empty());
     }
 
+    // The same synthetic corpus at Spine 4.2.20 (the Kotama corpus
+    // of record's version): the widened gate must reproduce the
+    // record's split and vocabulary identically.
+    #[test]
+    fn kotama_record_corpus_at_42_reproduces() {
+        let files: Vec<(String, Vec<u8>)> = synthetic_kotama_corpus()
+            .into_iter()
+            .map(|(n, b)| {
+                (
+                    n,
+                    String::from_utf8(b)
+                        .unwrap()
+                        .replace("4.1.20", "4.2.20")
+                        .into_bytes(),
+                )
+            })
+            .collect();
+        let census = aggregate(&files);
+        assert_eq!(census["skeletons"], 34);
+        assert_eq!(census["animations"], 127);
+        assert_eq!(census["held_poses"], 63);
+        assert_eq!(census["timed_animations"], 64);
+        let v = vocab(&census);
+        assert_eq!(v["slots"], 112);
+        assert_eq!(v["bones"], 82);
+        assert_eq!(v["attachments"], 59);
+        assert_eq!(v["drawOrder"], 2);
+        assert_eq!(v["deform"], 0);
+        assert!(census["refused_or_failed"].as_array().unwrap().is_empty());
+    }
+
+    // A 4.2 `physics` animation section is a real timeline section:
+    // it is counted in the vocabulary like every other section.
+    #[test]
+    fn physics_section_counts_in_vocabulary_at_42() {
+        let doc = br#"{"skeleton":{"spine":"4.2.20"},
+          "bones":[{"name":"root"}],
+          "slots":[{"name":"s1","bone":"root"}],
+          "physics":[{"name":"p1","bone":"root"}],
+          "skins":[{"name":"default","attachments":{"s1":{"a1":{"type":"region"}}}}],
+          "animations":{"sway":{"physics":{"p1":{"wind":[{"time":0.0,"value":0.0},{"time":1.5,"value":3.0}]}}}}}"#;
+        let census = aggregate(&[("sway.json".into(), doc.to_vec())]);
+        assert_eq!(census["skeletons"], 1);
+        assert_eq!(census["animations"], 1);
+        assert_eq!(census["timed_animations"], 1);
+        let v = vocab(&census);
+        assert_eq!(v["physics"], 1);
+        assert_eq!(v["deform"], 0);
+    }
+
+    // Planted control: 4.3 still refuses by name through the
+    // aggregate — the widening stops at 4.2.x.
+    #[test]
+    fn version_43_refused_by_name_in_aggregate() {
+        let doc =
+            br#"{"skeleton":{"spine":"4.3.0"},"bones":[],"slots":[],"skins":[],"animations":{}}"#;
+        let census = aggregate(&[("future.json".into(), doc.to_vec())]);
+        assert_eq!(census["skeletons"], 0);
+        let refused = census["refused_or_failed"].as_array().unwrap();
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0]["outcome"], "refused_version");
+        assert_eq!(refused[0]["version"], "4.3.0");
+    }
+
     // ---- handler (the verb surface) ----
     fn run_grammar(test_name: &str, files: &[(&str, &[u8])]) -> Value {
         let root = std::env::temp_dir().join(format!(
