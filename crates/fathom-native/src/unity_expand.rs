@@ -2595,6 +2595,81 @@ pub fn expand_unity_monobehaviours(
             truncated_files.push(source.display.clone());
         }
     }
+    // Unrecovered classes: script classes that ship with
+    // the title — a MonoScript identity in the expanded
+    // files, or a ScriptableObject-derived definition in a
+    // non-engine Managed assembly — but received no
+    // MonoBehaviour instance in any expanded file. They are
+    // reported NOT RECOVERED by name, with the reason: never
+    // silently absent (a reader diffing the class census
+    // against the expansion could not otherwise tell a
+    // class with no shipped instance from a class the
+    // expansion forgot), and never given invented values.
+    let unrecovered_classes: Vec<Value> = {
+        let mut seen: HashSet<(String, String, String)> = HashSet::new();
+        let mut rows: Vec<(String, String, String, &'static str)> = Vec::new();
+        for identity in registry.values() {
+            let key = (
+                identity.assembly.clone(),
+                identity.namespace.clone(),
+                identity.class.clone(),
+            );
+            if class_entries.contains_key(identity) || !seen.insert(key.clone()) {
+                continue;
+            }
+            rows.push((
+                key.0,
+                key.1,
+                key.2,
+                "MonoScript ships in the expanded files but no MonoBehaviour instance references it",
+            ));
+        }
+        for (asm_index, assembly) in index.assemblies.iter().enumerate() {
+            if assembly.name.starts_with("UnityEngine") {
+                continue;
+            }
+            for (td_index, type_def) in assembly.type_defs.iter().enumerate() {
+                if type_def.name == "<Module>"
+                    || !index.reaches_type(asm_index, td_index, "UnityEngine", "ScriptableObject")
+                {
+                    continue;
+                }
+                let key = (
+                    assembly.name.clone(),
+                    type_def.namespace.clone(),
+                    type_def.name.clone(),
+                );
+                let shipped_as_script = registry.values().any(|identity| {
+                    identity.namespace == type_def.namespace && identity.class == type_def.name
+                });
+                let expanded = class_entries.keys().any(|identity| {
+                    identity.namespace == type_def.namespace && identity.class == type_def.name
+                });
+                if shipped_as_script || expanded || !seen.insert(key.clone()) {
+                    continue;
+                }
+                rows.push((
+                    key.0,
+                    key.1,
+                    key.2,
+                    "ScriptableObject class in the Managed metadata has no MonoScript in the expanded files",
+                ));
+            }
+        }
+        rows.sort();
+        rows.into_iter()
+            .map(|(assembly, namespace, class, reason)| {
+                json!({
+                    "assembly": assembly,
+                    "class": class,
+                    "namespace": namespace,
+                    "reason": reason,
+                    "status": "not_recovered",
+                })
+            })
+            .collect()
+    };
+    let unrecovered_class_count = unrecovered_classes.len() as u64;
     let objects_omitted = total_monobehaviours.saturating_sub(objects.len() as u64);
     let classes: Vec<Value> = class_entries
         .values()
@@ -2622,6 +2697,8 @@ pub fn expand_unity_monobehaviours(
         "refused": refused,
         "root": target_name,
         "total_monobehaviours": total_monobehaviours,
+        "unrecovered_class_count": unrecovered_class_count,
+        "unrecovered_classes": unrecovered_classes,
         "value_samples": value_samples,
     });
     // Retention binds to the expansion record's own hash.
@@ -2672,6 +2749,16 @@ pub fn expand_unity_monobehaviours(
                 "{} Managed DLL(s) carried no usable schema: {}",
                 dll_notes.len(),
                 dll_notes.join("; ")
+            ),
+        );
+    }
+    if unrecovered_class_count > 0 {
+        evidence.add_unknown(
+            "unrecovered classes",
+            format!(
+                "{unrecovered_class_count} script class(es) ship with the title but have no \
+                 MonoBehaviour instance in the expanded files; they are named in the expansion \
+                 record as not_recovered and no values are claimed for them"
             ),
         );
     }

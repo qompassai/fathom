@@ -1017,7 +1017,10 @@ pub fn register(registry: &mut Registry) {
             by named construct and counted — never a partial decode, \
             never a silent drop. Per-object value digests, per-class \
             reconstructed trees with skipped fields named, and \
-            refusals by construct are reported",
+            refusals by construct are reported. Script classes that \
+            ship with the title but have no instance in the expanded \
+            files are reported not_recovered by name, never silently \
+            absent and never given invented values",
             target_schema(),
         ),
         Arc::new(unity_expand::expand_unity_monobehaviours),
