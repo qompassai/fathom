@@ -109,6 +109,10 @@ mod tests {
         // census_spine_json (the Censor F3 Spine 4.1 JSON census
         // parser, harvested from the proving ground; BLOCH
         // origin_lane=ntranch, content_label=sfw mechanism).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 199);
+        // 200 at the WS1 pre-flight census landing, 2026-12-01:
+        // +1 for census_asset_tree (the whole-tree UnityFS
+        // packing-class census curing the W6/W9 silent-skip;
+        // BLOCH origin_lane=ntranch, content_label=sfw mechanism).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 200);
     }
 }

@@ -11,6 +11,7 @@
 pub mod aes;
 pub mod aotopsy;
 pub mod artifact;
+pub mod asset_tree;
 pub mod audio;
 pub mod audio_re;
 pub mod beam;
@@ -430,6 +431,27 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(spine::census_spine_json),
+    );
+    registry.register(
+        descriptor(
+            "census_asset_tree",
+            ToolClass::Observe,
+            "game",
+            "Pre-flight asset census over a whole title asset tree: every \
+             file walked and classed mechanically as plain_unityfs \
+             (UnityFS magic at offset 0, declared bundle size reconciles \
+             exactly), prefixed_unityfs (magic within the 4096-byte scan \
+             window, declared size reconciles from that offset, offset \
+             recorded), encrypted_looking (no magic in the window, sample \
+             Shannon entropy at or above 7.5 bits/byte, supporting \
+             signals recorded), or unknown (reason named, including \
+             declared-size mismatches). The summary's not_attempted \
+             section names the classes a standard bundle load silently \
+             skips, with counts and bytes; unreadable files are errors \
+             by name, never skipped",
+            target_schema(),
+        ),
+        Arc::new(asset_tree::census_asset_tree),
     );
     registry.register(
         descriptor(
