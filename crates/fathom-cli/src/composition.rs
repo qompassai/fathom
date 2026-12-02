@@ -113,6 +113,10 @@ mod tests {
         // +1 for census_asset_tree (the whole-tree UnityFS
         // packing-class census curing the W6/W9 silent-skip;
         // BLOCH origin_lane=ntranch, content_label=sfw mechanism).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 200);
+        // 201 at the WS2 bundle-normalization landing, 2026-12-01:
+        // +1 for normalize_asset_tree (the bundle normalization
+        // pre-pass over the WS1 census classes; BLOCH
+        // origin_lane=ntranch, content_label=sfw mechanism).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 201);
     }
 }

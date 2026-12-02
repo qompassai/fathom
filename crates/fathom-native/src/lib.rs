@@ -11,6 +11,7 @@
 pub mod aes;
 pub mod aotopsy;
 pub mod artifact;
+pub mod asset_normalize;
 pub mod asset_tree;
 pub mod audio;
 pub mod audio_re;
@@ -452,6 +453,33 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(asset_tree::census_asset_tree),
+    );
+    registry.register(
+        descriptor(
+            "normalize_asset_tree",
+            ToolClass::Observe,
+            "game",
+            "Bundle normalization pre-pass over a whole title asset tree, \
+             driven by the census_asset_tree classes: prefixed_unityfs \
+             bundles are stripped to offset 0 into the mirrored path of an \
+             output tree ONLY IF the declared-size arithmetic re-verifies \
+             on the bytes read for writing (declared == filesize - offset, \
+             stripped length == declared exactly; any failure is refused \
+             by name and excluded), plain_unityfs bundles pass through \
+             byte-identical, and encrypted_looking / unknown files are not \
+             copied but named in the manifest as not carried (a \
+             UnityFS-shaped header that fails verification is refused, \
+             not carried). Originals are never modified; the output tree \
+             root carries a deterministic normalization-manifest.json \
+             (per-file class, action, offset, declared size, output \
+             SHA-256; summary counts per action), which is also the \
+             verb's evidence finding",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(asset_normalize::normalize_asset_tree),
     );
     registry.register(
         descriptor(
