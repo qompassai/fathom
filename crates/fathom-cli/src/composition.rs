@@ -123,6 +123,11 @@ mod tests {
         // pose-vs-timed / timeline-vocabulary census extending
         // census_spine_json); BLOCH origin_lane=ntranch,
         // content_label=sfw mechanism for both.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 203);
+        // 206 at the host-gap cluster-B landing, 2026-12-01:
+        // +3 for census_glb_rigpack, verify_vrm_humanoid, and
+        // census_animator_graph (the W3/W12 proving-ground
+        // harvest verbs; BLOCH origin_lane=ntranch,
+        // content_label=sfw mechanism).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 206);
     }
 }

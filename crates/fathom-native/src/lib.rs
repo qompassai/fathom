@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod aes;
+pub mod animator;
 pub mod aotopsy;
 pub mod artifact;
 pub mod asset_normalize;
@@ -25,6 +26,7 @@ pub mod engine;
 pub mod game;
 pub mod gamemaker;
 pub mod ghidra;
+pub mod glbpack;
 pub mod godot;
 pub mod gpu;
 pub mod il2cpp;
@@ -49,6 +51,7 @@ pub mod ui;
 pub mod unity;
 pub mod unity_expand;
 pub mod unreal;
+pub mod vrm;
 
 pub use engine::locate_headless;
 
@@ -520,6 +523,55 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(asset_normalize::normalize_asset_tree),
+    );
+    registry.register(
+        descriptor(
+            "census_glb_rigpack",
+            ToolClass::Observe,
+            "game",
+            "Pack-level GLB rig census over a directory of glTF 2.0 \
+             binary models: per GLB, skin count with per-skin joint \
+             counts, mesh and node counts, morph-target total, and \
+             per-animation name, channel count, and clip duration \
+             from sampler time-accessor min/max. Fail-closed: a \
+             truncated or unparseable GLB is refused by name in the \
+             pack report, never skipped",
+            target_schema(),
+        ),
+        Arc::new(glbpack::census_glb_rigpack),
+    );
+    registry.register(
+        descriptor(
+            "verify_vrm_humanoid",
+            ToolClass::Observe,
+            "game",
+            "Verify one VRM model's humanoid mapping claims against \
+             its own node names (VRM 0.x and VRMC_vrm 1.0): \
+             mis-mapped bones (a core bone claiming a hair or \
+             secondary node, or an eye/jaw bone claiming an \
+             unmarked node), unmapped required bones, and dangling \
+             or shared node claims are reported by name; \
+             non-standard expression presets are findings, not \
+             failures. Verify-and-report only: no rig cure",
+            target_schema(),
+        ),
+        Arc::new(vrm::verify_vrm_humanoid),
+    );
+    registry.register(
+        descriptor(
+            "census_animator_graph",
+            ToolClass::Observe,
+            "game",
+            "Unity AnimatorController topology census over a \
+             directory of extracted Unity YAML artefacts: \
+             controllers and override controllers, states, state \
+             machines, and transitions counted mechanically by \
+             serialised class; a transition whose destination \
+             state or machine fileID names nothing in its file is \
+             reported dangling, by name",
+            target_schema(),
+        ),
+        Arc::new(animator::census_animator_graph),
     );
     registry.register(
         descriptor(
