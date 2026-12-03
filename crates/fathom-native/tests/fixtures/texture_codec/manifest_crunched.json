@@ -1,0 +1,78 @@
+{
+ "oracle": "texture2ddecoder decode_bc1/decode_bc3 over the DXT chain produced by the compiled pre-chunk crnd reference decompressor (unitycrunch grammar); level 0 additionally cross-checked byte-equal against texture2ddecoder.unpack_unity_crunch for every fixture",
+ "orientation": "stored row order, all mip levels concatenated (no vertical flip: this oracle emits stored order, unlike the AssetRipper exports of rungs 1-3)",
+ "fixtures": [
+  {
+   "id": "nsk_chars_008_shoes_AO",
+   "name": "shoes_AO",
+   "source": "nsk_chars",
+   "format": 28,
+   "width": 256,
+   "height": 256,
+   "mip_count": 9,
+   "data_sha256": "1a379b409a3e3c8b48fb223781baaf3eb63358edcfb1bbe39a08d97d5430329d",
+   "oracle_sha256": "58e0c873db814cc9f65e801ed1e3c25fad9e32abcc8559fa80574900625cc6f8",
+   "dxt_chain_sha256": "eda41c0ea341f2f8aeb7dc4914f7bf1c31d6e325d446449e62e3ef019a0af2ce"
+  },
+  {
+   "id": "nsk_chars_025_10",
+   "name": "10",
+   "source": "nsk_chars",
+   "format": 28,
+   "width": 512,
+   "height": 512,
+   "mip_count": 10,
+   "data_sha256": "d5d9555051c299c59cd750dd2f4131408e92ac0684f8f5a5a5d649c4d7b41553",
+   "oracle_sha256": "c50138d70562056b86910dcb0d450f688253eb40999f95b879538586aceb50c9",
+   "dxt_chain_sha256": "7c4a972b892edba11c478a54d81e5b4ef7f2e7b1fca5f9d85185075ac762a544"
+  },
+  {
+   "id": "nsk_chars_001_Platinum-2_1",
+   "name": "Platinum-2 1",
+   "source": "nsk_chars",
+   "format": 29,
+   "width": 512,
+   "height": 512,
+   "mip_count": 10,
+   "data_sha256": "a86808a50530cd0242787f6c68ce4d4f7df3e0246beb73b831c0cdf9ce30a5c8",
+   "oracle_sha256": "ed501eed3492a962b24aea9c35f843df75ef35f1bca1cfce474fab00cde99552",
+   "dxt_chain_sha256": "b2e557b825de0433e453d4588e16d4ec88b29054a838e7e1711893959f1e39a2"
+  },
+  {
+   "id": "nsk_chars_004_7",
+   "name": "7",
+   "source": "nsk_chars",
+   "format": 29,
+   "width": 256,
+   "height": 256,
+   "mip_count": 9,
+   "data_sha256": "d8164ae51e733ee7578e3c508d13010306bf42572b5bd4e1a39e635c7367664b",
+   "oracle_sha256": "815945b251dcc5f34b2005f820dd3be290e37934e0f732ef3cb9870c0923a5e8",
+   "dxt_chain_sha256": "f3dd04a62492e6a83704846bcaee8e11434582346372f467dd7579c0d55a1673"
+  },
+  {
+   "id": "ha2_shared_000_bootLoading",
+   "name": "bootLoading",
+   "source": "ha2_shared",
+   "format": 28,
+   "width": 128,
+   "height": 32,
+   "mip_count": 8,
+   "data_sha256": "99022b6531141e5dddff71d4ed4ae87af29e06694c986c0d12497030f9e684fc",
+   "oracle_sha256": "a07b50252fdd22652d4eff063fe7742270e12b2bc33840fcf59972a55707e88c",
+   "dxt_chain_sha256": "30af182cfe13f48d19723a30832fbac3b51b010cc9e4d0a3843a93df82201834"
+  },
+  {
+   "id": "ha2_res_000_EmojiSpritePacker",
+   "name": "EmojiSpritePacker",
+   "source": "ha2_res",
+   "format": 29,
+   "width": 512,
+   "height": 512,
+   "mip_count": 1,
+   "data_sha256": "318ba12ab84178351c5189f7c291dac04a17d4c0f05216e238319c9c61f07dd4",
+   "oracle_sha256": "1e20f4683f97c0e9e354f0c971f2da59d42710177a9fb7df7913e724cad8f322",
+   "dxt_chain_sha256": "b545be1b65617ccb94c0ee03cb07fdeff05de2a3bccfe6eb5a64e475a1103c39"
+  }
+ ]
+}

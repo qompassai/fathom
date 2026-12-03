@@ -5,9 +5,13 @@
 //! the uncompressed formats of rung 2 (Alpha8 1, ARGB4444
 //! 2, RGB24 3, RGBA32 4, ARGB32 5, RGB565 7, RGBA4444 13,
 //! RGBAHalf 17, RFloat 18, RGBAFloat 20, R8 63), or BC7
-//! (25, BPTC) — rung 3 — into RGBA pixels, end to end:
-//! serialized object bytes -> metadata + image-data
-//! placement -> per-mip-level RGBA buffers.
+//! (25, BPTC) — rung 3 — or the Crunched wrappers of
+//! rung 4 (DXT1Crunched 28, DXT5Crunched 29: a Crunch
+//! entropy-coded stream that unpacks to the plain DXT1 /
+//! DXT5 mip chain, which then decodes by the rung 1 path)
+//! into RGBA pixels, end to end: serialized object bytes
+//! -> metadata + image-data placement -> per-mip-level
+//! RGBA buffers.
 //!
 //! Spec provenance (implementation inputs, nothing else):
 //! - Microsoft, "Block Compression (Direct3D 10)": the BC1 and
@@ -41,6 +45,24 @@
 //!   nibble order follow the format name's channel order;
 //!   the 16-bit formats are little-endian). IEEE 754 for
 //!   the half and float channels.
+//! - The Crunch bitstream format as published in the
+//!   open-source crunch reference (Binomial LLC, zlib-style
+//!   licence): the packed big-endian header (signature,
+//!   header and data CRC16s, palette and table segment
+//!   directory, per-level offsets), the static-Huffman
+//!   data-model wire form (code-length alphabet with its
+//!   run codes), the delta-coded endpoint and selector
+//!   palettes, and the 2x2-block reference scheme of the
+//!   level unpacker. The grammar implemented here is the
+//!   pre-chunk "crnd" grammar Unity's encoder emits:
+//!   measured on held corpus streams, the chunk-era
+//!   grammar of the current reference does not decode
+//!   Unity streams (0 of 65,536 first-specimen blocks
+//!   agree), while the pre-chunk grammar closes bit-exact
+//!   against two independent oracles (the compiled
+//!   reference decompressor and texture2ddecoder's
+//!   Unity-crunch build) on every specimen — the variant
+//!   characterization is recorded in the rung 4 record.
 //! - Texture2D serialized layouts: estate measurement only
 //!   (D-1654 rung 0 census): one layout is pinned per Unity
 //!   generator version and validated by the size-arithmetic
@@ -62,9 +84,13 @@
 //! AssetRipper is a black-box test oracle only (differential
 //! fixtures); no decoder implementation was consulted.
 //!
-//! Boundaries (stated, never silent): Crunch-wrapped formats
-//! (28/29) and every still-unsupported format (the BC6H /
-//! BC4 / BC5 family, ETC, ASTC, and the tail) are
+//! Boundaries (stated, never silent): the Crunched support
+//! of rung 4 covers the DXT1/DXT5 payloads only — a
+//! crunched stream whose header names another payload
+//! format, a segmented stream (level data held outside
+//! the stream), and a stream with faces other than 1 all
+//! refuse by name; every still-unsupported format (the
+//! BC6H / BC4 / BC5 family, ETC, ASTC, and the tail) is
 //! rejected by the decoder with a typed error; R8 decodes
 //! from the documented layout but carries no differential
 //! fixture yet (its only census carriers are
@@ -96,6 +122,12 @@ pub const TEXTURE_FORMAT_DXT1: i32 = 10;
 pub const TEXTURE_FORMAT_DXT5: i32 = 12;
 /// TextureFormat code for BC7 (Unity public enum documentation).
 pub const TEXTURE_FORMAT_BC7: i32 = 25;
+/// TextureFormat code for DXT1Crunched (Unity public enum
+/// documentation): a Crunch stream unpacking to DXT1.
+pub const TEXTURE_FORMAT_DXT1_CRUNCHED: i32 = 28;
+/// TextureFormat code for DXT5Crunched (Unity public enum
+/// documentation): a Crunch stream unpacking to DXT5.
+pub const TEXTURE_FORMAT_DXT5_CRUNCHED: i32 = 29;
 /// TextureFormat code for Alpha8 (Unity public enum documentation).
 pub const TEXTURE_FORMAT_ALPHA8: i32 = 1;
 /// TextureFormat code for ARGB4444 (Unity public enum documentation).
@@ -168,6 +200,11 @@ pub enum TextureError {
     /// Streamed data was required but not supplied, or the
     /// supplied resource does not cover the recorded range.
     ResourceUnavailable { context: &'static str },
+    /// A Crunched stream disagrees with its own header, its
+    /// CRC16s, the Texture2D record it was stored under, or
+    /// the Crunch grammar (rung 4). The context names the
+    /// exact check that refused it.
+    InvalidCrunchStream { context: &'static str },
 }
 
 impl fmt::Display for TextureError {
@@ -204,7 +241,8 @@ impl fmt::Display for TextureError {
                 write!(
                     f,
                     "unsupported TextureFormat code {code} (supported: DXT1/DXT5, \
-                     BC7, and the rung 2 uncompressed family)"
+                     BC7, DXT1Crunched/DXT5Crunched, and the rung 2 \
+                     uncompressed family)"
                 )
             }
             TextureError::UnsupportedLayout { version } => {
@@ -215,6 +253,9 @@ impl fmt::Display for TextureError {
             }
             TextureError::ResourceUnavailable { context } => {
                 write!(f, "resource unavailable: {context}")
+            }
+            TextureError::InvalidCrunchStream { context } => {
+                write!(f, "invalid crunched stream: {context}")
             }
         }
     }
@@ -236,6 +277,15 @@ pub enum PixelFormat {
     /// BC7 (TextureFormat 25): 16 bytes per 4x4 block,
     /// eight modes (BPTC).
     Bc7,
+    /// DXT1Crunched (TextureFormat 28): a Crunch stream
+    /// that unpacks to the DXT1 mip chain. The size views
+    /// (`block_bytes`, `expected_image_size`) describe the
+    /// unpacked chain; the stored stream is self-describing
+    /// and carries its own length.
+    Bc1Crunched,
+    /// DXT5Crunched (TextureFormat 29): a Crunch stream
+    /// that unpacks to the DXT5 mip chain.
+    Bc3Crunched,
     /// Alpha8 (TextureFormat 1): one alpha byte per pixel.
     Alpha8,
     /// ARGB4444 (TextureFormat 2): little-endian 16-bit,
@@ -273,6 +323,8 @@ impl PixelFormat {
             TEXTURE_FORMAT_DXT1 => Ok(PixelFormat::Bc1),
             TEXTURE_FORMAT_DXT5 => Ok(PixelFormat::Bc3),
             TEXTURE_FORMAT_BC7 => Ok(PixelFormat::Bc7),
+            TEXTURE_FORMAT_DXT1_CRUNCHED => Ok(PixelFormat::Bc1Crunched),
+            TEXTURE_FORMAT_DXT5_CRUNCHED => Ok(PixelFormat::Bc3Crunched),
             TEXTURE_FORMAT_ALPHA8 => Ok(PixelFormat::Alpha8),
             TEXTURE_FORMAT_ARGB4444 => Ok(PixelFormat::Argb4444),
             TEXTURE_FORMAT_RGB24 => Ok(PixelFormat::Rgb24),
@@ -294,6 +346,8 @@ impl PixelFormat {
             PixelFormat::Bc1 => TEXTURE_FORMAT_DXT1,
             PixelFormat::Bc3 => TEXTURE_FORMAT_DXT5,
             PixelFormat::Bc7 => TEXTURE_FORMAT_BC7,
+            PixelFormat::Bc1Crunched => TEXTURE_FORMAT_DXT1_CRUNCHED,
+            PixelFormat::Bc3Crunched => TEXTURE_FORMAT_DXT5_CRUNCHED,
             PixelFormat::Alpha8 => TEXTURE_FORMAT_ALPHA8,
             PixelFormat::Argb4444 => TEXTURE_FORMAT_ARGB4444,
             PixelFormat::Rgb24 => TEXTURE_FORMAT_RGB24,
@@ -313,7 +367,11 @@ impl PixelFormat {
     /// storage unit is the 4x4 block.
     pub fn bytes_per_pixel(self) -> Option<usize> {
         match self {
-            PixelFormat::Bc1 | PixelFormat::Bc3 | PixelFormat::Bc7 => None,
+            PixelFormat::Bc1
+            | PixelFormat::Bc3
+            | PixelFormat::Bc7
+            | PixelFormat::Bc1Crunched
+            | PixelFormat::Bc3Crunched => None,
             PixelFormat::Alpha8 | PixelFormat::R8 => Some(1),
             PixelFormat::Argb4444 | PixelFormat::Rgb565 | PixelFormat::Rgba4444 => Some(2),
             PixelFormat::Rgb24 => Some(3),
@@ -330,6 +388,22 @@ impl PixelFormat {
             PixelFormat::Bc1 => Some(8),
             PixelFormat::Bc3 => Some(16),
             PixelFormat::Bc7 => Some(16),
+            // The Crunched variants size by the block of
+            // the chain they unpack to (see the variant
+            // docs): the stored stream's own length is in
+            // its header, never in this arithmetic.
+            PixelFormat::Bc1Crunched => Some(8),
+            PixelFormat::Bc3Crunched => Some(16),
+            _ => None,
+        }
+    }
+
+    /// The plain block format a Crunched stream unpacks
+    /// to, or `None` for the non-Crunched formats.
+    pub fn crunched_underlying(self) -> Option<PixelFormat> {
+        match self {
+            PixelFormat::Bc1Crunched => Some(PixelFormat::Bc1),
+            PixelFormat::Bc3Crunched => Some(PixelFormat::Bc3),
             _ => None,
         }
     }
@@ -340,6 +414,8 @@ impl PixelFormat {
             PixelFormat::Bc1 => "DXT1",
             PixelFormat::Bc3 => "DXT5",
             PixelFormat::Bc7 => "BC7",
+            PixelFormat::Bc1Crunched => "DXT1Crunched",
+            PixelFormat::Bc3Crunched => "DXT5Crunched",
             PixelFormat::Alpha8 => "Alpha8",
             PixelFormat::Argb4444 => "ARGB4444",
             PixelFormat::Rgb24 => "RGB24",
@@ -671,12 +747,21 @@ pub fn parse_texture2d_object(
     let height_u = height as u32;
     let mip_count_u = mip_count as u32;
     if let Ok(format) = PixelFormat::from_format_code(format_code) {
-        let expected = expected_image_size(format, width_u, height_u, mip_count_u);
-        if expected != complete_image_size as u64 {
-            return Err(TextureError::ImageSizeMismatch {
-                recorded: i64::from(complete_image_size),
-                expected,
-            });
+        // The Crunched formats are the one exception to
+        // the size-arithmetic identity: the recorded
+        // complete image size is the entropy-coded stream
+        // size, not the unpacked chain size. The stream
+        // validates itself at decode time instead (header
+        // fields against this record, both CRC16s, and
+        // closure of the unpacked length).
+        if format.crunched_underlying().is_none() {
+            let expected = expected_image_size(format, width_u, height_u, mip_count_u);
+            if expected != complete_image_size as u64 {
+                return Err(TextureError::ImageSizeMismatch {
+                    recorded: i64::from(complete_image_size),
+                    expected,
+                });
+            }
         }
     }
     cursor.skip(layout.tail_settings_words() * 4, "texture settings tail")?;
@@ -807,7 +892,10 @@ pub struct DecodedLevel {
 }
 
 /// Decode a full mip chain of image data. The data length
-/// must equal the expected chain size exactly.
+/// must equal the expected chain size exactly — except
+/// for the Crunched formats, whose data is the stream
+/// itself (its header states its own length, checked
+/// against the payload before any unpacking).
 pub fn decode_mip_chain(
     format: PixelFormat,
     data: &[u8],
@@ -824,6 +912,15 @@ pub fn decode_mip_chain(
             width: width as i32,
             height: height as i32,
         });
+    }
+    // A Crunched stream is a whole-chain object: unpack it
+    // to the plain DXT chain (the unpacker validates the
+    // header against this call's dimensions, level count,
+    // and format, checks both CRC16s, and closes on the
+    // unpacked length), then decode by the rung 1 path.
+    if let Some(underlying) = format.crunched_underlying() {
+        let unpacked = unpack_crunched_chain(data, format, width, height, mip_count)?;
+        return decode_mip_chain(underlying, &unpacked, width, height, mip_count);
     }
     let expected = expected_image_size(format, width, height, mip_count);
     if data.len() as u64 != expected {
@@ -860,6 +957,15 @@ pub fn decode_level(
     width: u32,
     height: u32,
 ) -> Result<DecodedLevel, TextureError> {
+    // A single level's slice of a Crunched stream is not
+    // independently decodable: the palettes and Huffman
+    // models live in the stream header, shared by every
+    // level. Decode the whole chain instead.
+    if format.crunched_underlying().is_some() {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "a crunched stream decodes as a whole mip chain, never per level",
+        });
+    }
     let expected = level_byte_size(format, width, height);
     if data.len() as u64 != expected {
         return Err(TextureError::ImageSizeMismatch {
@@ -895,6 +1001,1098 @@ pub fn decode_level(
         height,
         rgba,
     })
+}
+
+// ----------------------------------------------------------------
+// Rung 4: Crunched (Crunch entropy-coded DXT).
+//
+// A Crunched stream is self-describing: a packed
+// big-endian header (signature "Hx", header size, header
+// and data CRC16s, dimensions, level count, payload
+// format, four palette segment descriptors, the Huffman
+// tables segment, and the per-level offset table), then
+// the palette segments, the tables segment, and one
+// entropy-coded segment per mip level. Unpacking yields
+// the plain DXT1 / DXT5 mip chain. The grammar is the
+// pre-chunk crnd grammar of the published crunch format
+// (see the module docs for the variant characterization);
+// every disagreement with the header, the CRC16s, the
+// caller's Texture2D record, or the grammar refuses with
+// `InvalidCrunchStream` naming the check, and no path
+// panics on hostile input: where the reference decoder
+// reads out of bounds or returns a dummy symbol on a
+// corrupt stream, this port refuses instead (those paths
+// are unreachable on any stream that passes the CRC16s
+// and the differential).
+// ----------------------------------------------------------------
+
+/// crn_format byte naming a DXT1 payload.
+const CRUNCH_FORMAT_DXT1: u8 = 0;
+/// crn_format byte naming a DXT5 payload.
+const CRUNCH_FORMAT_DXT5: u8 = 2;
+/// Header bytes before the level-offset table (the fixed
+/// packed header through the first offset slot).
+const CRUNCH_HEADER_FIXED_BYTES: usize = 70;
+/// The header flag for a segmented stream, whose level
+/// data is held outside the stream.
+const CRUNCH_FLAG_SEGMENTED: u16 = 1;
+/// Largest symbol count of one static Huffman model
+/// (cMaxSupportedSyms in the reference format).
+const CRUNCH_MODEL_SYMBOLS_MAX: u32 = 8192;
+/// Largest Huffman code size (cMaxExpectedCodeSize).
+const CRUNCH_CODE_SIZE_MAX: u32 = 16;
+/// Largest fast-lookup table width (cMaxTableBits).
+const CRUNCH_TABLE_BITS_MAX: u32 = 11;
+/// Code-length alphabet size (cMaxCodelengthCodes).
+const CRUNCH_CODELENGTH_CODES: usize = 21;
+/// Code-length code order on the wire (the
+/// most-probable-first order of the reference format).
+const CRUNCH_CODELENGTH_ORDER: [usize; CRUNCH_CODELENGTH_CODES] = [
+    17, 18, 19, 20, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15, 16,
+];
+/// The DXT5 selector linearization table of the reference
+/// format (g_dxt5_from_linear).
+const CRUNCH_DXT5_FROM_LINEAR: [u32; 8] = [0, 2, 3, 4, 5, 6, 7, 1];
+
+/// The Crunch CRC16 (the reference format's nibble
+/// algorithm, init 0, reflected through the complement on
+/// entry and exit).
+fn crunch_crc16(data: &[u8]) -> u16 {
+    let mut crc: u16 = !0;
+    for &byte in data {
+        let q = u16::from(byte) ^ (crc >> 8);
+        crc <<= 8;
+        let mut r = (q >> 4) ^ q;
+        crc ^= r;
+        r <<= 5;
+        crc ^= r;
+        r <<= 7;
+        crc ^= r;
+    }
+    !crc
+}
+
+/// Bits needed to write `v` in binary (the reference
+/// format's total_bits).
+fn crunch_total_bits(mut v: u32) -> u32 {
+    let mut bits = 0;
+    while v > 0 {
+        v >>= 1;
+        bits += 1;
+    }
+    bits
+}
+
+/// Ceiling of log2 (the reference format's ceil_log2i).
+fn crunch_ceil_log2(v: u32) -> u32 {
+    let mut l = 0;
+    let mut t = v;
+    while t > 1 {
+        t >>= 1;
+        l += 1;
+    }
+    if v > (1 << l) { l + 1 } else { l }
+}
+
+/// The MSB-first bit reader of the reference format's
+/// symbol codec. Reads past the end of a segment yield
+/// zero bytes, exactly as the reference reads them; the
+/// stream-level checks (CRC16s, segment bounds, palette
+/// index range checks) are what refuse corrupt streams.
+struct CrunchBitReader<'a> {
+    data: &'a [u8],
+    position: usize,
+    bit_buf: u32,
+    bit_count: i32,
+}
+
+impl<'a> CrunchBitReader<'a> {
+    fn new(data: &'a [u8]) -> CrunchBitReader<'a> {
+        CrunchBitReader {
+            data,
+            position: 0,
+            bit_buf: 0,
+            bit_count: 0,
+        }
+    }
+
+    /// The next byte of the segment, or 0 past its end
+    /// (the position does not advance past the end).
+    fn take_byte(&mut self) -> u32 {
+        let byte = self.data.get(self.position).copied().unwrap_or(0);
+        if self.position < self.data.len() {
+            self.position += 1;
+        }
+        u32::from(byte)
+    }
+
+    /// Shift amount for a buffer holding `bit_count` bits.
+    /// On every reachable path the count is within
+    /// [0, 32]; the clamp only keeps a corrupt stream's
+    /// arithmetic from panicking before its named refusal.
+    fn shift(bit_count: i32) -> u32 {
+        (32 - bit_count).clamp(0, 31) as u32
+    }
+
+    fn get_bits(&mut self, num_bits: u32) -> u32 {
+        if num_bits == 0 {
+            return 0;
+        }
+        while self.bit_count < num_bits as i32 {
+            let c = self.take_byte();
+            self.bit_count += 8;
+            self.bit_buf |= c << Self::shift(self.bit_count);
+        }
+        let result = self.bit_buf >> Self::shift(num_bits as i32);
+        self.bit_buf <<= num_bits;
+        self.bit_count -= num_bits as i32;
+        result
+    }
+
+    fn decode_bits(&mut self, num_bits: u32) -> u32 {
+        if num_bits <= 16 {
+            self.get_bits(num_bits)
+        } else {
+            (self.get_bits(num_bits - 16) << 16) | self.get_bits(16)
+        }
+    }
+
+    /// Decode one symbol through a static Huffman model:
+    /// the fast lookup when the code falls in the table's
+    /// range, the canonical walk otherwise — the reference
+    /// codec's two paths, in its order.
+    fn decode(&mut self, model: &CrunchDataModel) -> Result<u32, TextureError> {
+        let tables = model
+            .tables
+            .as_ref()
+            .ok_or(TextureError::InvalidCrunchStream {
+                context: "decode against an empty huffman model",
+            })?;
+        if self.bit_count < 24 {
+            if self.bit_count < 16 {
+                let c0 = self.take_byte();
+                let c1 = self.take_byte();
+                self.bit_count += 16;
+                let c = (c0 << 8) | c1;
+                self.bit_buf |= c << Self::shift(self.bit_count);
+            } else {
+                let c = self.take_byte();
+                self.bit_count += 8;
+                self.bit_buf |= c << Self::shift(self.bit_count);
+            }
+        }
+        let k = (self.bit_buf >> 16) + 1;
+        let (sym, len) = if tables.table_bits > 0 && k <= tables.table_max_code {
+            let entry = tables.lookup[(self.bit_buf >> (32 - tables.table_bits)) as usize];
+            if entry == u32::MAX {
+                return Err(TextureError::InvalidCrunchStream {
+                    context: "huffman lookup names no symbol",
+                });
+            }
+            let sym = entry & 0xFFFF;
+            let len = entry >> 16;
+            if len == 0
+                || len > CRUNCH_CODE_SIZE_MAX
+                || model.code_sizes.get(sym as usize) != Some(&(len as u8))
+            {
+                return Err(TextureError::InvalidCrunchStream {
+                    context: "huffman lookup entry disagrees with the model",
+                });
+            }
+            (sym, len)
+        } else {
+            let mut len = tables.decode_start_code_size;
+            loop {
+                if len > CRUNCH_CODE_SIZE_MAX + 1 {
+                    return Err(TextureError::InvalidCrunchStream {
+                        context: "huffman code walk overruns the code sizes",
+                    });
+                }
+                if k <= tables.max_codes[(len - 1) as usize] {
+                    break;
+                }
+                len += 1;
+            }
+            let val_ptr =
+                tables.val_ptrs[(len - 1) as usize].wrapping_add(self.bit_buf >> (32 - len));
+            let sym = tables.sorted_symbol_order.get(val_ptr as usize).ok_or(
+                TextureError::InvalidCrunchStream {
+                    context: "huffman symbol out of range",
+                },
+            )?;
+            (u32::from(*sym), len)
+        };
+        self.bit_buf <<= len;
+        self.bit_count -= len as i32;
+        Ok(sym)
+    }
+}
+
+/// Canonical Huffman decode tables (the reference
+/// format's prefix_coding::decoder_tables): per-length
+/// max codes in the shifted comparison form, symbol-order
+/// positions adjusted by each length's minimum code, the
+/// fast lookup table, and the walk's start length. Slots
+/// for unused code lengths are zero (the reference leaves
+/// them uninitialized; its decode never consults them —
+/// a zero max code never matches, and the lookup covers
+/// only used lengths).
+struct CrunchDecoderTables {
+    /// Index `len - 1` for code lengths 1..=16, plus the
+    /// sentinel slot 16.
+    max_codes: [u32; 17],
+    /// Index `len - 1`, plus the sentinel slot 16.
+    val_ptrs: [u32; 17],
+    /// Symbols ordered by (code length, code).
+    sorted_symbol_order: Vec<u16>,
+    /// Fast lookup, `1 << table_bits` entries of
+    /// `sym | code_size << 16`; empty when table_bits is 0.
+    lookup: Vec<u32>,
+    table_bits: u32,
+    table_max_code: u32,
+    decode_start_code_size: u32,
+}
+
+impl CrunchDecoderTables {
+    fn empty() -> CrunchDecoderTables {
+        CrunchDecoderTables {
+            max_codes: [0; 17],
+            val_ptrs: [0; 17],
+            sorted_symbol_order: Vec::new(),
+            lookup: Vec::new(),
+            table_bits: 0,
+            table_max_code: 0,
+            decode_start_code_size: 0,
+        }
+    }
+}
+
+/// Build the decode tables for one model's code sizes,
+/// in the reference init's exact order: canonical code
+/// assignment, the shifted max-code transform, the
+/// symbol order, the lookup fill, the value-pointer
+/// adjustment, and the walk parameters.
+fn crunch_decoder_tables(code_sizes: &[u8]) -> Result<CrunchDecoderTables, TextureError> {
+    if code_sizes.is_empty() {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "huffman model carries no symbols",
+        });
+    }
+    let mut num_codes = [0_u32; 17];
+    for &size in code_sizes {
+        if size > CRUNCH_CODE_SIZE_MAX as u8 {
+            return Err(TextureError::InvalidCrunchStream {
+                context: "huffman code size above the 16-bit ceiling",
+            });
+        }
+        if size != 0 {
+            num_codes[size as usize] += 1;
+        }
+    }
+    let mut min_codes = [0_u32; 17];
+    let mut sorted_positions = [0_u32; 17];
+    let mut tables = CrunchDecoderTables::empty();
+    let mut cur_code = 0_u32;
+    let mut total_used_syms = 0_u32;
+    let mut min_code_size = u32::MAX;
+    let mut max_code_size = 0_u32;
+    for i in 1..=CRUNCH_CODE_SIZE_MAX {
+        let n = num_codes[i as usize];
+        if n == 0 {
+            tables.max_codes[(i - 1) as usize] = 0;
+        } else {
+            min_code_size = min_code_size.min(i);
+            max_code_size = max_code_size.max(i);
+            min_codes[(i - 1) as usize] = cur_code;
+            let top = cur_code + n - 1;
+            tables.max_codes[(i - 1) as usize] =
+                1_u32.wrapping_add((top << (16 - i)) | ((1 << (16 - i)) - 1));
+            tables.val_ptrs[(i - 1) as usize] = total_used_syms;
+            sorted_positions[i as usize] = total_used_syms;
+            cur_code += n;
+            total_used_syms += n;
+        }
+        cur_code <<= 1;
+    }
+    if total_used_syms == 0 {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "huffman model carries no coded symbols",
+        });
+    }
+    tables.sorted_symbol_order = vec![0_u16; total_used_syms as usize];
+    for (sym, &size) in code_sizes.iter().enumerate() {
+        if size != 0 {
+            let position = sorted_positions[size as usize];
+            sorted_positions[size as usize] += 1;
+            tables.sorted_symbol_order[position as usize] = sym as u16;
+        }
+    }
+    let mut table_bits = if code_sizes.len() > 16 {
+        (1 + crunch_ceil_log2(code_sizes.len() as u32)).min(CRUNCH_TABLE_BITS_MAX)
+    } else {
+        0
+    };
+    if table_bits <= min_code_size {
+        table_bits = 0;
+    }
+    tables.table_bits = table_bits;
+    if table_bits != 0 {
+        tables.lookup = vec![u32::MAX; 1_usize << table_bits];
+        for codesize in 1..=table_bits {
+            if num_codes[codesize as usize] == 0 {
+                continue;
+            }
+            let fill_size = table_bits - codesize;
+            let fill_num = 1_u32 << fill_size;
+            let min_code = min_codes[(codesize - 1) as usize];
+            let max_code = (tables.max_codes[(codesize - 1) as usize] - 1) >> (16 - codesize);
+            let val_ptr = tables.val_ptrs[(codesize - 1) as usize];
+            for code in min_code..=max_code {
+                let sym_index = tables.sorted_symbol_order[(val_ptr + code - min_code) as usize];
+                for j in 0..fill_num {
+                    let t = j + (code << fill_size);
+                    tables.lookup[t as usize] = u32::from(sym_index) | (codesize << 16);
+                }
+            }
+        }
+    }
+    for i in 0..CRUNCH_CODE_SIZE_MAX as usize {
+        tables.val_ptrs[i] = tables.val_ptrs[i].wrapping_sub(min_codes[i]);
+    }
+    tables.max_codes[CRUNCH_CODE_SIZE_MAX as usize] = u32::MAX;
+    tables.val_ptrs[CRUNCH_CODE_SIZE_MAX as usize] = 0xFFFFF;
+    tables.decode_start_code_size = min_code_size;
+    if table_bits != 0 {
+        let mut found = false;
+        for i in (1..=table_bits).rev() {
+            if num_codes[i as usize] != 0 {
+                tables.table_max_code = tables.max_codes[(i - 1) as usize];
+                found = true;
+                break;
+            }
+        }
+        if found {
+            tables.decode_start_code_size = table_bits + 1;
+            for j in (table_bits + 1)..=max_code_size {
+                if num_codes[j as usize] != 0 {
+                    tables.decode_start_code_size = j;
+                    break;
+                }
+            }
+        }
+    }
+    Ok(tables)
+}
+
+/// One static Huffman data model: the code size of every
+/// symbol, and its decode tables. An empty model (zero
+/// symbols on the wire) carries no tables; decoding
+/// against it refuses.
+struct CrunchDataModel {
+    code_sizes: Vec<u8>,
+    tables: Option<CrunchDecoderTables>,
+}
+
+impl CrunchDataModel {
+    fn empty() -> CrunchDataModel {
+        CrunchDataModel {
+            code_sizes: Vec::new(),
+            tables: None,
+        }
+    }
+}
+
+/// Receive one static Huffman data model from the bit
+/// stream (the reference codec's wire form: the symbol
+/// count, the code-length alphabet's own code sizes in
+/// the most-probable-first order, then the code sizes
+/// under the run codes 17-20).
+fn crunch_receive_model(reader: &mut CrunchBitReader) -> Result<CrunchDataModel, TextureError> {
+    let total_used_syms = reader.decode_bits(crunch_total_bits(CRUNCH_MODEL_SYMBOLS_MAX));
+    if total_used_syms == 0 {
+        return Ok(CrunchDataModel::empty());
+    }
+    if total_used_syms > CRUNCH_MODEL_SYMBOLS_MAX {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "huffman model symbol count out of range",
+        });
+    }
+    let num_codelength_codes = reader.decode_bits(5);
+    if num_codelength_codes < 1 || num_codelength_codes as usize > CRUNCH_CODELENGTH_CODES {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "huffman code-length code count out of range",
+        });
+    }
+    let mut codelength_sizes = [0_u8; CRUNCH_CODELENGTH_CODES];
+    for i in 0..num_codelength_codes as usize {
+        codelength_sizes[CRUNCH_CODELENGTH_ORDER[i]] = reader.decode_bits(3) as u8;
+    }
+    let codelength_model = CrunchDataModel {
+        code_sizes: codelength_sizes.to_vec(),
+        tables: Some(crunch_decoder_tables(&codelength_sizes)?),
+    };
+    let total = total_used_syms as usize;
+    let mut code_sizes = vec![0_u8; total];
+    let mut ofs = 0_usize;
+    while ofs < total {
+        let remaining = total - ofs;
+        let code = reader.decode(&codelength_model)?;
+        match code {
+            0..=16 => {
+                code_sizes[ofs] = code as u8;
+                ofs += 1;
+            }
+            17 => {
+                let len = (reader.decode_bits(3) + 3) as usize;
+                if len > remaining {
+                    return Err(TextureError::InvalidCrunchStream {
+                        context: "huffman zero run overruns the model",
+                    });
+                }
+                ofs += len;
+            }
+            18 => {
+                let len = (reader.decode_bits(7) + 11) as usize;
+                if len > remaining {
+                    return Err(TextureError::InvalidCrunchStream {
+                        context: "huffman zero run overruns the model",
+                    });
+                }
+                ofs += len;
+            }
+            19 | 20 => {
+                let len = if code == 19 {
+                    (reader.decode_bits(2) + 3) as usize
+                } else {
+                    (reader.decode_bits(6) + 7) as usize
+                };
+                if ofs == 0 || len > remaining {
+                    return Err(TextureError::InvalidCrunchStream {
+                        context: "huffman repeat run overruns the model",
+                    });
+                }
+                let previous = code_sizes[ofs - 1];
+                if previous == 0 {
+                    return Err(TextureError::InvalidCrunchStream {
+                        context: "huffman repeat run has no previous code size",
+                    });
+                }
+                for _ in 0..len {
+                    code_sizes[ofs] = previous;
+                    ofs += 1;
+                }
+            }
+            _ => {
+                return Err(TextureError::InvalidCrunchStream {
+                    context: "huffman code-length symbol out of range",
+                });
+            }
+        }
+    }
+    Ok(CrunchDataModel {
+        tables: Some(crunch_decoder_tables(&code_sizes)?),
+        code_sizes,
+    })
+}
+
+/// One palette segment descriptor from the header:
+/// byte offset and size (24-bit each), entry count.
+#[derive(Clone, Copy)]
+struct CrunchSegment {
+    ofs: usize,
+    size: usize,
+    num: u32,
+}
+
+/// The validated Crunched header.
+struct CrunchHeader {
+    width: u32,
+    height: u32,
+    levels: u32,
+    color_endpoints: CrunchSegment,
+    color_selectors: CrunchSegment,
+    alpha_endpoints: CrunchSegment,
+    alpha_selectors: CrunchSegment,
+    tables_ofs: usize,
+    tables_size: usize,
+    level_ofs: Vec<usize>,
+}
+
+fn crunch_be_u16(data: &[u8], ofs: usize) -> u16 {
+    u16::from_be_bytes([data[ofs], data[ofs + 1]])
+}
+
+fn crunch_be_u24(data: &[u8], ofs: usize) -> usize {
+    (usize::from(data[ofs]) << 16) | (usize::from(data[ofs + 1]) << 8) | usize::from(data[ofs + 2])
+}
+
+fn crunch_be_u32(data: &[u8], ofs: usize) -> u32 {
+    u32::from_be_bytes([data[ofs], data[ofs + 1], data[ofs + 2], data[ofs + 3]])
+}
+
+/// Parse and validate a Crunched header against the
+/// Texture2D record the caller decoded it under. Every
+/// check is named: signature, header size against the
+/// level table, both CRC16s, the payload length, the
+/// record agreement (dimensions, level count, payload
+/// format), the single-face surface, the segmented flag,
+/// and every segment and level range inside the stream.
+fn parse_crunch_header(
+    data: &[u8],
+    format: PixelFormat,
+    width: u32,
+    height: u32,
+    mip_count: u32,
+) -> Result<CrunchHeader, TextureError> {
+    if data.len() < CRUNCH_HEADER_FIXED_BYTES + 4 {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "stream shorter than the fixed crunched header",
+        });
+    }
+    if data[0] != 0x48 || data[1] != 0x78 {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "bad crunched signature",
+        });
+    }
+    let header_size = usize::from(crunch_be_u16(data, 2));
+    if header_size < CRUNCH_HEADER_FIXED_BYTES + 4
+        || !(header_size - CRUNCH_HEADER_FIXED_BYTES).is_multiple_of(4)
+    {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "crunched header size does not fit the level table",
+        });
+    }
+    if data.len() < header_size {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "stream shorter than its crunched header",
+        });
+    }
+    let levels = ((header_size - CRUNCH_HEADER_FIXED_BYTES) / 4) as u32;
+    if u32::from(data[16]) != levels {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "crunched level count byte disagrees with the header size",
+        });
+    }
+    if crunch_crc16(&data[6..header_size]) != crunch_be_u16(data, 4) {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "crunched header crc16 mismatch",
+        });
+    }
+    let data_size = crunch_be_u32(data, 6) as usize;
+    if data_size != data.len() {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "crunched data size disagrees with the payload length",
+        });
+    }
+    if crunch_crc16(&data[header_size..data_size]) != crunch_be_u16(data, 10) {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "crunched data crc16 mismatch",
+        });
+    }
+    if u32::from(crunch_be_u16(data, 12)) != width || u32::from(crunch_be_u16(data, 14)) != height {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "crunched dimensions disagree with the texture record",
+        });
+    }
+    if levels != mip_count {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "crunched level count disagrees with the texture record",
+        });
+    }
+    if data[17] != 1 {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "crunched stream carries faces other than 1",
+        });
+    }
+    let expected_format = match format {
+        PixelFormat::Bc1Crunched => CRUNCH_FORMAT_DXT1,
+        _ => CRUNCH_FORMAT_DXT5,
+    };
+    if data[18] != expected_format {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "crunched payload format disagrees with the texture record",
+        });
+    }
+    if crunch_be_u16(data, 19) & CRUNCH_FLAG_SEGMENTED != 0 {
+        return Err(TextureError::InvalidCrunchStream {
+            context: "segmented crunched stream: level data is held outside the stream",
+        });
+    }
+    let segment = |ofs: usize| CrunchSegment {
+        ofs: crunch_be_u24(data, ofs),
+        size: crunch_be_u24(data, ofs + 3),
+        num: u32::from(crunch_be_u16(data, ofs + 6)),
+    };
+    let header = CrunchHeader {
+        width,
+        height,
+        levels,
+        color_endpoints: segment(33),
+        color_selectors: segment(41),
+        alpha_endpoints: segment(49),
+        alpha_selectors: segment(57),
+        tables_size: usize::from(crunch_be_u16(data, 65)),
+        tables_ofs: crunch_be_u24(data, 67),
+        level_ofs: (0..levels as usize)
+            .map(|i| crunch_be_u32(data, CRUNCH_HEADER_FIXED_BYTES + 4 * i) as usize)
+            .collect(),
+    };
+    let check_range = |ofs: usize, size: usize| -> Result<(), TextureError> {
+        if size > 0 && (ofs < header_size || ofs + size > data_size) {
+            return Err(TextureError::InvalidCrunchStream {
+                context: "crunched segment range lies outside the stream",
+            });
+        }
+        Ok(())
+    };
+    for seg in [
+        header.color_endpoints,
+        header.color_selectors,
+        header.alpha_endpoints,
+        header.alpha_selectors,
+    ] {
+        check_range(seg.ofs, seg.size)?;
+    }
+    check_range(header.tables_ofs, header.tables_size)?;
+    let mut previous = header_size;
+    for &ofs in &header.level_ofs {
+        if ofs <= previous || ofs >= data_size {
+            return Err(TextureError::InvalidCrunchStream {
+                context: "crunched level offsets do not form a rising chain inside the stream",
+            });
+        }
+        previous = ofs;
+    }
+    Ok(header)
+}
+
+/// The bytes of one segment, refusing an empty segment
+/// (the reference codec refuses to start decoding on
+/// one) and any range the header check let through.
+fn crunch_segment_slice<'a>(
+    data: &'a [u8],
+    seg: &CrunchSegment,
+    empty_context: &'static str,
+) -> Result<&'a [u8], TextureError> {
+    if seg.size == 0 {
+        return Err(TextureError::InvalidCrunchStream {
+            context: empty_context,
+        });
+    }
+    data.get(seg.ofs..seg.ofs + seg.size)
+        .ok_or(TextureError::InvalidCrunchStream {
+            context: "crunched segment range lies outside the stream",
+        })
+}
+
+/// The unpacker state: the tables segment's models and
+/// the four decoded palettes.
+struct CrunchUnpacker {
+    reference_dm: CrunchDataModel,
+    endpoint_delta_dm: [CrunchDataModel; 2],
+    selector_delta_dm: [CrunchDataModel; 2],
+    color_endpoints: Vec<u32>,
+    color_selectors: Vec<u32>,
+    alpha_endpoints: Vec<u16>,
+    alpha_selectors: Vec<u16>,
+    /// Per-column block state (endpoint reference, color
+    /// endpoint index, alpha endpoint index). This buffer
+    /// PERSISTS across levels, exactly as the reference's
+    /// does: a level's first row can reference (via a
+    /// 2/3 endpoint reference) the index the previous
+    /// level's last row left in its column. It only ever
+    /// grows, and fresh columns start zeroed.
+    block_buffer: Vec<(u32, u32, u32)>,
+}
+
+impl CrunchUnpacker {
+    /// Read the tables segment's models and decode the
+    /// palettes, in the reference order.
+    fn build(data: &[u8], header: &CrunchHeader) -> Result<CrunchUnpacker, TextureError> {
+        let tables = CrunchSegment {
+            ofs: header.tables_ofs,
+            size: header.tables_size,
+            num: 0,
+        };
+        let mut reader = CrunchBitReader::new(crunch_segment_slice(
+            data,
+            &tables,
+            "crunched tables segment is empty",
+        )?);
+        let reference_dm = crunch_receive_model(&mut reader)?;
+        if header.color_endpoints.num == 0 && header.alpha_endpoints.num == 0 {
+            return Err(TextureError::InvalidCrunchStream {
+                context: "crunched stream carries no endpoint palettes",
+            });
+        }
+        let mut endpoint_delta_dm = [CrunchDataModel::empty(), CrunchDataModel::empty()];
+        let mut selector_delta_dm = [CrunchDataModel::empty(), CrunchDataModel::empty()];
+        if header.color_endpoints.num > 0 {
+            endpoint_delta_dm[0] = crunch_receive_model(&mut reader)?;
+            selector_delta_dm[0] = crunch_receive_model(&mut reader)?;
+        }
+        if header.alpha_endpoints.num > 0 {
+            endpoint_delta_dm[1] = crunch_receive_model(&mut reader)?;
+            selector_delta_dm[1] = crunch_receive_model(&mut reader)?;
+        }
+        let mut unpacker = CrunchUnpacker {
+            reference_dm,
+            endpoint_delta_dm,
+            selector_delta_dm,
+            color_endpoints: Vec::new(),
+            color_selectors: Vec::new(),
+            alpha_endpoints: Vec::new(),
+            alpha_selectors: Vec::new(),
+            block_buffer: Vec::new(),
+        };
+        if header.color_endpoints.num > 0 {
+            unpacker.decode_color_endpoints(data, &header.color_endpoints)?;
+            unpacker.decode_color_selectors(data, &header.color_selectors)?;
+        }
+        if header.alpha_endpoints.num > 0 {
+            unpacker.decode_alpha_endpoints(data, &header.alpha_endpoints)?;
+            unpacker.decode_alpha_selectors(data, &header.alpha_selectors)?;
+        }
+        Ok(unpacker)
+    }
+
+    /// The color endpoint palette: six running delta
+    /// accumulators (two Huffman models) packed into the
+    /// two RGB565 endpoint words of a DXT color block.
+    fn decode_color_endpoints(
+        &mut self,
+        data: &[u8],
+        seg: &CrunchSegment,
+    ) -> Result<(), TextureError> {
+        let mut reader = CrunchBitReader::new(crunch_segment_slice(
+            data,
+            seg,
+            "crunched color endpoint segment is empty",
+        )?);
+        let dm = [
+            crunch_receive_model(&mut reader)?,
+            crunch_receive_model(&mut reader)?,
+        ];
+        self.color_endpoints = vec![0; seg.num as usize];
+        let (mut a, mut b, mut c, mut d, mut e, mut f) = (0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32);
+        for entry in self.color_endpoints.iter_mut() {
+            a = (a + reader.decode(&dm[0])?) & 31;
+            b = (b + reader.decode(&dm[1])?) & 63;
+            c = (c + reader.decode(&dm[0])?) & 31;
+            d = (d + reader.decode(&dm[0])?) & 31;
+            e = (e + reader.decode(&dm[1])?) & 63;
+            f = (f + reader.decode(&dm[0])?) & 31;
+            *entry = c | (b << 5) | (a << 11) | (f << 16) | (e << 21) | (d << 27);
+        }
+        Ok(())
+    }
+
+    /// The color selector palette: one running XOR
+    /// accumulator across the whole palette (it is NOT
+    /// reset per entry), remapped from the linear order
+    /// into the DXT bit order.
+    fn decode_color_selectors(
+        &mut self,
+        data: &[u8],
+        seg: &CrunchSegment,
+    ) -> Result<(), TextureError> {
+        let mut reader = CrunchBitReader::new(crunch_segment_slice(
+            data,
+            seg,
+            "crunched color selector segment is empty",
+        )?);
+        let dm = crunch_receive_model(&mut reader)?;
+        self.color_selectors = vec![0; seg.num as usize];
+        let mut s = 0_u32;
+        for entry in self.color_selectors.iter_mut() {
+            for j in (0..32).step_by(4) {
+                s ^= reader.decode(&dm)? << j;
+            }
+            *entry = ((s ^ (s << 1)) & 0xAAAA_AAAA) | ((s >> 1) & 0x5555_5555);
+        }
+        Ok(())
+    }
+
+    /// The alpha endpoint palette: two running delta
+    /// accumulators packed as the two alpha bytes of a
+    /// DXT5 alpha block header.
+    fn decode_alpha_endpoints(
+        &mut self,
+        data: &[u8],
+        seg: &CrunchSegment,
+    ) -> Result<(), TextureError> {
+        let mut reader = CrunchBitReader::new(crunch_segment_slice(
+            data,
+            seg,
+            "crunched alpha endpoint segment is empty",
+        )?);
+        let dm = crunch_receive_model(&mut reader)?;
+        self.alpha_endpoints = vec![0; seg.num as usize];
+        let (mut a, mut b) = (0_u32, 0_u32);
+        for entry in self.alpha_endpoints.iter_mut() {
+            a = (a + reader.decode(&dm)?) & 255;
+            b = (b + reader.decode(&dm)?) & 255;
+            *entry = (a | (b << 8)) as u16;
+        }
+        Ok(())
+    }
+
+    /// The alpha selector palette: two running XOR
+    /// accumulators (linearized 3-bit indices, four 6-bit
+    /// groups each), stored as the three 16-bit words of
+    /// a DXT5 alpha block's selector field per entry.
+    fn decode_alpha_selectors(
+        &mut self,
+        data: &[u8],
+        seg: &CrunchSegment,
+    ) -> Result<(), TextureError> {
+        let mut reader = CrunchBitReader::new(crunch_segment_slice(
+            data,
+            seg,
+            "crunched alpha selector segment is empty",
+        )?);
+        let dm = crunch_receive_model(&mut reader)?;
+        let mut from_linear = [0_u32; 64];
+        for (i, entry) in from_linear.iter_mut().enumerate() {
+            *entry = CRUNCH_DXT5_FROM_LINEAR[i & 7] | (CRUNCH_DXT5_FROM_LINEAR[i >> 3] << 3);
+        }
+        self.alpha_selectors = vec![0; seg.num as usize * 3];
+        let (mut s0_linear, mut s1_linear) = (0_u32, 0_u32);
+        let mut i = 0_usize;
+        while i < self.alpha_selectors.len() {
+            let (mut s0, mut s1) = (0_u32, 0_u32);
+            for j in (0..24).step_by(6) {
+                s0_linear ^= reader.decode(&dm)? << j;
+                s0 |= from_linear[((s0_linear >> j) & 0x3F) as usize] << j;
+            }
+            for j in (0..24).step_by(6) {
+                s1_linear ^= reader.decode(&dm)? << j;
+                s1 |= from_linear[((s1_linear >> j) & 0x3F) as usize] << j;
+            }
+            self.alpha_selectors[i] = s0 as u16;
+            self.alpha_selectors[i + 1] = ((s0 >> 16) | (s1 << 8)) as u16;
+            self.alpha_selectors[i + 2] = (s1 >> 8) as u16;
+            i += 3;
+        }
+        Ok(())
+    }
+
+    /// Unpack one level of a DXT1 payload. Blocks are
+    /// visited in the reference's order — the 2x2-block
+    /// reference groups, the per-column block buffer, the
+    /// endpoint delta accumulation with its single
+    /// conditional wrap — and only visible blocks (the
+    /// level's real block extent) are written out; the
+    /// stream is consumed identically for the padded
+    /// margin blocks.
+    fn unpack_level_dxt1(
+        &mut self,
+        segment: &[u8],
+        out: &mut [u8],
+        blocks_x: u32,
+        blocks_y: u32,
+    ) -> Result<(), TextureError> {
+        let width = (blocks_x + 1) & !1;
+        let height = (blocks_y + 1) & !1;
+        if self.block_buffer.len() < width as usize {
+            self.block_buffer.resize(width as usize, (0, 0, 0));
+        }
+        let mut color_endpoint_index = 0_u32;
+        let mut reference_group = 0_u32;
+        let mut reader = CrunchBitReader::new(segment);
+        for y in 0..height {
+            for x in 0..width {
+                if y % 2 == 0 && x % 2 == 0 {
+                    reference_group = reader.decode(&self.reference_dm)? & 0xFF;
+                }
+                let endpoint_reference = if y % 2 == 1 {
+                    self.block_buffer[x as usize].0
+                } else {
+                    let reference = reference_group & 3;
+                    reference_group >>= 2;
+                    self.block_buffer[x as usize].0 = reference_group & 3;
+                    reference_group >>= 2;
+                    reference
+                };
+                if endpoint_reference == 0 {
+                    color_endpoint_index += reader.decode(&self.endpoint_delta_dm[0])?;
+                    if color_endpoint_index >= self.color_endpoints.len() as u32 {
+                        color_endpoint_index -= self.color_endpoints.len() as u32;
+                    }
+                    self.block_buffer[x as usize].1 = color_endpoint_index;
+                } else if endpoint_reference == 1 {
+                    self.block_buffer[x as usize].1 = color_endpoint_index;
+                } else {
+                    color_endpoint_index = self.block_buffer[x as usize].1;
+                }
+                let color_selector_index = reader.decode(&self.selector_delta_dm[0])? as usize;
+                if y < blocks_y && x < blocks_x {
+                    let endpoints = self
+                        .color_endpoints
+                        .get(color_endpoint_index as usize)
+                        .ok_or(TextureError::InvalidCrunchStream {
+                            context: "crunched color endpoint index out of range",
+                        })?;
+                    let selectors = self.color_selectors.get(color_selector_index).ok_or(
+                        TextureError::InvalidCrunchStream {
+                            context: "crunched color selector index out of range",
+                        },
+                    )?;
+                    let at = ((y * blocks_x + x) * 8) as usize;
+                    out[at..at + 4].copy_from_slice(&endpoints.to_le_bytes());
+                    out[at + 4..at + 8].copy_from_slice(&selectors.to_le_bytes());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Unpack one level of a DXT5 payload: the DXT1
+    /// scheme with the alpha endpoint and selector
+    /// indices carried alongside the color ones.
+    fn unpack_level_dxt5(
+        &mut self,
+        segment: &[u8],
+        out: &mut [u8],
+        blocks_x: u32,
+        blocks_y: u32,
+    ) -> Result<(), TextureError> {
+        let width = (blocks_x + 1) & !1;
+        let height = (blocks_y + 1) & !1;
+        if self.block_buffer.len() < width as usize {
+            self.block_buffer.resize(width as usize, (0, 0, 0));
+        }
+        let mut color_endpoint_index = 0_u32;
+        let mut alpha_endpoint_index = 0_u32;
+        let mut reference_group = 0_u32;
+        let mut reader = CrunchBitReader::new(segment);
+        for y in 0..height {
+            for x in 0..width {
+                if y % 2 == 0 && x % 2 == 0 {
+                    reference_group = reader.decode(&self.reference_dm)? & 0xFF;
+                }
+                let endpoint_reference = if y % 2 == 1 {
+                    self.block_buffer[x as usize].0
+                } else {
+                    let reference = reference_group & 3;
+                    reference_group >>= 2;
+                    self.block_buffer[x as usize].0 = reference_group & 3;
+                    reference_group >>= 2;
+                    reference
+                };
+                if endpoint_reference == 0 {
+                    color_endpoint_index += reader.decode(&self.endpoint_delta_dm[0])?;
+                    if color_endpoint_index >= self.color_endpoints.len() as u32 {
+                        color_endpoint_index -= self.color_endpoints.len() as u32;
+                    }
+                    self.block_buffer[x as usize].1 = color_endpoint_index;
+                    alpha_endpoint_index += reader.decode(&self.endpoint_delta_dm[1])?;
+                    if alpha_endpoint_index >= self.alpha_endpoints.len() as u32 {
+                        alpha_endpoint_index -= self.alpha_endpoints.len() as u32;
+                    }
+                    self.block_buffer[x as usize].2 = alpha_endpoint_index;
+                } else if endpoint_reference == 1 {
+                    self.block_buffer[x as usize].1 = color_endpoint_index;
+                    self.block_buffer[x as usize].2 = alpha_endpoint_index;
+                } else {
+                    color_endpoint_index = self.block_buffer[x as usize].1;
+                    alpha_endpoint_index = self.block_buffer[x as usize].2;
+                }
+                let color_selector_index = reader.decode(&self.selector_delta_dm[0])? as usize;
+                let alpha_selector_index = reader.decode(&self.selector_delta_dm[1])? as usize;
+                if y < blocks_y && x < blocks_x {
+                    let alpha_endpoints = self
+                        .alpha_endpoints
+                        .get(alpha_endpoint_index as usize)
+                        .ok_or(TextureError::InvalidCrunchStream {
+                        context: "crunched alpha endpoint index out of range",
+                    })?;
+                    let alpha_base = alpha_selector_index * 3;
+                    let alpha_selectors = self
+                        .alpha_selectors
+                        .get(alpha_base..alpha_base + 3)
+                        .ok_or(TextureError::InvalidCrunchStream {
+                            context: "crunched alpha selector index out of range",
+                        })?;
+                    let color_endpoints = self
+                        .color_endpoints
+                        .get(color_endpoint_index as usize)
+                        .ok_or(TextureError::InvalidCrunchStream {
+                        context: "crunched color endpoint index out of range",
+                    })?;
+                    let color_selectors = self.color_selectors.get(color_selector_index).ok_or(
+                        TextureError::InvalidCrunchStream {
+                            context: "crunched color selector index out of range",
+                        },
+                    )?;
+                    let at = ((y * blocks_x + x) * 16) as usize;
+                    out[at..at + 2].copy_from_slice(&alpha_endpoints.to_le_bytes());
+                    out[at + 2..at + 4].copy_from_slice(&alpha_selectors[0].to_le_bytes());
+                    out[at + 4..at + 6].copy_from_slice(&alpha_selectors[1].to_le_bytes());
+                    out[at + 6..at + 8].copy_from_slice(&alpha_selectors[2].to_le_bytes());
+                    out[at + 8..at + 12].copy_from_slice(&color_endpoints.to_le_bytes());
+                    out[at + 12..at + 16].copy_from_slice(&color_selectors.to_le_bytes());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Unpack a whole Crunched stream to its plain DXT mip
+/// chain. The header is validated against the caller's
+/// record first; the unpack then closes on the chain
+/// size the record's arithmetic expects.
+fn unpack_crunched_chain(
+    data: &[u8],
+    format: PixelFormat,
+    width: u32,
+    height: u32,
+    mip_count: u32,
+) -> Result<Vec<u8>, TextureError> {
+    let underlying = format
+        .crunched_underlying()
+        .ok_or(TextureError::InvalidCrunchStream {
+            context: "not a crunched format",
+        })?;
+    let header = parse_crunch_header(data, format, width, height, mip_count)?;
+    let mut unpacker = CrunchUnpacker::build(data, &header)?;
+    let expected = expected_image_size(underlying, width, height, mip_count);
+    let mut out = vec![
+        0_u8;
+        usize::try_from(expected).map_err(|_| TextureError::LimitExceeded {
+            context: "unpacked chain size",
+        })?
+    ];
+    let mut offset = 0_usize;
+    for level in 0..header.levels {
+        let (level_w, level_h) = level_dimensions(header.width, header.height, level);
+        let size = level_byte_size(underlying, level_w, level_h) as usize;
+        let start = header.level_ofs[level as usize];
+        let end = if (level as usize) + 1 < header.level_ofs.len() {
+            header.level_ofs[level as usize + 1]
+        } else {
+            data.len()
+        };
+        let segment = &data[start..end];
+        let target = &mut out[offset..offset + size];
+        match underlying {
+            PixelFormat::Bc1 => unpacker.unpack_level_dxt1(
+                segment,
+                target,
+                level_w.div_ceil(4),
+                level_h.div_ceil(4),
+            )?,
+            _ => unpacker.unpack_level_dxt5(
+                segment,
+                target,
+                level_w.div_ceil(4),
+                level_h.div_ceil(4),
+            )?,
+        }
+        offset += size;
+    }
+    Ok(out)
 }
 
 /// Decode one mip level of a block format into `rgba`
@@ -1087,7 +2285,15 @@ fn decode_plain_level(format: PixelFormat, data: &[u8], rgba: &mut [u8]) {
                 target.copy_from_slice(&pixel);
             }
         }
-        PixelFormat::Bc1 | PixelFormat::Bc3 | PixelFormat::Bc7 => {}
+        // The block formats decode in decode_block_level,
+        // and the Crunched formats never reach this path
+        // (decode_level refuses them: a crunched stream
+        // decodes as a whole chain in decode_mip_chain).
+        PixelFormat::Bc1
+        | PixelFormat::Bc3
+        | PixelFormat::Bc7
+        | PixelFormat::Bc1Crunched
+        | PixelFormat::Bc3Crunched => {}
     }
 }
 
@@ -2409,7 +3615,14 @@ mod tests {
             decode_level(PixelFormat::Bc1, &[0_u8; 64], 0, 4),
             Err(TextureError::ImageSizeMismatch { .. })
         ));
-        assert!(PixelFormat::from_format_code(28).is_err()); // DXT1Crunched
+        assert_eq!(
+            PixelFormat::from_format_code(28).unwrap(),
+            PixelFormat::Bc1Crunched
+        ); // DXT1Crunched: rung 4
+        assert_eq!(
+            PixelFormat::from_format_code(29).unwrap(),
+            PixelFormat::Bc3Crunched
+        ); // DXT5Crunched: rung 4
         assert_eq!(PixelFormat::from_format_code(25).unwrap(), PixelFormat::Bc7); // BC7: rung 3
         assert!(PixelFormat::from_format_code(47).is_err()); // ETC2_RGBA8: later rung
     }
@@ -2765,6 +3978,62 @@ mod tests {
             Err(TextureError::ResourceUnavailable { .. })
         ));
     }
+
+    #[test]
+    fn crunch_crc16_known_answers() {
+        // The reference format's CRC16, pinned against the
+        // implementation that produced every corpus
+        // specimen's header fields (all 67 specimens'
+        // stored CRC16s verify under this function).
+        assert_eq!(crunch_crc16(&[]), 0x0000);
+        assert_eq!(crunch_crc16(&[0]), 0x1E0F);
+        assert_eq!(crunch_crc16(b"123456789"), 0xD64E);
+        assert_eq!(crunch_crc16(b"Hx"), 0x990A);
+    }
+
+    #[test]
+    fn crunched_decode_level_refuses() {
+        // A crunched level slice is not independently
+        // decodable (the palettes live in the stream
+        // header): the refusal is typed, not a size error.
+        assert!(matches!(
+            decode_level(PixelFormat::Bc1Crunched, &[0_u8; 8], 4, 4),
+            Err(TextureError::InvalidCrunchStream { .. })
+        ));
+        assert!(matches!(
+            decode_level(PixelFormat::Bc3Crunched, &[0_u8; 16], 4, 4),
+            Err(TextureError::InvalidCrunchStream { .. })
+        ));
+    }
+
+    #[test]
+    fn crunched_garbage_streams_refuse_without_panic() {
+        // Deterministic pseudo-random bytes (a fixed LCG):
+        // every length and both variants must refuse with
+        // a typed error — never panic, never decode.
+        let mut state = 0x2545_u32;
+        let mut next_byte = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        };
+        for len in [0_usize, 1, 16, 73, 74, 128, 600] {
+            let data: Vec<u8> = (0..len).map(|_| next_byte()).collect();
+            for format in [PixelFormat::Bc1Crunched, PixelFormat::Bc3Crunched] {
+                assert!(
+                    decode_mip_chain(format, &data, 64, 64, 7).is_err(),
+                    "garbage stream of {len} bytes decoded as {format:?}"
+                );
+            }
+        }
+        // Structured garbage: a real signature and header
+        // size over zeroed fields still refuses (the level
+        // count byte and the header CRC16 speak first).
+        let mut data = vec![0_u8; 200];
+        data[0] = 0x48;
+        data[1] = 0x78;
+        data[2..4].copy_from_slice(&74_u16.to_be_bytes());
+        assert!(decode_mip_chain(PixelFormat::Bc1Crunched, &data, 64, 64, 1).is_err());
+    }
 }
 #[cfg(test)]
 mod corpus_tests {
@@ -2934,5 +4203,195 @@ mod corpus_tests {
             8,
             "BC7 fixtures must jointly exercise all eight modes, saw {modes_seen:?}"
         );
+    }
+
+    /// The Crunched differential (rung 4): real
+    /// DXT1Crunched / DXT5Crunched Texture2Ds from both
+    /// held titles (Nisekaiju and HypnosisApp2), decoded
+    /// by this codec and compared byte-for-byte against
+    /// the oracle RGBA chain on EVERY mip level. The
+    /// oracle is the compiled pre-chunk crnd reference
+    /// decompressor's DXT chain decoded by
+    /// texture2ddecoder (provenance in
+    /// `manifest_crunched.json`); unlike the AssetRipper
+    /// exports of rungs 1-3 it emits stored row order, so
+    /// no vertical flip applies here. The bar is bit-exact
+    /// on every level of every fixture.
+    #[test]
+    fn corpus_crunched_differential_bit_exact() {
+        let dir = fixtures_dir();
+        let manifest: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("manifest_crunched.json")).unwrap(),
+        )
+        .unwrap();
+        let fixtures = manifest["fixtures"].as_array().unwrap();
+        assert!(
+            fixtures.len() >= 6,
+            "crunched fixture set shrank: {}",
+            fixtures.len()
+        );
+        let mut per_format: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        let mut sources: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for fixture in fixtures {
+            let id = fixture["id"].as_str().unwrap();
+            let format =
+                PixelFormat::from_format_code(fixture["format"].as_i64().unwrap() as i32).unwrap();
+            let width = fixture["width"].as_u64().unwrap() as u32;
+            let height = fixture["height"].as_u64().unwrap() as u32;
+            let mip_count = fixture["mip_count"].as_u64().unwrap() as u32;
+            let data = std::fs::read(dir.join(format!("{id}.data"))).unwrap();
+            let oracle = std::fs::read(dir.join(format!("{id}.rgba"))).unwrap();
+            assert_eq!(
+                sha256_hex(&data),
+                fixture["data_sha256"].as_str().unwrap(),
+                "{id}: raw data hash drifted from the manifest"
+            );
+            assert_eq!(
+                sha256_hex(&oracle),
+                fixture["oracle_sha256"].as_str().unwrap(),
+                "{id}: oracle hash drifted from the manifest"
+            );
+            let levels = decode_mip_chain(format, &data, width, height, mip_count)
+                .unwrap_or_else(|error| panic!("{id}: chain decode failed: {error}"));
+            assert_eq!(levels.len() as u32, mip_count, "{id}: level count");
+            let mut chain = Vec::with_capacity(oracle.len());
+            for level in &levels {
+                chain.extend_from_slice(&level.rgba);
+            }
+            assert_eq!(
+                chain, oracle,
+                "{id}: full mip chain is not bit-exact against the oracle"
+            );
+            *per_format.entry(format.name().to_string()).or_default() += 1;
+            sources.insert(fixture["source"].as_str().unwrap().to_string());
+        }
+        assert!(
+            per_format["DXT1Crunched"] >= 3,
+            "DXT1Crunched fixtures: {}",
+            per_format["DXT1Crunched"]
+        );
+        assert!(
+            per_format["DXT5Crunched"] >= 3,
+            "DXT5Crunched fixtures: {}",
+            per_format["DXT5Crunched"]
+        );
+        assert!(
+            sources.iter().any(|s| s.starts_with("nsk")),
+            "no Nisekaiju crunched fixture: {sources:?}"
+        );
+        assert!(
+            sources.iter().any(|s| s.starts_with("ha2")),
+            "no HypnosisApp2 crunched fixture: {sources:?}"
+        );
+    }
+
+    /// Planted-corruption controls for rung 4: each
+    /// mutation of a real stream refuses with the named
+    /// check in its error text, and the unmutated stream
+    /// is the positive control that decodes.
+    #[test]
+    fn corpus_crunched_planted_corruption_refuses_by_name() {
+        let dir = fixtures_dir();
+        let data = std::fs::read(dir.join("ha2_shared_000_bootLoading.data")).unwrap();
+        let (format, width, height, mips) = (PixelFormat::Bc1Crunched, 128, 32, 8);
+        assert!(
+            decode_mip_chain(format, &data, width, height, mips).is_ok(),
+            "positive control: the unmutated stream must decode"
+        );
+        let refuse = |data: &[u8], format: PixelFormat, width: u32, height: u32, mips: u32| {
+            decode_mip_chain(format, data, width, height, mips)
+                .unwrap_err()
+                .to_string()
+        };
+        // Truncated payload: the header's stated data size
+        // no longer matches the payload length.
+        let msg = refuse(&data[..data.len() - 1], format, width, height, mips);
+        assert!(
+            msg.contains("data size disagrees with the payload length"),
+            "{msg}"
+        );
+        // One flipped byte in the level data: the data
+        // CRC16 refuses it.
+        let mut bad = data.clone();
+        let last = bad.len() - 1;
+        bad[last] ^= 0xFF;
+        let msg = refuse(&bad, format, width, height, mips);
+        assert!(msg.contains("data crc16 mismatch"), "{msg}");
+        // A flipped signature byte.
+        let mut bad = data.clone();
+        bad[0] = 0;
+        let msg = refuse(&bad, format, width, height, mips);
+        assert!(msg.contains("bad crunched signature"), "{msg}");
+        // A flipped header field (the low width byte): the
+        // header CRC16 refuses it before any field is
+        // trusted.
+        let mut bad = data.clone();
+        bad[13] ^= 1;
+        let msg = refuse(&bad, format, width, height, mips);
+        assert!(msg.contains("header crc16 mismatch"), "{msg}");
+        // The record disagrees with the header: dimensions
+        // and payload format are checked against the
+        // caller's record, not taken from the stream.
+        let msg = refuse(&data, format, 256, height, mips);
+        assert!(
+            msg.contains("dimensions disagree with the texture record"),
+            "{msg}"
+        );
+        let msg = refuse(&data, PixelFormat::Bc3Crunched, width, height, mips);
+        assert!(
+            msg.contains("payload format disagrees with the texture record"),
+            "{msg}"
+        );
+        // Empty and zeroed inputs refuse by name too.
+        let msg = refuse(&[], format, width, height, mips);
+        assert!(
+            msg.contains("shorter than the fixed crunched header"),
+            "{msg}"
+        );
+        let msg = refuse(&vec![0_u8; 200], format, width, height, mips);
+        assert!(msg.contains("bad crunched signature"), "{msg}");
+    }
+
+    /// The object path for rung 4: a serialized Texture2D
+    /// whose recorded complete image size is the crunched
+    /// stream size parses (the size-arithmetic identity
+    /// does not apply to entropy-coded payloads) and
+    /// decodes end to end through `Texture2dObject`.
+    #[test]
+    fn corpus_crunched_object_path_decodes() {
+        let dir = fixtures_dir();
+        let stream = std::fs::read(dir.join("ha2_shared_000_bootLoading.data")).unwrap();
+        let oracle = std::fs::read(dir.join("ha2_shared_000_bootLoading.rgba")).unwrap();
+        // A Legacy-layout object payload carrying the
+        // stream inline, its complete image size recorded
+        // as the stream size (1,250 bytes — not the 2,760
+        // bytes of the DXT chain it unpacks to).
+        let mut payload = Vec::new();
+        let name = b"Synth";
+        payload.extend_from_slice(&(name.len() as i32).to_le_bytes());
+        payload.extend_from_slice(name);
+        payload.extend_from_slice(&[0_u8; 3]); // align 9 -> 12
+        payload.extend_from_slice(&128_i32.to_le_bytes());
+        payload.extend_from_slice(&32_i32.to_le_bytes());
+        payload.extend_from_slice(&(stream.len() as i32).to_le_bytes());
+        payload.extend_from_slice(&28_i32.to_le_bytes());
+        payload.extend_from_slice(&8_i32.to_le_bytes());
+        payload.extend_from_slice(&[0_u8; 9 * 4]); // Legacy tail words
+        payload.extend_from_slice(&(stream.len() as i32).to_le_bytes());
+        payload.extend_from_slice(&stream);
+        payload.extend_from_slice(&0_u32.to_le_bytes()); // stream offset
+        payload.extend_from_slice(&0_u32.to_le_bytes()); // stream size
+        payload.extend_from_slice(&0_i32.to_le_bytes()); // empty stream path
+        let object = parse_texture2d_object(&payload, true, TextureLayout::Legacy)
+            .expect("a crunched object must parse on its stream size");
+        assert_eq!(object.format_code, 28);
+        assert_eq!(object.complete_image_size as usize, stream.len());
+        let levels = object.decode_rgba(None).expect("the object must decode");
+        let mut chain = Vec::with_capacity(oracle.len());
+        for level in &levels {
+            chain.extend_from_slice(&level.rgba);
+        }
+        assert_eq!(chain, oracle, "object-path chain is not bit-exact");
     }
 }

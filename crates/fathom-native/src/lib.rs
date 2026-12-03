@@ -1203,7 +1203,8 @@ pub fn register(registry: &mut Registry) {
             "decode_unity_textures",
             ToolClass::Observe,
             "unity",
-            "Decode BC1 (DXT1) and BC3 (DXT5) Texture2D objects from the loose \
+            "Decode Texture2D objects (BC1/BC3, BC7, the rung 2 uncompressed \
+             family, and the Crunched DXT1/DXT5 wrappers) from the loose \
              SerializedFiles under a target directory (or a single .assets \
              target) into per-mip-level .rgba files under an output directory, \
              with a JSON manifest (name, format, dimensions, per-level SHA-256). \
