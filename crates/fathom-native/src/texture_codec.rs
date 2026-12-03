@@ -4,9 +4,10 @@
 //! DXT1 (10, BC1) or DXT5 (12, BC3) — rung 1 — or one of
 //! the uncompressed formats of rung 2 (Alpha8 1, ARGB4444
 //! 2, RGB24 3, RGBA32 4, ARGB32 5, RGB565 7, RGBA4444 13,
-//! RGBAHalf 17, RFloat 18, RGBAFloat 20, R8 63) into RGBA
-//! pixels, end to end: serialized object bytes -> metadata
-//! + image-data placement -> per-mip-level RGBA buffers.
+//! RGBAHalf 17, RFloat 18, RGBAFloat 20, R8 63), or BC7
+//! (25, BPTC) — rung 3 — into RGBA pixels, end to end:
+//! serialized object bytes -> metadata + image-data
+//! placement -> per-mip-level RGBA buffers.
 //!
 //! Spec provenance (implementation inputs, nothing else):
 //! - Microsoft, "Block Compression (Direct3D 10)": the BC1 and
@@ -23,6 +24,18 @@
 //! - Khronos GL_EXT_texture_compression_s3tc: cross-reference
 //!   for the endpoint-ordering rule (color_0 > color_1 selects
 //!   the four-color form) and the RGB565 bit layout.
+//! - Microsoft, "BC7 Format" and "BC7 Format Mode
+//!   Reference", and the Khronos GL_ARB_texture_compression_bptc
+//!   appendix (the same BPTC text): the eight BC7 modes and
+//!   their bit allocations (mode table M), the partition
+//!   tables P2/P3, the anchor-index tables A2/A3a/A3b, the
+//!   6-bit interpolation factors for 2/3/4-bit indices, the
+//!   interpolation `((64 - w) * e0 + w * e1 + 32) >> 6`, the
+//!   endpoint P-bit rule (the P-bit is the new least
+//!   significant bit of each component) and the endpoint
+//!   unquantization (left-shift to bit 7, replicate the top
+//!   bits down), the rotation swaps for modes 4 and 5, and
+//!   the reserved all-zero block decoding to (0, 0, 0, 0).
 //! - Unity's public TextureFormat documentation: the format
 //!   codes and the uncompressed channel layouts (byte and
 //!   nibble order follow the format name's channel order;
@@ -50,8 +63,8 @@
 //! fixtures); no decoder implementation was consulted.
 //!
 //! Boundaries (stated, never silent): Crunch-wrapped formats
-//! (28/29) and every still-unsupported format (the BC7 /
-//! BC6H / BC4 / BC5 family, ETC, ASTC, and the tail) are
+//! (28/29) and every still-unsupported format (the BC6H /
+//! BC4 / BC5 family, ETC, ASTC, and the tail) are
 //! rejected by the decoder with a typed error; R8 decodes
 //! from the documented layout but carries no differential
 //! fixture yet (its only census carriers are
@@ -81,6 +94,8 @@ use crate::unity::parse_serialized_file_capped;
 pub const TEXTURE_FORMAT_DXT1: i32 = 10;
 /// TextureFormat code for DXT5 (Unity public enum documentation).
 pub const TEXTURE_FORMAT_DXT5: i32 = 12;
+/// TextureFormat code for BC7 (Unity public enum documentation).
+pub const TEXTURE_FORMAT_BC7: i32 = 25;
 /// TextureFormat code for Alpha8 (Unity public enum documentation).
 pub const TEXTURE_FORMAT_ALPHA8: i32 = 1;
 /// TextureFormat code for ARGB4444 (Unity public enum documentation).
@@ -188,8 +203,8 @@ impl fmt::Display for TextureError {
             TextureError::UnsupportedFormat { code } => {
                 write!(
                     f,
-                    "unsupported TextureFormat code {code} (supported: DXT1/DXT5 \
-                     and the rung 2 uncompressed family)"
+                    "unsupported TextureFormat code {code} (supported: DXT1/DXT5, \
+                     BC7, and the rung 2 uncompressed family)"
                 )
             }
             TextureError::UnsupportedLayout { version } => {
@@ -218,6 +233,9 @@ pub enum PixelFormat {
     Bc1,
     /// DXT5 (TextureFormat 12): 16 bytes per 4x4 block.
     Bc3,
+    /// BC7 (TextureFormat 25): 16 bytes per 4x4 block,
+    /// eight modes (BPTC).
+    Bc7,
     /// Alpha8 (TextureFormat 1): one alpha byte per pixel.
     Alpha8,
     /// ARGB4444 (TextureFormat 2): little-endian 16-bit,
@@ -254,6 +272,7 @@ impl PixelFormat {
         match code {
             TEXTURE_FORMAT_DXT1 => Ok(PixelFormat::Bc1),
             TEXTURE_FORMAT_DXT5 => Ok(PixelFormat::Bc3),
+            TEXTURE_FORMAT_BC7 => Ok(PixelFormat::Bc7),
             TEXTURE_FORMAT_ALPHA8 => Ok(PixelFormat::Alpha8),
             TEXTURE_FORMAT_ARGB4444 => Ok(PixelFormat::Argb4444),
             TEXTURE_FORMAT_RGB24 => Ok(PixelFormat::Rgb24),
@@ -274,6 +293,7 @@ impl PixelFormat {
         match self {
             PixelFormat::Bc1 => TEXTURE_FORMAT_DXT1,
             PixelFormat::Bc3 => TEXTURE_FORMAT_DXT5,
+            PixelFormat::Bc7 => TEXTURE_FORMAT_BC7,
             PixelFormat::Alpha8 => TEXTURE_FORMAT_ALPHA8,
             PixelFormat::Argb4444 => TEXTURE_FORMAT_ARGB4444,
             PixelFormat::Rgb24 => TEXTURE_FORMAT_RGB24,
@@ -293,7 +313,7 @@ impl PixelFormat {
     /// storage unit is the 4x4 block.
     pub fn bytes_per_pixel(self) -> Option<usize> {
         match self {
-            PixelFormat::Bc1 | PixelFormat::Bc3 => None,
+            PixelFormat::Bc1 | PixelFormat::Bc3 | PixelFormat::Bc7 => None,
             PixelFormat::Alpha8 | PixelFormat::R8 => Some(1),
             PixelFormat::Argb4444 | PixelFormat::Rgb565 | PixelFormat::Rgba4444 => Some(2),
             PixelFormat::Rgb24 => Some(3),
@@ -309,6 +329,7 @@ impl PixelFormat {
         match self {
             PixelFormat::Bc1 => Some(8),
             PixelFormat::Bc3 => Some(16),
+            PixelFormat::Bc7 => Some(16),
             _ => None,
         }
     }
@@ -318,6 +339,7 @@ impl PixelFormat {
         match self {
             PixelFormat::Bc1 => "DXT1",
             PixelFormat::Bc3 => "DXT5",
+            PixelFormat::Bc7 => "BC7",
             PixelFormat::Alpha8 => "Alpha8",
             PixelFormat::Argb4444 => "ARGB4444",
             PixelFormat::Rgb24 => "RGB24",
@@ -863,7 +885,7 @@ pub fn decode_level(
     }
     let mut rgba = vec![0_u8; output_bytes];
     match format {
-        PixelFormat::Bc1 | PixelFormat::Bc3 => {
+        PixelFormat::Bc1 | PixelFormat::Bc3 | PixelFormat::Bc7 => {
             decode_block_level(format, data, width, height, &mut rgba);
         }
         _ => decode_plain_level(format, data, &mut rgba),
@@ -881,7 +903,7 @@ pub fn decode_level(
 fn decode_block_level(format: PixelFormat, data: &[u8], width: u32, height: u32, rgba: &mut [u8]) {
     let block_bytes = match format {
         PixelFormat::Bc1 => 8,
-        PixelFormat::Bc3 => 16,
+        PixelFormat::Bc3 | PixelFormat::Bc7 => 16,
         _ => return,
     };
     let blocks_x = width.div_ceil(4) as usize;
@@ -893,8 +915,10 @@ fn decode_block_level(format: PixelFormat, data: &[u8], width: u32, height: u32,
             let mut pixels = [0_u8; 64];
             if format == PixelFormat::Bc1 {
                 decode_color_block(block, false, &mut pixels);
-            } else {
+            } else if format == PixelFormat::Bc3 {
                 decode_bc3_block(block, &mut pixels);
+            } else {
+                decode_bc7_block(block, &mut pixels);
             }
             // Copy the block's visible texels (levels whose
             // dimensions are not multiples of 4 are padded;
@@ -1063,7 +1087,7 @@ fn decode_plain_level(format: PixelFormat, data: &[u8], rgba: &mut [u8]) {
                 target.copy_from_slice(&pixel);
             }
         }
-        PixelFormat::Bc1 | PixelFormat::Bc3 => {}
+        PixelFormat::Bc1 | PixelFormat::Bc3 | PixelFormat::Bc7 => {}
     }
 }
 
@@ -1228,6 +1252,510 @@ fn decode_bc3_block(block: &[u8], out: &mut [u8; 64]) {
         out[pixel * 4 + 3] = alphas[index];
     }
 }
+
+/// One BC7 mode's parameters (the public spec's mode
+/// table: GL_ARB_texture_compression_bptc appendix,
+/// Table M). All counts are bits.
+#[derive(Clone, Copy)]
+struct Bc7Mode {
+    /// Number of subsets (NS).
+    subsets: usize,
+    /// Partition bits (PB).
+    partition_bits: u32,
+    /// Rotation bits (RB).
+    rotation_bits: u32,
+    /// Index selection bits (ISB).
+    index_selection_bits: u32,
+    /// Color bits per channel per endpoint (CB).
+    color_bits: u32,
+    /// Alpha bits per endpoint (AB; 0 = no alpha endpoints).
+    alpha_bits: u32,
+    /// Per-endpoint P-bit present (EPB).
+    endpoint_p_bit: bool,
+    /// Shared P-bit per subset present (SPB).
+    shared_p_bit: bool,
+    /// Primary index bits per texel (IB).
+    index_bits: u32,
+    /// Secondary index bits per texel (IB2; 0 = none).
+    index_bits_2: u32,
+}
+
+/// The eight BC7 modes, in mode order 0..=7.
+const BC7_MODES: [Bc7Mode; 8] = [
+    Bc7Mode {
+        subsets: 3,
+        partition_bits: 4,
+        rotation_bits: 0,
+        index_selection_bits: 0,
+        color_bits: 4,
+        alpha_bits: 0,
+        endpoint_p_bit: true,
+        shared_p_bit: false,
+        index_bits: 3,
+        index_bits_2: 0,
+    },
+    Bc7Mode {
+        subsets: 2,
+        partition_bits: 6,
+        rotation_bits: 0,
+        index_selection_bits: 0,
+        color_bits: 6,
+        alpha_bits: 0,
+        endpoint_p_bit: false,
+        shared_p_bit: true,
+        index_bits: 3,
+        index_bits_2: 0,
+    },
+    Bc7Mode {
+        subsets: 3,
+        partition_bits: 6,
+        rotation_bits: 0,
+        index_selection_bits: 0,
+        color_bits: 5,
+        alpha_bits: 0,
+        endpoint_p_bit: false,
+        shared_p_bit: false,
+        index_bits: 2,
+        index_bits_2: 0,
+    },
+    Bc7Mode {
+        subsets: 2,
+        partition_bits: 6,
+        rotation_bits: 0,
+        index_selection_bits: 0,
+        color_bits: 7,
+        alpha_bits: 0,
+        endpoint_p_bit: true,
+        shared_p_bit: false,
+        index_bits: 2,
+        index_bits_2: 0,
+    },
+    Bc7Mode {
+        subsets: 1,
+        partition_bits: 0,
+        rotation_bits: 2,
+        index_selection_bits: 1,
+        color_bits: 5,
+        alpha_bits: 6,
+        endpoint_p_bit: false,
+        shared_p_bit: false,
+        index_bits: 2,
+        index_bits_2: 3,
+    },
+    Bc7Mode {
+        subsets: 1,
+        partition_bits: 0,
+        rotation_bits: 2,
+        index_selection_bits: 0,
+        color_bits: 7,
+        alpha_bits: 8,
+        endpoint_p_bit: false,
+        shared_p_bit: false,
+        index_bits: 2,
+        index_bits_2: 2,
+    },
+    Bc7Mode {
+        subsets: 1,
+        partition_bits: 0,
+        rotation_bits: 0,
+        index_selection_bits: 0,
+        color_bits: 7,
+        alpha_bits: 7,
+        endpoint_p_bit: true,
+        shared_p_bit: false,
+        index_bits: 4,
+        index_bits_2: 0,
+    },
+    Bc7Mode {
+        subsets: 2,
+        partition_bits: 6,
+        rotation_bits: 0,
+        index_selection_bits: 0,
+        color_bits: 5,
+        alpha_bits: 5,
+        endpoint_p_bit: true,
+        shared_p_bit: false,
+        index_bits: 2,
+        index_bits_2: 0,
+    },
+];
+
+/// Interpolation weights by index precision (the spec's
+/// 6-bit interpolation factors, shared by every BC format
+/// in the BPTC appendix; the interpolation itself is
+/// `((64 - w) * e0 + w * e1 + 32) >> 6` per the Microsoft
+/// BC7 decoding pseudocode).
+fn bc7_weights(index_bits: u32, index: u32) -> u32 {
+    match index_bits {
+        2 => [0, 21, 43, 64][index as usize],
+        3 => [0, 9, 18, 27, 37, 46, 55, 64][index as usize],
+        _ => [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64][index as usize],
+    }
+}
+
+/// Unquantize one endpoint component of `precision` bits
+/// to 8 bits: left-shift so the MSB sits in bit 7, then
+/// replicate the top bits into the revealed low bits (the
+/// Microsoft BC7 endpoint pseudocode; precision >= 5 in
+/// every mode, so one replication step fills the byte).
+fn bc7_unquantize(value: u32, precision: u32) -> u8 {
+    let shifted = value << (8 - precision);
+    (shifted | (shifted >> precision)) as u8
+}
+
+/// A least-significant-bit-first reader over one 128-bit
+/// BC7 block (the spec's field order is LSB-first in byte
+/// stream order).
+struct Bc7Reader {
+    value: u128,
+    position: u32,
+}
+
+impl Bc7Reader {
+    fn read(&mut self, bits: u32) -> u32 {
+        if bits == 0 {
+            return 0;
+        }
+        let mask = (1_u128 << bits) - 1;
+        let out = ((self.value >> self.position) & mask) as u32;
+        self.position += bits;
+        out
+    }
+}
+
+/// Decode one 16-byte BC7 block into 16 RGBA pixels
+/// (row-major, 64 bytes). A block whose low byte is zero
+/// is the reserved encoding and decodes to transparent
+/// black (the spec's stated hardware result); every other
+/// 16-byte block is decodable by construction, so this
+/// path has no failure case — size discipline lives in
+/// the caller's level-size check, as with BC1/BC3.
+fn decode_bc7_block(block: &[u8], out: &mut [u8; 64]) {
+    debug_assert!(block.len() >= 16);
+    if block[0] == 0 {
+        out.fill(0);
+        return;
+    }
+    let mut reader = Bc7Reader {
+        value: u128::from_le_bytes(block[..16].try_into().unwrap()),
+        position: 0,
+    };
+    // The mode is encoded as zero or more 0 bits followed
+    // by a 1 bit, least-significant bit first.
+    let mut mode = 0_usize;
+    while reader.read(1) == 0 {
+        mode += 1;
+    }
+    let spec = BC7_MODES[mode];
+    let partition = reader.read(spec.partition_bits) as usize;
+    let rotation = reader.read(spec.rotation_bits);
+    let index_selection = reader.read(spec.index_selection_bits);
+    // Endpoints, raw: color channels first (channel-major,
+    // then subset, then endpoint — the spec's stated
+    // order), then alpha with the same organization. The
+    // planes are [channel][subset][endpoint] for color and
+    // [subset][endpoint] for alpha.
+    let mut color_planes = [[[0_u32; 2]; 3]; 3];
+    for plane in color_planes.iter_mut() {
+        for subset_values in plane.iter_mut().take(spec.subsets) {
+            for slot in subset_values.iter_mut() {
+                *slot = reader.read(spec.color_bits);
+            }
+        }
+    }
+    let mut alpha_plane = [[0_u32; 2]; 3];
+    if spec.alpha_bits > 0 {
+        for subset_values in alpha_plane.iter_mut().take(spec.subsets) {
+            for slot in subset_values.iter_mut() {
+                *slot = reader.read(spec.alpha_bits);
+            }
+        }
+    }
+    let mut p_bits_endpoint = [0_u32; 6];
+    let mut p_bits_shared = [0_u32; 3];
+    if spec.endpoint_p_bit {
+        for slot in p_bits_endpoint.iter_mut().take(spec.subsets * 2) {
+            *slot = reader.read(1);
+        }
+    }
+    if spec.shared_p_bit {
+        for slot in p_bits_shared.iter_mut().take(spec.subsets) {
+            *slot = reader.read(1);
+        }
+    }
+    // Fully decode the endpoints: apply the P-bit (it is
+    // the new least-significant bit of every component of
+    // the endpoint, or of its subset for a shared P-bit),
+    // then unquantize at the precision including the
+    // P-bit. Modes without alpha endpoints decode alpha
+    // as 255.
+    let has_p = spec.endpoint_p_bit || spec.shared_p_bit;
+    let color_precision = spec.color_bits + u32::from(has_p);
+    let alpha_precision = spec.alpha_bits + u32::from(spec.endpoint_p_bit);
+    let mut endpoints = [[[0_u8; 4]; 2]; 3];
+    for subset in 0..spec.subsets {
+        for endpoint in 0..2 {
+            for channel in 0..4 {
+                if channel == 3 && spec.alpha_bits == 0 {
+                    endpoints[subset][endpoint][3] = 255;
+                    continue;
+                }
+                let mut value = if channel == 3 {
+                    alpha_plane[subset][endpoint]
+                } else {
+                    color_planes[channel][subset][endpoint]
+                };
+                if has_p {
+                    let p = if spec.endpoint_p_bit {
+                        p_bits_endpoint[subset * 2 + endpoint]
+                    } else {
+                        p_bits_shared[subset]
+                    };
+                    value = (value << 1) | p;
+                }
+                let precision = if channel == 3 {
+                    alpha_precision
+                } else {
+                    color_precision
+                };
+                endpoints[subset][endpoint][channel] = bc7_unquantize(value, precision);
+            }
+        }
+    }
+    // Subset of each texel, and each subset's anchor texel
+    // (the texel whose index is stored one bit short).
+    let mut subsets = [0_usize; 16];
+    let mut anchors = [0_usize; 3];
+    if spec.subsets == 2 {
+        subsets = BC7_PARTITIONS_2[partition].map(usize::from);
+        anchors[1] = usize::from(BC7_ANCHORS_2[partition]);
+    } else if spec.subsets == 3 {
+        subsets = BC7_PARTITIONS_3[partition].map(usize::from);
+        anchors[1] = usize::from(BC7_ANCHORS_3_SECOND[partition]);
+        anchors[2] = usize::from(BC7_ANCHORS_3_THIRD[partition]);
+    }
+    let read_indices = |reader: &mut Bc7Reader, bits: u32| -> [u32; 16] {
+        let mut indices = [0_u32; 16];
+        for (texel, slot) in indices.iter_mut().enumerate() {
+            let width = if texel == anchors[subsets[texel]] {
+                bits - 1
+            } else {
+                bits
+            };
+            *slot = reader.read(width);
+        }
+        indices
+    };
+    let primary = read_indices(&mut reader, spec.index_bits);
+    let secondary = if spec.index_bits_2 > 0 {
+        read_indices(&mut reader, spec.index_bits_2)
+    } else {
+        [0_u32; 16]
+    };
+    for texel in 0..16_usize {
+        let subset = subsets[texel];
+        let (start, end) = (endpoints[subset][0], endpoints[subset][1]);
+        // Color/alpha index selection: combined modes use
+        // the primary set for both; mode 5 uses the
+        // primary set for color and the secondary for
+        // alpha; mode 4's selection bit swaps which set
+        // carries color (the other carries alpha).
+        let (color_index, color_bits, alpha_index, alpha_bits) = match mode {
+            5 => (
+                primary[texel],
+                spec.index_bits,
+                secondary[texel],
+                spec.index_bits_2,
+            ),
+            4 if index_selection == 1 => (
+                secondary[texel],
+                spec.index_bits_2,
+                primary[texel],
+                spec.index_bits,
+            ),
+            4 => (
+                primary[texel],
+                spec.index_bits,
+                secondary[texel],
+                spec.index_bits_2,
+            ),
+            _ => (
+                primary[texel],
+                spec.index_bits,
+                primary[texel],
+                spec.index_bits,
+            ),
+        };
+        let mut pixel = [0_u8; 4];
+        for channel in 0..3 {
+            let weight = bc7_weights(color_bits, color_index);
+            pixel[channel] = (((64 - weight) * u32::from(start[channel])
+                + weight * u32::from(end[channel])
+                + 32)
+                >> 6) as u8;
+        }
+        let weight = bc7_weights(alpha_bits, alpha_index);
+        pixel[3] =
+            (((64 - weight) * u32::from(start[3]) + weight * u32::from(end[3]) + 32) >> 6) as u8;
+        // Rotation (modes 4 and 5): swap alpha with the
+        // named color channel.
+        match rotation {
+            1 => pixel.swap(0, 3),
+            2 => pixel.swap(1, 3),
+            3 => pixel.swap(2, 3),
+            _ => {}
+        }
+        out[texel * 4..texel * 4 + 4].copy_from_slice(&pixel);
+    }
+}
+
+const BC7_PARTITIONS_2: [[u8; 16]; 64] = [
+    [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1],
+    [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],
+    [0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1],
+    [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1],
+    [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1],
+    [0, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1],
+    [0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1],
+    [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1],
+    [0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1],
+    [0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1],
+    [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1],
+    [0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1],
+    [0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0],
+    [0, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0],
+    [0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0],
+    [0, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 1],
+    [0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0],
+    [0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0],
+    [0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0],
+    [0, 0, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 0, 0],
+    [0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0],
+    [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0],
+    [0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1, 0],
+    [0, 0, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0, 0],
+    [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+    [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1],
+    [0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0],
+    [0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0],
+    [0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0],
+    [0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0],
+    [0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1],
+    [0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1],
+    [0, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0],
+    [0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0],
+    [0, 0, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0],
+    [0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0],
+    [0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0],
+    [0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1],
+    [0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1],
+    [0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0],
+    [0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0],
+    [0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0],
+    [0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0],
+    [0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1],
+    [0, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 1],
+    [0, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0],
+    [0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0],
+    [0, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 1],
+    [0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0, 0, 1],
+    [0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1],
+    [0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1],
+    [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1],
+    [0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0],
+    [0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0],
+    [0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1],
+];
+const BC7_PARTITIONS_3: [[u8; 16]; 64] = [
+    [0, 0, 1, 1, 0, 0, 1, 1, 0, 2, 2, 1, 2, 2, 2, 2],
+    [0, 0, 0, 1, 0, 0, 1, 1, 2, 2, 1, 1, 2, 2, 2, 1],
+    [0, 0, 0, 0, 2, 0, 0, 1, 2, 2, 1, 1, 2, 2, 1, 1],
+    [0, 2, 2, 2, 0, 0, 2, 2, 0, 0, 1, 1, 0, 1, 1, 1],
+    [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 1, 1, 2, 2],
+    [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 2, 2, 0, 0, 2, 2],
+    [0, 0, 2, 2, 0, 0, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1],
+    [0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 1, 1, 2, 2, 1, 1],
+    [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2],
+    [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2],
+    [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2],
+    [0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2],
+    [0, 1, 1, 2, 0, 1, 1, 2, 0, 1, 1, 2, 0, 1, 1, 2],
+    [0, 1, 2, 2, 0, 1, 2, 2, 0, 1, 2, 2, 0, 1, 2, 2],
+    [0, 0, 1, 1, 0, 1, 1, 2, 1, 1, 2, 2, 1, 2, 2, 2],
+    [0, 0, 1, 1, 2, 0, 0, 1, 2, 2, 0, 0, 2, 2, 2, 0],
+    [0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 2, 1, 1, 2, 2],
+    [0, 1, 1, 1, 0, 0, 1, 1, 2, 0, 0, 1, 2, 2, 0, 0],
+    [0, 0, 0, 0, 1, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2, 2],
+    [0, 0, 2, 2, 0, 0, 2, 2, 0, 0, 2, 2, 1, 1, 1, 1],
+    [0, 1, 1, 1, 0, 1, 1, 1, 0, 2, 2, 2, 0, 2, 2, 2],
+    [0, 0, 0, 1, 0, 0, 0, 1, 2, 2, 2, 1, 2, 2, 2, 1],
+    [0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 2, 2, 0, 1, 2, 2],
+    [0, 0, 0, 0, 1, 1, 0, 0, 2, 2, 1, 0, 2, 2, 1, 0],
+    [0, 1, 2, 2, 0, 1, 2, 2, 0, 0, 1, 1, 0, 0, 0, 0],
+    [0, 0, 1, 2, 0, 0, 1, 2, 1, 1, 2, 2, 2, 2, 2, 2],
+    [0, 1, 1, 0, 1, 2, 2, 1, 1, 2, 2, 1, 0, 1, 1, 0],
+    [0, 0, 0, 0, 0, 1, 1, 0, 1, 2, 2, 1, 1, 2, 2, 1],
+    [0, 0, 2, 2, 1, 1, 0, 2, 1, 1, 0, 2, 0, 0, 2, 2],
+    [0, 1, 1, 0, 0, 1, 1, 0, 2, 0, 0, 2, 2, 2, 2, 2],
+    [0, 0, 1, 1, 0, 1, 2, 2, 0, 1, 2, 2, 0, 0, 1, 1],
+    [0, 0, 0, 0, 2, 0, 0, 0, 2, 2, 1, 1, 2, 2, 2, 1],
+    [0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 2, 2, 1, 2, 2, 2],
+    [0, 2, 2, 2, 0, 0, 2, 2, 0, 0, 1, 2, 0, 0, 1, 1],
+    [0, 0, 1, 1, 0, 0, 1, 2, 0, 0, 2, 2, 0, 2, 2, 2],
+    [0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0],
+    [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 0, 0, 0, 0],
+    [0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0],
+    [0, 1, 2, 0, 2, 0, 1, 2, 1, 2, 0, 1, 0, 1, 2, 0],
+    [0, 0, 1, 1, 2, 2, 0, 0, 1, 1, 2, 2, 0, 0, 1, 1],
+    [0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 0, 0, 0, 0, 1, 1],
+    [0, 1, 0, 1, 0, 1, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2],
+    [0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 2, 1, 2, 1, 2, 1],
+    [0, 0, 2, 2, 1, 1, 2, 2, 0, 0, 2, 2, 1, 1, 2, 2],
+    [0, 0, 2, 2, 0, 0, 1, 1, 0, 0, 2, 2, 0, 0, 1, 1],
+    [0, 2, 2, 0, 1, 2, 2, 1, 0, 2, 2, 0, 1, 2, 2, 1],
+    [0, 1, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 0, 1, 0, 1],
+    [0, 0, 0, 0, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1],
+    [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 2, 2, 2, 2],
+    [0, 2, 2, 2, 0, 1, 1, 1, 0, 2, 2, 2, 0, 1, 1, 1],
+    [0, 0, 0, 2, 1, 1, 1, 2, 0, 0, 0, 2, 1, 1, 1, 2],
+    [0, 0, 0, 0, 2, 1, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2],
+    [0, 2, 2, 2, 0, 1, 1, 1, 0, 1, 1, 1, 0, 2, 2, 2],
+    [0, 0, 0, 2, 1, 1, 1, 2, 1, 1, 1, 2, 0, 0, 0, 2],
+    [0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 2, 2, 2, 2],
+    [0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 2, 2, 1, 1, 2],
+    [0, 1, 1, 0, 0, 1, 1, 0, 2, 2, 2, 2, 2, 2, 2, 2],
+    [0, 0, 2, 2, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 2, 2],
+    [0, 0, 2, 2, 1, 1, 2, 2, 1, 1, 2, 2, 0, 0, 2, 2],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 2],
+    [0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1],
+    [0, 2, 2, 2, 1, 2, 2, 2, 0, 2, 2, 2, 1, 2, 2, 2],
+    [0, 1, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
+    [0, 1, 1, 1, 2, 0, 1, 1, 2, 2, 0, 1, 2, 2, 2, 0],
+];
+const BC7_ANCHORS_2: [u8; 64] = [
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 2, 8, 2, 2, 8, 8, 15, 2, 8,
+    2, 2, 8, 8, 2, 2, 15, 15, 6, 8, 2, 8, 15, 15, 2, 8, 2, 2, 2, 15, 15, 6, 6, 2, 6, 8, 15, 15, 2,
+    2, 15, 15, 15, 15, 15, 2, 2, 15,
+];
+const BC7_ANCHORS_3_SECOND: [u8; 64] = [
+    3, 3, 15, 15, 8, 3, 15, 15, 8, 8, 6, 6, 6, 5, 3, 3, 3, 3, 8, 15, 3, 3, 6, 10, 5, 8, 8, 6, 8, 5,
+    15, 15, 8, 15, 3, 5, 6, 10, 8, 15, 15, 3, 15, 5, 15, 15, 15, 15, 3, 15, 5, 5, 5, 8, 5, 10, 5,
+    10, 8, 13, 15, 12, 3, 3,
+];
+const BC7_ANCHORS_3_THIRD: [u8; 64] = [
+    15, 8, 8, 3, 15, 15, 3, 8, 15, 15, 15, 15, 15, 15, 15, 8, 15, 8, 15, 3, 15, 8, 15, 8, 3, 15, 6,
+    10, 15, 15, 10, 8, 15, 3, 15, 10, 10, 8, 9, 10, 6, 15, 8, 15, 3, 6, 6, 8, 15, 3, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 3, 15, 15, 8,
+];
 
 /// Decode every supported-format Texture2D in the loose
 /// SerializedFiles under a target directory (or a single
@@ -1882,7 +2410,7 @@ mod tests {
             Err(TextureError::ImageSizeMismatch { .. })
         ));
         assert!(PixelFormat::from_format_code(28).is_err()); // DXT1Crunched
-        assert!(PixelFormat::from_format_code(25).is_err()); // BC7: later rung
+        assert_eq!(PixelFormat::from_format_code(25).unwrap(), PixelFormat::Bc7); // BC7: rung 3
         assert!(PixelFormat::from_format_code(47).is_err()); // ETC2_RGBA8: later rung
     }
 
@@ -1957,6 +2485,239 @@ mod tests {
         }
         let level = decode_level(PixelFormat::RgbaHalf, &data, 1, 1).unwrap();
         assert_eq!(level.rgba, vec![0, 255, 0, 0]);
+    }
+
+    // ---- validation: BC7 (rung 3) ----
+
+    /// LSB-first bit writer for constructing synthetic
+    /// BC7 blocks field by field (the spec's field order).
+    struct Bc7BitWriter {
+        bits: Vec<bool>,
+    }
+
+    impl Bc7BitWriter {
+        fn new() -> Bc7BitWriter {
+            Bc7BitWriter { bits: Vec::new() }
+        }
+
+        fn push(&mut self, value: u32, count: u32) {
+            for i in 0..count {
+                self.bits.push((value >> i) & 1 == 1);
+            }
+        }
+
+        /// The mode marker: `mode` zero bits, then a 1.
+        fn mode(&mut self, mode: u32) {
+            self.push(0, mode);
+            self.push(1, 1);
+        }
+
+        fn block(&self) -> [u8; 16] {
+            assert!(self.bits.len() <= 128);
+            let mut out = [0_u8; 16];
+            for (i, bit) in self.bits.iter().enumerate() {
+                if *bit {
+                    out[i / 8] |= 1 << (i % 8);
+                }
+            }
+            out
+        }
+    }
+
+    #[test]
+    fn validation_bc7_mode6_interpolation() {
+        // Mode 6: one subset, RGBA endpoints 7 bits plus a
+        // per-endpoint P-bit, 4-bit indices. Endpoint 0 raw
+        // (127, 0, 0, 127) with P=1 -> (255, 1, 1, 255)
+        // after the <<1 | P step at precision 8 (the P-bit
+        // lands in every channel, so a raw 0 becomes 1);
+        // endpoint 1 raw (0, 0, 127, 127) with P=1 ->
+        // (1, 1, 255, 255).
+        let mut w = Bc7BitWriter::new();
+        w.mode(6);
+        for value in [127, 0, 0, 0, 0, 127] {
+            // R: e0, e1; G: e0, e1; B: e0, e1 (channel-major).
+            w.push(value, 7);
+        }
+        for value in [127, 127] {
+            w.push(value, 7); // alpha e0, e1
+        }
+        w.push(1, 1); // P-bit endpoint 0
+        w.push(1, 1); // P-bit endpoint 1
+        w.push(0, 3); // texel 0: anchor, 3 bits, index 0
+        w.push(15, 4); // texel 1: index 15
+        w.push(8, 4); // texel 2: index 8
+        for _ in 0..13 {
+            w.push(0, 4);
+        }
+        let level = decode_level(PixelFormat::Bc7, &w.block(), 4, 4).unwrap();
+        assert_eq!(&level.rgba[0..4], &[255, 1, 1, 255]);
+        assert_eq!(&level.rgba[4..8], &[1, 1, 255, 255]);
+        // Index 8 has weight 34: R = (30*255 + 34*1 + 32)>>6
+        // = 120, G = (30*1 + 34*1 + 32)>>6 = 1,
+        // B = (30*1 + 34*255 + 32)>>6 = 136.
+        assert_eq!(&level.rgba[8..12], &[120, 1, 136, 255]);
+    }
+
+    #[test]
+    fn validation_bc7_mode5_rotation_swaps_alpha() {
+        // Mode 5: color endpoints 7 bits (no P-bit), alpha
+        // endpoints 8 bits, separate 2-bit index sets,
+        // rotation 1 swaps alpha and red. Color endpoint 0
+        // is pure red (127 -> 255), alpha endpoint 0 is 0,
+        // all indices 0: unrotated texel (255, 0, 0, 0),
+        // rotated -> (0, 0, 0, 255).
+        let mut w = Bc7BitWriter::new();
+        w.mode(5);
+        w.push(1, 2); // rotation = 1
+        for value in [127, 0, 0, 0, 0, 0] {
+            w.push(value, 7);
+        }
+        for value in [0, 0] {
+            w.push(value, 8); // alpha e0, e1
+        }
+        w.push(0, 1); // texel 0 color index: anchor, 1 bit
+        for _ in 0..15 {
+            w.push(0, 2);
+        }
+        w.push(0, 1); // texel 0 alpha index: anchor, 1 bit
+        for _ in 0..15 {
+            w.push(0, 2);
+        }
+        let level = decode_level(PixelFormat::Bc7, &w.block(), 4, 4).unwrap();
+        assert!(
+            level
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|px| *px == [0, 0, 0, 255])
+        );
+    }
+
+    #[test]
+    fn validation_bc7_mode0_partitions() {
+        // Mode 0: three subsets, partition 0 (Table P3 row
+        // 0: rows 0011 / 0011 / 0221 / 2222), color
+        // endpoints 4 bits plus a per-endpoint P-bit.
+        // Endpoint 0 of each subset has P=1, so a raw
+        // channel of 15 unquantizes to 255 and a raw 0 to
+        // (0<<1 | 1) = 1 -> 8 at precision 5. Subset
+        // endpoint 0s are therefore (255, 8, 8), (8, 255,
+        // 8), (8, 8, 255); all indices are 0.
+        let mut w = Bc7BitWriter::new();
+        w.mode(0);
+        w.push(0, 4); // partition 0
+        // Channel-major: R subsets (e0, e1) x3, then G, B.
+        for value in [15, 0, 0, 0, 0, 0] {
+            w.push(value, 4); // R: s0 = 15, s1 = 0, s2 = 0
+        }
+        for value in [0, 0, 15, 0, 0, 0] {
+            w.push(value, 4); // G: s1 = 15
+        }
+        for value in [0, 0, 0, 0, 15, 0] {
+            w.push(value, 4); // B: s2 = 15
+        }
+        for subset in 0..3 {
+            w.push(1, 1); // P-bit, endpoint 0 of the subset
+            w.push(0, 1); // P-bit, endpoint 1
+            let _ = subset;
+        }
+        // Indices: 3 bits each; anchors (texel 0 for subset
+        // 0, texel 3 for subset 1 per Table A3a row 0, texel
+        // 15 for subset 2 per Table A3b row 0) take 2 bits.
+        for texel in 0..16 {
+            let anchor = matches!(texel, 0 | 3 | 15);
+            w.push(0, if anchor { 2 } else { 3 });
+        }
+        let level = decode_level(PixelFormat::Bc7, &w.block(), 4, 4).unwrap();
+        let px = |x: usize, y: usize| &level.rgba[(y * 4 + x) * 4..(y * 4 + x) * 4 + 4];
+        assert_eq!(px(0, 0), &[255, 8, 8, 255]);
+        assert_eq!(px(2, 0), &[8, 255, 8, 255]);
+        assert_eq!(px(1, 2), &[8, 8, 255, 255]);
+        assert_eq!(px(3, 2), &[8, 255, 8, 255]);
+        assert_eq!(px(0, 3), &[8, 8, 255, 255]);
+    }
+
+    #[test]
+    fn validation_bc7_mode4_dual_index_sets() {
+        // Mode 4, index selector 0: color reads the 2-bit
+        // primary indices, alpha the 3-bit secondary set.
+        // Color endpoint 0 is red (31 at 5 bits -> 255),
+        // endpoint 1 blue; alpha endpoints 63 (-> 255) and
+        // 0 at 6 bits. Primary indices all 0 (red); the
+        // secondary index of texel 1 is 7 (weight 64 -> the
+        // alpha endpoint 1, 0).
+        let mut w = Bc7BitWriter::new();
+        w.mode(4);
+        w.push(0, 2); // rotation 0
+        w.push(0, 1); // index selector 0
+        for value in [31, 0, 0, 0, 0, 31] {
+            w.push(value, 5); // R e0/e1, G, B
+        }
+        for value in [63, 0] {
+            w.push(value, 6); // alpha e0, e1
+        }
+        w.push(0, 1); // texel 0 primary: anchor, 1 bit
+        for _ in 0..15 {
+            w.push(0, 2);
+        }
+        w.push(0, 2); // texel 0 secondary: anchor, 2 bits
+        w.push(7, 3); // texel 1 secondary: index 7
+        for _ in 0..14 {
+            w.push(0, 3);
+        }
+        let level = decode_level(PixelFormat::Bc7, &w.block(), 4, 4).unwrap();
+        assert_eq!(&level.rgba[0..4], &[255, 0, 0, 255]);
+        assert_eq!(&level.rgba[4..8], &[255, 0, 0, 0]);
+    }
+
+    #[test]
+    fn validation_bc7_reserved_block_is_transparent_black() {
+        // The all-zero block is the reserved encoding; the
+        // spec's stated result is (0, 0, 0, 0) per texel.
+        let level = decode_level(PixelFormat::Bc7, &[0_u8; 16], 4, 4).unwrap();
+        assert!(level.rgba.iter().all(|byte| *byte == 0));
+    }
+
+    #[test]
+    fn validation_bc7_mip_chain_sizes() {
+        // 8x8 BC7, 4 levels: 64 + 16 + 16 + 16 = 112 bytes.
+        assert_eq!(expected_image_size(PixelFormat::Bc7, 8, 8, 4), 112);
+        let levels = decode_mip_chain(PixelFormat::Bc7, &[0_u8; 112], 8, 8, 4).unwrap();
+        assert_eq!(levels.len(), 4);
+    }
+
+    #[test]
+    fn adversarial_bc7_truncated_and_garbage_blocks() {
+        // Truncated or oversized level data is a typed
+        // size mismatch, never a partial decode.
+        assert!(matches!(
+            decode_level(PixelFormat::Bc7, &[0_u8; 15], 4, 4),
+            Err(TextureError::ImageSizeMismatch { .. })
+        ));
+        assert!(matches!(
+            decode_level(PixelFormat::Bc7, &[0_u8; 17], 4, 4),
+            Err(TextureError::ImageSizeMismatch { .. })
+        ));
+        assert!(decode_mip_chain(PixelFormat::Bc7, &[0_u8; 15], 4, 4, 1).is_err());
+        // Garbage bytes are decodable by construction in
+        // every non-reserved mode (all field widths are
+        // bounded by the mode table): the result is some
+        // defined pixels, never a panic.
+        let garbage: [u8; 16] = [
+            0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0xFE, 0xDC,
+            0xBA, 0x98,
+        ];
+        assert!(decode_level(PixelFormat::Bc7, &garbage, 4, 4).is_ok());
+        for first in [1_u8, 2, 4, 8, 16, 32, 64, 128, 255] {
+            let mut block = [0xA5_u8; 16];
+            block[0] = first;
+            assert!(
+                decode_level(PixelFormat::Bc7, &block, 4, 4).is_ok(),
+                "mode byte {first:#04x}"
+            );
+        }
     }
 
     #[test]
@@ -2113,5 +2874,65 @@ mod corpus_tests {
             let count = per_format.get(name).copied().unwrap_or(0);
             assert!(count >= floor, "{name} fixtures: {count} < {floor}");
         }
+    }
+
+    /// The BC7 differential (rung 3): real BC7 Texture2Ds
+    /// from Nisekaiju — the title whose census carries 25
+    /// BC7 textures — decoded by this codec and compared
+    /// byte-for-byte against the oracle RGBA buffer under
+    /// the same pinned flip as the rung 1-2 corpus. The
+    /// four fixtures' base levels jointly exercise all
+    /// eight BC7 modes (the per-fixture mode sets are
+    /// recorded in `manifest_bc7.json` and asserted here).
+    /// Kept as its own manifest and test so this gate is
+    /// independent of the rung 1-2 corpus test.
+    #[test]
+    fn corpus_bc7_differential_bit_exact() {
+        let dir = fixtures_dir();
+        let manifest: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("manifest_bc7.json")).unwrap())
+                .unwrap();
+        let fixtures = manifest["fixtures"].as_array().unwrap();
+        assert!(
+            fixtures.len() >= 4,
+            "BC7 fixture set shrank: {}",
+            fixtures.len()
+        );
+        let mut modes_seen = std::collections::BTreeSet::new();
+        for fixture in fixtures {
+            let id = fixture["id"].as_str().unwrap();
+            assert_eq!(fixture["format"].as_i64().unwrap(), 25, "{id}: not BC7");
+            let width = fixture["width"].as_u64().unwrap() as u32;
+            let height = fixture["height"].as_u64().unwrap() as u32;
+            let mip_count = fixture["mip_count"].as_u64().unwrap() as u32;
+            for mode in fixture["modes_base_level"].as_array().unwrap() {
+                modes_seen.insert(mode.as_u64().unwrap());
+            }
+            let data = std::fs::read(dir.join(format!("{id}.data"))).unwrap();
+            let oracle = std::fs::read(dir.join(format!("{id}.rgba"))).unwrap();
+            assert_eq!(
+                sha256_hex(&data),
+                fixture["data_sha256"].as_str().unwrap(),
+                "{id}: raw data hash drifted from the manifest"
+            );
+            assert_eq!(
+                sha256_hex(&oracle),
+                fixture["oracle_sha256"].as_str().unwrap(),
+                "{id}: oracle hash drifted from the manifest"
+            );
+            let levels = decode_mip_chain(PixelFormat::Bc7, &data, width, height, mip_count)
+                .unwrap_or_else(|error| panic!("{id}: chain decode failed: {error}"));
+            assert_eq!(levels.len() as u32, mip_count, "{id}: level count");
+            let flipped = flip_vertical(&levels[0].rgba, width, height);
+            assert_eq!(
+                flipped, oracle,
+                "{id}: base level is not bit-exact against the oracle under the pinned flip"
+            );
+        }
+        assert_eq!(
+            modes_seen.len(),
+            8,
+            "BC7 fixtures must jointly exercise all eight modes, saw {modes_seen:?}"
+        );
     }
 }
