@@ -4349,7 +4349,7 @@ mod corpus_tests {
             msg.contains("shorter than the fixed crunched header"),
             "{msg}"
         );
-        let msg = refuse(&vec![0_u8; 200], format, width, height, mips);
+        let msg = refuse(&[0_u8; 200], format, width, height, mips);
         assert!(msg.contains("bad crunched signature"), "{msg}");
     }
 
