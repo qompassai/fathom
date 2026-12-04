@@ -105,9 +105,12 @@ Tools (alphabetical; status = this run):
 | `analyze_javascript_application` | read | js | built |
 | `apply_style_via_lumen` | execute | art | built (bridge to lumen stdio MCP) |
 | `binary_overview` | read | ghidra | built |
+| `build_animation_original_brief` | read | video | built (anim-census lane: clean-room original brief over a retained animation census, 2026-12-03) |
+| `build_animation_rebuild_brief` | read | video | built (anim-census lane: rebuild brief over a retained animation census, 2026-12-03) |
 | `build_reconstruction_obligation_ledger` | read | core | built (§4.1) |
 | `build_video_guide` | read | video | built (YouTube-RE §6 amendment, 2026-10-27) |
 | `capture_process` | execute | process | built (pipes; PTY scaffolded) |
+| `census_animation_techniques` | observe | video | built (anim-census lane: animation-technique census over a local video, 2026-12-03) |
 | `compare_artifacts` | read | core | built |
 | `delete_reconstruction_proof` | execute | core | built (§4.1) |
 | `delete_video_ingest` | execute | video | built (YouTube-RE §4.6 amendment, 2026-10-27) |

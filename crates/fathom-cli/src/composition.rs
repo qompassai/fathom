@@ -134,6 +134,13 @@ mod tests {
         // blob-set decryptor generalizing the W12 construction
         // recovery; BLOCH origin_lane=ntranch, content_label=sfw
         // mechanism).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 208);
+        // 211 at the anim-census landing, 2026-12-03: +3 for
+        // census_animation_techniques (the animation-technique
+        // census over a local video) and the two brief tools
+        // build_animation_rebuild_brief and
+        // build_animation_original_brief over its retained
+        // artefacts; BLOCH origin_lane=ntranch, content_label=sfw
+        // mechanism.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 211);
     }
 }

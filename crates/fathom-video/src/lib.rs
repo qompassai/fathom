@@ -19,8 +19,22 @@
 //! `observe_captured_media` emits motion, character, object,
 //! and audio observation records over it. Captured media never
 //! leaves the quarantine; observation records are the only exit.
+//!
+//! The animation-technique census lane (2026-12-03) extends the
+//! same provider over local files: `census_animation_techniques`
+//! discerns what animation tools/techniques produced a video —
+//! data kind (sparse authored vs dense estimation vs
+//! code-authored), groove channel, secondary motion, face
+//! track, camera grammar, shading class — into a retained
+//! `fathom-anim-census/1` artefact whose every axis verdict
+//! carries a confidence and its measured evidence; the two
+//! `build_animation_*_brief` tools turn a census into a rebuild
+//! brief or a clean-room original brief.
 #![forbid(unsafe_code)]
 
+mod anim;
+mod animbrief;
+mod animfeat;
 mod asr;
 mod captions;
 mod capture;
@@ -42,6 +56,42 @@ use fathom_core::registry::{Registry, descriptor};
 
 /// Register this provider's tools with the registry.
 pub fn register(registry: &mut Registry) {
+    registry.register(
+        descriptor(
+            "build_animation_original_brief",
+            ToolClass::Read,
+            "video",
+            "Build the clean-room original brief over a retained animation census: the source's style/content grammar (tempo, phrase structure, channel inventory, shading and camera grammar) abstracted for authoring a unique animation; carries an explicit no-copied-motion-data statement and no source motion data",
+            json!({
+                "type": "object",
+                "properties": {
+                    "census_id": {"type": "string",
+                        "description": "The retained census id (ac_…) from census_animation_techniques"},
+                },
+                "required": ["census_id"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(animbrief::build_animation_original_brief),
+    );
+    registry.register(
+        descriptor(
+            "build_animation_rebuild_brief",
+            ToolClass::Read,
+            "video",
+            "Build the rebuild brief over a retained animation census: each axis's source technique mapped to the estate replication technique, channels present/missing/unevidenced, rig-extension needs, finishing stages and gates",
+            json!({
+                "type": "object",
+                "properties": {
+                    "census_id": {"type": "string",
+                        "description": "The retained census id (ac_…) from census_animation_techniques"},
+                },
+                "required": ["census_id"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(animbrief::build_animation_rebuild_brief),
+    );
     registry.register(
         descriptor(
             "build_video_guide",
@@ -96,6 +146,28 @@ pub fn register(registry: &mut Registry) {
             }),
         ),
         Arc::new(capture::capture_danbooru_media),
+    );
+    registry.register(
+        descriptor(
+            "census_animation_techniques",
+            ToolClass::Observe,
+            "video",
+            "Census one local video's animation techniques: data kind (sparse hand-authored keys vs dense pose estimation vs code-authored clip data), groove channel, secondary-motion coupling, face track, camera grammar and shading class — each axis a verdict with a confidence and the measured evidence for it; retains a digest-bound fathom-anim-census/1 artefact the brief tools read",
+            json!({
+                "type": "object",
+                "properties": {
+                    "max_seconds": {"type": "integer", "minimum": 10, "maximum": 600,
+                        "description": "Bound the analyzed span in seconds (default 90); a longer video is a stated truncation"},
+                    "pose_track": {"type": "string",
+                        "description": "Optional path to a fathom-pose-track/1 JSON whose channel inventory is censused alongside the video axes"},
+                    "target": {"type": "string",
+                        "description": "Video file under a configured target root"},
+                },
+                "required": ["target"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(anim::census_animation_techniques),
     );
     registry.register(
         descriptor(

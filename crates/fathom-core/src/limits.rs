@@ -8,6 +8,20 @@
 /// export script's ADDRESS_QUERY_MAX).
 pub const ADDRESS_QUERY_COUNT_MAX: usize = 32;
 
+/// Long edge, in pixels, of the animation-technique census's
+/// analysis decode (anim-census lane, 2026-12-03): feature stages
+/// run on gray8 frames scaled so neither axis exceeds this.
+pub const ANIM_ANALYSIS_EDGE: u32 = 224;
+
+/// Default span, in seconds, the animation census analyzes when
+/// the caller does not bound it with `max_seconds`.
+pub const ANIM_DEFAULT_SECONDS: u64 = 90;
+
+/// Frames the animation census's primary decode pass reads per
+/// run; a longer span is a stated truncation in the artefact,
+/// never a silent one.
+pub const ANIM_FRAMES_MAX: usize = 3_600;
+
 /// Canonical bytes of one retained archive census document
 /// (readers SPEC §2.5).
 pub const ARCHIVE_EXPORT_BYTES_MAX: usize = 33_554_432;

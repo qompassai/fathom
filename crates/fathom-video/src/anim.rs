@@ -1,0 +1,1300 @@
+//! The animation-technique census (anim-census lane,
+//! 2026-12-03): `census_animation_techniques`.
+//!
+//! Ingests a local video file and discerns what animation
+//! tools/techniques produced it — data kind (sparse hand-
+//! authored keys vs dense pose estimation vs code-authored
+//! clip data), groove channel, secondary motion, face track,
+//! camera grammar, shading class — emitting a retained
+//! `fathom-anim-census/1` artefact whose every axis verdict
+//! carries a confidence and the measured evidence for it.
+//! Classification is probabilistic and reads that way; measured
+//! facts are findings, verdicts are inferences from them, and
+//! coverage the pipeline could not establish is an unknown,
+//! never a verdict.
+//!
+//! The pipeline is CPU-only and deterministic: ffprobe +
+//! ffmpeg gray decodes (the configured sampler program and its
+//! ffprobe sibling), then pure feature mathematics
+//! (`animfeat`). No wall-clock value enters the artefact, so
+//! twin runs over the same bytes are byte-identical.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use fathom_core::config::Config;
+use fathom_core::error::{ErrorCode, FathomError};
+use fathom_core::evidence::{Confidence, Evidence, Finding, Subject, subject_for_file_with_bound};
+use fathom_core::limits::{
+    ANIM_ANALYSIS_EDGE, ANIM_DEFAULT_SECONDS, ANIM_FRAMES_MAX, OUTPUT_BYTES_MAX, VIDEO_BYTES_MAX,
+};
+use fathom_core::paths;
+use fathom_core::registry::{Registry, optional_str, require_str};
+
+use crate::animfeat::{
+    GrayFrames, band_centroid_y, band_energy, coupling, cut_count, extent_series, global_shifts,
+    groove_scan, held_stats, jerk_stats, motion_series, shading_stats, subject_series,
+};
+use crate::fetch::process_run_with;
+
+pub const CENSUS_FORMAT: &str = "fathom-anim-census/1";
+pub const POSE_TRACK_FORMAT: &str = "fathom-pose-track/1";
+
+fn invalid(message: impl Into<String>) -> FathomError {
+    FathomError::new(ErrorCode::InvalidRequest, message)
+}
+
+/// The ffprobe sibling of the configured sampler program
+/// (the observe lane's pattern).
+fn ffprobe_program(config: &Config) -> PathBuf {
+    let sampler = config.video.sampler_program.as_path();
+    if sampler.file_name().and_then(|name| name.to_str()) == Some("ffmpeg") {
+        sampler.with_file_name("ffprobe")
+    } else {
+        PathBuf::from("ffprobe")
+    }
+}
+
+fn parse_frame_rate(raw: Option<&str>) -> Option<f64> {
+    let raw = raw?;
+    if let Some((top, bottom)) = raw.split_once('/') {
+        let top: f64 = top.parse().ok()?;
+        let bottom: f64 = bottom.parse().ok()?;
+        if bottom > 0.0 && top > 0.0 {
+            return Some(top / bottom);
+        }
+        return None;
+    }
+    raw.parse::<f64>().ok().filter(|value| *value > 0.0)
+}
+
+struct Probe {
+    width: usize,
+    height: usize,
+    fps: f64,
+    duration_s: f64,
+    frames_declared: Option<usize>,
+}
+
+fn probe_media(config: &Config, media: &Path, scratch: &Path) -> Result<Probe, FathomError> {
+    let program = ffprobe_program(config);
+    let args: Vec<String> = vec![
+        "-v".into(),
+        "error".into(),
+        "-show_streams".into(),
+        "-show_format".into(),
+        "-of".into(),
+        "json".into(),
+        media.to_string_lossy().into_owned(),
+    ];
+    let outcome = process_run_with(
+        program.as_os_str(),
+        &args,
+        scratch,
+        Duration::from_secs(120),
+        OUTPUT_BYTES_MAX,
+    )?;
+    if outcome.timed_out || outcome.exit_code != Some(0) {
+        return Err(FathomError::new(
+            ErrorCode::ProviderUnavailable,
+            format!(
+                "ffprobe could not read the target media: {}",
+                String::from_utf8_lossy(&outcome.stderr)
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
+            ),
+        ));
+    }
+    let document: Value = serde_json::from_slice(&outcome.stdout).map_err(|error| {
+        FathomError::new(
+            ErrorCode::UnreadableOutput,
+            format!("ffprobe returned unparseable JSON: {error}"),
+        )
+    })?;
+    let streams = document
+        .get("streams")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let video = streams
+        .iter()
+        .find(|s| s.get("codec_type").and_then(Value::as_str) == Some("video"))
+        .ok_or_else(|| invalid("the target carries no video stream"))?;
+    let width = video.get("width").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let height = video.get("height").and_then(Value::as_u64).unwrap_or(0) as usize;
+    if width == 0 || height == 0 {
+        return Err(invalid("the video stream declares no dimensions"));
+    }
+    let fps = parse_frame_rate(
+        video
+            .get("avg_frame_rate")
+            .and_then(Value::as_str)
+            .or_else(|| video.get("r_frame_rate").and_then(Value::as_str)),
+    )
+    .ok_or_else(|| invalid("the video stream declares no usable frame rate"))?;
+    let duration_s = document
+        .pointer("/format/duration")
+        .and_then(Value::as_str)
+        .and_then(|text| text.parse::<f64>().ok())
+        .or_else(|| video.get("duration").and_then(Value::as_f64))
+        .unwrap_or(0.0);
+    let frames_declared = video
+        .get("nb_frames")
+        .and_then(Value::as_str)
+        .and_then(|text| text.parse::<usize>().ok())
+        .or_else(|| {
+            video
+                .get("nb_frames")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+        });
+    Ok(Probe {
+        width,
+        height,
+        fps,
+        duration_s,
+        frames_declared,
+    })
+}
+
+/// Decode gray8 frames at the requested scale into memory.
+#[allow(clippy::too_many_arguments)]
+fn decode_gray(
+    config: &Config,
+    media: &Path,
+    scratch: &Path,
+    out_w: usize,
+    out_h: usize,
+    start_s: Option<f64>,
+    seconds: Option<f64>,
+    crop_top_frac: Option<f64>,
+) -> Result<GrayFrames, FathomError> {
+    let raw_path = scratch.join(format!(
+        "frames-{}-{}-{}.gray",
+        out_w,
+        out_h,
+        start_s.map(|s| (s * 1000.0) as u64).unwrap_or(0)
+    ));
+    let mut args: Vec<String> = vec!["-v".into(), "error".into()];
+    if let Some(start) = start_s {
+        args.push("-ss".into());
+        args.push(format!("{start:.3}"));
+    }
+    args.push("-i".into());
+    args.push(media.to_string_lossy().into_owned());
+    if let Some(seconds) = seconds {
+        args.push("-t".into());
+        args.push(format!("{seconds:.3}"));
+    }
+    let mut filter = String::new();
+    if let Some(frac) = crop_top_frac {
+        filter.push_str(&format!("crop=iw:floor(ih*{frac}/2)*2:0:0,"));
+    }
+    filter.push_str(&format!("scale={out_w}:{out_h}:flags=area,format=gray"));
+    args.push("-vf".into());
+    args.push(filter);
+    args.push("-f".into());
+    args.push("rawvideo".into());
+    args.push(raw_path.to_string_lossy().into_owned());
+    let outcome = process_run_with(
+        config.video.sampler_program.as_os_str(),
+        &args,
+        scratch,
+        Duration::from_secs(900),
+        OUTPUT_BYTES_MAX,
+    )?;
+    if outcome.timed_out || outcome.exit_code != Some(0) {
+        return Err(FathomError::new(
+            ErrorCode::ProviderUnavailable,
+            format!(
+                "ffmpeg could not decode the target media: {}",
+                String::from_utf8_lossy(&outcome.stderr)
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
+            ),
+        ));
+    }
+    let data = std::fs::read(&raw_path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::UnreadableOutput,
+            format!("the decoded frame buffer is unreadable: {error}"),
+        )
+    })?;
+    let stride = out_w * out_h;
+    if stride == 0 || !data.len().is_multiple_of(stride) {
+        return Err(FathomError::new(
+            ErrorCode::UnreadableOutput,
+            "the decoded frame buffer is not a whole number of frames",
+        ));
+    }
+    Ok(GrayFrames {
+        width: out_w,
+        height: out_h,
+        fps: 0.0, // caller stamps the rate
+        data,
+    })
+}
+
+fn analysis_dims(width: usize, height: usize) -> (usize, usize) {
+    let edge = ANIM_ANALYSIS_EDGE as usize;
+    let long = width.max(height) as f64;
+    let scale = (edge as f64 / long).min(1.0);
+    let w = (((width as f64 * scale) as usize) / 2 * 2).max(16);
+    let h = (((height as f64 * scale) as usize) / 2 * 2).max(16);
+    (w, h)
+}
+
+fn median(values: &[f32]) -> f32 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    sorted[sorted.len() / 2]
+}
+
+fn round3(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0
+}
+
+// ----------------------------------------------------------------
+// Face stage: eye-pair template over the close-up window.
+// ----------------------------------------------------------------
+
+struct FaceOutcome {
+    verdict: String,
+    confidence: f32,
+    evidence: Value,
+}
+
+fn eye_darkness(frame: &[u8], w: usize, x: usize, y: usize, rw: usize, rh: usize, thr: f32) -> f32 {
+    let h = frame.len() / w.max(1);
+    let mut dark = 0_u64;
+    let mut total = 0_u64;
+    for yy in y..(y + rh).min(h) {
+        for xx in x..(x + rw).min(w) {
+            total += 1;
+            if (frame[yy * w + xx] as f32) < thr {
+                dark += 1;
+            }
+        }
+    }
+    if total == 0 {
+        0.0
+    } else {
+        dark as f32 / total as f32
+    }
+}
+
+/// Score one candidate face box: both eye spots dark against
+/// the cheek band, discounted by forehead darkness (hair).
+/// Returns (score, dark_left, dark_right).
+fn face_box_score(frame: &[u8], w: usize, x: usize, y: usize, bw: usize) -> (f32, f32, f32) {
+    let bh = (bw as f32 * 1.3) as usize;
+    let cheek_y = y + (bh as f32 * 0.62) as usize;
+    let cheek_h = ((bh as f32 * 0.18) as usize).max(2);
+    let mut cheek_vals: Vec<u8> = Vec::new();
+    for yy in cheek_y..cheek_y + cheek_h {
+        for xx in (x + (bw as f32 * 0.15) as usize)..(x + (bw as f32 * 0.85) as usize) {
+            if yy * w + xx < frame.len() {
+                cheek_vals.push(frame[yy * w + xx]);
+            }
+        }
+    }
+    if cheek_vals.len() < 16 {
+        return (0.0, 0.0, 0.0);
+    }
+    cheek_vals.sort_unstable();
+    let cheek_med = cheek_vals[cheek_vals.len() / 2] as f32;
+    let thr = cheek_med - 38.0;
+    let ew = ((bw as f32 * 0.24) as usize).max(2);
+    let eh = ((bh as f32 * 0.16) as usize).max(2);
+    let ey = y + (bh as f32 * 0.38) as usize;
+    let dark_l = eye_darkness(frame, w, x + (bw as f32 * 0.14) as usize, ey, ew, eh, thr);
+    let dark_r = eye_darkness(frame, w, x + (bw as f32 * 0.62) as usize, ey, ew, eh, thr);
+    let fore = eye_darkness(
+        frame,
+        w,
+        x + (bw as f32 * 0.2) as usize,
+        y + (bh as f32 * 0.08) as usize,
+        (bw as f32 * 0.6) as usize,
+        ((bh as f32 * 0.16) as usize).max(2),
+        thr,
+    );
+    (dark_l.min(dark_r) - 0.35 * fore, dark_l, dark_r)
+}
+
+/// Step events in an eye-openness series: short excursions
+/// from the median baseline — the register-before-the-change
+/// signature of an authored morph track.
+fn step_events(series: &[f32], fps: f64) -> (usize, f32) {
+    if series.len() < 10 {
+        return (0, 0.0);
+    }
+    let base = median(series);
+    let devs: Vec<f32> = series.iter().map(|v| (v - base).abs()).collect();
+    let mad = median(&devs);
+    let thr = (3.5 * mad).max(0.03);
+    let min_len = ((0.03 * fps) as usize).max(2);
+    let max_len = ((0.5 * fps) as usize).max(min_len + 1);
+    let mut events = 0_usize;
+    let mut run = 0_usize;
+    for d in &devs {
+        if *d > thr {
+            run += 1;
+        } else {
+            if (min_len..=max_len).contains(&run) {
+                events += 1;
+            }
+            run = 0;
+        }
+    }
+    if (min_len..=max_len).contains(&run) {
+        events += 1;
+    }
+    (events, thr)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn face_stage(
+    config: &Config,
+    target: &Path,
+    scratch: &Path,
+    probe: &Probe,
+    subject: &crate::animfeat::SubjectSeries,
+    analysis_h: usize,
+    fps: f64,
+) -> FaceOutcome {
+    let unobserved = |reason: &str| FaceOutcome {
+        verdict: "unobserved".into(),
+        confidence: 0.0,
+        evidence: json!({"reason": reason}),
+    };
+    let n = subject.top.len();
+    if n == 0 || analysis_h == 0 {
+        return unobserved("no subject geometry to locate a face window from");
+    }
+    // The production's own close-up: the 3 s window where the
+    // subject stands largest in frame.
+    let win = ((fps * 3.0) as usize).max(1);
+    if n < win {
+        return unobserved("the clip is shorter than one face window");
+    }
+    let heights: Vec<f32> = subject
+        .top
+        .iter()
+        .zip(subject.bot.iter())
+        .map(|(t, b)| b - t)
+        .collect();
+    let mut best: (f32, usize) = (0.0, 0);
+    let mut start = 0_usize;
+    while start + win <= n {
+        let med = median(&heights[start..start + win]);
+        if med > best.0 {
+            best = (med, start);
+        }
+        start += (win / 6).max(1);
+    }
+    let (win_height, win_start) = best;
+    if win_height < 0.45 * analysis_h as f32 {
+        return FaceOutcome {
+            verdict: "unobserved".into(),
+            confidence: 0.0,
+            evidence: json!({
+                "reason": "the subject never fills enough of the frame to read a face",
+                "window_subject_height_frac": round3((win_height / analysis_h as f32) as f64),
+            }),
+        };
+    }
+    let diag = json!({
+        "window_subject_height_frac": round3((win_height / analysis_h as f32) as f64),
+    });
+    let cropped = (0..win)
+        .filter(|k| subject.top[win_start + k] <= 1.5)
+        .count() as f32
+        / win as f32;
+    let start_s = win_start as f64 / fps;
+    // Native-resolution decode of the window's top band.
+    let scale = (768.0 / probe.width as f64).min(1.0);
+    let dw = (((probe.width as f64 * scale) as usize) / 2 * 2).max(16);
+    let dh_full = (((probe.height as f64 * scale) as usize) / 2 * 2).max(16);
+    let dh = ((dh_full as f64 * 0.48) as usize / 2 * 2).max(16);
+    let decoded = decode_gray(
+        config,
+        target,
+        scratch,
+        dw,
+        dh,
+        Some(start_s),
+        Some(3.2),
+        Some(0.48),
+    );
+    let hi = match decoded {
+        Ok(frames) => frames,
+        Err(_) => {
+            return FaceOutcome {
+                verdict: "unobserved".into(),
+                confidence: 0.0,
+                evidence: json!({
+                    "reason": "the face-window decode failed",
+                    "window_start_s": round3(start_s),
+                    "window_subject_height_frac": diag["window_subject_height_frac"],
+                    "head_cropped_frac_in_closeup_window": round3(cropped as f64),
+                }),
+            };
+        }
+    };
+    if hi.len() < 10 {
+        return FaceOutcome {
+            verdict: "unobserved".into(),
+            confidence: 0.0,
+            evidence: json!({
+                "reason": "the face window decoded too few frames",
+                "window_start_s": round3(start_s),
+                "window_subject_height_frac": diag["window_subject_height_frac"],
+                "head_cropped_frac_in_closeup_window": round3(cropped as f64),
+            }),
+        };
+    }
+    // Median frame of the window for the box search.
+    let stride = hi.width * hi.height;
+    let mut med_frame = vec![0_u8; stride];
+    {
+        let sample_count = hi.len().min(30);
+        let picks: Vec<usize> = (0..sample_count)
+            .map(|k| k * hi.len() / sample_count.max(1))
+            .collect();
+        let mut column: Vec<u8> = Vec::with_capacity(picks.len());
+        for px in 0..stride {
+            column.clear();
+            for &fi in &picks {
+                column.push(hi.data[fi * stride + px]);
+            }
+            let mid = column.len() / 2;
+            column.select_nth_unstable(mid);
+            med_frame[px] = column[mid];
+        }
+    }
+    // Head band in crop coordinates: subject top/extent scaled.
+    let ratio = dh as f32 / analysis_h as f32;
+    let head_top = (median(&subject.top[win_start..win_start + win]) * ratio).max(0.0) as usize;
+    let head_ext = win_height * ratio;
+    let mut best_box: Option<(f32, usize, usize, usize)> = None; // (score, x, y, bw)
+    let mut bw = (head_ext * 0.14) as usize;
+    while (bw as f32) < head_ext * 0.42 {
+        let bh = (bw as f32 * 1.3) as usize;
+        let x_max = hi.width.saturating_sub(bw);
+        let y_lo = head_top.saturating_sub((head_ext * 0.05) as usize);
+        let y_hi = (head_top + (head_ext * 0.24) as usize).min(hi.height.saturating_sub(bh));
+        let x_step = (bw / 8).max(2);
+        let y_step = (bh / 10).max(2);
+        let mut y = y_lo;
+        while y <= y_hi {
+            let mut x = 0_usize;
+            while x <= x_max {
+                let (score, _, _) = face_box_score(&med_frame, hi.width, x, y, bw);
+                if best_box.map(|(s, _, _, _)| score > s).unwrap_or(true) {
+                    best_box = Some((score, x, y, bw));
+                }
+                x += x_step;
+            }
+            y += y_step;
+        }
+        bw += ((head_ext * 0.03) as usize).max(2);
+    }
+    let (bx, by, bw) = match best_box {
+        Some((s, x, y, w)) if s >= 0.10 => (x, y, w),
+        other => {
+            let best_score = other.map(|(s, _, _, _)| s).unwrap_or(0.0);
+            // A ~zero best score over a searched head band means
+            // no frontal face is presented anywhere in the
+            // window — cropped out, averted, or occluded; the
+            // evidence fields say which. A marginal score stays
+            // unobserved: the template may have failed on a face
+            // that IS presented, and that is not upgraded.
+            if cropped >= 0.5 || best_score < 0.02 {
+                return FaceOutcome {
+                    verdict: "absent_not_framed".into(),
+                    confidence: 0.8,
+                    evidence: json!({
+                        "head_cropped_frac_in_closeup_window": round3(cropped as f64),
+                        "window_start_s": round3(start_s),
+                        "window_subject_height_frac": diag["window_subject_height_frac"],
+                        "best_box_score": round3(best_score as f64),
+                        "note": if cropped >= 0.5 {
+                            "the subject's head is cropped out of frame through the production's close-up window; no face performance can be presented there"
+                        } else {
+                            "the head is in frame through the close-up window but no frontal face is ever presented in it (the eye-pair search scores ~zero over the whole head band); no face performance can be read there"
+                        },
+                    }),
+                };
+            }
+            return FaceOutcome {
+                verdict: "unobserved".into(),
+                confidence: 0.0,
+                evidence: json!({
+                    "reason": "no frontal face could be located in the close-up window",
+                    "window_start_s": round3(start_s),
+                    "window_subject_height_frac": diag["window_subject_height_frac"],
+                    "head_cropped_frac_in_closeup_window": round3(cropped as f64),
+                    "best_box_score": round3(best_score as f64),
+                }),
+            };
+        }
+    };
+    // Track the box through the window; openness per side.
+    let (mut cx, mut cy) = (bx as i32, by as i32);
+    let (mut open_l, mut open_r, mut valid) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..hi.len() {
+        let frame = hi.frame(i);
+        let mut best_here: Option<(f32, i32, i32, f32, f32)> = None;
+        for dy in [-12, -6, 0, 6, 12] {
+            for dx in [-12, -6, 0, 6, 12] {
+                let nx = (cx + dx).clamp(0, hi.width.saturating_sub(bw) as i32) as usize;
+                let ny = (cy + dy).clamp(
+                    0,
+                    hi.height.saturating_sub((bw as f32 * 1.3) as usize) as i32,
+                ) as usize;
+                let (s, dl, dr) = face_box_score(frame, hi.width, nx, ny, bw);
+                if best_here.map(|(bs, _, _, _, _)| s > bs).unwrap_or(true) {
+                    best_here = Some((s, nx as i32, ny as i32, dl, dr));
+                }
+            }
+        }
+        match best_here {
+            Some((s, nx, ny, dl, dr)) if s >= 0.05 => {
+                cx = nx;
+                cy = ny;
+                open_l.push(dl);
+                open_r.push(dr);
+                valid.push(true);
+            }
+            _ => {
+                open_l.push(f32::NAN);
+                open_r.push(f32::NAN);
+                valid.push(false);
+            }
+        }
+    }
+    let valid_count = valid.iter().filter(|v| **v).count();
+    let tracked_seconds = valid_count as f64 / fps;
+    if tracked_seconds < 0.75 {
+        if cropped >= 0.5 {
+            return FaceOutcome {
+                verdict: "absent_not_framed".into(),
+                confidence: 0.75,
+                evidence: json!({
+                    "head_cropped_frac_in_closeup_window": round3(cropped as f64),
+                    "window_start_s": round3(start_s),
+                    "window_subject_height_frac": diag["window_subject_height_frac"],
+                    "tracked_seconds": round3(tracked_seconds),
+                }),
+            };
+        }
+        return FaceOutcome {
+            verdict: "unobserved".into(),
+            confidence: 0.0,
+            evidence: json!({
+                "reason": "a face was located but could not be tracked long enough to read",
+                "window_start_s": round3(start_s),
+                "window_subject_height_frac": diag["window_subject_height_frac"],
+                "head_cropped_frac_in_closeup_window": round3(cropped as f64),
+                "tracked_seconds": round3(tracked_seconds),
+            }),
+        };
+    }
+    let clean =
+        |series: &[f32]| -> Vec<f32> { series.iter().filter(|v| !v.is_nan()).copied().collect() };
+    let (events_l, _) = step_events(&clean(&open_l), fps);
+    let (events_r, _) = step_events(&clean(&open_r), fps);
+    let base_diff: Vec<f32> = open_l
+        .iter()
+        .zip(open_r.iter())
+        .filter(|(l, r)| !l.is_nan() && !r.is_nan())
+        .map(|(l, r)| (l - r).abs())
+        .collect();
+    let asym = if base_diff.is_empty() {
+        0.0
+    } else {
+        (base_diff.iter().copied().fold(0.0_f32, f32::max) - median(&base_diff)).max(0.0)
+    };
+    let events = events_l + events_r;
+    let asymmetric_event = asym > 0.05 && events_l.abs_diff(events_r) >= 1;
+    let evidence = json!({
+        "window_start_s": round3(start_s),
+        "tracked_seconds": round3(tracked_seconds),
+        "eye_events_left": events_l,
+        "eye_events_right": events_r,
+        "asymmetry_max": round3(asym as f64),
+        "head_cropped_frac_in_closeup_window": round3(cropped as f64),
+    });
+    if events >= 2 || asymmetric_event {
+        FaceOutcome {
+            verdict: "authored_present".into(),
+            confidence: (0.55 + 0.1 * (events.min(4) as f32)).min(0.9),
+            evidence,
+        }
+    } else {
+        FaceOutcome {
+            verdict: "flat_or_absent".into(),
+            confidence: 0.7,
+            evidence,
+        }
+    }
+}
+
+// ----------------------------------------------------------------
+// Pose-track inventory (optional input artefact).
+// ----------------------------------------------------------------
+
+fn pose_track_inventory(path: &Path) -> Result<Value, FathomError> {
+    let bytes = std::fs::read(path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("the pose track cannot be read: {error}"),
+        )
+    })?;
+    let document: Value = serde_json::from_slice(&bytes).map_err(|error| {
+        FathomError::new(
+            ErrorCode::UnreadableOutput,
+            format!("the pose track is not valid JSON: {error}"),
+        )
+    })?;
+    if document.get("format").and_then(Value::as_str) != Some(POSE_TRACK_FORMAT) {
+        return Err(invalid(format!(
+            "the pose track must declare format {POSE_TRACK_FORMAT}"
+        )));
+    }
+    let channels = document
+        .get("channels")
+        .and_then(Value::as_array)
+        .ok_or_else(|| invalid("the pose track carries no channels array"))?;
+    let class_of = |name: &str| -> &'static str {
+        let n = name.to_lowercase();
+        if ["face", "blink", "wink", "brow", "mouth", "viseme", "eye"]
+            .iter()
+            .any(|k| n.contains(k))
+        {
+            "face"
+        } else if ["hair", "cloth", "skirt", "dress"]
+            .iter()
+            .any(|k| n.contains(k))
+        {
+            "secondary"
+        } else if ["finger", "thumb", "index", "middle", "ring", "pinky"]
+            .iter()
+            .any(|k| n.contains(k))
+        {
+            "finger"
+        } else {
+            "body"
+        }
+    };
+    let mut by_class: std::collections::BTreeMap<&str, Vec<Value>> =
+        std::collections::BTreeMap::new();
+    for channel in channels {
+        let name = channel.get("name").and_then(Value::as_str).unwrap_or("");
+        let values: Vec<f32> = channel
+            .get("values")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_f64().map(|f| f as f32))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let held: Vec<bool> = channel
+            .get("held")
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().map(|v| v.as_bool().unwrap_or(false)).collect())
+            .unwrap_or_default();
+        let (activity, held_frac, steps) = if values.len() >= 8 {
+            let mean = values.iter().sum::<f32>() / values.len() as f32;
+            let var = values.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / values.len() as f32;
+            let held_frac = if held.len() == values.len() && !held.is_empty() {
+                held.iter().filter(|h| **h).count() as f32 / held.len() as f32
+            } else {
+                // Zero-variance runs of >= 5 frames read as held.
+                let mut held_count = 0_usize;
+                let mut run = 1_usize;
+                for pair in values.windows(2) {
+                    if (pair[1] - pair[0]).abs() < 1e-9 {
+                        run += 1;
+                    } else {
+                        if run >= 5 {
+                            held_count += run;
+                        }
+                        run = 1;
+                    }
+                }
+                if run >= 5 {
+                    held_count += run;
+                }
+                held_count as f32 / values.len() as f32
+            };
+            let deltas: Vec<f32> = values.windows(2).map(|p| (p[1] - p[0]).abs()).collect();
+            let dmad = median(&deltas).max(1e-9);
+            let steps = deltas.iter().filter(|d| **d > 6.0 * dmad).count();
+            (var.sqrt(), held_frac, steps)
+        } else {
+            (0.0, 0.0, 0)
+        };
+        by_class.entry(class_of(name)).or_default().push(json!({
+            "name": name,
+            "frames": values.len(),
+            "activity_std": round3(activity as f64),
+            "held_frac": round3(held_frac as f64),
+            "step_events": steps,
+            "active": activity > 1e-4,
+        }));
+    }
+    let mut summary = json!({});
+    for (class, rows) in &by_class {
+        let active = rows
+            .iter()
+            .filter(|r| r["active"].as_bool().unwrap_or(false))
+            .count();
+        summary[class] = json!({
+            "channels": rows.len(),
+            "active_channels": active,
+            "channels_detail": rows,
+        });
+    }
+    Ok(summary)
+}
+
+// ----------------------------------------------------------------
+// Retention: census artefacts under the state dir, digest-bound.
+// ----------------------------------------------------------------
+
+pub fn census_dir(config: &Config) -> Result<PathBuf, FathomError> {
+    paths::state_subdir(config, "anim-census")
+}
+
+pub fn validate_census_id(raw: &str) -> Result<&str, FathomError> {
+    let valid = raw.len() == 19
+        && raw.starts_with("ac_")
+        && raw[3..]
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase());
+    if valid {
+        Ok(raw)
+    } else {
+        Err(invalid(format!(
+            "argument 'census_id' is not a generated census id: {raw}"
+        )))
+    }
+}
+
+pub(crate) fn census_digest(document: &Value) -> String {
+    let mut stripped = document.clone();
+    if let Some(object) = stripped.as_object_mut() {
+        object.remove("document_digest");
+    }
+    fathom_core::evidence::sha256_hex(stripped.to_string().as_bytes())
+}
+
+pub fn load_census(config: &Config, census_id: &str) -> Result<Value, FathomError> {
+    validate_census_id(census_id)?;
+    let path = census_dir(config)?.join(format!("{census_id}.json"));
+    let bytes = std::fs::read(&path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("no retained census '{census_id}' in this host's store: {error}"),
+        )
+    })?;
+    let document: Value = serde_json::from_slice(&bytes).map_err(|error| {
+        FathomError::new(
+            ErrorCode::EvidenceIntegrityMismatch,
+            format!("the retained census is unparseable: {error}"),
+        )
+    })?;
+    if document.get("format").and_then(Value::as_str) != Some(CENSUS_FORMAT) {
+        return Err(FathomError::new(
+            ErrorCode::EvidenceIntegrityMismatch,
+            "the retained document is not a fathom-anim-census/1 artefact",
+        ));
+    }
+    let stored = document
+        .get("document_digest")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if census_digest(&document) != stored {
+        return Err(FathomError::new(
+            ErrorCode::EvidenceIntegrityMismatch,
+            "the retained census no longer hashes to its document digest",
+        ));
+    }
+    Ok(document)
+}
+
+// ----------------------------------------------------------------
+// The census tool.
+// ----------------------------------------------------------------
+
+pub fn census_animation_techniques(
+    _registry: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let target_arg = require_str(args, "target")?;
+    let target = paths::validate_target(config, Path::new(target_arg))?;
+    let max_seconds = match args.get("max_seconds") {
+        Some(value) => value
+            .as_u64()
+            .ok_or_else(|| invalid("argument 'max_seconds' must be a non-negative integer"))?,
+        None => ANIM_DEFAULT_SECONDS,
+    };
+    if !(10..=600).contains(&max_seconds) {
+        return Err(FathomError::new(
+            ErrorCode::ResourceConstraint,
+            "max_seconds must be within 10..=600",
+        ));
+    }
+    let subject: Subject = subject_for_file_with_bound(&target, VIDEO_BYTES_MAX)?;
+
+    let scratch_root = paths::state_subdir(config, "anim-scratch")?;
+    let scratch = scratch_root.join(format!(
+        "run-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&scratch).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ExecutionFailure,
+            format!("cannot create the census scratch dir: {error}"),
+        )
+    })?;
+    let result = run_census(config, &target, &subject, max_seconds, args, &scratch);
+    std::fs::remove_dir_all(&scratch).ok();
+    result
+}
+
+fn run_census(
+    config: &Config,
+    target: &Path,
+    media_subject: &Subject,
+    max_seconds: u64,
+    args: &Value,
+    scratch: &Path,
+) -> Result<Value, FathomError> {
+    let probe = probe_media(config, target, scratch)?;
+    let (aw, ah) = analysis_dims(probe.width, probe.height);
+    let declared_frames = match probe.frames_declared {
+        Some(frames) => frames,
+        None if probe.duration_s > 0.0 => (probe.duration_s * probe.fps) as usize,
+        None => 0,
+    };
+    let wanted = ((max_seconds as f64 * probe.fps) as usize)
+        .min(ANIM_FRAMES_MAX)
+        .min(if declared_frames > 0 {
+            declared_frames
+        } else {
+            ANIM_FRAMES_MAX
+        });
+    let seconds_cap = wanted as f64 / probe.fps;
+    let mut frames = decode_gray(
+        config,
+        target,
+        scratch,
+        aw,
+        ah,
+        None,
+        Some(seconds_cap),
+        None,
+    )?;
+    frames.fps = probe.fps;
+    let analyzed = frames.len();
+    if analyzed < 24 {
+        return Err(invalid(
+            "the target decodes to fewer than 24 frames at the analysis scale",
+        ));
+    }
+    let truncated = declared_frames > analyzed;
+
+    // Feature stages.
+    let diffs = motion_series(&frames);
+    let held = held_stats(&diffs);
+    let cuts = cut_count(&diffs);
+    let jerk = jerk_stats(&diffs, probe.fps);
+    let bg = crate::animfeat::background(&frames, 60);
+    let subject = subject_series(&frames, &bg);
+    let hip_y = band_centroid_y(&subject, 0.42, 0.62);
+    let extent = extent_series(&subject);
+    let median_extent = median(&extent);
+    let observable: Vec<bool> = subject
+        .top
+        .iter()
+        .zip(extent.iter())
+        .map(|(_, e)| *e >= 0.5 * median_extent)
+        .collect();
+    let groove = groove_scan(&hip_y, &extent, probe.fps, &observable);
+    // Fixed bands from the median bbox for the coupling stage.
+    let med_top = median(&subject.top);
+    let med_bot = median(&subject.bot);
+    let med_ext = (med_bot - med_top).max(1.0);
+    let band_rows = |f0: f32, f1: f32| -> (usize, usize) {
+        (
+            (med_top + f0 * med_ext) as usize,
+            ((med_top + f1 * med_ext) as usize).min(ah),
+        )
+    };
+    let (t0, t1) = band_rows(0.28, 0.52);
+    let torso_energy = band_energy(&frames, t0, t1);
+    let (h0, h1) = band_rows(0.0, 0.30);
+    let hair_energy = band_energy(&frames, h0, h1);
+    let (s0, s1) = band_rows(0.58, 0.92);
+    let skirt_energy = band_energy(&frames, s0, s1);
+    let max_lag = ((probe.fps * 0.1) as usize).max(1);
+    let hair_couple = coupling(&hair_energy, &torso_energy, max_lag);
+    let skirt_couple = coupling(&skirt_energy, &torso_energy, max_lag);
+    let secondary_score = 0.6 * hair_couple + 0.4 * skirt_couple;
+    let shading = shading_stats(&frames, &subject);
+    let shifts = global_shifts(&frames);
+    let face = face_stage(config, target, scratch, &probe, &subject, ah, probe.fps);
+
+    // Optional pose-track inventory.
+    let pose_inventory = match optional_str(args, "pose_track") {
+        Some(path) => {
+            let pose_path = paths::validate_target(config, Path::new(path))?;
+            Some(pose_track_inventory(&pose_path)?)
+        }
+        None => None,
+    };
+
+    // ---- Classification (probabilistic; thresholds carry the
+    // prototype margins recorded in the design record).
+    let margin = |value: f32, lo: f32, hi: f32| -> f32 {
+        if hi <= lo {
+            return 0.5;
+        }
+        ((value - lo) / (hi - lo)).clamp(0.0, 1.0)
+    };
+    let (data_kind, data_conf) = if held.dup_frac >= 0.5 {
+        (
+            "code_authored",
+            (0.55 + 0.45 * margin(held.dup_frac, 0.5, 1.0)).min(0.97),
+        )
+    } else if jerk.top5_share >= 0.40 && jerk.ac_peak >= 0.30 {
+        (
+            "sparse_authored",
+            0.5 + 0.45 * margin(jerk.top5_share, 0.40, 0.55).min(margin(jerk.ac_peak, 0.30, 0.50)),
+        )
+    } else if (held.max_run >= 12 || held.held_frac >= 0.04) && jerk.top5_share < 0.40 {
+        (
+            "dense_estimation",
+            0.5 + 0.45 * margin(jerk.top5_share, 0.40, 0.25),
+        )
+    } else {
+        ("hybrid_or_unknown", 0.3)
+    };
+    let cadence = if held.dup_frac >= 0.5 {
+        "stepped_or_held_plates"
+    } else if held.held_frac >= 0.04 || held.max_run >= 12 {
+        "full_rate_with_held_gaps"
+    } else {
+        "full_rate"
+    };
+    let (groove_verdict, groove_conf) = if groove.windows_scored == 0 {
+        ("unobserved", 0.0)
+    } else if groove.best_r2 >= 0.25 && groove.sharpness >= 1.5 {
+        ("present", 0.5 + 0.45 * margin(groove.best_r2, 0.25, 0.60))
+    } else if groove.best_r2 <= 0.18 {
+        // The absent bound sits in the measured margin between
+        // the controls: the dense-estimation control's q75 reads
+        // 0.13 (phrase-rhythm residue leaking through the
+        // estimate, not a groove channel) against the authored
+        // control's 0.33.
+        (
+            "absent",
+            0.5 + 0.45 * margin(0.18 - groove.best_r2, 0.0, 0.18),
+        )
+    } else {
+        ("weak_or_indeterminate", 0.35)
+    };
+    let (secondary_verdict, secondary_conf) = if secondary_score >= 0.55 {
+        (
+            "physics_like",
+            0.5 + 0.45 * margin(secondary_score, 0.55, 0.75),
+        )
+    } else if secondary_score <= 0.48 {
+        (
+            "absent",
+            0.5 + 0.45 * margin(0.48 - secondary_score, 0.0, 0.16),
+        )
+    } else {
+        ("indeterminate", 0.35)
+    };
+    // Camera: path character from the sampled global shifts and
+    // the subject-extent trend (a smooth extent climb is a
+    // push-in; jittery shifts are a hand-held or unstable path).
+    let shift_speed: Vec<f32> = shifts
+        .iter()
+        .map(|(x, y)| ((*x as f32).powi(2) + (*y as f32).powi(2)).sqrt())
+        .collect();
+    let shift_jerk: Vec<f32> = shifts
+        .windows(2)
+        .map(|p| ((p[1].0 - p[0].0).abs() + (p[1].1 - p[0].1).abs()) as f32)
+        .collect();
+    let mean_speed = if shift_speed.is_empty() {
+        0.0
+    } else {
+        shift_speed.iter().sum::<f32>() / shift_speed.len() as f32
+    };
+    let mean_shift_jerk = if shift_jerk.is_empty() {
+        0.0
+    } else {
+        shift_jerk.iter().sum::<f32>() / shift_jerk.len() as f32
+    };
+    let head_frames = extent.len().min(90);
+    let tail_start = extent.len().saturating_sub(90);
+    let extent_first = median(&extent[..head_frames]);
+    let extent_last = median(&extent[tail_start..]);
+    let extent_growth = if extent_first > 0.0 {
+        extent_last / extent_first - 1.0
+    } else {
+        0.0
+    };
+    let (camera_verdict, camera_conf) = if mean_speed < 0.2 && extent_growth.abs() < 0.08 {
+        ("locked", 0.75)
+    } else if extent_growth > 0.12 && mean_shift_jerk < 1.2 {
+        ("authored_push_in", 0.65)
+    } else if mean_shift_jerk >= 2.0 {
+        ("handheld_or_unstable", 0.55)
+    } else if mean_speed >= 0.2 {
+        ("authored_move", 0.55)
+    } else {
+        ("mixed", 0.4)
+    };
+    let (shading_verdict, shading_conf) = if shading.flat_block_frac >= 0.55 {
+        ("flat_shaded", 0.6)
+    } else if shading.dominant_levels >= 8 {
+        ("toon_banded", 0.65)
+    } else if shading.dominant_levels <= 4 && shading.flat_block_frac < 0.30 {
+        ("smooth_gradient", 0.5)
+    } else {
+        ("mixed", 0.4)
+    };
+    let route = match (data_kind, secondary_verdict, face.verdict.as_str()) {
+        ("code_authored", _, _) => "code_authored_clip_data",
+        ("sparse_authored", "physics_like", "authored_present") => "mmd_class_authored_pipeline",
+        ("sparse_authored", _, _) => "hand_authored_keyframe_pipeline",
+        ("dense_estimation", _, _) => "video_pose_estimation_pipeline",
+        _ => "undetermined",
+    };
+
+    let axis = |verdict: &str, confidence: f32, evidence: Value| -> Value {
+        json!({
+            "verdict": verdict,
+            "confidence": round3(confidence as f64),
+            "evidence": evidence,
+        })
+    };
+    let mut axes = json!({
+        "data_kind": axis(data_kind, data_conf, json!({
+            "jerk_top5_share": round3(jerk.top5_share as f64),
+            "jerk_autocorr_peak": round3(jerk.ac_peak as f64),
+            "jerk_autocorr_lag_frames": jerk.ac_lag_frames,
+            "held_frac": round3(held.held_frac as f64),
+            "held_run_max_frames": held.max_run,
+            "exact_dup_frac": round3(held.dup_frac as f64),
+            "motion_mean": round3(diffs.iter().sum::<f32>() as f64 / diffs.len().max(1) as f64),
+        })),
+        "cadence": axis(cadence, 0.8, json!({
+            "fps": round3(probe.fps),
+            "held_frac": round3(held.held_frac as f64),
+            "held_run_max_frames": held.max_run,
+        })),
+        "groove": axis(groove_verdict, groove_conf, json!({
+            "best_window_r2": round3(groove.best_r2 as f64),
+            "bpm_at_best": round3(groove.bpm),
+            "spectral_sharpness": round3(groove.sharpness as f64),
+            "windows_scored": groove.windows_scored,
+        })),
+        "secondary_motion": axis(secondary_verdict, secondary_conf, json!({
+            "hair_coupling": round3(hair_couple as f64),
+            "skirt_coupling": round3(skirt_couple as f64),
+            "weighted_score": round3(secondary_score as f64),
+            "note": "band-energy coupling with the torso band at short lags; physics chains transmit body accents into hair and skirt, undriven shells decouple. Arm crossings pollute the bands; the verdict reads physics-LIKE, never proven simulated.",
+        })),
+        "face_track": axis(&face.verdict, face.confidence, face.evidence.clone()),
+        "camera": axis(camera_verdict, camera_conf, json!({
+            "mean_shift_px": round3(mean_speed as f64),
+            "mean_shift_jerk": round3(mean_shift_jerk as f64),
+            "extent_growth": round3(extent_growth as f64),
+            "cuts": cuts,
+        })),
+        "shading": axis(shading_verdict, shading_conf, json!({
+            "dominant_luma_levels": shading.dominant_levels,
+            "flat_block_frac": round3(shading.flat_block_frac as f64),
+            "luma_bands_q16": shading.palette_q16,
+        })),
+    });
+    if let Some(inventory) = &pose_inventory {
+        axes["pose_track_inventory"] = json!({
+            "verdict": "supplied",
+            "confidence": 1.0,
+            "evidence": inventory,
+        });
+    }
+
+    let params = json!({
+        "max_seconds": max_seconds,
+        "analysis_edge": ANIM_ANALYSIS_EDGE,
+        "frames_cap": ANIM_FRAMES_MAX,
+        "pose_track_supplied": pose_inventory.is_some(),
+    });
+    let census_id = {
+        let digest = fathom_core::evidence::sha256_hex(
+            format!(
+                "{}|{}|anim-census-{}",
+                media_subject.sha256,
+                params,
+                env!("CARGO_PKG_VERSION")
+            )
+            .as_bytes(),
+        );
+        format!("ac_{}", &digest[..16])
+    };
+    let mut census = json!({
+        "format": CENSUS_FORMAT,
+        "census_id": census_id,
+        "producer": {
+            "tool": "census_animation_techniques",
+            "provider": "video",
+            "version": env!("CARGO_PKG_VERSION"),
+        },
+        "subject": {
+            "path": media_subject.path,
+            "sha256": media_subject.sha256,
+            "size_bytes": media_subject.size_bytes,
+        },
+        "media": {
+            "width": probe.width,
+            "height": probe.height,
+            "fps": round3(probe.fps),
+            "duration_s": round3(probe.duration_s),
+            "frames_declared": declared_frames,
+            "frames_analyzed": analyzed,
+            "truncated": truncated,
+        },
+        "parameters": params,
+        "axes": axes,
+        "route_inference": {
+            "verdict": route,
+            "basis": "the combination of the data_kind, secondary_motion, and face_track axes",
+        },
+    });
+    let digest = census_digest(&census);
+    census["document_digest"] = json!(digest);
+    let dir = census_dir(config)?;
+    let path = dir.join(format!("{census_id}.json"));
+    let text = serde_json::to_string_pretty(&census).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ExecutionFailure,
+            format!("cannot serialize the census artefact: {error}"),
+        )
+    })?;
+    std::fs::write(&path, text).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ExecutionFailure,
+            format!("cannot retain the census artefact: {error}"),
+        )
+    })?;
+
+    // Evidence envelope.
+    let mut evidence =
+        Evidence::new("census_animation_techniques", "video").with_subject(media_subject.clone());
+    evidence.coverage.examined = analyzed as u64;
+    evidence.coverage.total = declared_frames.max(analyzed) as u64;
+    evidence.coverage.exhaustive = !truncated;
+    evidence.add_finding(Finding::new(
+        "anim_census",
+        Confidence::Derived,
+        json!({
+            "census_id": census_id,
+            "document_digest": digest,
+            "format": CENSUS_FORMAT,
+            "route_inference": route,
+            "frames_analyzed": analyzed,
+            "truncated": truncated,
+        }),
+    ));
+    if let Some(axes_object) = census["axes"].as_object() {
+        for (name, axis_value) in axes_object {
+            let confidence = if axis_value["verdict"].as_str() == Some("unobserved") {
+                Confidence::Inferred
+            } else {
+                Confidence::Derived
+            };
+            evidence.add_finding(Finding::new(
+                format!("anim_axis_{name}"),
+                confidence,
+                axis_value.clone(),
+            ));
+        }
+    }
+    if groove.windows_scored == 0 {
+        evidence.add_unknown(
+            "groove",
+            "no full-body-observable window was available to score the groove channel",
+        );
+    }
+    if face.verdict == "unobserved" {
+        evidence.add_unknown(
+            "face_track",
+            face.evidence["reason"].as_str().unwrap_or("unobserved"),
+        );
+    }
+    if truncated {
+        evidence.add_unknown(
+            "full_duration",
+            "the analysis was truncated at the frame/second caps; axes describe the analyzed span",
+        );
+    }
+    Ok(evidence.to_value())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validation_census_id_shape() {
+        assert!(validate_census_id("ac_0123456789abcdef").is_ok());
+        assert!(validate_census_id("ac_0123456789ABCDEF").is_err());
+        assert!(validate_census_id("vi_0123456789abcdef").is_err());
+        assert!(validate_census_id("ac_short").is_err());
+    }
+
+    #[test]
+    fn validation_step_events_count_a_wink_like_excursion() {
+        // Baseline 0.10 with a 6-frame excursion to 0.45 at 30 fps.
+        let mut series = vec![0.10_f32; 300];
+        for v in series.iter_mut().skip(100).take(6) {
+            *v = 0.45;
+        }
+        let (events, _) = step_events(&series, 30.0);
+        assert_eq!(events, 1);
+        let flat = vec![0.10_f32; 300];
+        assert_eq!(step_events(&flat, 30.0).0, 0);
+    }
+
+    #[test]
+    fn validation_digest_changes_with_content() {
+        let a = json!({"format": CENSUS_FORMAT, "x": 1});
+        let b = json!({"format": CENSUS_FORMAT, "x": 2});
+        assert_ne!(census_digest(&a), census_digest(&b));
+        let mut stamped = a.clone();
+        stamped["document_digest"] = json!("anything");
+        assert_eq!(census_digest(&a), census_digest(&stamped));
+    }
+}
