@@ -146,6 +146,15 @@ mod tests {
         // platform-adaptation plan, proven on the CC0 VRoid β
         // specimen corpus; BLOCH origin_lane=ntranch,
         // content_label=sfw mechanism).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 212);
+        // 214 at the branch-stack main merge, 2026-12-05: +1 for
+        // census_gltf_geometry (clean-room programme game #3 fill,
+        // 2026-12-04) and +1 for census_tauri_assets (game #5
+        // fill, 2026-12-04), carried onto main by the glb-geometry
+        // and tauri-assets stack branches. On the stack's own
+        // count line from the shared 208 base these were recorded
+        // as its 209 and 210; the merged count here is re-measured
+        // mechanically at the merge candidate, not carried
+        // forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 214);
     }
 }
