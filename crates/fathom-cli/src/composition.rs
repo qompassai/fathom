@@ -155,6 +155,13 @@ mod tests {
         // as its 209 and 210; the merged count here is re-measured
         // mechanically at the merge candidate, not carried
         // forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 214);
+        // 215 at the branch-stack main merge, 2026-12-05: +1 for
+        // extract_asar (clean-room programme game #7 fill,
+        // 2026-12-04; the ASAR extraction half of the inspect_asar
+        // rung; BLOCH origin_lane=ntranch, content_label=sfw
+        // mechanism; on the stack's own count line this was its
+        // 211). Merged count re-measured mechanically at this
+        // merge step.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 215);
     }
 }

@@ -211,6 +211,138 @@ pub fn inspect_asar(_: &Registry, config: &Config, args: &Value) -> Result<Value
     Ok(evidence.to_value())
 }
 
+/// A relative path confined to the output directory, or `None` when
+/// the archive entry's path would escape it (absolute paths and `..`
+/// components). Empty and `.` components are dropped.
+fn confined_relative_path(path: &str) -> Option<std::path::PathBuf> {
+    let mut out = std::path::PathBuf::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => continue,
+            ".." => return None,
+            _ => out.push(part),
+        }
+    }
+    if out.as_os_str().is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+/// Write every packed entry of a parsed ASAR archive into `out_dir`.
+/// Returns the manifest rows for written files (path, size, sha256)
+/// and the entries skipped with their reasons (unpacked entries and
+/// paths that would escape the output directory). Skips are reported,
+/// never silent.
+pub fn extract_asar_files(
+    bytes: &[u8],
+    archive: &AsarArchive,
+    out_dir: &Path,
+) -> Result<(Vec<Value>, Vec<Value>), FathomError> {
+    let io_error = |e: std::io::Error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot write extraction output: {e}"),
+        )
+    };
+    let mut written = Vec::new();
+    let mut skipped = Vec::new();
+    for entry in &archive.entries {
+        if entry.directory {
+            continue;
+        }
+        if entry.unpacked {
+            skipped.push(json!({
+                "path": entry.path,
+                "reason": "unpacked entry; its bytes live outside the archive",
+            }));
+            continue;
+        }
+        let Some(rel) = confined_relative_path(&entry.path) else {
+            skipped.push(json!({
+                "path": entry.path,
+                "reason": "entry path escapes the output directory",
+            }));
+            continue;
+        };
+        let data = extract(bytes, archive, entry)?;
+        let dest = out_dir.join(&rel);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(io_error)?;
+        }
+        std::fs::write(&dest, data).map_err(io_error)?;
+        written.push(json!({
+            "path": entry.path,
+            "sha256": fathom_core::evidence::sha256_hex(data),
+            "size": data.len(),
+        }));
+    }
+    Ok((written, skipped))
+}
+
+pub fn extract_asar(_: &Registry, config: &Config, args: &Value) -> Result<Value, FathomError> {
+    let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let out_dir = paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
+    let subject = subject_for_file(&path)?;
+    let bytes = std::fs::read(&path).map_err(|e| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot read target: {e}"),
+        )
+    })?;
+    let archive = parse_asar(&bytes)?;
+    let file_total = archive.entries.iter().filter(|e| !e.directory).count();
+    let (written, skipped) = extract_asar_files(&bytes, &archive, &out_dir)?;
+    let files_written = written.len();
+    let bytes_written: u64 = written
+        .iter()
+        .map(|w| w["size"].as_u64().unwrap_or(0))
+        .sum();
+    let manifest = json!({
+        "entries": written,
+        "format": "fathom-asar-manifest/1",
+        "skipped": skipped,
+        "target": path.display().to_string(),
+    });
+    let manifest_text = serde_json::to_string_pretty(&manifest).map_err(|e| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot serialise extraction manifest: {e}"),
+        )
+    })?;
+    std::fs::write(out_dir.join("manifest.json"), &manifest_text).map_err(|e| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot write extraction manifest: {e}"),
+        )
+    })?;
+    let mut evidence = Evidence::new("extract_asar", "asar");
+    evidence.subject = Some(subject);
+    let mut summary = Finding::new(
+        "asar_extract",
+        Confidence::Observed,
+        json!({
+            "bytes_written": bytes_written,
+            "entries": archive.entries.len(),
+            "files_written": files_written,
+            "manifest_sha256": fathom_core::evidence::sha256_hex(manifest_text.as_bytes()),
+            "output_dir": out_dir.display().to_string(),
+            "skipped": skipped.len(),
+        }),
+    );
+    if !skipped.is_empty() {
+        summary = summary.with_limitation(
+            "some entries were not extracted; each is named with its reason in the manifest",
+        );
+    }
+    evidence.add_finding(summary);
+    evidence.coverage.examined = files_written as u64;
+    evidence.coverage.total = file_total as u64;
+    evidence.coverage.exhaustive = skipped.is_empty();
+    Ok(evidence.to_value())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,5 +405,42 @@ mod tests {
             extract(&bytes, &archive, &archive.entries[1]).unwrap(),
             b"world!"
         );
+    }
+
+    #[test]
+    fn validation_extract_roundtrip_writes_files_and_manifest_rows() {
+        let bytes = build_archive(&[("a.txt", b"hello"), ("dir/b.txt", b"world!")]);
+        let archive = parse_asar(&bytes).unwrap();
+        let out =
+            std::env::temp_dir().join(format!("fathom-asar-extract-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        std::fs::create_dir_all(&out).unwrap();
+        let (written, skipped) = extract_asar_files(&bytes, &archive, &out).unwrap();
+        assert!(skipped.is_empty());
+        assert_eq!(written.len(), 2);
+        assert_eq!(written[0]["path"], "a.txt");
+        assert_eq!(
+            written[0]["sha256"],
+            fathom_core::evidence::sha256_hex(b"hello")
+        );
+        assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"hello");
+        assert_eq!(std::fs::read(out.join("dir/b.txt")).unwrap(), b"world!");
+        let _ = std::fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn adversarial_extract_traversal_entry_is_skipped_not_written() {
+        let bytes = build_archive(&[("../evil.txt", b"nope"), ("ok.txt", b"fine")]);
+        let archive = parse_asar(&bytes).unwrap();
+        let out =
+            std::env::temp_dir().join(format!("fathom-asar-extract-evil-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        std::fs::create_dir_all(&out).unwrap();
+        let (written, skipped) = extract_asar_files(&bytes, &archive, &out).unwrap();
+        assert_eq!(written.len(), 1);
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0]["path"], "../evil.txt");
+        assert!(!out.parent().unwrap().join("evil.txt").exists());
+        let _ = std::fs::remove_dir_all(&out);
     }
 }
