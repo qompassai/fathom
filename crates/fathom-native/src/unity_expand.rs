@@ -30,7 +30,16 @@
 //!   (5,276 -> 2,908 decoded), proving class-field bools
 //!   really do occupy the 4-byte slot); a byte field of a
 //!   reference type occupies a 4-byte slot; inside value
-//!   types bytes pack; a PPtr is 12 bytes (i32 file, i64 path, the i64
+//!   types bytes pack; an enum field of a reference type
+//!   occupies the 4-byte int slot whatever its managed
+//!   underlying width (corpus-proven 2026-12-05,
+//!   GoblinMaster: PlayMaker's FsmTransition link enums
+//!   are `: byte` in the shipped DLL, but the stream
+//!   carries them as int32 — the 1-byte reading drifted
+//!   every transition-carrying PlayMakerFSM into a bool
+//!   refusal downstream, 140 of 176 objects; inside
+//!   value types an enum keeps its underlying width,
+//!   like a byte); a PPtr is 12 bytes (i32 file, i64 path, the i64
 //!   not 8-aligned); strings and arrays align the stream to
 //!   4 after their variable-length data; alignment is
 //!   min(natural, 4) throughout;
@@ -1148,6 +1157,29 @@ impl<'a> LayoutBuilder<'a> {
                     node.size.set(4);
                     node.align.set(4);
                 }
+                if !in_struct
+                    && node.kind == NodeKind::Enum
+                    && matches!(node.underlying, Some("u1" | "i1" | "u2" | "i2"))
+                {
+                    // Corpus rule (GoblinMaster PlayMaker
+                    // FsmTransition.CustomLinkStyle /
+                    // CustomLinkConstraint / CustomLinkTarget,
+                    // all `: byte` in the shipped
+                    // PlayMaker.dll): an enum field of a
+                    // reference type occupies the 4-byte int
+                    // slot in the stream, whatever its managed
+                    // underlying width. The underlying-width
+                    // reading desynchronised every
+                    // transition-carrying PlayMakerFSM (140 of
+                    // 176) into a downstream bool refusal;
+                    // with the widening all 176 consume
+                    // exactly. Inside value types an enum
+                    // keeps its underlying width, like a
+                    // byte. 8-byte-underlying enums are
+                    // untouched (no corpus instance).
+                    node.size.set(4);
+                    node.align.set(4);
+                }
                 fields.push(FieldLayout {
                     name: field.name.clone(),
                     node: Rc::new(node),
@@ -1945,7 +1977,23 @@ impl<'a> Decoder<'a> {
             NodeKind::Prim => {
                 self.decode_prim(node.prim.unwrap_or(""), cursor, node.size.get(), packed)
             }
-            NodeKind::Enum => self.decode_prim(node.underlying.unwrap_or("i4"), cursor, -1, false),
+            NodeKind::Enum => {
+                // The node size is the stream width the
+                // layout assigned: a widened (or int-native)
+                // enum occupies the 4-byte int slot, read
+                // with the underlying type's signedness; a
+                // packed enum (value-type field) keeps its
+                // underlying width.
+                let underlying = node.underlying.unwrap_or("i4");
+                if node.size.get() == 4 {
+                    match underlying {
+                        "u1" | "u2" | "u4" => self.decode_prim("u4", cursor, -1, false),
+                        _ => self.decode_prim("i4", cursor, -1, false),
+                    }
+                } else {
+                    self.decode_prim(underlying, cursor, -1, false)
+                }
+            }
             NodeKind::PPtr => {
                 cursor.align(4);
                 let file_id = cursor.read_i32()?;
@@ -3457,6 +3505,110 @@ mod tests {
         assert_eq!(value["alive"], json!(true));
         assert_eq!(value["flags"], json!([true, true, false]));
         assert_eq!(value["count"], json!(42));
+    }
+
+    /// Field signature: VALUETYPE TypeDef row 2.
+    fn sig_valuetype_typedef2() -> Vec<u8> {
+        vec![0x06, 0x11, 0x08]
+    }
+
+    /// Append a second typedef (row 2), the byte-backed
+    /// enum `Game.Link` extending System.Enum (a new
+    /// TypeRef, row 2), with the `value__` field every
+    /// enum carries.
+    fn add_byte_enum_typedef(assembly: &mut AssemblySchema) {
+        assembly.type_refs.push(type_ref("Enum", "System"));
+        assembly.fields.push(FieldSchema {
+            flags: FIELD_PUBLIC,
+            name: "value__".to_string(),
+            signature: sig_u1(),
+        });
+        let field_row = assembly.fields.len();
+        assembly.type_defs.push(TypeDefSchema {
+            extends: Some((TABLE_TYPE_REF, 2)),
+            field_begin: field_row,
+            field_end: field_row + 1,
+            flags: 0,
+            method_begin: 1,
+            method_end: 1,
+            name: "Link".to_string(),
+            namespace: "Game".to_string(),
+        });
+    }
+
+    #[test]
+    fn validation_class_byte_enum_widens_to_four() {
+        // Corpus shape (GoblinMaster PlayMaker
+        // FsmTransition link enums, `: byte` in the DLL):
+        // an enum field of a reference type occupies the
+        // 4-byte int slot in the stream; the layout widens
+        // it and the decode consumes the slot exactly, so
+        // the following field lands on its own bytes.
+        let mut assembly = fixture_assembly(
+            ("System", "Object"),
+            vec![
+                (FIELD_PUBLIC, "link", sig_valuetype_typedef2()),
+                (FIELD_PUBLIC, "hp", sig_i4()),
+            ],
+            Vec::new(),
+        );
+        add_byte_enum_typedef(&mut assembly);
+        let index = TypeIndex::new(vec![assembly]);
+        let builder = LayoutBuilder::new(&index, None);
+        let (fields, _skipped) = builder.class_fields(0, 0, None).unwrap();
+        assert_eq!(fields[0].node.kind.as_str(), "enum");
+        assert_eq!(fields[0].node.size.get(), 4);
+        assert_eq!(fields[0].node.align.get(), 4);
+        let root = class_node((*fields).clone());
+        let mut decoder = Decoder::new(&builder);
+        let mut data = Vec::new();
+        data.extend_from_slice(&2_i32.to_le_bytes());
+        data.extend_from_slice(&150_i32.to_le_bytes());
+        let value = decoder.decode_object(&root, &data, true).unwrap();
+        assert_eq!(value, json!({"hp": 150, "link": 2}));
+    }
+
+    #[test]
+    fn validation_struct_byte_enum_packs() {
+        // Inside a value type the same enum keeps its
+        // underlying width, like a byte field.
+        let mut assembly = fixture_assembly(
+            ("System", "ValueType"),
+            vec![(FIELD_PUBLIC, "link", sig_valuetype_typedef2())],
+            Vec::new(),
+        );
+        add_byte_enum_typedef(&mut assembly);
+        let index = TypeIndex::new(vec![assembly]);
+        let builder = LayoutBuilder::new(&index, None);
+        let (fields, _skipped) = builder.class_fields(0, 0, None).unwrap();
+        assert_eq!(fields[0].node.size.get(), 1);
+    }
+
+    #[test]
+    fn adversarial_packed_byte_enum_stream_refused() {
+        // Control: a stream that carries the byte enum
+        // packed at its underlying width (the pre-cure
+        // reading) must refuse under the widened layout —
+        // the 4-byte read runs the following field off
+        // the end of the payload.
+        let mut assembly = fixture_assembly(
+            ("System", "Object"),
+            vec![
+                (FIELD_PUBLIC, "link", sig_valuetype_typedef2()),
+                (FIELD_PUBLIC, "hp", sig_i4()),
+            ],
+            Vec::new(),
+        );
+        add_byte_enum_typedef(&mut assembly);
+        let index = TypeIndex::new(vec![assembly]);
+        let builder = LayoutBuilder::new(&index, None);
+        let (fields, _skipped) = builder.class_fields(0, 0, None).unwrap();
+        let root = class_node((*fields).clone());
+        let mut decoder = Decoder::new(&builder);
+        let mut data = vec![2_u8];
+        data.extend_from_slice(&150_i32.to_le_bytes());
+        let error = decoder.decode_object(&root, &data, true).unwrap_err();
+        assert_eq!(error.construct, "unexpected end of payload");
     }
 
     #[test]
