@@ -68,8 +68,10 @@
 //!   are refused by name unless a corpus-derived layout
 //!   below reconstructs them; a native-backed type with a
 //!   corpus-proven fixed size but no derivable decomposition
-//!   (Gradient) decodes as a named opaque blob, so a
-//!   differently-sized instance refuses by mismatch.
+//!   (Gradient) decodes as a named opaque blob whose size
+//!   follows the file's own Unity version (its tail was
+//!   repacked by the 2023.1 Gradient rework), so an
+//!   instance of the other era's size refuses by mismatch.
 //!
 //! Exact consumption is the law: a decoder that does not
 //! consume exactly the payload byte count refuses the
@@ -646,15 +648,72 @@ fn native_layout(namespace: &str, name: &str) -> Option<&'static [(&'static str,
     }
 }
 
+/// A Unity editor version as (major, minor), parsed from
+/// a SerializedFile's version string ("2021.3.45f1" ->
+/// (2021, 3); "6000.0.26f1" -> (6000, 0)). None when the
+/// string is absent or carries no numeric major/minor.
+fn parse_unity_version(text: Option<&str>) -> Option<(u32, u32)> {
+    let text = text?;
+    let mut parts = text.split('.');
+    let major = parts.next()?.parse::<u32>().ok()?;
+    let minor = parts.next()?.parse::<u32>().ok()?;
+    Some((major, minor))
+}
+
+/// Which generation of Unity's native serialization
+/// layouts a file's streams follow. The only
+/// version-sensitive layout today is Gradient's opaque
+/// size (see `opaque_layout`); the era exists so a
+/// mixed-version holding expands each file under its own
+/// generation instead of one global constant.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum LayoutEra {
+    /// Before the Unity 2023.1 Gradient rework.
+    Classic,
+    /// Unity 2023.1 and later.
+    Repacked,
+}
+
+fn layout_era(unity_version: Option<(u32, u32)>) -> LayoutEra {
+    match unity_version {
+        Some(version) if version >= (2023, 1) => LayoutEra::Repacked,
+        _ => LayoutEra::Classic,
+    }
+}
+
 /// Native-backed types whose serialized size is fixed and
 /// corpus-proven across every observed instance, but whose
 /// internal field decomposition resisted derivation. They
 /// decode as opaque blobs of exactly this size; any
 /// instance of a different size refuses by consumption
 /// mismatch, so the claim stays falsifiable.
-fn opaque_layout(namespace: &str, name: &str) -> Option<i64> {
+fn opaque_layout(namespace: &str, name: &str, unity_version: Option<(u32, u32)>) -> Option<i64> {
     match (namespace, name) {
-        ("UnityEngine", "Gradient") => Some(168),
+        // Gradient: a 160-byte body (eight RGBA f32 colour
+        // keys, eight u16 colour times, eight u16 alpha
+        // times) plus a tail the 2023.1 Gradient rework
+        // (colour-space support) repacked. The classic
+        // tail is 8 bytes -- mode i32, the two key counts
+        // as single bytes, two pad bytes -- for a 168-byte
+        // blob; the repacked tail is 4 bytes -- mode byte,
+        // colour-space byte, the two count bytes -- for
+        // 164. Both decompositions are corpus-proven by
+        // exact consumption: 168 at Unity 2021.3
+        // (GoblinMaster, Annika) and 164 at Unity 6000.0
+        // (BDSM Oasis; all 18 sampled blobs decompose
+        // exactly, their tail counts matching the key
+        // arrays). The 2023.1 boundary is where the
+        // reworked format lands (the colour-space property
+        // surface first appears in the 2023.1 API); a
+        // corpus on either side of it that disagrees
+        // refuses by consumption mismatch, never decodes
+        // silently. An unknown version takes the classic
+        // size -- the behaviour this reader shipped
+        // before the cure.
+        ("UnityEngine", "Gradient") => Some(match unity_version {
+            Some(version) if version >= (2023, 1) => 164,
+            _ => 168,
+        }),
         _ => None,
     }
 }
@@ -670,14 +729,20 @@ struct LayoutBuilder<'a> {
     class_cache: RefCell<HashMap<(usize, usize), XResult<ClassFields>>>,
     depth: Cell<i32>,
     index: &'a TypeIndex,
+    /// The Unity version of the files this builder lays
+    /// out, when known: native-written sizes can differ
+    /// across Unity generations (see `opaque_layout`), so
+    /// a builder is pinned to one version's layouts.
+    unity_version: Option<(u32, u32)>,
 }
 
 impl<'a> LayoutBuilder<'a> {
-    fn new(index: &'a TypeIndex) -> LayoutBuilder<'a> {
+    fn new(index: &'a TypeIndex, unity_version: Option<(u32, u32)>) -> LayoutBuilder<'a> {
         LayoutBuilder {
             class_cache: RefCell::new(HashMap::new()),
             depth: Cell::new(0),
             index,
+            unity_version,
         }
     }
 
@@ -1342,7 +1407,9 @@ impl<'a> LayoutBuilder<'a> {
             return Ok(None);
         }
         if subst.is_none() {
-            if let Some(size) = opaque_layout(&type_def.namespace, &type_def.name) {
+            if let Some(size) =
+                opaque_layout(&type_def.namespace, &type_def.name, self.unity_version)
+            {
                 return Ok(Some(Node::new(
                     display.unwrap_or_else(|| type_def.name.clone()),
                     NodeKind::Opaque,
@@ -2375,6 +2442,14 @@ fn load_managed_schemas(target: &Path) -> (Vec<AssemblySchema>, Vec<String>) {
 /// against its layout, exactly consuming its bytes or
 /// refusing it by named construct.
 #[allow(clippy::too_many_lines)]
+/// One layout era's expansion kit: the builder pinned
+/// to that era's Unity version and the class entries
+/// built under it.
+struct LayoutKit<'a> {
+    builder: LayoutBuilder<'a>,
+    entries: BTreeMap<ScriptIdentity, ClassEntry>,
+}
+
 pub fn expand_unity_monobehaviours(
     _: &Registry,
     config: &Config,
@@ -2417,8 +2492,6 @@ pub fn expand_unity_monobehaviours(
         names
     };
     let index = TypeIndex::new(schemas);
-    let builder = LayoutBuilder::new(&index);
-    let mut decoder = Decoder::new(&builder);
 
     let (candidates, walk_capped, walk_unreadable) = walk_mb_candidates(&target);
     // Expand candidates into sources (loose files + bundle
@@ -2590,8 +2663,13 @@ pub fn expand_unity_monobehaviours(
         });
     }
     // Pass 2: expand the MonoBehaviours of every parsed
-    // source against the completed registry.
-    let mut class_entries: BTreeMap<ScriptIdentity, ClassEntry> = BTreeMap::new();
+    // source against the completed registry. Layouts are
+    // built per layout era: a holding can mix Unity
+    // versions whose native serialization differs (see
+    // `opaque_layout`), so each source expands under a
+    // builder pinned to its own file's version, and the
+    // per-era class entries merge for the report below.
+    let mut kits: BTreeMap<LayoutEra, LayoutKit> = BTreeMap::new();
     let mut decoded: u64 = 0;
     let mut file_rows: Vec<Value> = Vec::new();
     let mut objects: Vec<Value> = Vec::new();
@@ -2616,6 +2694,15 @@ pub fn expand_unity_monobehaviours(
                 None => continue,
             },
         };
+        let version = parse_unity_version(source.summary.unity_version.as_deref());
+        let kit = kits
+            .entry(layout_era(version))
+            .or_insert_with(|| LayoutKit {
+                builder: LayoutBuilder::new(&index, version),
+                entries: BTreeMap::new(),
+            });
+        let LayoutKit { builder, entries } = kit;
+        let mut decoder = Decoder::new(builder);
         let mut file_behaviours: u64 = 0;
         let mut file_decoded: u64 = 0;
         let mut file_refused: u64 = 0;
@@ -2714,11 +2801,11 @@ pub fn expand_unity_monobehaviours(
                     identity.assembly, identity.namespace, identity.class
                 )),
             );
-            if !class_entries.contains_key(&identity) {
-                let entry = build_class_entry(&index, &builder, &identity);
-                class_entries.insert(identity.clone(), entry);
+            if !entries.contains_key(&identity) {
+                let entry = build_class_entry(&index, builder, &identity);
+                entries.insert(identity.clone(), entry);
             }
-            let entry = class_entries.get(&identity).ok_or_else(|| {
+            let entry = entries.get(&identity).ok_or_else(|| {
                 FathomError::new(ErrorCode::InvalidRequest, "class entry vanished")
             })?;
             let Some(root) = &entry.node else {
@@ -2780,6 +2867,25 @@ pub fn expand_unity_monobehaviours(
         }));
         if source.summary.objects_truncated {
             truncated_files.push(source.display.clone());
+        }
+    }
+    // Merge the per-era class entries into the single
+    // map the report reads. A class expanded under both
+    // eras keeps the entry that reconstructed a layout,
+    // when only one did.
+    let mut class_entries: BTreeMap<ScriptIdentity, ClassEntry> = BTreeMap::new();
+    for (_, kit) in kits {
+        for (identity, entry) in kit.entries {
+            match class_entries.entry(identity) {
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert(entry);
+                }
+                std::collections::btree_map::Entry::Occupied(mut slot) => {
+                    if slot.get().node.is_none() && entry.node.is_some() {
+                        slot.insert(entry);
+                    }
+                }
+            }
         }
     }
     // Unrecovered classes: script classes that ship with
@@ -3129,7 +3235,7 @@ mod tests {
     /// processes are short-lived).
     fn empty_builder() -> LayoutBuilder<'static> {
         let index: &'static TypeIndex = Box::leak(Box::new(TypeIndex::new(Vec::new())));
-        LayoutBuilder::new(index)
+        LayoutBuilder::new(index, None)
     }
 
     #[test]
@@ -3145,7 +3251,7 @@ mod tests {
             vec![(2, "UnityEngine.SerializeField")],
         );
         let index = TypeIndex::new(vec![assembly]);
-        let builder = LayoutBuilder::new(&index);
+        let builder = LayoutBuilder::new(&index, None);
         let (fields, skipped) = builder.class_fields(0, 0, None).unwrap();
         let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, vec!["count", "label"]);
@@ -3170,7 +3276,7 @@ mod tests {
             Vec::new(),
         );
         let index = TypeIndex::new(vec![assembly]);
-        let builder = LayoutBuilder::new(&index);
+        let builder = LayoutBuilder::new(&index, None);
         let (fields, _skipped) = builder.class_fields(0, 0, None).unwrap();
         assert_eq!(fields[0].node.size.get(), 4);
         assert_eq!(fields[0].node.align.get(), 4);
@@ -3184,7 +3290,7 @@ mod tests {
             Vec::new(),
         );
         let index = TypeIndex::new(vec![assembly]);
-        let builder = LayoutBuilder::new(&index);
+        let builder = LayoutBuilder::new(&index, None);
         let (fields, _skipped) = builder.class_fields(0, 0, None).unwrap();
         assert_eq!(fields[0].node.size.get(), 1);
     }
@@ -3199,7 +3305,7 @@ mod tests {
             Vec::new(),
         );
         let index = TypeIndex::new(vec![assembly]);
-        let builder = LayoutBuilder::new(&index);
+        let builder = LayoutBuilder::new(&index, None);
         let Err(error) = builder.class_fields(0, 0, None) else {
             panic!("native m_Ptr class must refuse by name");
         };
@@ -3321,7 +3427,7 @@ mod tests {
             Vec::new(),
         );
         let index = TypeIndex::new(vec![assembly]);
-        let builder = LayoutBuilder::new(&index);
+        let builder = LayoutBuilder::new(&index, None);
         let node = builder
             .node_for_class(0, 0, "attr", None, None)
             .unwrap()
@@ -3425,7 +3531,7 @@ mod tests {
             vec![(1, "UnityEngine.SerializeReference")],
         );
         let index = TypeIndex::new(vec![assembly]);
-        let builder = LayoutBuilder::new(&index);
+        let builder = LayoutBuilder::new(&index, None);
         let (fields, _skipped) = builder.class_fields(0, 0, None).unwrap();
         assert_eq!(fields.len(), 2);
         assert_eq!(fields[0].node.kind.as_str(), "prim");
@@ -3450,7 +3556,7 @@ mod tests {
             vec![(1, "UnityEngine.SerializeReference")],
         );
         let index = TypeIndex::new(vec![assembly]);
-        let builder = LayoutBuilder::new(&index);
+        let builder = LayoutBuilder::new(&index, None);
         let (fields, _skipped) = builder.class_fields(0, 0, None).unwrap();
         let root = class_node((*fields).clone());
         let mut decoder = Decoder::new(&builder);
@@ -3475,7 +3581,7 @@ mod tests {
             vec![(1, "UnityEngine.SerializeReference")],
         );
         let index = TypeIndex::new(vec![assembly]);
-        let builder = LayoutBuilder::new(&index);
+        let builder = LayoutBuilder::new(&index, None);
         let Err(error) = builder.class_fields(0, 0, None) else {
             panic!("[SerializeReference] on a string field must refuse by name");
         };
@@ -3529,7 +3635,7 @@ mod tests {
         );
         add_entry_typedef(&mut assembly, TYPE_ABSTRACT);
         let index = TypeIndex::new(vec![assembly]);
-        let builder = LayoutBuilder::new(&index);
+        let builder = LayoutBuilder::new(&index, None);
         let (fields, skipped) = builder.class_fields(0, 0, None).unwrap();
         let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, vec!["hp"]);
@@ -3568,7 +3674,7 @@ mod tests {
         );
         add_entry_typedef(&mut assembly, 0);
         let index = TypeIndex::new(vec![assembly]);
-        let builder = LayoutBuilder::new(&index);
+        let builder = LayoutBuilder::new(&index, None);
         let (fields, skipped) = builder.class_fields(0, 0, None).unwrap();
         let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, vec!["items", "hp"]);
@@ -3594,7 +3700,7 @@ mod tests {
         );
         assembly.type_defs[0].name = "Thing".to_string();
         let index = TypeIndex::new(vec![assembly]);
-        let builder = LayoutBuilder::new(&index);
+        let builder = LayoutBuilder::new(&index, None);
         let mut decoder = Decoder::new(&builder);
         let root = class_node(vec![field(
             "link",
@@ -3622,5 +3728,149 @@ mod tests {
                 "type": "Game.Thing",
             }}})
         );
+    }
+
+    #[test]
+    fn validation_unity_version_parsing() {
+        assert_eq!(parse_unity_version(Some("2021.3.45f1")), Some((2021, 3)));
+        assert_eq!(parse_unity_version(Some("6000.0.26f1")), Some((6000, 0)));
+        assert_eq!(parse_unity_version(Some("2023.1.20f1")), Some((2023, 1)));
+        assert_eq!(parse_unity_version(Some("5.6.7f1")), Some((5, 6)));
+        assert_eq!(parse_unity_version(None), None);
+        assert_eq!(parse_unity_version(Some("")), None);
+        assert_eq!(parse_unity_version(Some("unknown")), None);
+    }
+
+    #[test]
+    fn validation_gradient_size_follows_unity_era() {
+        // The two corpus-proven sizes and the boundary
+        // between them (see opaque_layout).
+        assert_eq!(
+            opaque_layout("UnityEngine", "Gradient", Some((2021, 3))),
+            Some(168)
+        );
+        assert_eq!(
+            opaque_layout("UnityEngine", "Gradient", Some((2022, 3))),
+            Some(168)
+        );
+        assert_eq!(
+            opaque_layout("UnityEngine", "Gradient", Some((2023, 1))),
+            Some(164)
+        );
+        assert_eq!(
+            opaque_layout("UnityEngine", "Gradient", Some((6000, 0))),
+            Some(164)
+        );
+        // Unknown version: the classic size, the behaviour
+        // this reader shipped before the cure.
+        assert_eq!(opaque_layout("UnityEngine", "Gradient", None), Some(168));
+        assert_eq!(
+            opaque_layout("UnityEngine", "Keyframe", Some((6000, 0))),
+            None
+        );
+    }
+
+    /// An assembly whose Widget carries one Gradient field:
+    /// TypeDef row 1 is Game.Widget extending System.Object,
+    /// row 2 is UnityEngine.Gradient extending System.Object
+    /// with no managed fields (its serialized form is
+    /// native-written; see opaque_layout).
+    fn gradient_fixture() -> AssemblySchema {
+        AssemblySchema {
+            assembly_refs: vec!["mscorlib".to_string()],
+            attributes: BTreeMap::new(),
+            class_layouts: BTreeMap::new(),
+            field_layouts: BTreeMap::new(),
+            fields: vec![FieldSchema {
+                flags: FIELD_PUBLIC,
+                name: "gradient".to_string(),
+                // FIELD, CLASS, TypeDefOrRef coded index of
+                // TypeDef row 2: (2 << 2) | 0.
+                signature: vec![0x06, 0x12, 0x08],
+            }],
+            name: "Asm".to_string(),
+            type_defs: vec![
+                TypeDefSchema {
+                    extends: Some((TABLE_TYPE_REF, 1)),
+                    field_begin: 1,
+                    field_end: 2,
+                    flags: 0,
+                    method_begin: 1,
+                    method_end: 1,
+                    name: "Widget".to_string(),
+                    namespace: "Game".to_string(),
+                },
+                TypeDefSchema {
+                    extends: Some((TABLE_TYPE_REF, 1)),
+                    field_begin: 2,
+                    field_end: 2,
+                    flags: 0,
+                    method_begin: 1,
+                    method_end: 1,
+                    name: "Gradient".to_string(),
+                    namespace: "UnityEngine".to_string(),
+                },
+            ],
+            type_refs: vec![type_ref("Object", "System")],
+            type_specs: Vec::new(),
+        }
+    }
+
+    fn gradient_root(index: &TypeIndex, version: Option<(u32, u32)>) -> (LayoutBuilder<'_>, Node) {
+        let builder = LayoutBuilder::new(index, version);
+        let (fields, _skipped) = builder.class_fields(0, 0, None).unwrap();
+        let mut root = Node::new("Widget".to_string(), NodeKind::Class, -1, 1);
+        root.class_ref = Some(ClassRef {
+            assembly: 0,
+            subst: None,
+            typedef: 0,
+        });
+        *root.resolved.borrow_mut() = Some(fields);
+        (builder, root)
+    }
+
+    #[test]
+    fn validation_gradient_blob_decodes_in_its_own_era() {
+        let index = TypeIndex::new(vec![gradient_fixture()]);
+        // Classic era: a 168-byte blob decodes exactly.
+        let (builder, root) = gradient_root(&index, Some((2021, 3)));
+        let mut decoder = Decoder::new(&builder);
+        let value = decoder
+            .decode_object(&root, &vec![0_u8; 168], true)
+            .unwrap();
+        assert_eq!(value["gradient"]["@opaque"], json!("Gradient"));
+        assert_eq!(value["gradient"]["len"], json!(168));
+        // Repacked era: a 164-byte blob decodes exactly.
+        let (builder, root) = gradient_root(&index, Some((6000, 0)));
+        let mut decoder = Decoder::new(&builder);
+        let value = decoder
+            .decode_object(&root, &vec![0_u8; 164], true)
+            .unwrap();
+        assert_eq!(value["gradient"]["@opaque"], json!("Gradient"));
+        assert_eq!(value["gradient"]["len"], json!(164));
+    }
+
+    #[test]
+    fn adversarial_gradient_blob_of_the_other_era_refused() {
+        // The planted-error control for the era cure: each
+        // era's blob under the other era's size refuses by
+        // name -- the refusal family game #23's
+        // LensFlareDataSRP hit before the cure, and the one
+        // that keeps the size claim falsifiable. A short
+        // blob runs off the payload's end; a long one
+        // leaves bytes unconsumed.
+        let index = TypeIndex::new(vec![gradient_fixture()]);
+        let (builder, root) = gradient_root(&index, Some((2021, 3)));
+        let mut decoder = Decoder::new(&builder);
+        let error = decoder
+            .decode_object(&root, &vec![0_u8; 164], true)
+            .unwrap_err();
+        assert_eq!(error.construct, "unexpected end of payload");
+        let (builder, root) = gradient_root(&index, Some((6000, 0)));
+        let mut decoder = Decoder::new(&builder);
+        let error = decoder
+            .decode_object(&root, &vec![0_u8; 168], true)
+            .unwrap_err();
+        assert_eq!(error.construct, "byte consumption mismatch");
     }
 }
