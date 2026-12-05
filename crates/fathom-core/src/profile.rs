@@ -48,6 +48,10 @@ struct Pack {
 /// registers it; the composition tests fail until it does.
 const PACKS: &[Pack] = &[
     Pack {
+        name: "apple",
+        providers: &["apple"],
+    },
+    Pack {
         name: "art",
         providers: &["art"],
     },

@@ -55,6 +55,7 @@ pub mod spec;
 pub mod spine;
 pub mod spine_grammar;
 pub mod srd_data;
+pub mod swift_demangle;
 pub mod tauri;
 pub mod texture_codec;
 pub mod uasset;
@@ -950,6 +951,27 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(ghidra::write::delete_label),
+    );
+    registry.register(
+        descriptor(
+            "demangle_swift_symbols",
+            ToolClass::Read,
+            "apple",
+            "Demangle Swift symbols: turn mangled Swift symbol names into readable \
+             declarations, in order, each marked demangled, unchanged (not a Swift \
+             name) or invalid with its reason. Built-in demangler imported from \
+             storytold/craft-anything (Apache-2.0 election); no target needed",
+            json!({
+                "type": "object",
+                "properties": {
+                    "symbols": {"type": "array", "items": {"type": "string"},
+                        "description": "1-10000 mangled Swift symbol names, one per entry"},
+                },
+                "required": ["symbols"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(swift_demangle::demangle_swift_symbols),
     );
     registry.register(
         descriptor(

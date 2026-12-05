@@ -210,6 +210,14 @@ mod tests {
         // was recorded as 218; the integrated count here is
         // re-measured mechanically at this integration step, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 226);
+        // 227 at the Swift-demangler landing, 2026-12-05: +1 for
+        // demangle_swift_symbols (craft-anything adoption ITEM 2:
+        // the Swift demangler imported from storytold/craft-anything
+        // under the Apache-2.0 election, validated by differential
+        // run against swift-demangle 6.1.2). On this branch's own
+        // count line from its 222 base this was recorded as 223;
+        // the landed count here is re-measured mechanically at
+        // this landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 227);
     }
 }
