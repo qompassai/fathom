@@ -210,6 +210,16 @@ mod tests {
         // was recorded as 218; the integrated count here is
         // re-measured mechanically at this integration step, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 226);
+        // 227 on the EB-9 branch, 2026-12-05: +1 for
+        // reconstruct_rpgmaker_story_graph (the RPG Maker
+        // MV/MZ story-graph reconstructor: transfer/call
+        // edges and per-page branch structure over event
+        // programs, EVERY-BYTE continuation of the
+        // originals clean-room programme, closing game
+        // #17's NOT-EXTRACTED story graph; BLOCH
+        // origin_lane=ntranch, content_label=sfw
+        // mechanism). Count re-measured mechanically on
+        // this branch, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 227);
     }
 }

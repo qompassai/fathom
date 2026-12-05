@@ -7,9 +7,11 @@
 //! the following 401 commands, choices are 102. The
 //! dump is JSONL (map/event/page, speaker where the
 //! engine carries one — the MZ name box or a face name,
-//! text) plus counts. The story graph is NOT
-//! reconstructed for RPG Maker (transfer/branch logic
-//! is program, not data) and the manifest says so.
+//! text) plus counts. The dialogue dump itself does
+//! not reconstruct the story graph; that is
+//! `reconstruct_rpgmaker_story_graph`'s surface
+//! (transfer/call edges and per-page branch structure
+//! over the same event programs, EB-9).
 //!
 //! Script formats (census_dialogue_tree): loose .rpy
 //! sources yield labels, menus, choice options, say
@@ -313,7 +315,7 @@ pub fn extract_rpgmaker_dialogue(
     ));
     evidence.add_unknown(
         "story_graph",
-        "RPG Maker transfer/branch logic is event program, not data; choices are counted, the graph is not reconstructed",
+        "this dump counts choices but does not reconstruct the graph; reconstruct_rpgmaker_story_graph rebuilds the transfer/branch layer from the same event programs",
     );
     if let Some(note) = retention_note {
         evidence.add_unknown(
@@ -324,6 +326,684 @@ pub fn extract_rpgmaker_dialogue(
         );
     }
     Ok(evidence.to_value())
+}
+
+
+// ------------------------------------------------- story graph
+
+/// RPG Maker MZ event-program story graph (EB-9): the
+/// transfer/branch layer the dialogue rung counts but
+/// does not reconstruct. Event logic is program — a
+/// page's command list is a flat instruction stream
+/// whose block structure rides on the `indent` field
+/// plus the block codes (102/402/403/404 choices,
+/// 111/411/412 conditional branches, 112/413 loops).
+/// This rung walks every page of every map and every
+/// common event, reconstructs the transfer graph
+/// (201 direct + script reserveTransfer), the common
+/// event call graph (117), and the per-page branch
+/// structure (choice arms with command spans,
+/// conditional then/else spans, labels and jumps),
+/// into one queryable graph document. Structural
+/// defects (an arm without its opener, a jump to an
+/// undefined label, a transfer to an unknown map, an
+/// unclosed block, a malformed command row) are
+/// flagged in the document's diagnostics, never
+/// silently dropped. A transfer by variable
+/// designation (201 with designation 1) names its
+/// target at runtime, so it is counted, not edged.
+
+/// The six array fields of one page walk: everything
+/// the graph document records per page.
+#[derive(Default)]
+struct PageWalk {
+    branches: Vec<Value>,
+    calls: Vec<Value>,
+    choices: Vec<Value>,
+    diagnostics: Vec<Value>,
+    jumps: Vec<Value>,
+    exits: usize,
+    labels: Vec<Value>,
+    loops: usize,
+    transfers: Vec<Value>,
+    variable_transfers: usize,
+}
+
+/// One open block on the structure stack.
+struct BlockState {
+    arms: Vec<Value>,
+    choices: Vec<String>,
+    command_index: usize,
+    condition: Value,
+    has_else: bool,
+    indent: i64,
+    kind: &'static str,
+    open_arm: Option<(String, Option<i64>, usize)>,
+}
+
+impl BlockState {
+    fn close_arm(&mut self, to: usize) {
+        if let Some((kind, choice_index, from)) = self.open_arm.take() {
+            self.arms.push(json!({
+                "choice_index": choice_index,
+                "from": from,
+                "kind": kind,
+                "to": to,
+            }));
+        }
+    }
+}
+
+fn graph_diag(source: &Value, kind: &str, command_index: usize, detail: String) -> Value {
+    json!({
+        "command_index": command_index,
+        "detail": detail,
+        "kind": kind,
+        "source": source,
+    })
+}
+
+/// Walk one event page's command list, filling `walk`.
+/// `source` identifies the page in every emitted row;
+/// `map_names` / `ce_names` validate edge targets when
+/// the title carries them (empty maps skip validation).
+fn walk_page_commands(
+    commands: &Value,
+    source: &Value,
+    map_names: &BTreeMap<u64, String>,
+    ce_names: &BTreeMap<u64, String>,
+    walk: &mut PageWalk,
+) {
+    let Some(list) = commands.as_array() else {
+        walk.diagnostics.push(graph_diag(
+            source,
+            "malformed_page",
+            0,
+            "event page carries no command list array".to_string(),
+        ));
+        return;
+    };
+    let mut stack: Vec<BlockState> = Vec::new();
+    let mut label_names: Vec<String> = Vec::new();
+    for (index, command) in list.iter().enumerate() {
+        let Some(code) = command.get("code").and_then(Value::as_u64) else {
+            walk.diagnostics.push(graph_diag(
+                source,
+                "malformed_command",
+                index,
+                "command row carries no numeric code".to_string(),
+            ));
+            continue;
+        };
+        let indent = command.get("indent").and_then(Value::as_i64).unwrap_or(0);
+        let params = command.get("parameters").cloned().unwrap_or(Value::Null);
+        match code {
+            102 => {
+                let choices: Vec<String> = params[0]
+                    .as_array()
+                    .map(|items| {
+                        items
+                            .iter()
+                            .map(|item| item.as_str().unwrap_or("").to_string())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                stack.push(BlockState {
+                    arms: Vec::new(),
+                    choices,
+                    command_index: index,
+                    condition: Value::Null,
+                    has_else: false,
+                    indent,
+                    kind: "choice",
+                    open_arm: None,
+                });
+            }
+            402 | 403 => {
+                let (kind, choice_index) = if code == 402 {
+                    ("choice", params[0].as_i64())
+                } else {
+                    ("cancel", None)
+                };
+                match stack.last_mut() {
+                    Some(block) if block.kind == "choice" => {
+                        if block.indent != indent {
+                            walk.diagnostics.push(graph_diag(
+                                source,
+                                "arm_indent_mismatch",
+                                index,
+                                format!(
+                                    "choice arm at indent {indent}, block opened at indent {}",
+                                    block.indent
+                                ),
+                            ));
+                        }
+                        block.close_arm(index.saturating_sub(1));
+                        block.open_arm = Some((kind.to_string(), choice_index, index));
+                    }
+                    _ => {
+                        walk.diagnostics.push(graph_diag(
+                            source,
+                            "arm_without_choice",
+                            index,
+                            format!("code {code} with no open choice block"),
+                        ));
+                    }
+                }
+            }
+            404 => match stack.last() {
+                Some(block) if block.kind == "choice" => {
+                    let mut block = stack.pop().expect("last block checked present");
+                    block.close_arm(index.saturating_sub(1));
+                    walk.choices.push(json!({
+                        "arms": block.arms,
+                        "choices": block.choices,
+                        "command_index": block.command_index,
+                        "end_index": index,
+                        "source": source,
+                    }));
+                }
+                _ => {
+                    walk.diagnostics.push(graph_diag(
+                        source,
+                        "block_end_without_choice",
+                        index,
+                        "code 404 with no open choice block".to_string(),
+                    ));
+                }
+            },
+            111 => {
+                stack.push(BlockState {
+                    arms: Vec::new(),
+                    choices: Vec::new(),
+                    command_index: index,
+                    condition: params.clone(),
+                    has_else: false,
+                    indent,
+                    kind: "branch",
+                    open_arm: Some(("then".to_string(), None, index)),
+                });
+            }
+            411 => match stack.last_mut() {
+                Some(block) if block.kind == "branch" => {
+                    if block.has_else {
+                        walk.diagnostics.push(graph_diag(
+                            source,
+                            "duplicate_else",
+                            index,
+                            "second else arm in one conditional branch".to_string(),
+                        ));
+                    }
+                    block.close_arm(index.saturating_sub(1));
+                    block.has_else = true;
+                    block.open_arm = Some(("else".to_string(), None, index));
+                }
+                _ => {
+                    walk.diagnostics.push(graph_diag(
+                        source,
+                        "else_without_branch",
+                        index,
+                        "code 411 with no open conditional branch".to_string(),
+                    ));
+                }
+            },
+            412 => match stack.last() {
+                Some(block) if block.kind == "branch" => {
+                    let mut block = stack.pop().expect("last block checked present");
+                    block.close_arm(index.saturating_sub(1));
+                    walk.branches.push(json!({
+                        "arms": block.arms,
+                        "command_index": block.command_index,
+                        "condition": block.condition,
+                        "end_index": index,
+                        "has_else": block.has_else,
+                        "source": source,
+                    }));
+                }
+                _ => {
+                    walk.diagnostics.push(graph_diag(
+                        source,
+                        "block_end_without_branch",
+                        index,
+                        "code 412 with no open conditional branch".to_string(),
+                    ));
+                }
+            },
+            112 => {
+                stack.push(BlockState {
+                    arms: Vec::new(),
+                    choices: Vec::new(),
+                    command_index: index,
+                    condition: Value::Null,
+                    has_else: false,
+                    indent,
+                    kind: "loop",
+                    open_arm: None,
+                });
+            }
+            413 => match stack.last() {
+                Some(block) if block.kind == "loop" => {
+                    stack.pop();
+                    walk.loops += 1;
+                }
+                _ => {
+                    walk.diagnostics.push(graph_diag(
+                        source,
+                        "loop_end_without_loop",
+                        index,
+                        "code 413 with no open loop".to_string(),
+                    ));
+                }
+            },
+            115 => {
+                walk.exits += 1;
+            }
+            117 => {
+                let target = params[0].as_u64().unwrap_or(0);
+                if !ce_names.is_empty() && !ce_names.contains_key(&target) {
+                    walk.diagnostics.push(graph_diag(
+                        source,
+                        "call_to_unknown_common_event",
+                        index,
+                        format!("common event {target} is not in CommonEvents.json"),
+                    ));
+                }
+                walk.calls.push(json!({
+                    "command_index": index,
+                    "common_event": target,
+                    "source": source,
+                }));
+            }
+            118 => {
+                let name = params[0].as_str().unwrap_or("").to_string();
+                if label_names.contains(&name) {
+                    walk.diagnostics.push(graph_diag(
+                        source,
+                        "duplicate_label",
+                        index,
+                        format!("label {name:?} defined twice in one page"),
+                    ));
+                }
+                label_names.push(name.clone());
+                walk.labels.push(json!({
+                    "command_index": index,
+                    "name": name,
+                    "source": source,
+                }));
+            }
+            119 => {
+                let name = params[0].as_str().unwrap_or("").to_string();
+                walk.jumps.push(json!({
+                    "command_index": index,
+                    "label": name,
+                    "source": source,
+                }));
+            }
+            201 => {
+                let designation = params[0].as_i64().unwrap_or(-1);
+                if designation == 0 {
+                    let to_map = params[1].as_u64().unwrap_or(0);
+                    if !map_names.is_empty() && !map_names.contains_key(&to_map) {
+                        walk.diagnostics.push(graph_diag(
+                            source,
+                            "transfer_to_unknown_map",
+                            index,
+                            format!("map {to_map} is not in MapInfos.json"),
+                        ));
+                    }
+                    walk.transfers.push(json!({
+                        "command_index": index,
+                        "direction": params[4],
+                        "fade": params[5],
+                        "kind": "transfer",
+                        "source": source,
+                        "to_map": to_map,
+                        "x": params[2],
+                        "y": params[3],
+                    }));
+                } else {
+                    walk.variable_transfers += 1;
+                }
+            }
+            355 | 655 => {
+                let text = params[0].as_str().unwrap_or("");
+                if let Some(at_pos) = text.find("reserveTransfer(") {
+                    let rest = &text[at_pos + "reserveTransfer(".len()..];
+                    let digits: String =
+                        rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+                    if let Ok(to_map) = digits.parse::<u64>() {
+                        walk.transfers.push(json!({
+                            "command_index": index,
+                            "kind": "script_transfer",
+                            "source": source,
+                            "to_map": to_map,
+                        }));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for block in stack {
+        walk.diagnostics.push(graph_diag(
+            source,
+            "unclosed_block",
+            block.command_index,
+            format!("{} block opened here is never closed", block.kind),
+        ));
+    }
+    for jump in &walk.jumps {
+        let name = jump["label"].as_str().unwrap_or("");
+        if !label_names.iter().any(|label| label == name) {
+            walk.diagnostics.push(graph_diag(
+                source,
+                "jump_to_undefined_label",
+                jump["command_index"].as_u64().unwrap_or(0) as usize,
+                format!("label {name:?} is not defined in this page"),
+            ));
+        }
+    }
+}
+
+pub fn reconstruct_rpgmaker_story_graph(
+    _registry: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value> {
+    let target = require_str(args, "target")?;
+    let root = paths::validate_target(config, Path::new(target))?;
+    let output_dir =
+        paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
+    let data_dir = locate_data_dir(&root).ok_or_else(|| {
+        FathomError::new(
+            ErrorCode::UnsupportedTarget,
+            "no RPG Maker data directory (data/ or www/data with System.json) under the target",
+        )
+    })?;
+    // Map and common-event name tables validate edge
+    // targets; both are optional to the walk (a missing
+    // table skips its validation, never the extraction).
+    let mut map_names: BTreeMap<u64, String> = BTreeMap::new();
+    if let Ok(document) = read_json(&data_dir.join("MapInfos.json"))
+        && let Some(entries) = document.as_array()
+    {
+        for entry in entries {
+            let Some(entry) = entry.as_object() else {
+                continue;
+            };
+            if let (Some(id), Some(name)) = (
+                entry.get("id").and_then(Value::as_u64),
+                entry.get("name").and_then(Value::as_str),
+            ) {
+                map_names.insert(id, name.to_string());
+            }
+        }
+    }
+    let mut ce_names: BTreeMap<u64, String> = BTreeMap::new();
+    let mut names: Vec<PathBuf> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&data_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if (name.starts_with("Map") && name.ends_with(".json") && name != "MapInfos.json")
+                || name == "CommonEvents.json"
+            {
+                names.push(path);
+            }
+        }
+    }
+    names.sort();
+    if names.len() > DIALOGUE_FILES_MAX {
+        return Err(FathomError::new(
+            ErrorCode::ResourceConstraint,
+            "data directory holds more event files than the census bound",
+        ));
+    }
+    let mut transfer_edges: Vec<Value> = Vec::new();
+    let mut call_edges: Vec<Value> = Vec::new();
+    let mut page_rows: Vec<Value> = Vec::new();
+    let mut diagnostics: Vec<Value> = Vec::new();
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let bump = |counts: &mut BTreeMap<&str, usize>, key: &'static str, by: usize| {
+        *counts.entry(key).or_insert(0) += by;
+    };
+    for path in &names {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let document = read_json(path)?;
+        if name == "CommonEvents.json" {
+            let Some(events) = document.as_array() else {
+                continue;
+            };
+            for event in events {
+                let Some(event) = event.as_object() else {
+                    continue;
+                };
+                let id = event.get("id").and_then(Value::as_u64).unwrap_or(0);
+                if id > 0 {
+                    ce_names.insert(
+                        id,
+                        event
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                    );
+                }
+            }
+        }
+    }
+    // Second pass now that ce_names is complete (call
+    // targets validate against the full table).
+    for path in &names {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let document = read_json(path)?;
+        if name == "CommonEvents.json" {
+            let Some(events) = document.as_array() else {
+                continue;
+            };
+            for event in events {
+                let Some(event) = event.as_object() else {
+                    continue;
+                };
+                let id = event.get("id").and_then(Value::as_u64).unwrap_or(0);
+                bump(&mut counts, "common_events", 1);
+                let source = json!({"common_event": id});
+                let mut walk = PageWalk::default();
+                walk_page_commands(&event["list"], &source, &map_names, &ce_names, &mut walk);
+                absorb_page(
+                    &mut walk,
+                    &source,
+                    &mut transfer_edges,
+                    &mut call_edges,
+                    &mut page_rows,
+                    &mut diagnostics,
+                    &mut counts,
+                );
+            }
+        } else if let Some(events) = document["events"].as_array() {
+            let map_id: u64 = name
+                .trim_start_matches("Map")
+                .trim_end_matches(".json")
+                .parse()
+                .unwrap_or(0);
+            for event in events {
+                let Some(event) = event.as_object() else {
+                    continue;
+                };
+                let id = event.get("id").and_then(Value::as_u64).unwrap_or(0);
+                bump(&mut counts, "map_events", 1);
+                if let Some(pages) = event["pages"].as_array() {
+                    for (page_index, page) in pages.iter().enumerate() {
+                        bump(&mut counts, "pages", 1);
+                        let source = json!({
+                            "event": id,
+                            "map": map_id,
+                            "page": page_index,
+                        });
+                        let mut walk = PageWalk::default();
+                        walk_page_commands(
+                            &page["list"],
+                            &source,
+                            &map_names,
+                            &ce_names,
+                            &mut walk,
+                        );
+                        absorb_page(
+                            &mut walk,
+                            &source,
+                            &mut transfer_edges,
+                            &mut call_edges,
+                            &mut page_rows,
+                            &mut diagnostics,
+                            &mut counts,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    let graph = json!({
+        "call_edges": call_edges,
+        "common_events": ce_names
+            .iter()
+            .map(|(id, name)| json!({"id": id, "name": name}))
+            .collect::<Vec<_>>(),
+        "counts": counts,
+        "diagnostics": diagnostics,
+        "format": "fathom-rpgmaker-story-graph/1",
+        "maps": map_names
+            .iter()
+            .map(|(id, name)| json!({"id": id, "name": name}))
+            .collect::<Vec<_>>(),
+        "pages": page_rows,
+        "transfer_edges": transfer_edges,
+    });
+    let text = serde_json::to_string_pretty(&graph).unwrap_or_default();
+    std::fs::create_dir_all(&output_dir).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactOperationFailed,
+            format!("cannot create story graph output directory: {error}"),
+        )
+    })?;
+    let dump_path = output_dir.join("story-graph.json");
+    let temp_path = output_dir.join("story-graph.json.tmp");
+    std::fs::write(&temp_path, text.as_bytes()).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactOperationFailed,
+            format!("cannot write story graph document: {error}"),
+        )
+    })?;
+    std::fs::rename(&temp_path, &dump_path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactOperationFailed,
+            format!("cannot finish story graph document: {error}"),
+        )
+    })?;
+    let document = json!({
+        "counts": counts,
+        "format": "RPG Maker MV/MZ event-program story graph (JSON document)",
+        "graph_sha256": sha256_hex(text.as_bytes()),
+    });
+    let (digest, retention_note) = match proof::retain_export(
+        config,
+        &sha256_hex(text.as_bytes()),
+        "rpgmaker_story_graph",
+        &document,
+    ) {
+        Ok(digest) => (Some(digest), None),
+        Err(error) => (None, Some(error.message)),
+    };
+    let mut evidence = Evidence::new("reconstruct_rpgmaker_story_graph", "dialogue");
+    evidence.add_finding(Finding::new(
+        "story_graph",
+        Confidence::Observed,
+        json!({
+            "call_edges": graph["call_edges"].as_array().map(Vec::len).unwrap_or(0),
+            "counts": counts,
+            "diagnostics": graph["diagnostics"].as_array().map(Vec::len).unwrap_or(0),
+            "dump_file": "story-graph.json",
+            "dump_sha256": sha256_hex(text.as_bytes()),
+            "export_digest": digest,
+            "format": "RPG Maker MV/MZ event-program story graph (JSON document)",
+            "transfer_edges": graph["transfer_edges"]
+                .as_array()
+                .map(Vec::len)
+                .unwrap_or(0),
+        }),
+    ));
+    evidence.add_unknown(
+        "variable_designation_transfers",
+        "transfers by variable designation (201 with designation 1) name their target map at runtime; they are counted in the graph document, not edged",
+    );
+    if let Some(note) = retention_note {
+        evidence.add_unknown(
+            "retention",
+            format!(
+                "story graph retention failed ({note}); the census facts stand, but no proof can bind this run"
+            ),
+        );
+    }
+    Ok(evidence.to_value())
+}
+
+/// Move one page walk's rows into the graph-wide
+/// collections, counting as it goes. Pages with no
+/// graph feature and no diagnostic are counted but
+/// not itemised.
+#[allow(clippy::too_many_arguments)]
+fn absorb_page(
+    walk: &mut PageWalk,
+    source: &Value,
+    transfer_edges: &mut Vec<Value>,
+    call_edges: &mut Vec<Value>,
+    page_rows: &mut Vec<Value>,
+    diagnostics: &mut Vec<Value>,
+    counts: &mut BTreeMap<&str, usize>,
+) {
+    *counts.entry("transfers").or_insert(0) += walk
+        .transfers
+        .iter()
+        .filter(|t| t["kind"] == "transfer")
+        .count();
+    *counts.entry("script_transfers").or_insert(0) += walk
+        .transfers
+        .iter()
+        .filter(|t| t["kind"] == "script_transfer")
+        .count();
+    *counts.entry("variable_transfers").or_insert(0) += walk.variable_transfers;
+    *counts.entry("exits").or_insert(0) += walk.exits;
+    *counts.entry("calls").or_insert(0) += walk.calls.len();
+    *counts.entry("choice_sets").or_insert(0) += walk.choices.len();
+    *counts.entry("conditional_branches").or_insert(0) += walk.branches.len();
+    *counts.entry("loops").or_insert(0) += walk.loops;
+    *counts.entry("labels").or_insert(0) += walk.labels.len();
+    *counts.entry("jumps").or_insert(0) += walk.jumps.len();
+    *counts.entry("diagnostics").or_insert(0) += walk.diagnostics.len();
+    let has_features = !walk.transfers.is_empty()
+        || !walk.calls.is_empty()
+        || !walk.choices.is_empty()
+        || !walk.branches.is_empty()
+        || !walk.labels.is_empty()
+        || !walk.jumps.is_empty()
+        || !walk.diagnostics.is_empty();
+    transfer_edges.append(&mut walk.transfers);
+    call_edges.append(&mut walk.calls);
+    diagnostics.append(&mut walk.diagnostics);
+    if has_features {
+        page_rows.push(json!({
+            "branches": walk.branches,
+            "choices": walk.choices,
+            "jumps": walk.jumps,
+            "labels": walk.labels,
+            "source": source,
+        }));
+    }
 }
 
 // ------------------------------------------------- script formats
@@ -795,5 +1475,122 @@ mod tests {
         assert_eq!(facts["totals"]["labels"], 4);
         assert_eq!(facts["totals"]["choices"], 2);
         assert_eq!(facts["story_graph"]["edges"].as_array().unwrap().len(), 3);
+    }
+
+    fn graph_config(root: &Path) -> Config {
+        Config::from_toml_str(&format!(
+            "state_dir = {:?}\ntarget_roots = [{:?}]\nallow_tools = [\"reconstruct_rpgmaker_story_graph\"]\n",
+            root.join("state"),
+            root
+        ))
+        .unwrap()
+    }
+
+    fn write_graph_fixture(root: &Path, map_list: Value) {
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), "{}").unwrap();
+        std::fs::write(
+            data.join("MapInfos.json"),
+            serde_json::to_vec(&json!([null, {"id": 1, "name": "Start"}, {"id": 2, "name": "Cave"}]))
+                .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            data.join("CommonEvents.json"),
+            serde_json::to_vec(&json!([null, {"id": 1, "name": "Heal", "list": []}])).unwrap(),
+        )
+        .unwrap();
+        let map = json!({"events": [null, {"id": 5, "pages": [{"list": map_list}]}]});
+        std::fs::write(data.join("Map001.json"), serde_json::to_vec(&map).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn validation_story_graph_reconstruction() {
+        let root = scratch("graph");
+        write_graph_fixture(
+            &root,
+            json!([
+                {"code": 201, "indent": 0, "parameters": [0, 2, 3, 4, 2, 0]},
+                {"code": 102, "indent": 0, "parameters": [["Yes", "No"], 0, 0, 0, 0]},
+                {"code": 402, "indent": 0, "parameters": [0, "Yes"]},
+                {"code": 117, "indent": 1, "parameters": [1]},
+                {"code": 402, "indent": 0, "parameters": [1, "No"]},
+                {"code": 111, "indent": 1, "parameters": [0, 1, 0]},
+                {"code": 119, "indent": 1, "parameters": ["done"]},
+                {"code": 411, "indent": 1, "parameters": []},
+                {"code": 412, "indent": 1, "parameters": []},
+                {"code": 404, "indent": 0, "parameters": []},
+                {"code": 118, "indent": 0, "parameters": ["done"]},
+                {"code": 115, "indent": 0, "parameters": []},
+                {"code": 0, "indent": 0, "parameters": []}
+            ]),
+        );
+        let out = root.join("out");
+        let value = reconstruct_rpgmaker_story_graph(
+            &Registry::new(),
+            &graph_config(&root),
+            &json!({"output_dir": out.display().to_string(), "target": root.display().to_string()}),
+        )
+        .unwrap();
+        let facts = &value["findings"][0]["facts"];
+        assert_eq!(facts["transfer_edges"], json!(1));
+        assert_eq!(facts["call_edges"], json!(1));
+        assert_eq!(facts["diagnostics"], json!(0));
+        let graph: Value =
+            serde_json::from_str(&std::fs::read_to_string(out.join("story-graph.json")).unwrap())
+                .unwrap();
+        let edge = &graph["transfer_edges"][0];
+        assert_eq!(edge["to_map"], json!(2));
+        assert_eq!(edge["x"], json!(3));
+        assert_eq!(edge["kind"], json!("transfer"));
+        let page = &graph["pages"][0];
+        let choice = &page["choices"][0];
+        assert_eq!(choice["choices"], json!(["Yes", "No"]));
+        assert_eq!(choice["arms"].as_array().unwrap().len(), 2);
+        let branch = &page["branches"][0];
+        assert_eq!(branch["has_else"], json!(true));
+        assert_eq!(graph["counts"]["jumps"], json!(1));
+        assert_eq!(graph["counts"]["exits"], json!(1));
+    }
+
+    #[test]
+    fn adversarial_story_graph_malformed_page_flagged_not_dropped() {
+        // Refusal control: a choice arm with no opener, a
+        // jump to an undefined label, and a transfer to
+        // an unknown map must all land in diagnostics —
+        // the page is flagged, never silently dropped,
+        // and the run still completes.
+        let root = scratch("graph-bad");
+        write_graph_fixture(
+            &root,
+            json!([
+                {"code": 402, "indent": 0, "parameters": [0, "Yes"]},
+                {"code": 119, "indent": 0, "parameters": ["nowhere"]},
+                {"code": 201, "indent": 0, "parameters": [0, 999, 1, 1, 0, 0]},
+                {"code": 0, "indent": 0, "parameters": []}
+            ]),
+        );
+        let out = root.join("out");
+        let value = reconstruct_rpgmaker_story_graph(
+            &Registry::new(),
+            &graph_config(&root),
+            &json!({"output_dir": out.display().to_string(), "target": root.display().to_string()}),
+        )
+        .unwrap();
+        let facts = &value["findings"][0]["facts"];
+        assert_eq!(facts["diagnostics"], json!(3));
+        let graph: Value =
+            serde_json::from_str(&std::fs::read_to_string(out.join("story-graph.json")).unwrap())
+                .unwrap();
+        let kinds: Vec<&str> = graph["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["kind"].as_str().unwrap_or(""))
+            .collect();
+        assert!(kinds.contains(&"arm_without_choice"), "{kinds:?}");
+        assert!(kinds.contains(&"jump_to_undefined_label"), "{kinds:?}");
+        assert!(kinds.contains(&"transfer_to_unknown_map"), "{kinds:?}");
     }
 }
