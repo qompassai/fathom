@@ -125,9 +125,11 @@
 //! caller supplying the resource (.resS) bytes — this module
 //! never touches the filesystem for image data; the
 //! `decode_unity_textures` tool resolves streamed data only
-//! for loose SerializedFiles whose resource file is a sibling
-//! of the .assets file (bundle `archive:/` resource paths are
-//! reported, not resolved).
+//! against a resource file that is a sibling of the
+//! SerializedFile: a plain sibling name, or a bundle
+//! `archive:/<cab>/<name>.resS` path whose final component
+//! names that sibling. The recorded path is never followed
+//! beyond the SerializedFile's own directory.
 
 use serde_json::{Value, json};
 use std::fmt;
@@ -3326,8 +3328,9 @@ const BC7_ANCHORS_3_THIRD: [u8; 64] = [
 /// .assets target) into per-level `.rgba` files plus a JSON
 /// manifest. Observe-class: default-deny, named in
 /// allow_tools. Streamed textures resolve only against a
-/// sibling resource file; bundle targets and `archive:/`
-/// stream paths are recorded as unsupported, never guessed.
+/// sibling resource file; `archive:/` stream paths resolve
+/// by their final component against that same sibling rule,
+/// never by following the recorded path itself.
 pub fn decode_unity_textures(
     _: &Registry,
     config: &Config,
@@ -3513,10 +3516,64 @@ fn collect_assets_files(
     Ok(())
 }
 
+/// Reduce a recorded stream path to the plain file name of
+/// a sibling resource, or refuse it. Two forms are admitted:
+/// a plain sibling name (optionally under plain relative
+/// components, as loose SerializedFiles record it), and the
+/// Unity bundle form `archive:/<cab>/<name>.resS` that
+/// Addressables-era CABs record — in both cases only the
+/// final component is ever used, as a file name inside the
+/// SerializedFile's own directory. Anything that could point
+/// elsewhere is refused: `..` or `.` components, absolute
+/// paths, backslashes, drive or scheme colons other than the
+/// exact `archive:/` prefix, deeper `archive:/` nesting, and
+/// names that are not a `.resS` file. (The guard's original
+/// purpose is not stated beyond "sibling resource, never
+/// guessed" in the surrounding docs; this preserves the
+/// confinement the original shape enforced — a single plain
+/// file name next to the SerializedFile — while admitting
+/// the bundle-internal scheme.)
+fn sibling_resource_name(path: &str) -> Result<&str, String> {
+    let refuse = || format!("stream path {path} is not a sibling resource");
+    let name = if let Some(rest) = path.strip_prefix("archive:/") {
+        let mut components = rest.split('/');
+        let cab = components.next().unwrap_or("");
+        let name = components.next().ok_or_else(refuse)?;
+        if components.next().is_some()
+            || cab.is_empty()
+            || cab == "."
+            || cab == ".."
+            || cab.contains('\\')
+            || cab.contains(':')
+        {
+            return Err(refuse());
+        }
+        name
+    } else {
+        if path.contains(':') || path.contains('\\') || path.starts_with('/') {
+            return Err(refuse());
+        }
+        for component in path.split('/') {
+            if component.is_empty() || component == "." || component == ".." {
+                return Err(refuse());
+            }
+        }
+        path.rsplit('/').next().unwrap_or(path)
+    };
+    if name.len() <= ".resS".len()
+        || !name.ends_with(".resS")
+        || name.contains(':')
+        || name.contains('\\')
+    {
+        return Err(refuse());
+    }
+    Ok(name)
+}
+
 /// Resolve a streamed texture's resource bytes from the
 /// sibling file next to its SerializedFile. Inline textures
-/// need nothing. `archive:/` paths (bundle-resident) are a
-/// stated boundary: they name no sibling file.
+/// need nothing. The recorded stream path is reduced by
+/// `sibling_resource_name`; it is never followed itself.
 fn resolve_resource(
     object: &Texture2dObject,
     sf_file: &Path,
@@ -3525,10 +3582,7 @@ fn resolve_resource(
     let ImagePlacement::Streamed { path, .. } = &object.placement else {
         return Ok(None);
     };
-    if path.contains(':') || (path.contains('/') && !path.ends_with(".resS")) {
-        return Err(format!("stream path {path} is not a sibling resource"));
-    }
-    let base = path.rsplit('/').next().unwrap_or(path);
+    let base = sibling_resource_name(path)?;
     if let Some((_, bytes)) = cache.iter().find(|(name, _)| name == base) {
         return Ok(Some(bytes.clone()));
     }
@@ -3851,6 +3905,115 @@ mod tests {
             let data = object.image_data(Some(&resource)).unwrap();
             assert_eq!(data, &image[..]);
         }
+    }
+
+    // ---- validation + adversarial: stream-path resolution ----
+
+    fn streamed_object(path: &str) -> Texture2dObject {
+        Texture2dObject {
+            name: "Synth".to_string(),
+            width: 8,
+            height: 8,
+            complete_image_size: 32,
+            format_code: 10,
+            mip_count: 1,
+            layout: TextureLayout::Unity6,
+            placement: ImagePlacement::Streamed {
+                offset: 0,
+                size: 32,
+                path: path.to_string(),
+            },
+        }
+    }
+
+    #[test]
+    fn validation_sibling_resource_name_forms() {
+        assert_eq!(
+            sibling_resource_name("resources.assets.resS").unwrap(),
+            "resources.assets.resS"
+        );
+        assert_eq!(
+            sibling_resource_name("archive:/CAB-abc/CAB-abc.resS").unwrap(),
+            "CAB-abc.resS"
+        );
+        // The sharedAssets sibling form Pure Onyx records.
+        assert_eq!(
+            sibling_resource_name("archive:/CAB-abc/CAB-def.sharedAssets.resS").unwrap(),
+            "CAB-def.sharedAssets.resS"
+        );
+    }
+
+    #[test]
+    fn validation_resolve_resource_archive_reads_sibling() {
+        let root =
+            std::env::temp_dir().join(format!("fathom-texture-resolve-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let sf_file = root.join("CAB-abc.assets");
+        std::fs::write(&sf_file, b"sf").unwrap();
+        std::fs::write(root.join("CAB-abc.resS"), vec![7_u8; 32]).unwrap();
+        let object = streamed_object("archive:/CAB-abc/CAB-abc.resS");
+        let mut cache: Vec<(String, Vec<u8>)> = Vec::new();
+        let bytes = resolve_resource(&object, &sf_file, &mut cache)
+            .unwrap()
+            .unwrap();
+        assert_eq!(bytes, vec![7_u8; 32]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adversarial_sibling_resource_name_refusals() {
+        for path in [
+            "../outside.resS",
+            "sub/../../outside.resS",
+            "/tmp/outside.resS",
+            "C:/outside.resS",
+            "C:\\outside.resS",
+            "file:/tmp/outside.resS",
+            "https://example.invalid/outside.resS",
+            "archive:/../outside.resS",
+            "archive:/CAB-abc/../../outside.resS",
+            "archive:/CAB-abc/sub/outside.resS",
+            "archive:/CAB-abc/not-a-resource.txt",
+            "archive:CAB-abc/CAB-abc.resS",
+            "plain.txt",
+            "",
+        ] {
+            assert!(
+                sibling_resource_name(path).is_err(),
+                "path {path} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn adversarial_resolve_resource_escaping_path_is_refused() {
+        // Positive control: a planted resource OUTSIDE the
+        // SerializedFile's directory must not be read, by a
+        // traversal path or by an absolute path.
+        let root =
+            std::env::temp_dir().join(format!("fathom-texture-escape-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let inside = root.join("inside");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let sf_file = inside.join("CAB-abc.assets");
+        std::fs::write(&sf_file, b"sf").unwrap();
+        std::fs::write(outside.join("planted.resS"), vec![9_u8; 32]).unwrap();
+        let mut cache: Vec<(String, Vec<u8>)> = Vec::new();
+        for path in [
+            "../outside/planted.resS",
+            outside.join("planted.resS").to_str().unwrap(),
+        ] {
+            let object = streamed_object(path);
+            assert!(
+                resolve_resource(&object, &sf_file, &mut cache).is_err(),
+                "escaping path {path} must be refused"
+            );
+        }
+        assert!(cache.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // ---- validation: the rung 2 uncompressed family ----
