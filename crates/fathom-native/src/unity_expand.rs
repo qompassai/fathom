@@ -2397,7 +2397,12 @@ fn build_class_entry(
 /// Load one title's Managed DLL schemas in file-name order.
 /// Unparseable DLLs are named notes, never silent skips; a
 /// PE without CLI metadata is a note too (it carries no
-/// managed types).
+/// managed types). When no Managed assembly parses at all,
+/// the IL2CPP layout source is consulted instead: an
+/// IL2CPP title ships no managed assemblies, and its
+/// global-metadata.dat plus the binary's registration
+/// synthesize the same schemas (see il2cpp_layout). A Mono
+/// title's source is untouched by the fallback.
 fn load_managed_schemas(target: &Path) -> (Vec<AssemblySchema>, Vec<String>) {
     let managed_dir = target.join("Managed");
     let mut dll_paths: Vec<PathBuf> = Vec::new();
@@ -2432,6 +2437,16 @@ fn load_managed_schemas(target: &Path) -> (Vec<AssemblySchema>, Vec<String>) {
                 truncate_chars(&error.to_string(), 80)
             )),
         }
+    }
+    if assemblies.is_empty() {
+        // No Managed metadata: an IL2CPP title carries its
+        // layouts in global-metadata.dat and the native
+        // binary instead. Synthesize the same schemas from
+        // those artefacts; a directory that is not an
+        // IL2CPP title yields nothing here either.
+        let (il2cpp_assemblies, il2cpp_notes) = crate::il2cpp_layout::load_il2cpp_schemas(target);
+        assemblies.extend(il2cpp_assemblies);
+        notes.extend(il2cpp_notes);
     }
     (assemblies, notes)
 }

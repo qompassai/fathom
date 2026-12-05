@@ -34,6 +34,7 @@ pub mod godot;
 pub mod gpu;
 pub mod il2cpp;
 pub mod il2cpp_crypto;
+pub mod il2cpp_layout;
 pub mod iostore;
 pub mod jadart;
 pub mod keyhunt;
