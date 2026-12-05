@@ -150,13 +150,15 @@ fn asset_class(ext: &str) -> &'static str {
         "7z" | "apk" | "asar" | "pak" | "pck" | "rar" | "rgss3a" | "rpa" | "ucas" | "utoc"
         | "xp3" | "zip" => "archive",
         "aac" | "acb" | "adx" | "aif" | "aiff" | "awb" | "bank" | "bnk" | "flac" | "fsb"
-        | "hca" | "m4a" | "mp3" | "ogg" | "opus" | "rpgmvo" | "wav" | "wem" => "audio",
+        | "hca" | "m4a" | "m4a_" | "mp3" | "ogg" | "ogg_" | "opus" | "rpgmvo" | "wav" | "wem" => {
+            "audio"
+        }
         "csv" | "ini" | "json" | "ks" | "locres" | "nani" | "rvdata" | "rvdata2" | "rxdata"
         | "txt" | "uasset" | "ubulk" | "uexp" | "umap" | "xml" | "yaml" | "yml" => "data",
         "appimage" | "bpl" | "dll" | "dylib" | "exe" | "so" => "executable",
         "fnt" | "otf" | "ttf" | "woff" | "woff2" => "font",
-        "avif" | "bmp" | "ctex" | "dds" | "gif" | "jpeg" | "jpg" | "ktx" | "png" | "psd"
-        | "rpgmvp" | "stex" | "tga" | "webp" => "image",
+        "avif" | "bmp" | "ctex" | "dds" | "gif" | "jpeg" | "jpeg_" | "jpg" | "jpg_" | "ktx"
+        | "png" | "png_" | "psd" | "rpgmvp" | "stex" | "tga" | "webp" | "webp_" => "image",
         "blend" | "fbx" | "glb" | "gltf" | "moc3" => "model",
         "c" | "cpp" | "cs" | "gd" | "h" | "java" | "js" | "lua" | "py" | "rpy" | "rpyc" | "sh"
         | "ts" => "script",
@@ -843,8 +845,8 @@ fn encrypted_media_facts(root: &Path, files: &[WalkedFile]) -> Option<Value> {
     let mut system: Option<Value> = None;
     for file in files {
         match file.ext.as_str() {
-            "rpgmvo" => audio += 1,
-            "rpgmvp" => {
+            "rpgmvo" | "ogg_" | "m4a_" => audio += 1,
+            "rpgmvp" | "png_" | "jpg_" | "jpeg_" | "webp_" => {
                 images += 1;
                 if header_checked < 8 {
                     header_checked += 1;
