@@ -1679,6 +1679,62 @@ pub(crate) fn mv_key_from_hex(text: &str) -> Option<[u8; 16]> {
     Some(key)
 }
 
+/// The bound on the engine script scanned for a
+/// hard-coded key literal.
+const MV_ENGINE_JS_BYTES_MAX: u64 = 67_108_864;
+
+/// Recover an MV encryption key hard-coded into the
+/// engine's own `js/rpg_core.js` — the patched
+/// `Decrypter.readEncryptionkey` shape, where the
+/// stock read of `dataSystem.encryptionKey` is
+/// replaced by a 32-hex-character literal assigned to
+/// `_encryptionKey` (and System.json is stripped of
+/// the key). Some shipped titles protect their assets
+/// this way; without the fallback the MV lanes refuse
+/// them even though the key materialises from the
+/// holding itself. The key is returned as bytes only:
+/// it is never written to a manifest, a log, or an
+/// error message, exactly as with the System.json
+/// route.
+pub(crate) fn mv_engine_key(game_root: &Path) -> Option<[u8; 16]> {
+    let engine_path = game_root.join("js/rpg_core.js");
+    let metadata = std::fs::metadata(&engine_path).ok()?;
+    if metadata.len() > MV_ENGINE_JS_BYTES_MAX {
+        return None;
+    }
+    let bytes = std::fs::read(&engine_path).ok()?;
+    let needle = b"_encryptionKey";
+    let mut search_from = 0usize;
+    while search_from + needle.len() <= bytes.len() {
+        let found = bytes[search_from..]
+            .windows(needle.len())
+            .position(|window| window == needle)?;
+        let mut cursor = search_from + found + needle.len();
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        if cursor < bytes.len() && bytes[cursor] == b'=' {
+            cursor += 1;
+            while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+                cursor += 1;
+            }
+            if cursor < bytes.len() && bytes[cursor] == b'"' {
+                let start = cursor + 1;
+                let end = start + 32;
+                if end < bytes.len()
+                    && bytes[end] == b'"'
+                    && let Ok(text) = std::str::from_utf8(&bytes[start..end])
+                    && let Some(key) = mv_key_from_hex(text)
+                {
+                    return Some(key);
+                }
+            }
+        }
+        search_from += found + needle.len();
+    }
+    None
+}
+
 pub fn extract_rpgmaker_mv_audio(
     _registry: &Registry,
     config: &Config,
@@ -1701,12 +1757,23 @@ pub fn extract_rpgmaker_mv_audio(
         .map_err(|error| mismatch(format!("cannot read System.json: {error}")))?;
     let system: Value = serde_json::from_slice(&system_bytes)
         .map_err(|error| mismatch(format!("System.json is not valid JSON: {error}")))?;
-    let key_text = system
-        .get("encryptionKey")
-        .and_then(Value::as_str)
-        .ok_or_else(|| unsupported("System.json carries no encryptionKey".into()))?;
-    let key = mv_key_from_hex(key_text)
-        .ok_or_else(|| unsupported("System.json encryptionKey is not 32 hex characters".into()))?;
+    let (key, key_source) = match system.get("encryptionKey").and_then(Value::as_str) {
+        Some(key_text) => (
+            mv_key_from_hex(key_text).ok_or_else(|| {
+                unsupported("System.json encryptionKey is not 32 hex characters".into())
+            })?,
+            "system_json",
+        ),
+        None => match mv_engine_key(&www_root) {
+            Some(key) => (key, "engine_literal"),
+            None => {
+                return Err(unsupported(
+                    "System.json carries no encryptionKey and no engine key literal was found in js/rpg_core.js"
+                        .into(),
+                ));
+            }
+        },
+    };
     let has_encrypted_audio = system
         .get("hasEncryptedAudio")
         .and_then(Value::as_bool)
@@ -1831,8 +1898,9 @@ pub fn extract_rpgmaker_mv_audio(
         "entries": rows,
         "format": "RPG Maker MV encrypted audio (.rpgmvo/.rpgmvm)",
         "has_encrypted_audio": has_encrypted_audio,
+        "key_source": key_source,
         "notes": [
-            "decryption drops the 16-byte fake header and XORs the first 16 body bytes with the System.json encryption key; the key itself is never recorded",
+            "decryption drops the 16-byte fake header and XORs the first 16 body bytes with the encryption key (located in System.json, or in the engine's js/rpg_core.js when System.json is stripped of it); the key itself is never recorded",
             "status verified means the decrypted payload carries the expected container magic (OggS for .rpgmvo, ftyp for .rpgmvm)",
         ],
         "source": www_root.display().to_string(),
@@ -1860,6 +1928,7 @@ pub fn extract_rpgmaker_mv_audio(
             "entries": files.len(),
             "format": "RPG Maker MV encrypted audio",
             "has_encrypted_audio": has_encrypted_audio,
+            "key_source": key_source,
             "output_dir": output_dir.display().to_string(),
             "www_root": www_root.display().to_string(),
         }),

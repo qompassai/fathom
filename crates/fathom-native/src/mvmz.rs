@@ -25,10 +25,15 @@
 //! present, never the key.
 //!
 //! Fail-closed writes: a decrypted payload is written
-//! only when it parses as a PNG — the 8-byte signature
-//! and a well-formed IHDR with non-zero dimensions all
-//! sit inside the 16 keyed bytes or immediately after
-//! them, so the check is decisive. A payload that fails
+//! only when it parses as a supported image container
+//! (PNG, WebP, or JPEG) with non-zero dimensions — the
+//! checked headers all sit inside the 16 keyed bytes
+//! or immediately after them, so the check is
+//! decisive. Some titles ship WebP or JPEG payloads
+//! under .rpgmvp names; the engine serves them by
+//! blob URL, so the container, not the extension, is
+//! the verification surface, and the output file
+//! carries the detected container's extension. A payload that fails
 //! (wrong key, corrupt source) is recorded in the
 //! manifest as `unverified` and never written. This is
 //! deliberately stricter than the audio lane, which
@@ -86,7 +91,7 @@ fn locate_game_root(target: &Path) -> Result<PathBuf> {
 /// is consumed here and never leaves this function
 /// except as decoded bytes; no error message carries
 /// any part of it.
-fn read_system_key(game_root: &Path) -> Result<([u8; 16], bool)> {
+fn read_system_key(game_root: &Path) -> Result<([u8; 16], bool, &'static str)> {
     let system_path = game_root.join("data/System.json");
     let metadata = std::fs::metadata(&system_path)
         .map_err(|error| mismatch(format!("cannot stat System.json: {error}")))?;
@@ -99,17 +104,28 @@ fn read_system_key(game_root: &Path) -> Result<([u8; 16], bool)> {
         .map_err(|error| mismatch(format!("cannot read System.json: {error}")))?;
     let system: Value = serde_json::from_slice(&system_bytes)
         .map_err(|error| mismatch(format!("System.json is not valid JSON: {error}")))?;
-    let key_text = system
-        .get("encryptionKey")
-        .and_then(Value::as_str)
-        .ok_or_else(|| unsupported("System.json carries no encryptionKey".into()))?;
-    let key = mv_key_from_hex(key_text)
-        .ok_or_else(|| unsupported("System.json encryptionKey is not 32 hex characters".into()))?;
+    let (key, key_source) = match system.get("encryptionKey").and_then(Value::as_str) {
+        Some(key_text) => (
+            mv_key_from_hex(key_text).ok_or_else(|| {
+                unsupported("System.json encryptionKey is not 32 hex characters".into())
+            })?,
+            "system_json",
+        ),
+        None => match crate::audio_re::mv_engine_key(game_root) {
+            Some(key) => (key, "engine_literal"),
+            None => {
+                return Err(unsupported(
+                    "System.json carries no encryptionKey and no engine key literal was found in js/rpg_core.js"
+                        .into(),
+                ));
+            }
+        },
+    };
     let has_encrypted_images = system
         .get("hasEncryptedImages")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    Ok((key, has_encrypted_images))
+    Ok((key, has_encrypted_images, key_source))
 }
 
 /// Verify decrypted bytes as a PNG and return its
@@ -140,24 +156,155 @@ fn png_dimensions(plain: &[u8]) -> Option<(u32, u32)> {
 enum DecryptRefusal {
     /// The payload lacks the RPGMV fake header.
     BadHeader,
-    /// Decryption ran but the payload does not parse as
-    /// a PNG: wrong key or corrupt source.
+    /// Decryption ran but the payload does not parse
+    /// as a supported image container (PNG, WebP, or
+    /// JPEG): wrong key or corrupt source.
     Unverified,
 }
 
-/// Decrypt one encrypted image and verify it as a PNG,
-/// returning the plaintext and its dimensions. Fail-
-/// closed: a bad fake header and a payload that does
-/// not verify (wrong key or corrupt source) both
-/// refuse, and no plaintext leaves this function on
-/// failure.
+/// What a verified decrypted image payload is: the
+/// container kind, the extension its output file
+/// carries, and its dimensions as stated by the
+/// container header.
+#[derive(Debug, PartialEq, Eq)]
+struct ImagePayload {
+    kind: &'static str,
+    extension: &'static str,
+    dimensions: Option<(u32, u32)>,
+}
+
+/// Verify decrypted bytes as a WebP and return its
+/// dimensions: the RIFF header with the WEBP form
+/// type, a RIFF size field that accounts for every
+/// byte, and a VP8 / VP8L / VP8X first chunk stating
+/// non-zero dimensions.
+fn webp_dimensions(plain: &[u8]) -> Option<(u32, u32)> {
+    if plain.len() < 20 || !plain.starts_with(b"RIFF") || &plain[8..12] != b"WEBP" {
+        return None;
+    }
+    let riff_size = u32::from_le_bytes(plain[4..8].try_into().ok()?);
+    if u64::from(riff_size) + 8 != plain.len() as u64 {
+        return None;
+    }
+    match &plain[12..16] {
+        b"VP8X" => {
+            if plain.len() < 30 {
+                return None;
+            }
+            let width = u32::from_le_bytes([plain[24], plain[25], plain[26], 0]) + 1;
+            let height = u32::from_le_bytes([plain[27], plain[28], plain[29], 0]) + 1;
+            Some((width, height))
+        }
+        b"VP8L" => {
+            if plain.len() < 25 || plain[20] != 0x2f {
+                return None;
+            }
+            let byte = |index: usize| u32::from(plain[index]);
+            let width = (((byte(22) & 0x3f) << 8) | byte(21)) + 1;
+            let height = (((byte(24) & 0x0f) << 10) | (byte(23) << 2) | (byte(22) >> 6)) + 1;
+            Some((width, height))
+        }
+        b"VP8 " => {
+            if plain.len() < 30 || plain[23..26] != [0x9d, 0x01, 0x2a] {
+                return None;
+            }
+            let width = u32::from(u16::from_le_bytes(plain[26..28].try_into().ok()?)) & 0x3fff;
+            let height = u32::from(u16::from_le_bytes(plain[28..30].try_into().ok()?)) & 0x3fff;
+            if width == 0 || height == 0 {
+                return None;
+            }
+            Some((width, height))
+        }
+        _ => None,
+    }
+}
+
+/// Verify decrypted bytes as a JPEG and return its
+/// dimensions from the first SOF0/SOF2 segment: SOI
+/// magic at the head, the EOI marker at the tail,
+/// and a bounded marker walk in between.
+fn jpeg_dimensions(plain: &[u8]) -> Option<(u32, u32)> {
+    if plain.len() < 4 || !plain.starts_with(&[0xff, 0xd8, 0xff]) || !plain.ends_with(&[0xff, 0xd9])
+    {
+        return None;
+    }
+    let mut cursor = 2usize;
+    while cursor + 4 <= plain.len() {
+        if plain[cursor] != 0xff {
+            return None;
+        }
+        let marker = plain[cursor + 1];
+        if marker == 0xd9 {
+            return None;
+        }
+        // Standalone markers carry no length field.
+        if marker == 0xd8 || (0xd0..=0xd7).contains(&marker) || marker == 0x01 {
+            cursor += 2;
+            continue;
+        }
+        let segment_len = usize::from(u16::from_be_bytes(
+            plain[cursor + 2..cursor + 4].try_into().ok()?,
+        ));
+        if segment_len < 2 || cursor + 2 + segment_len > plain.len() {
+            return None;
+        }
+        if (marker == 0xc0 || marker == 0xc2) && segment_len >= 7 {
+            let height = u32::from(u16::from_be_bytes(
+                plain[cursor + 5..cursor + 7].try_into().ok()?,
+            ));
+            let width = u32::from(u16::from_be_bytes(
+                plain[cursor + 7..cursor + 9].try_into().ok()?,
+            ));
+            if width == 0 || height == 0 {
+                return None;
+            }
+            return Some((width, height));
+        }
+        cursor += 2 + segment_len;
+    }
+    None
+}
+
+/// Classify a decrypted payload as a supported image
+/// container, or refuse it.
+fn classify_image(plain: &[u8]) -> Option<ImagePayload> {
+    if let Some(dimensions) = png_dimensions(plain) {
+        return Some(ImagePayload {
+            kind: "png",
+            extension: "png",
+            dimensions: Some(dimensions),
+        });
+    }
+    if let Some(dimensions) = webp_dimensions(plain) {
+        return Some(ImagePayload {
+            kind: "webp",
+            extension: "webp",
+            dimensions: Some(dimensions),
+        });
+    }
+    if let Some(dimensions) = jpeg_dimensions(plain) {
+        return Some(ImagePayload {
+            kind: "jpeg",
+            extension: "jpg",
+            dimensions: Some(dimensions),
+        });
+    }
+    None
+}
+
+/// Decrypt one encrypted image and verify it as a
+/// supported image container, returning the plaintext
+/// and its classification. Fail-closed: a bad fake
+/// header and a payload that does not verify (wrong
+/// key or corrupt source) both refuse, and no
+/// plaintext leaves this function on failure.
 fn decrypt_image(
     bytes: &[u8],
     key: &[u8; 16],
-) -> std::result::Result<(Vec<u8>, (u32, u32)), DecryptRefusal> {
+) -> std::result::Result<(Vec<u8>, ImagePayload), DecryptRefusal> {
     let plain = mv_decrypt(bytes, key).ok_or(DecryptRefusal::BadHeader)?;
-    let dimensions = png_dimensions(&plain).ok_or(DecryptRefusal::Unverified)?;
-    Ok((plain, dimensions))
+    let payload = classify_image(&plain).ok_or(DecryptRefusal::Unverified)?;
+    Ok((plain, payload))
 }
 
 /// Bounded sorted walk of the image tree collecting
@@ -202,7 +349,8 @@ fn collect_images(img_root: &Path) -> Result<Vec<PathBuf>> {
 /// an output directory under a target root, using the
 /// encryptionKey in data/System.json (the key itself is
 /// never recorded), with a manifest whose rows verify
-/// the decrypted PNG signature and IHDR; payloads that
+/// the decrypted payload as a PNG, WebP, or JPEG
+/// container; payloads that
 /// fail verification are recorded, never written.
 pub fn extract_rpgmaker_mv_images(
     _registry: &Registry,
@@ -214,7 +362,7 @@ pub fn extract_rpgmaker_mv_images(
     let output_dir = paths::validate_output_dir(config, Path::new(output_arg))?;
     let mut evidence = Evidence::new("extract_rpgmaker_mv_images", "rpgmaker");
     let game_root = locate_game_root(&path)?;
-    let (key, has_encrypted_images) = read_system_key(&game_root)?;
+    let (key, has_encrypted_images, key_source) = read_system_key(&game_root)?;
     let files = collect_images(&game_root.join("img"))?;
     let mut rows: Vec<Value> = Vec::new();
     let mut counts: BTreeMap<&str, u64> = BTreeMap::new();
@@ -238,9 +386,10 @@ pub fn extract_rpgmaker_mv_images(
         "entries": rows,
         "format": "RPG Maker MV/MZ encrypted images (.rpgmvp)",
         "has_encrypted_images": has_encrypted_images,
+        "key_source": key_source,
         "notes": [
-            "decryption drops the 16-byte fake header and XORs the first 16 body bytes with the System.json encryption key; the key itself is never recorded",
-            "status verified means the decrypted payload parses as a PNG (signature and IHDR with non-zero dimensions); payloads that fail verification are recorded, never written",
+            "decryption drops the 16-byte fake header and XORs the first 16 body bytes with the encryption key (located in System.json, or in the engine's js/rpg_core.js when System.json is stripped of it); the key itself is never recorded",
+            "status verified means the decrypted payload parses as a supported image container (PNG signature + IHDR, WebP RIFF + VP8 chunk, or JPEG SOI/SOF/EOI, each with non-zero dimensions) and the output extension follows the detected container; payloads that fail verification are recorded, never written",
         ],
         "source": game_root.display().to_string(),
         "totals": {
@@ -270,6 +419,7 @@ pub fn extract_rpgmaker_mv_images(
             "format": "RPG Maker MV/MZ encrypted images",
             "game_root": game_root.display().to_string(),
             "has_encrypted_images": has_encrypted_images,
+            "key_source": key_source,
             "output_dir": output_dir.display().to_string(),
         }),
     ));
@@ -311,8 +461,8 @@ fn process_image(
         Ok(bytes) => match decrypt_image(&bytes, key) {
             Err(DecryptRefusal::BadHeader) => "bad_header",
             Err(DecryptRefusal::Unverified) => "unverified",
-            Ok((plain, (width, height))) => {
-                let out_relative = relative.with_extension("png");
+            Ok((plain, payload)) => {
+                let out_relative = relative.with_extension(payload.extension);
                 let destination = output_dir.join(&out_relative);
                 if let Some(parent) = destination.parent() {
                     let _ = std::fs::create_dir_all(parent);
@@ -320,14 +470,17 @@ fn process_image(
                 match write_atomic(&destination, &plain) {
                     Ok(digest) => {
                         *spent += plain.len() as u64;
-                        row["artifact"] = json!({
+                        let mut artifact = json!({
                             "bytes": plain.len(),
-                            "height": height,
-                            "kind": "png",
+                            "kind": payload.kind,
                             "path": out_relative.display().to_string(),
                             "sha256": digest,
-                            "width": width,
                         });
+                        if let Some((width, height)) = payload.dimensions {
+                            artifact["height"] = json!(height);
+                            artifact["width"] = json!(width);
+                        }
+                        row["artifact"] = artifact;
                         "verified"
                     }
                     Err(_) => "failed",
@@ -394,6 +547,45 @@ mod tests {
             crc = table[((crc ^ u32::from(*byte)) & 0xFF) as usize] ^ (crc >> 8);
         }
         crc ^ 0xFFFF_FFFF
+    }
+
+    /// A minimal well-formed WebP (VP8L): RIFF header
+    /// whose size field accounts for every byte, the
+    /// VP8L signature byte, and the packed 14-bit
+    /// width/height-minus-one fields.
+    fn webp_bytes(width: u32, height: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(b"WEBP");
+        out.extend_from_slice(b"VP8L");
+        out.extend_from_slice(&5_u32.to_le_bytes());
+        out.push(0x2f);
+        let w = width - 1;
+        let h = height - 1;
+        out.push((w & 0xff) as u8);
+        out.push((((w >> 8) & 0x3f) | ((h & 0x3) << 6)) as u8);
+        out.push(((h >> 2) & 0xff) as u8);
+        out.push(((h >> 10) & 0x0f) as u8);
+        out.push(0);
+        let riff_size = (out.len() - 8) as u32;
+        out[4..8].copy_from_slice(&riff_size.to_le_bytes());
+        out
+    }
+
+    /// A minimal JPEG: SOI, one APP0 segment, a SOF0
+    /// segment carrying the dimensions, EOI.
+    fn jpeg_bytes(width: u32, height: u32) -> Vec<u8> {
+        let mut out = vec![0xff, 0xd8];
+        out.extend_from_slice(&[0xff, 0xe0, 0x00, 0x04, 0x00, 0x00]);
+        out.extend_from_slice(&[0xff, 0xc0]);
+        out.extend_from_slice(&11_u16.to_be_bytes());
+        out.push(8);
+        out.extend_from_slice(&(height as u16).to_be_bytes());
+        out.extend_from_slice(&(width as u16).to_be_bytes());
+        out.extend_from_slice(&[1, 1, 0x11, 0]);
+        out.extend_from_slice(&[0xff, 0xd9]);
+        out
     }
 
     /// A minimal well-formed PNG: signature, IHDR, IEND.
@@ -475,9 +667,61 @@ mod tests {
         let key = synthetic_key();
         let plain = png_bytes(432, 384);
         let encrypted = mv_encrypt(&plain, &key);
-        let (decrypted, dimensions) = decrypt_image(&encrypted, &key).unwrap();
+        let (decrypted, payload) = decrypt_image(&encrypted, &key).unwrap();
         assert_eq!(decrypted, plain);
-        assert_eq!(dimensions, (432, 384));
+        assert_eq!(payload.kind, "png");
+        assert_eq!(payload.dimensions, Some((432, 384)));
+    }
+
+    #[test]
+    fn validation_decrypt_image_accepts_webp_and_jpeg() {
+        let key = synthetic_key();
+        let webp = webp_bytes(300, 200);
+        let (decrypted, payload) = decrypt_image(&mv_encrypt(&webp, &key), &key).unwrap();
+        assert_eq!(decrypted, webp);
+        assert_eq!(payload.kind, "webp");
+        assert_eq!(payload.dimensions, Some((300, 200)));
+        let jpeg = jpeg_bytes(120, 90);
+        let (decrypted, payload) = decrypt_image(&mv_encrypt(&jpeg, &key), &key).unwrap();
+        assert_eq!(decrypted, jpeg);
+        assert_eq!(payload.kind, "jpeg");
+        assert_eq!(payload.dimensions, Some((120, 90)));
+        // A RIFF payload whose size field lies is
+        // refused, as is a truncated JPEG.
+        let mut lying_webp = webp.clone();
+        lying_webp[4] ^= 0xff;
+        assert_eq!(
+            decrypt_image(&mv_encrypt(&lying_webp, &key), &key),
+            Err(DecryptRefusal::Unverified)
+        );
+        let truncated_jpeg = jpeg[..jpeg.len() - 2].to_vec();
+        assert_eq!(
+            decrypt_image(&mv_encrypt(&truncated_jpeg, &key), &key),
+            Err(DecryptRefusal::Unverified)
+        );
+    }
+
+    #[test]
+    fn validation_handler_extracts_verified_webp_with_webp_extension() {
+        let key = synthetic_key();
+        let dir = build_tree("mv-webp", false, &key);
+        let plain = webp_bytes(300, 200);
+        fs::write(
+            dir.join("www/img/pictures/title.rpgmvp"),
+            mv_encrypt(&plain, &key),
+        )
+        .unwrap();
+        let (out, result) = run_handler(&dir);
+        let value = result.unwrap();
+        assert_eq!(first_status(&value), "verified");
+        assert_eq!(
+            fs::read(out.join("img/pictures/title.webp")).unwrap(),
+            plain
+        );
+        let manifest = fs::read_to_string(out.join("manifest.json")).unwrap();
+        assert!(manifest.contains("\"kind\": \"webp\""));
+        assert!(!manifest.contains(&key_hex(&key)));
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -497,6 +741,49 @@ mod tests {
         // The never-record law, checked against every
         // artifact the run produced.
         let manifest = fs::read_to_string(out.join("manifest.json")).unwrap();
+        assert!(!manifest.contains(&key_hex(&key)));
+        assert!(!format!("{value}").contains(&key_hex(&key)));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn validation_handler_falls_back_to_engine_key_literal() {
+        // The patched-engine shape: System.json is
+        // stripped of the key and the engine's
+        // readEncryptionkey carries it as a literal,
+        // amid decoy empty assignments.
+        let key = synthetic_key();
+        let dir = build_tree("engine-key", false, &key);
+        fs::write(
+            dir.join("www/data/System.json"),
+            "{\"hasEncryptedImages\":true}",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.join("www/js")).unwrap();
+        fs::write(
+            dir.join("www/js/rpg_core.js"),
+            format!(
+                "Decrypter._encryptionKey = \"\";\n\
+                 var x = Decrypter._encryptionKey[0];\n\
+                 Decrypter.readEncryptionkey = function() {{\n\
+                 this._encryptionKey = \"{}\"\
+                 .split(/(.{{2}})/).filter(Boolean);\n}};\n",
+                key_hex(&key)
+            ),
+        )
+        .unwrap();
+        let plain = png_bytes(48, 48);
+        fs::write(
+            dir.join("www/img/pictures/title.rpgmvp"),
+            mv_encrypt(&plain, &key),
+        )
+        .unwrap();
+        let (out, result) = run_handler(&dir);
+        let value = result.unwrap();
+        assert_eq!(first_status(&value), "verified");
+        assert_eq!(fs::read(out.join("img/pictures/title.png")).unwrap(), plain);
+        let manifest = fs::read_to_string(out.join("manifest.json")).unwrap();
+        assert!(manifest.contains("\"key_source\": \"engine_literal\""));
         assert!(!manifest.contains(&key_hex(&key)));
         assert!(!format!("{value}").contains(&key_hex(&key)));
         fs::remove_dir_all(&dir).ok();

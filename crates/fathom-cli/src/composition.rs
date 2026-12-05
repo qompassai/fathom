@@ -142,6 +142,9 @@ mod tests {
         // 211 at the game #7 fill, 2026-12-04: +1 for extract_asar
         // (the ASAR extraction half of the inspect_asar rung;
         // BLOCH origin_lane=ntranch, content_label=sfw mechanism).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 211);
+        // 212 at the SRD data-compressor landing, 2026-12-04:
+        // +1 for extract_rpgmaker_mv_data (the LZ-string
+        // base64 data lane for SRD-compressed MV titles).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 212);
     }
 }
