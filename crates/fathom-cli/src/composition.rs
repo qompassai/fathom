@@ -174,6 +174,13 @@ mod tests {
         // update — the stack line's 212 assertion was already
         // stale for this tool). Merged count re-measured
         // mechanically at this merge step.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 217);
+        // 219 at the fill-integration landing, 2026-12-05: +2 for
+        // census_unity_media_objects and extract_unity_media_objects
+        // (the SerializedFile media-object rung, harvest commission
+        // ③, clean-room programme). On the fill branch's own count
+        // line from its 211 base this landing was recorded as 213;
+        // the integrated count here is re-measured mechanically at
+        // this integration step, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 219);
     }
 }
