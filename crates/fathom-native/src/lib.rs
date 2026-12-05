@@ -61,6 +61,7 @@ pub mod swift_demangle;
 pub mod tauri;
 pub mod texture_codec;
 pub mod uasset;
+pub mod ue_cooked;
 pub mod ui;
 pub mod unity;
 pub mod unity_expand;
@@ -1220,6 +1221,33 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(iostore::extract_iostore_chunks),
+    );
+    registry.register(
+        descriptor(
+            "extract_unreal_cooked_values",
+            ToolClass::Observe,
+            "unreal",
+            "Extract cooked values from one Unreal IoStore container's \
+             ExportBundleData chunks (Zen packages) into an output \
+             directory under a target root, as one deterministic \
+             cooked-values.json: package names and name batches, \
+             import maps and export maps with class / super / \
+             template indices resolved against the sibling global \
+             container's ScriptObjects chunk, and FRichCurve keys \
+             for CurveFloat exports. Every value is claimed only \
+             when its layout closes exactly; chunks that cannot be \
+             decoded (Oodle without a configured ooz decoder, \
+             encrypted containers, hash mismatches) are recorded \
+             unavailable and headers that do not close are recorded \
+             parse_refused — never guessed. Property-level CDO \
+             defaults are not decoded: the unversioned property \
+             schema (.usmap) is not shipped in the container",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(ue_cooked::extract_unreal_cooked_values),
     );
     registry.register(
         descriptor(

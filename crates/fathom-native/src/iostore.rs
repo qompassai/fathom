@@ -189,67 +189,71 @@ const UTOC_MAGIC: &[u8; 16] = b"-==--==--==--==-";
 
 /// One compressed block entry from the TOC.
 #[derive(Clone, Debug)]
-struct BlockEntry {
-    compressed_size: u32,
-    method_index: u8,
-    serialized_offset: u64,
-    uncompressed_size: u32,
+pub(crate) struct BlockEntry {
+    pub(crate) compressed_size: u32,
+    pub(crate) method_index: u8,
+    pub(crate) serialized_offset: u64,
+    pub(crate) uncompressed_size: u32,
 }
 
 /// One chunk of the container: its TOC identity, its place
 /// in both the uncompressed and the serialized space, and
 /// the blocks that carry it.
 #[derive(Clone, Debug)]
-struct ChunkEntry {
-    block_range: (usize, usize),
-    flags: u32,
-    hash: [u8; 20],
-    id: [u8; 12],
-    serialized_length: u64,
-    serialized_offset: u64,
-    uncompressed_length: u64,
-    uncompressed_offset: u64,
+pub(crate) struct ChunkEntry {
+    pub(crate) block_range: (usize, usize),
+    pub(crate) flags: u32,
+    pub(crate) hash: [u8; 20],
+    pub(crate) id: [u8; 12],
+    pub(crate) serialized_length: u64,
+    pub(crate) serialized_offset: u64,
+    pub(crate) uncompressed_length: u64,
+    pub(crate) uncompressed_offset: u64,
 }
 
 /// The parsed TOC header.
 #[derive(Clone, Debug)]
-struct TocHeader {
-    block_count: u32,
-    block_entry_size: u32,
-    chunk_count: u32,
-    compression_block_size: u32,
-    compression_method_name_count: u32,
-    compression_method_name_length: u32,
-    container_flags: u32,
-    container_id: [u8; 8],
-    directory_index_size: u32,
-    encryption_key_guid: [u8; 16],
-    hash_lookup_entry_count: u32,
-    header_size: u32,
-    partition_count: u32,
-    version: u32,
+pub(crate) struct TocHeader {
+    pub(crate) block_count: u32,
+    pub(crate) block_entry_size: u32,
+    pub(crate) chunk_count: u32,
+    pub(crate) compression_block_size: u32,
+    pub(crate) compression_method_name_count: u32,
+    pub(crate) compression_method_name_length: u32,
+    pub(crate) container_flags: u32,
+    pub(crate) container_id: [u8; 8],
+    pub(crate) directory_index_size: u32,
+    pub(crate) encryption_key_guid: [u8; 16],
+    pub(crate) hash_lookup_entry_count: u32,
+    pub(crate) header_size: u32,
+    pub(crate) partition_count: u32,
+    pub(crate) version: u32,
 }
 
 /// A decoded directory index: the entry counts and every
 /// file path reconstructed from the entry tree.
 #[derive(Clone, Debug)]
-struct DirectoryIndex {
-    directory_count: usize,
-    file_count: usize,
-    paths: Vec<String>,
+pub(crate) struct DirectoryIndex {
+    pub(crate) directory_count: usize,
+    pub(crate) file_count: usize,
+    /// The TOC chunk index of each file, parallel to
+    /// `paths` (added for the cooked-value rung's
+    /// directory cross-check; C-06).
+    pub(crate) file_chunk_indices: Vec<u32>,
+    pub(crate) paths: Vec<String>,
 }
 
 /// A fully parsed TOC.
 #[derive(Clone, Debug)]
-struct Toc {
-    blocks: Vec<BlockEntry>,
-    chunks: Vec<ChunkEntry>,
-    compression_methods: Vec<String>,
-    directory: Option<DirectoryIndex>,
-    header: TocHeader,
-    mount_point: Option<String>,
-    trailing_bytes: u64,
-    uncompressed_layout_aligned: bool,
+pub(crate) struct Toc {
+    pub(crate) blocks: Vec<BlockEntry>,
+    pub(crate) chunks: Vec<ChunkEntry>,
+    pub(crate) compression_methods: Vec<String>,
+    pub(crate) directory: Option<DirectoryIndex>,
+    pub(crate) header: TocHeader,
+    pub(crate) mount_point: Option<String>,
+    pub(crate) trailing_bytes: u64,
+    pub(crate) uncompressed_layout_aligned: bool,
 }
 
 /// Read one big-endian 40-bit field at `at`.
@@ -265,7 +269,7 @@ fn be_u40(bytes: &[u8], at: usize) -> Option<u64> {
 }
 
 /// Lowercase hex for a byte string.
-fn hex_lower(bytes: &[u8]) -> String {
+pub(crate) fn hex_lower(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
         out.push_str(&format!("{byte:02x}"));
@@ -453,9 +457,13 @@ fn parse_directory_index(index: &[u8]) -> Option<DirectoryIndex> {
     if file_count > 10_000_000 {
         return None;
     }
-    let mut files: Vec<(u32, u32)> = Vec::with_capacity(file_count);
+    let mut files: Vec<(u32, u32, u32)> = Vec::with_capacity(file_count);
     for _ in 0..file_count {
-        files.push((le_u32(index, cursor)?, le_u32(index, cursor + 4)?));
+        files.push((
+            le_u32(index, cursor)?,
+            le_u32(index, cursor + 4)?,
+            le_u32(index, cursor + 8)?,
+        ));
         cursor += 12;
     }
     let string_count = count_at(&mut cursor)?;
@@ -484,6 +492,7 @@ fn parse_directory_index(index: &[u8]) -> Option<DirectoryIndex> {
     // extending the prefix with its own name. The step
     // budget and depth cap fail closed on cyclic links.
     let mut paths: Vec<String> = Vec::with_capacity(file_count);
+    let mut file_chunk_indices: Vec<u32> = Vec::with_capacity(file_count);
     let mut steps: usize = 0;
     let step_budget = 2 * (directory_count + file_count) + 16;
     let mut stack: Vec<(usize, String, usize)> = vec![(0, mount, 0)];
@@ -499,8 +508,9 @@ fn parse_directory_index(index: &[u8]) -> Option<DirectoryIndex> {
             if steps > step_budget {
                 return None;
             }
-            let (file_name, next_file) = *files.get(file as usize)?;
+            let (file_name, next_file, chunk_index) = *files.get(file as usize)?;
             paths.push(format!("{prefix}{}", name(file_name)?));
+            file_chunk_indices.push(chunk_index);
             file = next_file;
         }
         let mut children: Vec<usize> = Vec::new();
@@ -524,6 +534,7 @@ fn parse_directory_index(index: &[u8]) -> Option<DirectoryIndex> {
     Some(DirectoryIndex {
         directory_count,
         file_count,
+        file_chunk_indices,
         paths,
     })
 }
@@ -533,7 +544,7 @@ fn parse_directory_index(index: &[u8]) -> Option<DirectoryIndex> {
 /// chunk/block tiling must close exactly (each block is
 /// consumed by exactly one chunk, and each chunk's blocks
 /// sum exactly to its declared uncompressed length).
-fn parse_toc(bytes: &[u8]) -> Result<Toc> {
+pub(crate) fn parse_toc(bytes: &[u8]) -> Result<Toc> {
     let header = parse_toc_header(bytes)?;
     if !full_parse_supported(header.version) {
         return Err(FathomError::new(
@@ -860,7 +871,7 @@ fn chunk_type_counts(toc: &Toc) -> Vec<(u8, u64)> {
 }
 
 /// Whether the container declares encrypted payloads.
-fn container_encrypted(header: &TocHeader) -> bool {
+pub(crate) fn container_encrypted(header: &TocHeader) -> bool {
     header.container_flags & CONTAINER_FLAG_ENCRYPTED != 0
         || header.encryption_key_guid != [0u8; 16]
 }
@@ -1000,7 +1011,7 @@ pub(crate) fn decode_oodle_block(
 
 /// Write `bytes` to `destination` atomically (a sibling
 /// temp file, then a rename).
-fn write_atomic(destination: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_atomic(destination: &Path, bytes: &[u8]) -> Result<()> {
     let temp = destination.with_extension("partial");
     std::fs::write(&temp, bytes).map_err(|error| {
         FathomError::new(
@@ -1043,7 +1054,7 @@ fn read_toc_head(path: &Path) -> Result<Vec<u8>> {
 }
 
 /// Read a `.utoc` target's bytes under the TOC size bound.
-fn read_toc_bytes(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read_toc_bytes(path: &Path) -> Result<Vec<u8>> {
     let mut file = std::fs::File::open(path).map_err(|error| {
         FathomError::new(
             ErrorCode::TargetUnavailable,
@@ -1070,7 +1081,7 @@ fn read_toc_bytes(path: &Path) -> Result<Vec<u8>> {
 }
 
 /// Validate a `.utoc` target argument and load its subject.
-fn load_subject(
+pub(crate) fn load_subject(
     config: &Config,
     args: &Value,
 ) -> Result<(PathBuf, fathom_core::evidence::Subject)> {
@@ -1443,7 +1454,7 @@ pub fn extract_iostore_chunks(
 }
 
 /// The outcome of attempting one chunk's extraction.
-enum ChunkOutcome {
+pub(crate) enum ChunkOutcome {
     /// A named non-written outcome with its reason.
     Recorded(&'static str, String),
     /// The verified payload, ready to write.
@@ -1455,7 +1466,7 @@ enum ChunkOutcome {
 /// whose length or BLAKE3 hash contradicts the TOC) are
 /// recorded outcomes; decoder failures are errors the
 /// caller records as `decode_failed`.
-fn extract_one_chunk(
+pub(crate) fn extract_one_chunk(
     toc: &Toc,
     chunk: &ChunkEntry,
     ucas: &mut std::fs::File,

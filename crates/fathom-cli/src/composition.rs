@@ -252,6 +252,14 @@ mod tests {
         // recorded as 236; the landed count here is re-measured
         // mechanically at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 239);
+        // 240 at the C-06 landing, 2026-12-05: +1 for
+        // extract_unreal_cooked_values (the C-06 Zen
+        // cooked-value rung: CDO-adjacent header values and
+        // FRichCurve keys from UE IoStore/Zen packages).
+        // On the rung branch's own count line from its
+        // 5ac30c0 base this was recorded as 218; the landed
+        // count here is re-measured mechanically at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 240);
     }
 }
