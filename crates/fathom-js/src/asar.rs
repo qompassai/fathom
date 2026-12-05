@@ -12,8 +12,8 @@ use std::path::Path;
 
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
-use fathom_core::evidence::{Confidence, Evidence, Finding, subject_for_file};
-use fathom_core::limits::ASAR_ENTRIES_MAX;
+use fathom_core::evidence::{Confidence, Evidence, Finding, subject_for_file_with_bound};
+use fathom_core::limits::{ARCHIVE_TARGET_BYTES_MAX, ASAR_ENTRIES_MAX};
 use fathom_core::paths;
 use fathom_core::registry::{Registry, require_str};
 
@@ -150,7 +150,7 @@ fn walk_entries(files: &Map<String, Value>, prefix: &str, out: &mut Vec<AsarEntr
 
 pub fn inspect_asar(_: &Registry, config: &Config, args: &Value) -> Result<Value, FathomError> {
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
-    let subject = subject_for_file(&path)?;
+    let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
     let bytes = std::fs::read(&path).map_err(|e| {
         FathomError::new(
             ErrorCode::TargetUnavailable,
@@ -284,7 +284,7 @@ pub fn extract_asar_files(
 pub fn extract_asar(_: &Registry, config: &Config, args: &Value) -> Result<Value, FathomError> {
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
     let out_dir = paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
-    let subject = subject_for_file(&path)?;
+    let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
     let bytes = std::fs::read(&path).map_err(|e| {
         FathomError::new(
             ErrorCode::TargetUnavailable,
