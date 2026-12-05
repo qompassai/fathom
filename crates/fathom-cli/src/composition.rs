@@ -168,6 +168,12 @@ mod tests {
         // titles, landed 2026-12-04; on the stack's own count
         // line this was its 212). Merged count re-measured
         // mechanically at this merge step.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 216);
+        // 217 at the branch-stack main merge, 2026-12-05: +1 for
+        // census_pgmmv_project (the PGMMV (AGTK) project census
+        // rung, landed on the stack 2026-12-04 without a count
+        // update — the stack line's 212 assertion was already
+        // stale for this tool). Merged count re-measured
+        // mechanically at this merge step.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 217);
     }
 }
