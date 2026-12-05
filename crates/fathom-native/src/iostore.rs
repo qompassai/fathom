@@ -949,7 +949,7 @@ fn decode_stream(decoder: &mut impl Read, expected: usize, method: &str) -> Resu
 /// file (ooz's own container framing) and the decoder's
 /// stdout is the payload, captured under the bounded
 /// child-process discipline.
-fn decode_oodle_block(
+pub(crate) fn decode_oodle_block(
     program: &Path,
     stored: &[u8],
     expected: usize,
