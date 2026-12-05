@@ -40,6 +40,7 @@ pub mod kirikiri;
 pub mod layout;
 pub mod mesh;
 pub mod mvmz;
+pub mod pgmmv;
 pub mod python;
 pub mod renpy;
 pub mod resources;
@@ -1742,6 +1743,16 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(tauri::census_tauri_assets),
+    );
+    registry.register(
+        descriptor(
+            "census_pgmmv_project",
+            ToolClass::Observe,
+            "game",
+            "Census one Pixel Game Maker MV (AGTK) project document (data/project.json): folder-expanded leaf counts for scenes, objects, animations and texts, placed scene parts, action and link totals, the command vocabulary and link-condition vocabulary with counts, registered plugin files, and the player object id. Fail-closed: a non-JSON payload or a document missing an identity list (sceneList / objectList / animationList) is refused by name",
+            target_schema(),
+        ),
+        Arc::new(pgmmv::census_pgmmv_project),
     );
     registry.register(
         descriptor(
