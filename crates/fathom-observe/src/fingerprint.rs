@@ -190,7 +190,7 @@ fn suffix_matches(names: &[&str], suffix: &str) -> Vec<String> {
 }
 
 /// A Layer B group from one DEX marker id.
-fn dex_group(inputs: &FingerprintInputs, marker: &str) -> Option<Group> {
+fn dex_group(inputs: &FingerprintInputs, marker: &'static str) -> Option<Group> {
     let hit = inputs.dex?.hit(marker)?;
     Group::new(marker, "dex_string_pool", hit.examples.clone())
 }
@@ -724,7 +724,8 @@ mod tests {
             "assets/icon.png",
         ];
         let mut inputs = inputs(&names, None, &[]);
-        inputs.native_libraries = &["liblight_show.so".to_string()];
+        let native_libraries = ["liblight_show.so".to_string()];
+        inputs.native_libraries = &native_libraries;
         let findings = fingerprint_findings(&inputs);
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].facts["framework"], "none");
