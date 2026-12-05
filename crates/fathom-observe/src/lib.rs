@@ -11,10 +11,14 @@ mod android;
 mod browser;
 mod capture;
 mod device;
+mod dex;
 mod evm;
+mod fingerprint;
 mod firmware;
 mod firmware_regions;
 mod har;
+mod pck;
+mod rgs;
 
 use std::sync::Arc;
 
@@ -55,6 +59,16 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(android::inspect_android_apk),
+    );
+    registry.register(
+        descriptor(
+            "inspect_rgs_scene",
+            ToolClass::Read,
+            "fyrox",
+            "Static Fyrox .rgs scene census: FTAX Visitor text form (node/field-type census, scene-graph pool cross-check, TypeUuid inventory); the binary Visitor form is reported cannot-establish, never guessed",
+            target_schema(),
+        ),
+        Arc::new(rgs::inspect_rgs_scene),
     );
     registry.register(
         descriptor(
