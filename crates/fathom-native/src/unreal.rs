@@ -1403,17 +1403,31 @@ fn write_atomic(root: &Path, rel: &Path, bytes: &[u8]) -> Result<(), FathomError
 /// Produce one entry's payload into `out_file`, returning
 /// (payload bytes, payload SHA-256). Method None streams
 /// the stored bytes; Zlib inflates block by block with
-/// the census's own accounting. Callers have already
-/// SHA-1-verified the stored bytes against the data-area
-/// header, so what is written is verified content. With
-/// `key`, the entry's stored blocks are the decrypted
-/// spans (the caller has verified the plaintext hash).
+/// the census's own accounting; Oodle decodes block by
+/// block through the operator-configured external `ooz`
+/// decoder (the same pinned decoder the IoStore lane
+/// uses), each block held to its declared uncompressed
+/// size. Callers have already SHA-1-verified the stored
+/// bytes against the data-area header, so what is written
+/// is verified content. With `key`, the entry's stored
+/// blocks are the decrypted spans (the caller has verified
+/// the plaintext hash).
+/// The Oodle decode setup for one extraction run: the
+/// operator-configured decoder program (`None` when
+/// unset) and the scratch directory its frames are
+/// written to.
+struct OodleSetup<'a> {
+    program: Option<&'a Path>,
+    scratch: &'a Path,
+}
+
 fn write_payload(
     reader: &mut RegionReader,
     decoded: &DecodedEntry,
     data_start: u64,
     method_name: &str,
     key: Option<&[u8; 32]>,
+    oodle: &OodleSetup<'_>,
     out_file: &mut File,
 ) -> Result<(u64, String), FathomError> {
     use flate2::read::ZlibDecoder;
@@ -1449,8 +1463,46 @@ fn write_payload(
             };
             left -= take;
         }
+    } else if method_name == "Oodle" {
+        // Oodle, through the operator-configured external
+        // `ooz` decoder; the caller gates on a decoder
+        // being configured, so absence here is an error,
+        // never a silent pass-through of stored bytes.
+        let Some(program) = oodle.program else {
+            return Err(mismatch(
+                "pak Oodle entry reached the writer with no Oodle decoder configured",
+            ));
+        };
+        // A recorded block size of 0 is the single-block
+        // encoding's way of saying "no block size": the
+        // whole entry is one block.
+        let block_span = decoded
+            .block_size
+            .filter(|size| *size > 0)
+            .unwrap_or(decoded.uncompressed_size);
+        let effective: Vec<u64> = if decoded.block_sizes.is_empty() {
+            vec![decoded.compressed_size]
+        } else {
+            decoded.block_sizes.clone()
+        };
+        let mut at = data_start;
+        for size in &effective {
+            let stored = read_stored_block(reader, at, *size, key)?;
+            at += if key.is_some() {
+                encrypted_span(*size)
+            } else {
+                *size
+            };
+            let expected = block_span.min(decoded.uncompressed_size - produced) as usize;
+            let block =
+                crate::iostore::decode_oodle_block(program, &stored, expected, oodle.scratch)?;
+            sink(&block, &mut hasher, &mut produced, out_file)?;
+            if produced > decoded.uncompressed_size {
+                break;
+            }
+        }
     } else {
-        // Zlib (the only other method this lane decodes).
+        // Zlib.
         let effective: Vec<u64> = if decoded.block_sizes.is_empty() {
             vec![decoded.compressed_size]
         } else {
@@ -1494,9 +1546,14 @@ fn write_payload(
 /// decrypted and held to the same SHA-1 gate (over the
 /// decrypted stored bytes) before writing; without one
 /// they are recorded, never written. Entries in
-/// compression methods this lane does not decode (for
-/// example Oodle) are recorded, never written — the
-/// stored bytes are not the content.
+/// compression methods this lane does not decode are
+/// recorded, never written — the stored bytes are not
+/// the content. Oodle is decoded when the operator
+/// configures the pinned external `ooz` decoder
+/// (`ooz_decoder`, shared with the IoStore lane); with
+/// no decoder configured, Oodle entries are recorded
+/// as unsupported_compression like any other method
+/// this lane does not decode.
 pub fn extract_unreal_pak(
     _: &Registry,
     config: &Config,
@@ -1548,6 +1605,9 @@ pub fn extract_unreal_pak(
     let mut boundaries: Vec<u32> = files.iter().map(|(_, offset)| *offset).collect();
     boundaries.sort_unstable();
     boundaries.dedup();
+    let ooz_decoder = config.ooz_decoder.as_deref();
+    let oodle_scratch =
+        std::env::temp_dir().join(format!("pak-oodle-scratch-{}", std::process::id()));
     let mut rows: Vec<Value> = Vec::with_capacity(files.len());
     let mut counts: std::collections::BTreeMap<&str, u64> = Default::default();
     let mut decrypted_entries: u64 = 0;
@@ -1663,7 +1723,11 @@ pub fn extract_unreal_pak(
             }
         }
         let method = method_name.as_deref().unwrap_or("");
-        if method != "None" && method != "Zlib" {
+        if method != "None" && method != "Zlib" && method != "Oodle" {
+            finish(&mut rows, &mut counts, row, "unsupported_compression");
+            continue;
+        }
+        if method == "Oodle" && ooz_decoder.is_none() {
             finish(&mut rows, &mut counts, row, "unsupported_compression");
             continue;
         }
@@ -1697,6 +1761,10 @@ pub fn extract_unreal_pak(
             data_start,
             method,
             entry_key,
+            &OodleSetup {
+                program: ooz_decoder,
+                scratch: &oodle_scratch,
+            },
             &mut out_file,
         ) {
             Ok((produced, sha256)) => {
@@ -1739,7 +1807,7 @@ pub fn extract_unreal_pak(
             "encrypted entries are written only when an encryption_key was supplied and their decrypted stored bytes SHA-1-verified; otherwise they are recorded, never written"
         ),
         json!(
-            "compression methods other than None and Zlib are recorded as unsupported_compression, never written: stored bytes are not the content"
+            "compression methods other than None, Zlib and Oodle are recorded as unsupported_compression, never written: stored bytes are not the content; Oodle entries decode through the operator-configured ooz_decoder when one is set and are recorded as unsupported_compression when none is"
         ),
         json!(
             "entry paths are mount-relative; leading parent segments are stripped and any remaining parent segment refuses the entry"
@@ -2625,6 +2693,61 @@ mod tests {
         let value = result.unwrap();
         assert_eq!(extract_rows(&value)[0]["status"], "unsupported_compression");
         assert!(!out.join("Game/Content/oo.txt").exists());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn validation_extract_oodle_with_configured_decoder() {
+        // A stand-in decoder honouring the ooz framing
+        // ([u32 LE uncompressed size][block bytes] in,
+        // payload on stdout): this fixture's blocks are
+        // zlib, so the stand-in inflates them. The wiring
+        // under test is the pak lane's: the method gate,
+        // the per-block framing and the declared-size
+        // check. The real pinned `ooz` is the positive
+        // control on a real pak (programme record).
+        let content = b"oodle payload via configured decoder".to_vec();
+        let built = build(
+            &[spec("../../../Game/Content/", "oo.txt", &content, 1)],
+            &Options::default(),
+        );
+        let mut bytes = built.bytes.clone();
+        let footer_at = bytes.len() - 204;
+        bytes[footer_at + 44..footer_at + 49].copy_from_slice(b"Oodle");
+
+        let root = std::env::temp_dir().join(format!(
+            "fathom-native-test-{}-extract-oodle-decoder",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let target = root.join("game.pak");
+        fs::write(&target, &bytes).unwrap();
+        let decoder = root.join("fake-ooz.py");
+        fs::write(
+            &decoder,
+            "#!/usr/bin/env python3\nimport sys, zlib\nframe = open(sys.argv[2], 'rb').read()\nsys.stdout.buffer.write(zlib.decompress(frame[4:]))\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&decoder, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let out = root.join("out");
+        let config = Config::from_toml_str(&format!(
+            "state_dir = {:?}\ntarget_roots = [{:?}]\nooz_decoder = {:?}\n",
+            root.join("state"),
+            root,
+            decoder,
+        ))
+        .unwrap();
+        let args = json!({
+            "output_dir": out.display().to_string(),
+            "target": target.display().to_string(),
+        });
+        let value = extract_unreal_pak(&Registry::new(), &config, &args).unwrap();
+        assert_eq!(extract_rows(&value)[0]["status"], "extracted");
+        assert_eq!(fs::read(out.join("Game/Content/oo.txt")).unwrap(), content);
         fs::remove_dir_all(&root).ok();
     }
 
