@@ -435,6 +435,13 @@ pub const UNITY_MB_FILES_MAX: usize = 4_096;
 /// past the bound are reported via the truncation flag.
 pub const UNITY_MB_OBJECTS_MAX: usize = 4_000_000;
 
+/// Media objects (AudioClip / AnimationClip / Texture2D)
+/// retained in one `census_unity_media_objects` record;
+/// totals stay exact past the cap and the retained-row
+/// count is reported beside them (harvest commission
+/// ③, 2026-12-05).
+pub const UNITY_MEDIA_OBJECTS_MAX: usize = 100_000;
+
 /// Directory depth one `census_unity_monobehaviours` call
 /// descends under its target directory (BQ-2).
 pub const UNITY_MB_WALK_DEPTH_MAX: usize = 6;

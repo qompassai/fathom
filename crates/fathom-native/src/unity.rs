@@ -34,8 +34,8 @@ use fathom_core::evidence::{
 use fathom_core::limits::{
     ARCHIVE_TARGET_BYTES_MAX, TEXTURE_DIMENSION_MAX, UNITY_BLOCKS_INFO_BYTES_MAX,
     UNITY_EXTERNALS_MAX, UNITY_EXTRACT_BYTES_MAX, UNITY_EXTRACT_CARVES_MAX, UNITY_MB_FILES_MAX,
-    UNITY_MB_OBJECTS_MAX, UNITY_MB_WALK_DEPTH_MAX, UNITY_NODES_MAX, UNITY_OBJECTS_MAX,
-    UNITY_TYPES_MAX,
+    UNITY_MB_OBJECTS_MAX, UNITY_MB_WALK_DEPTH_MAX, UNITY_MEDIA_OBJECTS_MAX, UNITY_NODES_MAX,
+    UNITY_OBJECTS_MAX, UNITY_TYPES_MAX,
 };
 use fathom_core::paths;
 use fathom_core::proof;
@@ -2801,6 +2801,1323 @@ pub fn extract_unity_bundle(
     Ok(evidence.to_value())
 }
 
+// ---------------------------------------------------------------------
+// SerializedFile media-object census + extraction
+// (harvest commission ③, 2026-12-05)
+// ---------------------------------------------------------------------
+//
+// The MonoBehaviour census counts media objects by class
+// but never opens their payloads: every Unity title's
+// AudioClips, AnimationClips, and Texture2Ds close
+// NOT-EXTRACTED behind that wall. This rung parses the
+// three payload layouts directly (typetree-independent,
+// like the MonoBehaviour header reader): AudioClip format
+// facts + its streamed-resource locator, AnimationClip
+// curve inventories + the muscle clip's timing/dense
+// facts, and Texture2D dimensions/format + its stream
+// locator (the prefix reader `extract_unity_bundle`
+// already validates, plus a full-layout tail walk for the
+// stream data). Layouts are the published serialized
+// forms, verified field-by-field against the UnityPy
+// 1.25.2 type database for Unity 2019.4 / 2020.3 /
+// 2022.3 / 6000.0 and against real corpus payloads.
+// A payload that does not consume its declared byte size
+// exactly under a layout is recorded `header_only` /
+// unparsed with the reason — never guessed.
+
+const CLASS_ANIMATION_CLIP: i64 = 74;
+const CLASS_AUDIO_CLIP: i64 = 83;
+
+/// Per-array element bound inside one AnimationClip: a
+/// curve array past this is a parse refusal, not a walk.
+const MEDIA_CURVE_ELEMENTS_MAX: i32 = 100_000;
+/// Keyframes in one AnimationCurve past this bound refuse
+/// the clip's full parse (the header census stands).
+const MEDIA_KEYFRAMES_MAX: i32 = 1_000_000;
+
+/// A bounded cursor over one object payload. Every read
+/// returns None on overrun; `align` aligns the position
+/// to 4 bytes from the payload start (Unity's serialized
+/// alignment for strings, byte arrays, and bool runs).
+struct MediaCursor<'a> {
+    bytes: &'a [u8],
+    little: bool,
+    position: usize,
+}
+
+impl<'a> MediaCursor<'a> {
+    fn new(bytes: &'a [u8], little: bool) -> Self {
+        MediaCursor {
+            bytes,
+            little,
+            position: 0,
+        }
+    }
+
+    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+        let end = self.position.checked_add(count)?;
+        let slice = self.bytes.get(self.position..end)?;
+        self.position = end;
+        Some(slice)
+    }
+
+    fn align(&mut self) {
+        self.position = self.position.div_ceil(4) * 4;
+    }
+
+    fn u8(&mut self) -> Option<u8> {
+        Some(self.take(1)?[0])
+    }
+
+    fn boolean(&mut self) -> Option<bool> {
+        Some(self.u8()? != 0)
+    }
+
+    fn u16(&mut self) -> Option<u16> {
+        let raw = self.take(2)?;
+        Some(if self.little {
+            u16::from_le_bytes(raw.try_into().ok()?)
+        } else {
+            u16::from_be_bytes(raw.try_into().ok()?)
+        })
+    }
+
+    fn i32(&mut self) -> Option<i32> {
+        let raw = self.take(4)?;
+        Some(if self.little {
+            i32::from_le_bytes(raw.try_into().ok()?)
+        } else {
+            i32::from_be_bytes(raw.try_into().ok()?)
+        })
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        Some(self.i32()? as u32)
+    }
+
+    fn u64(&mut self) -> Option<u64> {
+        let raw = self.take(8)?;
+        Some(if self.little {
+            u64::from_le_bytes(raw.try_into().ok()?)
+        } else {
+            u64::from_be_bytes(raw.try_into().ok()?)
+        })
+    }
+
+    fn i64(&mut self) -> Option<i64> {
+        let raw = self.take(8)?;
+        Some(if self.little {
+            i64::from_le_bytes(raw.try_into().ok()?)
+        } else {
+            i64::from_be_bytes(raw.try_into().ok()?)
+        })
+    }
+
+    fn f32(&mut self) -> Option<f32> {
+        Some(f32::from_bits(self.u32()?))
+    }
+
+    /// One Unity serialized string (i32 length, bytes,
+    /// 4-byte alignment of the whole field).
+    fn string(&mut self) -> Option<String> {
+        let bytes = self.byte_array()?;
+        Some(String::from_utf8_lossy(bytes).into_owned())
+    }
+
+    /// One Unity serialized byte array (i32 length,
+    /// bytes, 4-byte alignment of the whole field).
+    fn byte_array(&mut self) -> Option<&'a [u8]> {
+        // Unity aligns the stream before an array/string
+        // field and again after it (verified on a real
+        // AudioClip payload: three pad bytes precede the
+        // resource source string at offset 45 -> 48, and
+        // the 96-byte payload closes exactly).
+        self.align();
+        let length = self.i32()?;
+        if length < 0 {
+            return None;
+        }
+        let length = usize::try_from(length).ok()?;
+        let content = self.take(length)?;
+        self.align();
+        Some(content)
+    }
+
+    /// A bounded element count: negative or over the
+    /// caller's bound refuses the parse.
+    fn count(&mut self, bound: i32) -> Option<usize> {
+        let count = self.i32()?;
+        if !(0..=bound).contains(&count) {
+            return None;
+        }
+        usize::try_from(count).ok()
+    }
+
+    /// A count for a skip-only array of `elem_size`-byte
+    /// elements, bounded structurally: the declared
+    /// elements must fit in the bytes that remain. (A
+    /// flat element cap refuses real streamed clips —
+    /// a 271 s clip in the corpus carries over a million
+    /// streamed data words.)
+    fn count_sized(&mut self, elem_size: usize) -> Option<usize> {
+        let count = self.i32()?;
+        if count < 0 {
+            return None;
+        }
+        let count = usize::try_from(count).ok()?;
+        if count.checked_mul(elem_size)? > self.bytes.len() - self.position {
+            return None;
+        }
+        Some(count)
+    }
+
+    /// Skip `count` f32 values.
+    fn skip_f32s(&mut self, count: usize) -> Option<()> {
+        self.take(count.checked_mul(4)?)?;
+        Some(())
+    }
+
+    fn at_end(&self) -> bool {
+        self.position == self.bytes.len()
+    }
+}
+
+/// Names for the AudioCompressionFormat codes; anything
+/// else reports as `unknown_<code>` with the code kept.
+fn audio_compression_name(code: i32) -> String {
+    let name = match code {
+        0 => "PCM",
+        1 => "Vorbis",
+        2 => "ADPCM",
+        3 => "MP3",
+        4 => "VAG",
+        5 => "HEVAG",
+        6 => "XMA",
+        7 => "AAC",
+        8 => "GCADPCM",
+        9 => "ATRAC9",
+        other => return format!("unknown_{other}"),
+    };
+    name.to_string()
+}
+
+/// Parse an AudioClip payload: name, load type, channel /
+/// frequency / bit-depth / length facts, the tracker /
+/// preload flags, the streamed resource locator
+/// (source path, offset, size), and the compression
+/// format. The layout is stable from Unity 2019.4
+/// through 6000.0 (verified against the type database);
+/// the parse must consume the payload exactly.
+fn parse_audio_clip(payload: &[u8], little: bool) -> Option<Value> {
+    let mut cursor = MediaCursor::new(payload, little);
+    let name = cursor.string()?;
+    let load_type = cursor.i32()?;
+    let channels = cursor.i32()?;
+    let frequency = cursor.i32()?;
+    let bits_per_sample = cursor.i32()?;
+    let length_seconds = cursor.f32()?;
+    let is_tracker_format = cursor.boolean()?;
+    let _ambisonic = cursor.boolean()?;
+    let subsound_index = cursor.i32()?;
+    let preload_audio_data = cursor.boolean()?;
+    let load_in_background = cursor.boolean()?;
+    let legacy_3d = cursor.boolean()?;
+    cursor.align();
+    let source = cursor.string()?;
+    let offset = cursor.u64()?;
+    let size = cursor.u64()?;
+    let compression_format = cursor.i32()?;
+    if !cursor.at_end() {
+        return None;
+    }
+    if !(1..=8).contains(&channels)
+        || !(1_000..=384_000).contains(&frequency)
+        || !length_seconds.is_finite()
+        || length_seconds < 0.0
+    {
+        return None;
+    }
+    Some(json!({
+        "bits_per_sample": bits_per_sample,
+        "channels": channels,
+        "compression_format": compression_format,
+        "compression_format_name": audio_compression_name(compression_format),
+        "frequency": frequency,
+        "is_tracker_format": is_tracker_format,
+        "legacy_3d": legacy_3d,
+        "length_seconds": length_seconds,
+        "load_in_background": load_in_background,
+        "load_type": load_type,
+        "name": name,
+        "preload_audio_data": preload_audio_data,
+        "stream": {
+            "offset": offset,
+            "size": size,
+            "source": source,
+        },
+        "subsound_index": subsound_index,
+    }))
+}
+
+/// One AnimationCurve's keyframes for a value of `n`
+/// float components (1 float, 3 Vector3, 4 Quaternion):
+/// time, value, in/out slopes, weighted mode, in/out
+/// weights — the serialized Keyframe form since
+/// Unity 2018 (no tangentMode is serialized).
+/// Returns the keyframe rows (empty when `keep` is
+/// false) and the last keyframe time.
+fn parse_animation_curve(
+    cursor: &mut MediaCursor,
+    components: usize,
+    keep: bool,
+) -> Option<(Vec<Value>, f32, usize)> {
+    let count = cursor.count(MEDIA_KEYFRAMES_MAX)?;
+    let mut rows = Vec::new();
+    let mut last_time = 0.0_f32;
+    for _ in 0..count {
+        let time = cursor.f32()?;
+        if !time.is_finite() {
+            return None;
+        }
+        last_time = last_time.max(time);
+        let read_vec = |cursor: &mut MediaCursor| -> Option<Vec<f32>> {
+            let mut values = Vec::with_capacity(components);
+            for _ in 0..components {
+                values.push(cursor.f32()?);
+            }
+            Some(values)
+        };
+        let value = read_vec(cursor)?;
+        let in_slope = read_vec(cursor)?;
+        let out_slope = read_vec(cursor)?;
+        let weighted_mode = cursor.i32()?;
+        let in_weight = read_vec(cursor)?;
+        let out_weight = read_vec(cursor)?;
+        if keep {
+            rows.push(json!({
+                "in_slope": in_slope,
+                "in_weight": in_weight,
+                "out_slope": out_slope,
+                "out_weight": out_weight,
+                "time": time,
+                "value": value,
+                "weighted_mode": weighted_mode,
+            }));
+        }
+    }
+    let _pre_infinity = cursor.i32()?;
+    let _post_infinity = cursor.i32()?;
+    let _rotation_order = cursor.i32()?;
+    Some((rows, last_time, count))
+}
+
+/// One PackedBitVector (compressed-curve payload):
+/// item count, data byte array, bit size. The float
+/// variant carries range + start before the data.
+fn parse_packed_bit_vector(cursor: &mut MediaCursor, float_variant: bool) -> Option<u32> {
+    let num_items = cursor.u32()?;
+    if float_variant {
+        cursor.f32()?;
+        cursor.f32()?;
+    }
+    let _data = cursor.byte_array()?;
+    cursor.u8()?;
+    cursor.align();
+    Some(num_items)
+}
+
+/// Parse the muscle clip (ClipMuscleConstant) far
+/// enough to report its timing and dense/stream/constant
+/// clip facts; the pose arrays are walked by size, not
+/// retained. Returns None on any structural surprise.
+fn parse_muscle_clip(cursor: &mut MediaCursor) -> Option<Value> {
+    // HumanPose (m_DeltaPose).
+    parse_xform(cursor)?;
+    cursor.skip_f32s(3)?; // m_LookAtPosition
+    cursor.skip_f32s(4)?; // m_LookAtWeight
+    let goals = cursor.count_sized(64)?;
+    for _ in 0..goals {
+        parse_xform(cursor)?; // HumanGoal m_X
+        cursor.skip_f32s(2)?; // m_WeightT, m_WeightR
+        cursor.skip_f32s(3)?; // m_HintT
+        cursor.skip_f32s(1)?; // m_HintWeightT
+    }
+    for _ in 0..2 {
+        // HandPose (left, right).
+        parse_xform(cursor)?; // m_GrabX
+        let dof = cursor.count_sized(4)?;
+        cursor.skip_f32s(dof)?;
+        cursor.skip_f32s(4)?; // m_Override, m_CloseOpen, m_InOut, m_Grab
+    }
+    let dof = cursor.count_sized(4)?;
+    cursor.skip_f32s(dof)?;
+    let tdof = cursor.count_sized(12)?;
+    cursor.skip_f32s(tdof.checked_mul(3)?)?;
+    // m_StartX, m_StopX, m_LeftFootStartX, m_RightFootStartX.
+    for _ in 0..4 {
+        parse_xform(cursor)?;
+    }
+    cursor.skip_f32s(3)?; // m_AverageSpeed
+    // m_Clip: StreamedClip + DenseClip + ConstantClip.
+    let streamed_words = cursor.count_sized(4)?;
+    cursor.skip_f32s(streamed_words)?;
+    let streamed_curve_count = cursor.u16()?;
+    let _discrete_curve_count = cursor.u16()?;
+    let dense_frame_count = cursor.i32()?;
+    let dense_curve_count = cursor.u32()?;
+    let dense_sample_rate = cursor.f32()?;
+    let dense_begin_time = cursor.f32()?;
+    let dense_samples = cursor.count_sized(4)?;
+    cursor.skip_f32s(dense_samples)?;
+    let constant_words = cursor.count_sized(4)?;
+    cursor.skip_f32s(constant_words)?;
+    let start_time = cursor.f32()?;
+    let stop_time = cursor.f32()?;
+    cursor.skip_f32s(4)?; // orientation offset, level, cycle offset, angular speed
+    let index_count = cursor.count_sized(4)?;
+    cursor.skip_f32s(index_count)?;
+    let deltas = cursor.count_sized(8)?;
+    cursor.skip_f32s(deltas.checked_mul(2)?)?;
+    let reference_pose = cursor.count_sized(4)?;
+    cursor.skip_f32s(reference_pose)?;
+    for _ in 0..11 {
+        cursor.boolean()?;
+    }
+    cursor.align();
+    if !start_time.is_finite() || !stop_time.is_finite() || stop_time < start_time {
+        return None;
+    }
+    Some(json!({
+        "constant_data_words": constant_words,
+        "dense_clip": {
+            "begin_time": dense_begin_time,
+            "curve_count": dense_curve_count,
+            "frame_count": dense_frame_count,
+            "sample_array_len": dense_samples,
+            "sample_rate": dense_sample_rate,
+        },
+        "start_time": start_time,
+        "stop_time": stop_time,
+        "streamed_clip": {
+            "curve_count": streamed_curve_count,
+            "data_words": streamed_words,
+        },
+    }))
+}
+
+/// One xform (translation 3, rotation 4, scale 3).
+fn parse_xform(cursor: &mut MediaCursor) -> Option<()> {
+    cursor.skip_f32s(10)
+}
+
+/// Parse an AnimationClip payload. The layout is the
+/// serialized form stable from Unity 2019.4 through
+/// 6000.0 (editor curve arrays, sample rate / wrap mode,
+/// muscle clip, binding constant, events); the parse
+/// must consume the payload exactly. Keyframe rows are
+/// retained only when `keep_keyframes` is set (the
+/// extraction path); the census keeps counts and times.
+/// Returns (census record, keyframe document).
+fn parse_animation_clip(
+    payload: &[u8],
+    little: bool,
+    keep_keyframes: bool,
+) -> Option<(Value, Value)> {
+    let mut cursor = MediaCursor::new(payload, little);
+    let name = cursor.string()?;
+    let legacy = cursor.boolean()?;
+    let compressed = cursor.boolean()?;
+    let use_high_quality_curve = cursor.boolean()?;
+    cursor.align();
+    let mut curves_doc = json!({});
+    let mut last_time = 0.0_f32;
+    let mut total_keyframes = 0_usize;
+    // (field, components) for the AnimationCurve arrays.
+    let mut curve_counts = json!({});
+    for (field, components) in [
+        ("rotation", 4_usize),
+        ("euler", 3),
+        ("position", 3),
+        ("scale", 3),
+    ] {
+        let elements = cursor.count(MEDIA_CURVE_ELEMENTS_MAX)?;
+        let mut element_rows = Vec::new();
+        let mut element_keyframes = 0_usize;
+        for _ in 0..elements {
+            let (rows, element_last, keyframes) =
+                parse_animation_curve(&mut cursor, components, keep_keyframes)?;
+            last_time = last_time.max(element_last);
+            element_keyframes += keyframes;
+            let path = cursor.string()?;
+            if keep_keyframes {
+                element_rows.push(json!({"keyframes": rows, "path": path}));
+            }
+        }
+        total_keyframes += element_keyframes;
+        curve_counts[field] = json!(elements);
+        if keep_keyframes {
+            curves_doc[field] = json!(element_rows);
+        }
+        if field == "rotation" {
+            // Compressed rotation curves sit between the
+            // rotation and euler arrays.
+            let packed = cursor.count(MEDIA_CURVE_ELEMENTS_MAX)?;
+            let mut packed_items = 0_u32;
+            for _ in 0..packed {
+                let _path = cursor.string()?;
+                packed_items = packed_items.max(parse_packed_bit_vector(&mut cursor, false)?);
+                packed_items = packed_items.max(parse_packed_bit_vector(&mut cursor, false)?);
+                packed_items = packed_items.max(parse_packed_bit_vector(&mut cursor, true)?);
+                cursor.i32()?;
+                cursor.i32()?;
+            }
+            curve_counts["compressed_rotation"] = json!(packed);
+            if keep_keyframes {
+                curves_doc["compressed_rotation_items_max"] = json!(packed_items);
+            }
+        }
+    }
+    // Float curves.
+    let float_elements = cursor.count(MEDIA_CURVE_ELEMENTS_MAX)?;
+    let mut float_rows = Vec::new();
+    let mut float_keyframes = 0_usize;
+    for _ in 0..float_elements {
+        let (rows, element_last, keyframes) =
+            parse_animation_curve(&mut cursor, 1, keep_keyframes)?;
+        last_time = last_time.max(element_last);
+        float_keyframes += keyframes;
+        let attribute = cursor.string()?;
+        let path = cursor.string()?;
+        let _class_id = cursor.i32()?;
+        let _script_file = cursor.i32()?;
+        let _script_path = cursor.i64()?;
+        let _flags = cursor.i32()?;
+        if keep_keyframes {
+            float_rows.push(json!({
+                "attribute": attribute,
+                "keyframes": rows,
+                "path": path,
+            }));
+        }
+    }
+    total_keyframes += float_keyframes;
+    curve_counts["float"] = json!(float_elements);
+    if keep_keyframes {
+        curves_doc["float"] = json!(float_rows);
+    }
+    // PPtr curves.
+    let pptr_elements = cursor.count(MEDIA_CURVE_ELEMENTS_MAX)?;
+    for _ in 0..pptr_elements {
+        let keys = cursor.count(MEDIA_KEYFRAMES_MAX)?;
+        for _ in 0..keys {
+            cursor.f32()?;
+            cursor.i32()?;
+            cursor.i64()?;
+        }
+        let _attribute = cursor.string()?;
+        let _path = cursor.string()?;
+        let _class_id = cursor.i32()?;
+        let _script_file = cursor.i32()?;
+        let _script_path = cursor.i64()?;
+        let _flags = cursor.i32()?;
+    }
+    curve_counts["pptr"] = json!(pptr_elements);
+    let sample_rate = cursor.f32()?;
+    let wrap_mode = cursor.i32()?;
+    cursor.skip_f32s(6)?; // m_Bounds (center + extent)
+    let muscle_clip_size = cursor.u32()?;
+    let muscle_start = cursor.position;
+    let muscle = parse_muscle_clip(&mut cursor);
+    let muscle = match muscle {
+        Some(muscle) => muscle,
+        None => {
+            // Fall back to the declared size: skip the
+            // muscle clip and let the tail validation
+            // decide whether the layout held.
+            cursor.position = muscle_start;
+            cursor.take(muscle_clip_size as usize)?;
+            json!({"parse": "skipped_by_declared_size", "size": muscle_clip_size})
+        }
+    };
+    // Binding constant.
+    let bindings = cursor.count(MEDIA_CURVE_ELEMENTS_MAX)?;
+    for _ in 0..bindings {
+        cursor.u32()?; // path
+        cursor.u32()?; // attribute
+        cursor.i32()?; // script file
+        cursor.i64()?; // script path
+        cursor.i32()?; // type id
+        cursor.take(4)?; // custom type + 3 curve flags
+    }
+    let pptr_mapping = cursor.count(MEDIA_CURVE_ELEMENTS_MAX)?;
+    for _ in 0..pptr_mapping {
+        cursor.i32()?;
+        cursor.i64()?;
+    }
+    let has_generic_root_transform = cursor.boolean()?;
+    let has_motion_float_curves = cursor.boolean()?;
+    cursor.align();
+    // Events.
+    let events = cursor.count(MEDIA_CURVE_ELEMENTS_MAX)?;
+    let mut event_rows = Vec::new();
+    for _ in 0..events {
+        let time = cursor.f32()?;
+        let function_name = cursor.string()?;
+        let _data = cursor.string()?;
+        cursor.i32()?;
+        cursor.i64()?;
+        let float_parameter = cursor.f32()?;
+        let int_parameter = cursor.i32()?;
+        let _message_options = cursor.i32()?;
+        if keep_keyframes {
+            event_rows.push(json!({
+                "float_parameter": float_parameter,
+                "function_name": function_name,
+                "int_parameter": int_parameter,
+                "time": time,
+            }));
+        }
+    }
+    if !cursor.at_end() {
+        return None;
+    }
+    if !sample_rate.is_finite() || sample_rate < 0.0 {
+        return None;
+    }
+    let duration = muscle
+        .get("stop_time")
+        .and_then(Value::as_f64)
+        .map(|stop| {
+            let start = muscle
+                .get("start_time")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            stop - start
+        })
+        .or_else(|| {
+            if last_time > 0.0 {
+                Some(f64::from(last_time))
+            } else {
+                None
+            }
+        });
+    let record = json!({
+        "compressed": compressed,
+        "curve_counts": curve_counts,
+        "duration_seconds": duration,
+        "events": events,
+        "generic_bindings": bindings,
+        "has_generic_root_transform": has_generic_root_transform,
+        "has_motion_float_curves": has_motion_float_curves,
+        "keyframes_total": total_keyframes,
+        "legacy": legacy,
+        "muscle_clip": muscle,
+        "name": name,
+        "sample_rate": sample_rate,
+        "use_high_quality_curve": use_high_quality_curve,
+        "wrap_mode": wrap_mode,
+    });
+    if keep_keyframes {
+        curves_doc["events"] = json!(event_rows);
+    }
+    Some((record, curves_doc))
+}
+
+/// Parse a Texture2D payload for the media census: the
+/// validated prefix facts (`parse_texture_prefix`) plus
+/// the stream locator, recovered by walking the modern
+/// layout's tail (settings, platform blob, image data,
+/// stream data) under exact-consumption validation.
+/// A texture whose image data is embedded reports the
+/// SerializedFile itself as its locator.
+fn parse_texture_media(payload: &[u8], little: bool) -> Option<Value> {
+    let prefix = parse_texture_prefix(payload, little)?;
+    let mut record = prefix.clone();
+    record["stream"] = Value::Null;
+    // Re-walk to the end of the prefix fields: name,
+    // the layout's skip bytes, then six i32 fields.
+    let layout = prefix["layout"].as_str()?;
+    let skip = match layout {
+        "modern" => 8_usize,
+        "unity6" => 4,
+        _ => 0,
+    };
+    let mut cursor = MediaCursor::new(payload, little);
+    let _name = cursor.string()?;
+    cursor.take(skip)?;
+    // Width, height, complete image size, [mips
+    // stripped], format, mip count as raw words.
+    cursor.skip_f32s(if layout == "legacy" { 5 } else { 6 })?;
+    // Tail variants: the 2022+ form carries a
+    // mipmap-limit group string after the flag bools,
+    // the 2021 form does not. Try both under
+    // exact-consumption validation.
+    for with_group in [true, false] {
+        let mut trial = MediaCursor {
+            bytes: payload,
+            little,
+            position: cursor.position,
+        };
+        if let Some(stream) = texture_tail(&mut trial, with_group)
+            && trial.at_end()
+        {
+            record["stream"] = stream;
+            return Some(record);
+        }
+    }
+    Some(record)
+}
+
+/// Walk the Texture2D tail after the mip count: the
+/// readable / preprocessed / ignore-limit flag bools,
+/// the optional mipmap-limit group string, streaming
+/// flags, texture settings, lightmap format, colour
+/// space, platform blob, and the image data. Returns
+/// the stream locator, or Null when the image data is
+/// embedded in the payload itself (the SerializedFile
+/// is then the locator of record).
+fn texture_tail(cursor: &mut MediaCursor, with_group: bool) -> Option<Value> {
+    for _ in 0..3 {
+        cursor.boolean()?;
+    }
+    if with_group {
+        cursor.align();
+        let _group = cursor.string()?;
+    }
+    cursor.boolean()?; // m_StreamingMipmaps
+    cursor.i32()?; // m_StreamingMipmapsPriority
+    cursor.i32()?; // m_ImageCount
+    cursor.i32()?; // m_TextureDimension
+    cursor.skip_f32s(6)?; // GLTextureSettings
+    cursor.i32()?; // m_LightmapFormat
+    cursor.i32()?; // m_ColorSpace
+    let _platform_blob = cursor.byte_array()?;
+    let image_data = cursor.byte_array()?;
+    if image_data.is_empty() {
+        let offset = cursor.u64()?;
+        let size = cursor.u32()?;
+        let path = cursor.string()?;
+        return Some(json!({
+            "offset": offset,
+            "path": path,
+            "size": size,
+        }));
+    }
+    Some(Value::Null)
+}
+
+/// The media classes this rung censuses, by class id.
+fn media_class_name(class_id: i64) -> Option<&'static str> {
+    match class_id {
+        CLASS_ANIMATION_CLIP => Some("AnimationClip"),
+        CLASS_AUDIO_CLIP => Some("AudioClip"),
+        CLASS_TEXTURE_2D => Some("Texture2D"),
+        _ => None,
+    }
+}
+
+/// One parsed media object, retained between the
+/// census's parse pass and its record assembly.
+struct MediaObject {
+    class_id: i64,
+    file: String,
+    parsed: Option<Value>,
+    path_id: i64,
+    payload_bytes: u32,
+}
+
+/// Collect the media sources under a target directory:
+/// loose SerializedFiles plus UnityFS bundle nodes,
+/// mirroring the MonoBehaviour census's source walk.
+/// Returns (sources, failed rows); each source carries
+/// the directory its stream locators resolve against.
+struct MediaSource {
+    base_dir: PathBuf,
+    bytes: Vec<u8>,
+    display: String,
+}
+
+fn media_sources(target: &Path) -> Result<(Vec<MediaSource>, Vec<Value>), FathomError> {
+    let (candidates, _capped, _unreadable) = walk_mb_candidates(target);
+    let mut sources = Vec::new();
+    let mut failed = Vec::new();
+    for candidate in &candidates {
+        let rel = candidate
+            .strip_prefix(target)
+            .unwrap_or(candidate)
+            .display()
+            .to_string();
+        let base_dir = candidate
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let is_bundle = std::fs::File::open(candidate)
+            .and_then(|mut f| {
+                let mut sig = [0u8; 8];
+                f.read_exact(&mut sig).map(|()| sig)
+            })
+            .map(|sig| &sig == b"UnityFS\0")
+            .unwrap_or(false);
+        if is_bundle {
+            match bundle_serialized_nodes(candidate) {
+                Ok(nodes) => {
+                    for (node_path, bytes) in nodes {
+                        sources.push(MediaSource {
+                            base_dir: base_dir.clone(),
+                            bytes,
+                            display: format!("{rel}!{node_path}"),
+                        });
+                    }
+                }
+                Err(reason) => failed.push(json!({"error": reason, "source": rel})),
+            }
+        } else {
+            let size = std::fs::metadata(candidate)
+                .map_err(|error| {
+                    FathomError::new(
+                        ErrorCode::TargetUnavailable,
+                        format!("cannot stat {}: {error}", candidate.display()),
+                    )
+                })?
+                .len();
+            if size > ARCHIVE_TARGET_BYTES_MAX {
+                failed.push(json!({
+                    "error": format!("file declares {size} bytes, over ARCHIVE_TARGET_BYTES_MAX ({ARCHIVE_TARGET_BYTES_MAX})"),
+                    "source": rel,
+                }));
+                continue;
+            }
+            match std::fs::read(candidate) {
+                Ok(bytes) => sources.push(MediaSource {
+                    base_dir,
+                    bytes,
+                    display: rel,
+                }),
+                Err(error) => failed.push(json!({
+                    "error": format!("cannot read file: {error}"),
+                    "source": rel,
+                })),
+            }
+        }
+    }
+    Ok((sources, failed))
+}
+
+/// Count FSB5 magics in one stream file, chunked and
+/// bounded (the header census of record for FMOD banks
+/// embedded in `.resource` streams; bank-level parsing
+/// is `census_fsb5_container`'s surface).
+fn fsb5_magic_count(path: &Path) -> std::io::Result<u64> {
+    let mut file = File::open(path)?;
+    let mut count = 0_u64;
+    let mut carry: Vec<u8> = Vec::new();
+    let mut buffer = vec![0_u8; 1_048_576];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        let mut window = carry.clone();
+        window.extend_from_slice(&buffer[..read]);
+        count += window.windows(4).filter(|w| *w == b"FSB5").count() as u64;
+        carry = window[window.len().saturating_sub(3)..].to_vec();
+    }
+    Ok(count)
+}
+
+/// Census the media objects (AudioClip / AnimationClip /
+/// Texture2D) of every SerializedFile under a Unity data
+/// directory: per-object format facts and stream
+/// locators, per-file and total counts by class, parse
+/// failures named, and an FSB5 magic census of the
+/// directory's `.resource` / `.resS` stream files.
+#[allow(clippy::too_many_lines)]
+pub fn census_unity_media_objects(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let target_raw = require_str(args, "target")?;
+    let target = paths::validate_target(config, Path::new(target_raw))?;
+    let metadata = std::fs::metadata(&target).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot stat target {}: {error}", target.display()),
+        )
+    })?;
+    if !metadata.is_dir() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "census_unity_media_objects target {} is not a directory",
+                target.display()
+            ),
+        ));
+    }
+    let (sources, mut failed) = media_sources(&target)?;
+    if sources.is_empty() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "no readable SerializedFiles under {} ({} failed)",
+                target.display(),
+                failed.len()
+            ),
+        ));
+    }
+    let mut objects: Vec<MediaObject> = Vec::new();
+    let mut per_file: Vec<Value> = Vec::new();
+    let mut totals: BTreeMap<String, u64> = BTreeMap::new();
+    let mut unparsed: Vec<Value> = Vec::new();
+    for source in &sources {
+        let summary = match parse_serialized_file_capped(&source.bytes, UNITY_MB_OBJECTS_MAX) {
+            Ok(summary) => summary,
+            Err(error) => {
+                failed.push(json!({"error": error.message, "source": source.display}));
+                continue;
+            }
+        };
+        let mut file_counts: BTreeMap<String, u64> = BTreeMap::new();
+        for payload in &summary.payloads {
+            let Some(class_name) = media_class_name(payload.class_id) else {
+                continue;
+            };
+            *totals.entry(class_name.to_string()).or_insert(0) += 1;
+            *file_counts.entry(class_name.to_string()).or_insert(0) += 1;
+            let parsed = payload_slice(&source.bytes, &summary, payload).and_then(|slice| {
+                match payload.class_id {
+                    CLASS_AUDIO_CLIP => parse_audio_clip(slice, summary.little),
+                    CLASS_ANIMATION_CLIP => {
+                        parse_animation_clip(slice, summary.little, false).map(|(record, _)| record)
+                    }
+                    _ => parse_texture_media(slice, summary.little),
+                }
+            });
+            if parsed.is_none() {
+                unparsed.push(json!({
+                    "class": class_name,
+                    "file": source.display,
+                    "path_id": payload.path_id,
+                    "payload_bytes": payload.byte_size,
+                }));
+            }
+            if objects.len() < UNITY_MEDIA_OBJECTS_MAX {
+                objects.push(MediaObject {
+                    class_id: payload.class_id,
+                    file: source.display.clone(),
+                    parsed,
+                    path_id: payload.path_id,
+                    payload_bytes: payload.byte_size,
+                });
+            }
+        }
+        per_file.push(json!({
+            "file": source.display,
+            "media_counts": file_counts,
+            "object_count": summary.object_count,
+            "unity_version": summary.unity_version,
+        }));
+    }
+    // FSB5 magic census over the stream files.
+    let mut stream_files: Vec<Value> = Vec::new();
+    let mut stream_scan_failed = 0_u64;
+    let mut stack: Vec<PathBuf> = vec![target.clone()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".resource") || name.ends_with(".resS") {
+                match fsb5_magic_count(&path) {
+                    Ok(count) => {
+                        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                        stream_files.push(json!({
+                            "bytes": size,
+                            "file": path
+                                .strip_prefix(&target)
+                                .unwrap_or(&path)
+                                .display()
+                                .to_string(),
+                            "fsb5_magics": count,
+                        }));
+                    }
+                    Err(_) => stream_scan_failed += 1,
+                }
+            }
+        }
+    }
+    stream_files.sort_by(|a, b| a["file"].as_str().cmp(&b["file"].as_str()));
+    let fsb5_total: u64 = stream_files
+        .iter()
+        .map(|row| row["fsb5_magics"].as_u64().unwrap_or(0))
+        .sum();
+    let rows: Vec<Value> = objects
+        .iter()
+        .map(|object| {
+            json!({
+                "class": media_class_name(object.class_id),
+                "class_id": object.class_id,
+                "file": object.file,
+                "media": object.parsed,
+                "parse_status": if object.parsed.is_some() { "parsed" } else { "unparsed" },
+                "path_id": object.path_id,
+                "payload_bytes": object.payload_bytes,
+            })
+        })
+        .collect();
+    let parsed_count = objects.iter().filter(|o| o.parsed.is_some()).count();
+    let record = json!({
+        "files": per_file,
+        "fsb5_magics_total": fsb5_total,
+        "objects": rows,
+        "objects_retained": objects.len(),
+        "stream_files": stream_files,
+        "target": target.display().to_string(),
+        "totals": {
+            "animation_clips": totals.get("AnimationClip").copied().unwrap_or(0),
+            "audio_clips": totals.get("AudioClip").copied().unwrap_or(0),
+            "objects": objects.len(),
+            "parsed": parsed_count,
+            "sources": sources.len(),
+            "textures": totals.get("Texture2D").copied().unwrap_or(0),
+            "unparsed": unparsed.len(),
+        },
+        "unparsed": unparsed,
+    });
+    let canonical = serde_json::to_string(&record).unwrap_or_default();
+    let key = sha256_hex(canonical.as_bytes());
+    let (digest, retention_note) =
+        match proof::retain_export(config, &key, "unity_media_object_census", &record) {
+            Ok(digest) => (Some(digest), None),
+            Err(error) => (None, Some(error.message)),
+        };
+    let mut facts = record.clone();
+    facts["export_digest"] = match &digest {
+        Some(digest) => json!(digest),
+        None => Value::Null,
+    };
+    let mut evidence = Evidence::new("census_unity_media_objects", "unity");
+    evidence.add_finding(Finding::new(
+        "unity_media_object_census",
+        Confidence::Observed,
+        facts,
+    ));
+    if let Some(note) = retention_note {
+        evidence.add_unknown(
+            "retention",
+            format!("census retention failed ({note}); the census facts stand, but no proof can bind this run"),
+        );
+    }
+    if !failed.is_empty() {
+        evidence.add_unknown(
+            "sources",
+            format!(
+                "{} source(s) could not be censused: {}",
+                failed.len(),
+                failed
+                    .iter()
+                    .map(|row| format!("{} ({})", row["source"], row["error"]))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
+        );
+    }
+    if !unparsed.is_empty() {
+        evidence.add_unknown(
+            "payloads",
+            format!(
+                "{} media object payload(s) did not parse under the serialized layouts; they are counted and named under unparsed, never dropped",
+                unparsed.len()
+            ),
+        );
+    }
+    if stream_scan_failed > 0 {
+        evidence.add_unknown(
+            "stream files",
+            format!("{stream_scan_failed} stream file(s) could not be scanned for FSB5 magics"),
+        );
+    }
+    evidence.coverage.examined = sources.len() as u64;
+    evidence.coverage.total = sources.len() as u64;
+    evidence.coverage.exhaustive = evidence.unknowns.is_empty();
+    Ok(evidence.to_value())
+}
+
+/// Sniff an extracted audio stream's container from its
+/// magic bytes (the stream bytes are written verbatim;
+/// nothing is decoded or played).
+fn audio_stream_extension(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(b"FSB5") {
+        "fsb"
+    } else if bytes.starts_with(b"OggS") {
+        "ogg"
+    } else if bytes.starts_with(b"RIFF") {
+        "wav"
+    } else if bytes.starts_with(b"ID3") || bytes.get(..2) == Some(&[0xFF, 0xFB]) {
+        "mp3"
+    } else {
+        "bin"
+    }
+}
+
+/// Extract the media payloads of every SerializedFile
+/// under a Unity data directory into an output
+/// directory: AudioClip stream bytes written verbatim
+/// as files (never decoded, never played), AnimationClip
+/// curve data written as JSON documents, Texture2Ds
+/// recorded in the manifest as census-only (pixel
+/// extraction is `decode_unity_textures`' surface).
+/// Every outcome lands as a manifest entry.
+#[allow(clippy::too_many_lines)]
+pub fn extract_unity_media_objects(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let target_raw = require_str(args, "target")?;
+    let target = paths::validate_target(config, Path::new(target_raw))?;
+    let out_dir = paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
+    let metadata = std::fs::metadata(&target).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot stat target {}: {error}", target.display()),
+        )
+    })?;
+    if !metadata.is_dir() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "extract_unity_media_objects target {} is not a directory",
+                target.display()
+            ),
+        ));
+    }
+    let (sources, failed) = media_sources(&target)?;
+    if sources.is_empty() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "no readable SerializedFiles under {} ({} failed)",
+                target.display(),
+                failed.len()
+            ),
+        ));
+    }
+    let mut state = ExtractState {
+        entries: Vec::new(),
+        notes: Vec::new(),
+        written_bytes: 0,
+    };
+    for row in &failed {
+        state.notes.push(format!(
+            "{}: {}",
+            row["source"].as_str().unwrap_or("?"),
+            row["error"].as_str().unwrap_or("?")
+        ));
+    }
+    for source in &sources {
+        let summary = match parse_serialized_file_capped(&source.bytes, UNITY_MB_OBJECTS_MAX) {
+            Ok(summary) => summary,
+            Err(error) => {
+                state
+                    .notes
+                    .push(format!("{}: {}", source.display, error.message));
+                continue;
+            }
+        };
+        let file_stem = safe_file_name(
+            source
+                .display
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or("serialized"),
+            "serialized",
+        );
+        for payload in &summary.payloads {
+            let Some(class_name) = media_class_name(payload.class_id) else {
+                continue;
+            };
+            let mut entry = json!({
+                "bytes": payload.byte_size,
+                "class": class_name,
+                "class_id": payload.class_id,
+                "file": source.display,
+                "kind": "media_object",
+                "path_id": payload.path_id,
+                "status": "not_extracted",
+            });
+            let Some(slice) = payload_slice(&source.bytes, &summary, payload) else {
+                entry["reason"] = json!("payload range lies outside the serialized file");
+                state.entries.push(entry);
+                continue;
+            };
+            match payload.class_id {
+                CLASS_AUDIO_CLIP => {
+                    let Some(clip) = parse_audio_clip(slice, summary.little) else {
+                        entry["reason"] =
+                            json!("AudioClip payload did not parse under the serialized layout");
+                        state.entries.push(entry);
+                        continue;
+                    };
+                    entry["media"] = clip.clone();
+                    let source_name = clip["stream"]["source"].as_str().unwrap_or_default();
+                    let stream_file = source.base_dir.join(
+                        source_name
+                            .rsplit(['/', '\\'])
+                            .next()
+                            .unwrap_or(source_name),
+                    );
+                    let offset = clip["stream"]["offset"].as_u64().unwrap_or(0);
+                    let size = clip["stream"]["size"].as_u64().unwrap_or(0);
+                    let stream_bytes = std::fs::read(&stream_file).ok().and_then(|bytes| {
+                        let start = usize::try_from(offset).ok()?;
+                        let end = start.checked_add(usize::try_from(size).ok()?)?;
+                        bytes.get(start..end).map(|slice| slice.to_vec())
+                    });
+                    let Some(stream_bytes) = stream_bytes else {
+                        entry["reason"] = json!(format!(
+                            "stream locator {} [{offset}, +{size}) does not resolve inside {}",
+                            source_name,
+                            stream_file.display()
+                        ));
+                        state.entries.push(entry);
+                        continue;
+                    };
+                    let clip_name = clip["name"].as_str().unwrap_or("clip");
+                    let extension = audio_stream_extension(&stream_bytes);
+                    let dir = out_dir.join("audio").join(&file_stem);
+                    std::fs::create_dir_all(&dir)
+                        .map_err(|error| io_error("create", &dir, error))?;
+                    let file_name = format!(
+                        "{}_{}.{}",
+                        safe_file_name(clip_name, "clip"),
+                        payload.path_id,
+                        extension
+                    );
+                    match write_budgeted(&mut state, &dir, &file_name, &stream_bytes)? {
+                        Some(digest) => {
+                            entry["bytes_written"] = json!(stream_bytes.len());
+                            entry["file_written"] = json!(format!("audio/{file_stem}/{file_name}"));
+                            entry["sha256"] = json!(digest);
+                            entry["status"] = json!("extracted");
+                        }
+                        None => {
+                            entry["status"] = json!("skipped_budget");
+                        }
+                    }
+                    state.entries.push(entry);
+                }
+                CLASS_ANIMATION_CLIP => {
+                    let Some((record, curves)) = parse_animation_clip(slice, summary.little, true)
+                    else {
+                        entry["reason"] = json!(
+                            "AnimationClip payload did not parse under the serialized layout"
+                        );
+                        state.entries.push(entry);
+                        continue;
+                    };
+                    entry["media"] = record.clone();
+                    let mut document = record;
+                    document["curves"] = curves;
+                    let document_bytes = serde_json::to_vec_pretty(&document).map_err(|error| {
+                        mismatch(format!(
+                            "animation clip document does not serialise: {error}"
+                        ))
+                    })?;
+                    let clip_name = document["name"].as_str().unwrap_or("clip");
+                    let dir = out_dir.join("animation").join(&file_stem);
+                    std::fs::create_dir_all(&dir)
+                        .map_err(|error| io_error("create", &dir, error))?;
+                    let file_name = format!(
+                        "{}_{}.animclip.json",
+                        safe_file_name(clip_name, "clip"),
+                        payload.path_id
+                    );
+                    match write_budgeted(&mut state, &dir, &file_name, &document_bytes)? {
+                        Some(digest) => {
+                            entry["bytes_written"] = json!(document_bytes.len());
+                            entry["file_written"] =
+                                json!(format!("animation/{file_stem}/{file_name}"));
+                            entry["sha256"] = json!(digest);
+                            entry["status"] = json!("extracted");
+                        }
+                        None => {
+                            entry["status"] = json!("skipped_budget");
+                        }
+                    }
+                    state.entries.push(entry);
+                }
+                _ => {
+                    entry["media"] =
+                        parse_texture_media(slice, summary.little).unwrap_or(Value::Null);
+                    entry["reason"] = json!(
+                        "Texture2D payloads are census-only in this rung; pixel extraction is decode_unity_textures' surface"
+                    );
+                    state.entries.push(entry);
+                }
+            }
+        }
+    }
+    let extracted = state
+        .entries
+        .iter()
+        .filter(|entry| entry["status"] == "extracted")
+        .count();
+    let skipped_budget = state
+        .entries
+        .iter()
+        .filter(|entry| entry["status"] == "skipped_budget")
+        .count();
+    let totals = json!({
+        "bytes_written": state.written_bytes,
+        "entries": state.entries.len(),
+        "extracted": extracted,
+        "skipped_budget": skipped_budget,
+    });
+    let manifest = json!({
+        "entries": state.entries,
+        "notes": state.notes,
+        "target": target.display().to_string(),
+        "tool": "extract_unity_media_objects",
+        "totals": totals,
+    });
+    let manifest_bytes = serde_json::to_vec_pretty(&manifest)
+        .map_err(|error| mismatch(format!("extraction manifest does not serialise: {error}")))?;
+    write_extracted(&out_dir, "manifest.json", &manifest_bytes)?;
+    let mut facts = json!({
+        "entries": state.entries.len(),
+        "extracted": extracted,
+        "manifest_path": out_dir.join("manifest.json").display().to_string(),
+        "output_dir": out_dir.display().to_string(),
+        "target": target.display().to_string(),
+        "totals": totals,
+    });
+    facts["sources"] = json!(sources.len());
+    let mut evidence = Evidence::new("extract_unity_media_objects", "unity");
+    evidence.add_finding(Finding::new(
+        "unity_media_extract",
+        Confidence::Observed,
+        facts,
+    ));
+    for note in &state.notes {
+        evidence.add_unknown("extraction", note.clone());
+    }
+    evidence.coverage.examined = state.entries.len() as u64;
+    evidence.coverage.total = state.entries.len() as u64;
+    evidence.coverage.exhaustive = state.notes.is_empty()
+        && state
+            .entries
+            .iter()
+            .all(|entry| entry["status"] == "extracted" || entry["class"] == "Texture2D");
+    Ok(evidence.to_value())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4212,5 +5529,449 @@ mod tests {
             names,
             vec!["first.assets".to_string(), "second.assets".to_string()]
         );
+    }
+
+    // ---------------------------------------------------------
+    // Media-object census + extraction (commission ③)
+    // ---------------------------------------------------------
+
+    fn media_i32(out: &mut Vec<u8>, value: i32, little: bool) {
+        if little {
+            out.extend_from_slice(&value.to_le_bytes());
+        } else {
+            out.extend_from_slice(&value.to_be_bytes());
+        }
+    }
+
+    fn media_u32(out: &mut Vec<u8>, value: u32, little: bool) {
+        media_i32(out, value as i32, little);
+    }
+
+    fn media_i64(out: &mut Vec<u8>, value: i64, little: bool) {
+        media_u64(out, value as u64, little);
+    }
+
+    fn media_u64(out: &mut Vec<u8>, value: u64, little: bool) {
+        if little {
+            out.extend_from_slice(&value.to_le_bytes());
+        } else {
+            out.extend_from_slice(&value.to_be_bytes());
+        }
+    }
+
+    fn media_f32(out: &mut Vec<u8>, value: f32, little: bool) {
+        media_u32(out, value.to_bits(), little);
+    }
+
+    fn media_align(out: &mut Vec<u8>) {
+        while !out.len().is_multiple_of(4) {
+            out.push(0);
+        }
+    }
+
+    fn media_string(out: &mut Vec<u8>, text: &str, little: bool) {
+        media_i32(out, text.len() as i32, little);
+        out.extend_from_slice(text.as_bytes());
+        media_align(out);
+    }
+
+    fn media_bool(out: &mut Vec<u8>, value: bool) {
+        out.push(u8::from(value));
+    }
+
+    /// A version-22 SerializedFile with type trees
+    /// disabled and an arbitrary type table (the
+    /// `mb_build_sf` shape, generalised past 114/115).
+    fn media_build_sf(little: bool, types: &[i32], objects: &[(i64, i32, Vec<u8>)]) -> Vec<u8> {
+        let mut meta: Vec<u8> = Vec::new();
+        meta.extend_from_slice(b"2022.3.62f3\0");
+        media_u32(&mut meta, 0, little);
+        meta.push(0); // type trees disabled
+        media_u32(&mut meta, types.len() as u32, little);
+        for (index, class_id) in types.iter().enumerate() {
+            media_i32(&mut meta, *class_id, little);
+            meta.push(0); // is_stripped
+            if little {
+                meta.extend_from_slice(&(index as i16).to_le_bytes());
+            } else {
+                meta.extend_from_slice(&(index as i16).to_be_bytes());
+            }
+            meta.extend_from_slice(&[0x52; 16]); // type hash
+        }
+        media_u32(&mut meta, objects.len() as u32, little);
+        let mut start: u64 = 0;
+        for (path_id, type_index, payload) in objects {
+            while !meta.len().is_multiple_of(4) {
+                meta.push(0);
+            }
+            if little {
+                meta.extend_from_slice(&path_id.to_le_bytes());
+                meta.extend_from_slice(&start.to_le_bytes());
+            } else {
+                meta.extend_from_slice(&path_id.to_be_bytes());
+                meta.extend_from_slice(&start.to_be_bytes());
+            }
+            start += payload.len() as u64;
+            media_u32(&mut meta, payload.len() as u32, little);
+            media_i32(&mut meta, *type_index, little);
+        }
+        media_i32(&mut meta, 0, little); // script types: none
+        media_i32(&mut meta, 0, little); // externals: none
+        let data_offset = 48 + meta.len() as u64;
+        let file_size = data_offset + start;
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&(meta.len() as u32).to_be_bytes());
+        out.extend_from_slice(&(file_size as u32).to_be_bytes());
+        out.extend_from_slice(&22_u32.to_be_bytes());
+        out.extend_from_slice(&(data_offset as u32).to_be_bytes());
+        out.push(if little { 0 } else { 1 });
+        out.extend_from_slice(&[0; 3]);
+        out.extend_from_slice(&(meta.len() as u32).to_be_bytes());
+        out.extend_from_slice(&file_size.to_be_bytes());
+        out.extend_from_slice(&data_offset.to_be_bytes());
+        out.extend_from_slice(&0_i64.to_be_bytes());
+        out.extend_from_slice(&meta);
+        for (_, _, payload) in objects {
+            out.extend_from_slice(payload);
+        }
+        out
+    }
+
+    fn media_audio_payload(little: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        media_string(&mut out, "SE_test", little);
+        media_i32(&mut out, 0, little); // m_LoadType
+        media_i32(&mut out, 2, little); // m_Channels
+        media_i32(&mut out, 44_100, little); // m_Frequency
+        media_i32(&mut out, 16, little); // m_BitsPerSample
+        media_f32(&mut out, 1.5, little); // m_Length
+        media_bool(&mut out, false); // m_IsTrackerFormat
+        media_bool(&mut out, false); // m_Ambisonic
+        media_i32(&mut out, 0, little); // m_SubsoundIndex
+        media_bool(&mut out, true); // m_PreloadAudioData
+        media_bool(&mut out, false); // m_LoadInBackground
+        media_bool(&mut out, true); // m_Legacy3D
+        media_align(&mut out);
+        media_string(&mut out, "sharedassets0.resource", little);
+        media_u64(&mut out, 128, little); // m_Offset
+        media_u64(&mut out, 4096, little); // m_Size
+        media_i32(&mut out, 1, little); // m_CompressionFormat (Vorbis)
+        out
+    }
+
+    fn media_keyframes(out: &mut Vec<u8>, components: usize, times: &[f32], little: bool) {
+        media_i32(out, times.len() as i32, little);
+        for time in times {
+            media_f32(out, *time, little);
+            for _ in 0..(components * 3) {
+                media_f32(out, 0.0, little);
+            }
+            media_i32(out, 0, little); // weighted mode
+            for _ in 0..(components * 2) {
+                media_f32(out, 0.0, little);
+            }
+        }
+        media_i32(out, 1, little); // m_PreInfinity
+        media_i32(out, 2, little); // m_PostInfinity
+        media_i32(out, 0, little); // m_RotationOrder
+    }
+
+    fn media_muscle_clip(little: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        // HumanPose: RootX xform (10 floats), look-at
+        // position (3) + weight (4), no goals, two hand
+        // poses (xform + empty DoF + 4 floats), empty
+        // DoF and TDoF arrays.
+        for _ in 0..17 {
+            media_f32(&mut out, 0.0, little);
+        }
+        media_i32(&mut out, 0, little); // goals
+        for _ in 0..2 {
+            for _ in 0..10 {
+                media_f32(&mut out, 0.0, little);
+            }
+            media_i32(&mut out, 0, little); // hand DoF
+            for _ in 0..4 {
+                media_f32(&mut out, 0.0, little);
+            }
+        }
+        media_i32(&mut out, 0, little); // DoF array
+        media_i32(&mut out, 0, little); // TDoF array
+        for _ in 0..43 {
+            media_f32(&mut out, 0.0, little);
+        }
+        // StreamedClip: no words, curve counts 0.
+        media_i32(&mut out, 0, little);
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        // DenseClip: 10 frames, 3 curves, 30 Hz, 30 samples.
+        media_i32(&mut out, 10, little);
+        media_u32(&mut out, 3, little);
+        media_f32(&mut out, 30.0, little);
+        media_f32(&mut out, 0.0, little);
+        media_i32(&mut out, 30, little);
+        for _ in 0..30 {
+            media_f32(&mut out, 0.0, little);
+        }
+        media_i32(&mut out, 0, little); // ConstantClip words
+        media_f32(&mut out, 0.0, little); // m_StartTime
+        media_f32(&mut out, 0.5, little); // m_StopTime
+        for _ in 0..4 {
+            media_f32(&mut out, 0.0, little);
+        }
+        media_i32(&mut out, 0, little); // m_IndexArray
+        media_i32(&mut out, 0, little); // m_ValueArrayDelta
+        media_i32(&mut out, 0, little); // m_ValueArrayReferencePose
+        for index in 0..11 {
+            media_bool(&mut out, index == 1); // m_LoopTime set
+        }
+        media_align(&mut out);
+        out
+    }
+
+    fn media_animation_payload(little: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        media_string(&mut out, "Clip1", little);
+        media_bool(&mut out, false); // m_Legacy
+        media_bool(&mut out, false); // m_Compressed
+        media_bool(&mut out, true); // m_UseHighQualityCurve
+        media_align(&mut out);
+        // Rotation curves: one curve, two keyframes.
+        media_i32(&mut out, 1, little);
+        media_keyframes(&mut out, 4, &[0.0, 0.5], little);
+        media_string(&mut out, "root", little);
+        media_i32(&mut out, 0, little); // compressed rotation
+        media_i32(&mut out, 0, little); // euler
+        media_i32(&mut out, 0, little); // position
+        media_i32(&mut out, 0, little); // scale
+        // Float curves: one curve, one keyframe.
+        media_i32(&mut out, 1, little);
+        media_keyframes(&mut out, 1, &[0.25], little);
+        media_string(&mut out, "blend", little);
+        media_string(&mut out, "root", little);
+        media_i32(&mut out, 114, little); // class id
+        media_i32(&mut out, 0, little); // script file
+        media_i64(&mut out, 123, little); // script path
+        media_i32(&mut out, 0, little); // flags
+        media_i32(&mut out, 0, little); // pptr curves
+        media_f32(&mut out, 30.0, little); // m_SampleRate
+        media_i32(&mut out, 1, little); // m_WrapMode
+        for _ in 0..6 {
+            media_f32(&mut out, 0.0, little); // m_Bounds
+        }
+        let muscle = media_muscle_clip(little);
+        media_u32(&mut out, muscle.len() as u32, little);
+        out.extend_from_slice(&muscle);
+        // Binding constant: one generic binding.
+        media_i32(&mut out, 1, little);
+        media_u32(&mut out, 7, little); // path
+        media_u32(&mut out, 2, little); // attribute
+        media_i32(&mut out, 0, little); // script file
+        media_i64(&mut out, 0, little); // script path
+        media_i32(&mut out, 4, little); // type id
+        out.extend_from_slice(&[0; 4]); // custom type + flags
+        media_i32(&mut out, 0, little); // pptr curve mapping
+        media_bool(&mut out, false); // m_HasGenericRootTransform
+        media_bool(&mut out, false); // m_HasMotionFloatCurves
+        media_align(&mut out);
+        // Events: one.
+        media_i32(&mut out, 1, little);
+        media_f32(&mut out, 0.25, little);
+        media_string(&mut out, "Hit", little);
+        media_string(&mut out, "", little);
+        media_i32(&mut out, 0, little);
+        media_i64(&mut out, 0, little);
+        media_f32(&mut out, 1.5, little);
+        media_i32(&mut out, 3, little);
+        media_i32(&mut out, 0, little);
+        out
+    }
+
+    fn media_texture_payload(little: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        media_string(&mut out, "Tex", little);
+        media_i32(&mut out, 0, little); // m_ForcedFallbackFormat
+        media_bool(&mut out, false); // m_DownscaleFallback
+        media_bool(&mut out, false); // m_IsAlphaChannelOptional
+        out.extend_from_slice(&[0; 2]); // prefix pad (skip-8 layout)
+        media_i32(&mut out, 64, little); // m_Width
+        media_i32(&mut out, 32, little); // m_Height
+        media_i32(&mut out, 8192, little); // m_CompleteImageSize
+        media_i32(&mut out, 0, little); // m_MipsStripped
+        media_i32(&mut out, 4, little); // m_TextureFormat (RGBA32)
+        media_i32(&mut out, 1, little); // m_MipCount
+        media_bool(&mut out, false); // m_IsReadable
+        media_bool(&mut out, false); // m_IsPreProcessed
+        media_bool(&mut out, false); // m_IgnoreMipmapLimit
+        media_align(&mut out);
+        media_string(&mut out, "", little); // m_MipmapLimitGroupName
+        media_bool(&mut out, true); // m_StreamingMipmaps
+        media_i32(&mut out, 0, little); // priority
+        media_i32(&mut out, 1, little); // m_ImageCount
+        media_i32(&mut out, 2, little); // m_TextureDimension
+        for _ in 0..6 {
+            media_i32(&mut out, 0, little); // GLTextureSettings
+        }
+        media_i32(&mut out, 0, little); // m_LightmapFormat
+        media_i32(&mut out, 0, little); // m_ColorSpace
+        media_align(&mut out);
+        media_i32(&mut out, 0, little); // m_PlatformBlob (empty)
+        media_i32(&mut out, 0, little); // image data (empty: streamed)
+        media_u64(&mut out, 16, little); // stream offset
+        media_u32(&mut out, 8192, little); // stream size
+        media_string(&mut out, "sharedassets0.assets.resS", little);
+        out
+    }
+
+    fn media_fixture_dir(tag: &str) -> PathBuf {
+        let dir = mb_temp_dir(tag);
+        let objects = vec![
+            (11_i64, 0_i32, media_audio_payload(true)),
+            (12_i64, 1_i32, media_animation_payload(true)),
+            (13_i64, 2_i32, media_texture_payload(true)),
+        ];
+        fs::write(
+            dir.join("sharedassets0.assets"),
+            media_build_sf(true, &[83, 74, 28], &objects),
+        )
+        .unwrap();
+        // Stream file: 128 filler bytes, then 4,096 bytes
+        // starting with the FSB5 magic, plus a second
+        // magic for the census count.
+        let mut stream = vec![0_u8; 128];
+        let mut bank = b"FSB5".to_vec();
+        bank.resize(4096, 0);
+        stream.extend_from_slice(&bank);
+        stream.extend_from_slice(b"FSB5");
+        fs::write(dir.join("sharedassets0.resource"), stream).unwrap();
+        dir
+    }
+
+    fn media_run(dir: &Path, tool: &str) -> Value {
+        let cfg = format!(
+            "state_dir = {:?}
+target_roots = [{:?}]
+",
+            dir.join("state"),
+            dir
+        );
+        let config = Config::from_toml_str(&cfg).unwrap();
+        let args = if tool == "census_unity_media_objects" {
+            json!({"target": dir.to_string_lossy()})
+        } else {
+            json!({
+                "output_dir": dir.join("out").to_string_lossy(),
+                "target": dir.to_string_lossy(),
+            })
+        };
+        match tool {
+            "census_unity_media_objects" => {
+                census_unity_media_objects(&Registry::new(), &config, &args).unwrap()
+            }
+            _ => extract_unity_media_objects(&Registry::new(), &config, &args).unwrap(),
+        }
+    }
+
+    #[test]
+    fn media_census_counts_and_facts() {
+        let dir = media_fixture_dir("media-census");
+        let value = media_run(&dir, "census_unity_media_objects");
+        let record = mb_record(&value);
+        assert_eq!(record["totals"]["audio_clips"], 1);
+        assert_eq!(record["totals"]["animation_clips"], 1);
+        assert_eq!(record["totals"]["textures"], 1);
+        assert_eq!(record["totals"]["parsed"], 3);
+        assert_eq!(record["totals"]["unparsed"], 0);
+        assert_eq!(record["fsb5_magics_total"], 2);
+        let objects = record["objects"].as_array().unwrap();
+        let audio = objects.iter().find(|o| o["class"] == "AudioClip").unwrap();
+        assert_eq!(audio["media"]["frequency"], 44_100);
+        assert_eq!(audio["media"]["channels"], 2);
+        assert_eq!(audio["media"]["compression_format_name"], "Vorbis");
+        assert_eq!(audio["media"]["stream"]["source"], "sharedassets0.resource");
+        assert_eq!(audio["media"]["stream"]["offset"], 128);
+        assert_eq!(audio["media"]["stream"]["size"], 4096);
+        let anim = objects
+            .iter()
+            .find(|o| o["class"] == "AnimationClip")
+            .unwrap();
+        assert_eq!(anim["media"]["curve_counts"]["rotation"], 1);
+        assert_eq!(anim["media"]["curve_counts"]["float"], 1);
+        assert_eq!(anim["media"]["keyframes_total"], 3);
+        assert_eq!(anim["media"]["events"], 1);
+        assert_eq!(
+            anim["media"]["muscle_clip"]["dense_clip"]["frame_count"],
+            10
+        );
+        let duration = anim["media"]["duration_seconds"].as_f64().unwrap();
+        assert!((duration - 0.5).abs() < 1e-6, "duration {duration}");
+        let tex = objects.iter().find(|o| o["class"] == "Texture2D").unwrap();
+        assert_eq!(tex["media"]["width"], 64);
+        assert_eq!(tex["media"]["height"], 32);
+        assert_eq!(tex["media"]["format_name"], "RGBA32");
+        assert_eq!(tex["media"]["stream"]["path"], "sharedassets0.assets.resS");
+        assert_eq!(tex["media"]["stream"]["offset"], 16);
+        assert_eq!(tex["media"]["stream"]["size"], 8192);
+    }
+
+    #[test]
+    fn media_census_truncated_payload_is_named_unparsed() {
+        let dir = mb_temp_dir("media-corrupt");
+        let mut payload = media_audio_payload(true);
+        payload.truncate(payload.len() - 8);
+        let objects = vec![(11_i64, 0_i32, payload)];
+        fs::write(
+            dir.join("sharedassets0.assets"),
+            media_build_sf(true, &[83], &objects),
+        )
+        .unwrap();
+        let value = media_run(&dir, "census_unity_media_objects");
+        let record = mb_record(&value);
+        assert_eq!(record["totals"]["audio_clips"], 1);
+        assert_eq!(record["totals"]["parsed"], 0);
+        assert_eq!(record["totals"]["unparsed"], 1);
+        assert_eq!(record["unparsed"][0]["path_id"], 11);
+    }
+
+    #[test]
+    fn media_extract_writes_audio_stream_and_animation_json() {
+        let dir = media_fixture_dir("media-extract");
+        let value = media_run(&dir, "extract_unity_media_objects");
+        let facts = mb_record(&value);
+        assert_eq!(facts["extracted"], 2);
+        let manifest: Value = serde_json::from_str(
+            &fs::read_to_string(dir.join("out").join("manifest.json")).unwrap(),
+        )
+        .unwrap();
+        let entries = manifest["entries"].as_array().unwrap();
+        let audio = entries.iter().find(|e| e["class"] == "AudioClip").unwrap();
+        assert_eq!(audio["status"], "extracted");
+        let written = dir
+            .join("out")
+            .join(audio["file_written"].as_str().unwrap());
+        let bytes = fs::read(&written).unwrap();
+        assert_eq!(bytes.len(), 4096);
+        assert!(bytes.starts_with(b"FSB5"));
+        let anim = entries
+            .iter()
+            .find(|e| e["class"] == "AnimationClip")
+            .unwrap();
+        assert_eq!(anim["status"], "extracted");
+        let document: Value = serde_json::from_str(
+            &fs::read_to_string(dir.join("out").join(anim["file_written"].as_str().unwrap()))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(document["name"], "Clip1");
+        assert_eq!(document["curves"]["rotation"][0]["path"], "root");
+        assert_eq!(
+            document["curves"]["rotation"][0]["keyframes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        let tex = entries.iter().find(|e| e["class"] == "Texture2D").unwrap();
+        assert_eq!(tex["status"], "not_extracted");
     }
 }

@@ -1028,6 +1028,45 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "census_unity_media_objects",
+            ToolClass::Observe,
+            "unity",
+            "Census the media objects (AudioClip, AnimationClip, Texture2D) \
+             inside the SerializedFiles of a Unity *_Data directory: \
+             per-object format facts parsed from the raw payloads \
+             (audio channels / frequency / length and its streamed-resource \
+             locator, animation curve counts / keyframe totals / muscle-clip \
+             timing and dense-clip facts, texture dimensions / format and \
+             its stream locator), per-file and total counts by class, \
+             payloads that do not parse named as unparsed, and an FSB5 \
+             magic census of the directory's .resource / .resS stream \
+             files. Typetree-independent, like the MonoBehaviour census",
+            target_schema(),
+        ),
+        Arc::new(unity::census_unity_media_objects),
+    );
+    registry.register(
+        descriptor(
+            "extract_unity_media_objects",
+            ToolClass::Observe,
+            "unity",
+            "Extract the media payloads of a Unity *_Data directory into \
+             an output directory under a target root, with a manifest: \
+             AudioClip stream bytes written verbatim as files (sniffed \
+             container extension; never decoded, never played), \
+             AnimationClip curve data written as JSON documents, and \
+             Texture2Ds recorded as census-only entries (pixel extraction \
+             is decode_unity_textures' surface). Every outcome is a \
+             manifest entry",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(unity::extract_unity_media_objects),
+    );
+    registry.register(
+        descriptor(
             "extract_cri_acb",
             ToolClass::Observe,
             "cri",
