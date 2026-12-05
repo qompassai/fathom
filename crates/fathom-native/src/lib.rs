@@ -49,6 +49,7 @@ pub mod sections;
 pub mod spec;
 pub mod spine;
 pub mod spine_grammar;
+pub mod tauri;
 pub mod texture_codec;
 pub mod uasset;
 pub mod ui;
@@ -1689,6 +1690,16 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(mesh::census_gltf_geometry),
+    );
+    registry.register(
+        descriptor(
+            "census_tauri_assets",
+            ToolClass::Read,
+            "game",
+            "Embedded-asset census of one Tauri v2 ELF binary: walk the .data.rel.ro asset table, resolve key/value pointers through R_X86_64_RELATIVE relocations, brotli-decode each value in memory, and report the asset manifest (paths, stored/decoded sizes, SHA-256 of decoded bytes). Census only; nothing is extracted to disk. Non-ELF targets and binaries without a Tauri asset table are refused by name",
+            target_schema(),
+        ),
+        Arc::new(tauri::census_tauri_assets),
     );
     registry.register(
         descriptor(

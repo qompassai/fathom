@@ -8,6 +8,7 @@ description = "fathom native-binary provider: Ghidra headless analysis, artifact
 
 [dependencies]
 blake3.workspace = true
+brotli = "3"
 fathom-core = { version = "0.2.0", path = "../fathom-core" }
 base64.workspace = true
 fathom-managed = { version = "0.2.0", path = "../fathom-managed" }
