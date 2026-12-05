@@ -240,6 +240,18 @@ mod tests {
         // extract_firmware_regions (header-validated firmware
         // region identification and extraction beside
         // inspect_firmware).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 233);
+        // 239 at the ADB device-surface landing, 2026-12-05: +6 for
+        // census_android_device, pull_android_apk, and
+        // read_android_logcat (observe class) plus
+        // install_android_apk, launch_android_activity, and
+        // force_stop_android_app (execute class, policy-gated) —
+        // craft-anything adoption ITEM 7c, plan row 16: the
+        // selective ADB device surface in fathom-observe
+        // mechanizing the by-hand C-07 Android rung. On this
+        // branch's own count line from its 230 base this was
+        // recorded as 236; the landed count here is re-measured
+        // mechanically at this landing, not carried forward by
+        // arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 239);
     }
 }
