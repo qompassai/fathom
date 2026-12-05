@@ -1800,8 +1800,12 @@ pub fn extract_rpgmaker_mv_audio(
                         .unwrap_or("")
                         .to_lowercase();
                     match extension.as_str() {
-                        "rpgmvo" | "rpgmvm" => files.push(entry),
-                        "rpgmvp" => image_files += 1,
+                        // MV naming (.rpgmvo/.rpgmvm) and the
+                        // MZ underscore forms (.ogg_/.m4a_):
+                        // identical byte format, different
+                        // discovery names.
+                        "rpgmvo" | "rpgmvm" | "ogg_" | "m4a_" => files.push(entry),
+                        "rpgmvp" | "png_" | "jpg_" | "jpeg_" | "webp_" => image_files += 1,
                         _ => {}
                     }
                 }
@@ -1828,7 +1832,7 @@ pub fn extract_rpgmaker_mv_audio(
             .and_then(|ext| ext.to_str())
             .unwrap_or("")
             .to_lowercase();
-        let (out_extension, kind) = if extension == "rpgmvo" {
+        let (out_extension, kind) = if extension == "rpgmvo" || extension == "ogg_" {
             ("ogg", "ogg")
         } else {
             ("m4a", "m4a")
@@ -1896,12 +1900,12 @@ pub fn extract_rpgmaker_mv_audio(
     );
     let manifest = json!({
         "entries": rows,
-        "format": "RPG Maker MV encrypted audio (.rpgmvo/.rpgmvm)",
+        "format": "RPG Maker MV/MZ encrypted audio (.rpgmvo/.rpgmvm / MZ .ogg_/.m4a_)",
         "has_encrypted_audio": has_encrypted_audio,
         "key_source": key_source,
         "notes": [
             "decryption drops the 16-byte fake header and XORs the first 16 body bytes with the encryption key (located in System.json, or in the engine's js/rpg_core.js when System.json is stripped of it); the key itself is never recorded",
-            "status verified means the decrypted payload carries the expected container magic (OggS for .rpgmvo, ftyp for .rpgmvm)",
+            "status verified means the decrypted payload carries the expected container magic (OggS for .rpgmvo/.ogg_, ftyp for .rpgmvm/.m4a_)",
         ],
         "source": www_root.display().to_string(),
         "totals": {
@@ -2959,6 +2963,41 @@ mod tests {
         let mut plain = b"OggS".to_vec();
         plain.extend_from_slice(&[3u8; 200]);
         std::fs::write(www.join("audio/bgm/theme.rpgmvo"), mv_encrypt(&plain, &key)).unwrap();
+        let registry = Registry::new();
+        let config = config_with_root(&dir);
+        let out = dir.join("out");
+        let value = extract_rpgmaker_mv_audio(
+            &registry,
+            &config,
+            &json!({"target": dir.display().to_string(), "output_dir": out.display().to_string()}),
+        )
+        .expect("extract");
+        let findings = value["findings"].as_array().unwrap();
+        let entries = &findings[1]["facts"]["entries"];
+        assert_eq!(entries[0]["status"], "verified");
+        let written = std::fs::read(out.join("audio/bgm/theme.ogg")).unwrap();
+        assert_eq!(written, plain);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn validation_mz_handler_extracts_verified_ogg_underscore() {
+        // MZ naming: System.json at the game root (no
+        // www) and audio as theme.ogg_ — the real
+        // extension plus a trailing underscore. The byte
+        // format is identical to .rpgmvo.
+        let dir = scratch("mz-handler-underscore");
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        std::fs::create_dir_all(dir.join("audio/bgm")).unwrap();
+        std::fs::write(
+            dir.join("data/System.json"),
+            format!("{{\"encryptionKey\":\"{TEST_KEY_HEX}\",\"hasEncryptedAudio\":true}}"),
+        )
+        .unwrap();
+        let key = mv_key_from_hex(TEST_KEY_HEX).unwrap();
+        let mut plain = b"OggS".to_vec();
+        plain.extend_from_slice(&[5u8; 200]);
+        std::fs::write(dir.join("audio/bgm/theme.ogg_"), mv_encrypt(&plain, &key)).unwrap();
         let registry = Registry::new();
         let config = config_with_root(&dir);
         let out = dir.join("out");

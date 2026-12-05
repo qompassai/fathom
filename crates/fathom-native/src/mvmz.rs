@@ -70,6 +70,14 @@ fn unsupported(message: String) -> FathomError {
     FathomError::new(ErrorCode::UnsupportedTarget, message)
 }
 
+/// MZ's native encrypted-image naming: the real image
+/// extension plus a trailing underscore (`title.png_`,
+/// `face.jpg_`). The byte format is identical to
+/// `.rpgmvp` (same fake header, same XOR) — only the
+/// discovery name differs. MV titles use `.rpgmvp`;
+/// MZ titles shipped from the editor use this form.
+const MZ_IMAGE_EXTENSIONS: [&str; 4] = ["png_", "jpg_", "jpeg_", "webp_"];
+
 /// The PNG signature every decrypted image must carry.
 const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
@@ -308,7 +316,9 @@ fn decrypt_image(
 }
 
 /// Bounded sorted walk of the image tree collecting
-/// `.rpgmvp` files (the audio lane's walk shape).
+/// encrypted image files: `.rpgmvp` (MV naming) and
+/// the MZ underscore forms in `MZ_IMAGE_EXTENSIONS`
+/// (the audio lane's walk shape).
 fn collect_images(img_root: &Path) -> Result<Vec<PathBuf>> {
     let mut files: Vec<PathBuf> = Vec::new();
     if !img_root.is_dir() {
@@ -328,7 +338,12 @@ fn collect_images(img_root: &Path) -> Result<Vec<PathBuf>> {
                 && entry
                     .extension()
                     .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("rpgmvp"))
+                    .is_some_and(|ext| {
+                        ext.eq_ignore_ascii_case("rpgmvp")
+                            || MZ_IMAGE_EXTENSIONS
+                                .iter()
+                                .any(|mz| ext.eq_ignore_ascii_case(mz))
+                    })
             {
                 files.push(entry);
             }
@@ -384,7 +399,7 @@ pub fn extract_rpgmaker_mv_images(
     );
     let manifest = json!({
         "entries": rows,
-        "format": "RPG Maker MV/MZ encrypted images (.rpgmvp)",
+        "format": "RPG Maker MV/MZ encrypted images (.rpgmvp / MZ .png_/.jpg_/.jpeg_/.webp_)",
         "has_encrypted_images": has_encrypted_images,
         "key_source": key_source,
         "notes": [
@@ -803,6 +818,34 @@ mod tests {
         let value = result.unwrap();
         assert_eq!(first_status(&value), "verified");
         assert_eq!(fs::read(out.join("img/pictures/title.png")).unwrap(), plain);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn validation_handler_extracts_mz_underscore_names() {
+        // MZ titles shipped from the editor carry the
+        // real extension plus a trailing underscore
+        // (title.png_) instead of .rpgmvp; the byte
+        // format is identical, so discovery must accept
+        // the underscore forms and the output name drops
+        // the underscore for the container extension.
+        let key = synthetic_key();
+        let dir = build_tree("mz-underscore", true, &key);
+        let plain = png_bytes(960, 540);
+        fs::write(
+            dir.join("img/pictures/title.png_"),
+            mv_encrypt(&plain, &key),
+        )
+        .unwrap();
+        let jpeg = jpeg_bytes(120, 90);
+        fs::write(dir.join("img/pictures/photo.jpg_"), mv_encrypt(&jpeg, &key)).unwrap();
+        let (out, result) = run_handler(&dir);
+        let value = result.unwrap();
+        let entries = &value["findings"][1]["facts"]["entries"];
+        assert_eq!(entries.as_array().unwrap().len(), 2);
+        assert_eq!(first_status(&value), "verified");
+        assert_eq!(fs::read(out.join("img/pictures/title.png")).unwrap(), plain);
+        assert_eq!(fs::read(out.join("img/pictures/photo.jpg")).unwrap(), jpeg);
         fs::remove_dir_all(&dir).ok();
     }
 
