@@ -470,54 +470,71 @@ impl TypeIndex {
         self.resolve_token(asm_index, TypeToken { row, table })
     }
 
-    /// Resolved bases in leaf-to-root order; the walk stops
-    /// after the first base that is not a definition.
-    fn walk_bases(&self, asm_index: usize, td_index: usize) -> Vec<Resolved> {
-        let mut out = Vec::new();
+    fn reaches_type(&self, asm_index: usize, td_index: usize, namespace: &str, name: &str) -> bool {
+        // Identity walk over the base chain. A generic
+        // instantiation base (a TypeSpec) resolves through
+        // to its generic definition and the walk continues:
+        // derivation does not stop being derivation because
+        // the base is generic (a class under
+        // `SomeBase<T> : UnityEngine.Object` is still
+        // Object-derived, and its fields serialize as
+        // references, not inline data).
         let mut seen: HashSet<(usize, usize)> = HashSet::new();
         let (mut cur_asm, mut cur_td) = (asm_index, td_index);
         loop {
             if !seen.insert((cur_asm, cur_td)) {
-                return out;
+                return false;
+            }
+            let type_def = &self.assemblies[cur_asm].type_defs[cur_td];
+            if type_def.namespace == namespace && type_def.name == name {
+                return true;
             }
             let Some(base) = self.extends_of(cur_asm, cur_td) else {
-                return out;
+                return false;
             };
-            let next = match &base {
-                Resolved::Def(next_asm, next_td) => Some((*next_asm, *next_td)),
-                _ => None,
-            };
-            out.push(base);
-            let Some((next_asm, next_td)) = next else {
-                return out;
-            };
-            cur_asm = next_asm;
-            cur_td = next_td;
-        }
-    }
-
-    fn reaches_type(&self, asm_index: usize, td_index: usize, namespace: &str, name: &str) -> bool {
-        let type_def = &self.assemblies[asm_index].type_defs[td_index];
-        if type_def.namespace == namespace && type_def.name == name {
-            return true;
-        }
-        for base in self.walk_bases(asm_index, td_index) {
             match base {
                 Resolved::Def(base_asm, base_td) => {
-                    let base_def = &self.assemblies[base_asm].type_defs[base_td];
-                    if base_def.namespace == namespace && base_def.name == name {
-                        return true;
-                    }
+                    cur_asm = base_asm;
+                    cur_td = base_td;
                 }
                 Resolved::Ref {
                     name: ref_name,
                     namespace: ref_namespace,
                     ..
                 } => return ref_namespace == namespace && ref_name == name,
-                Resolved::TypeSpec(..) => return false,
+                Resolved::TypeSpec(spec_asm, spec_row) => {
+                    let blob = self.assemblies[spec_asm]
+                        .type_specs
+                        .get(spec_row - 1)
+                        .cloned()
+                        .unwrap_or_default();
+                    let Ok((gsig, _)) = parse_type(&blob, 0, spec_asm) else {
+                        return false;
+                    };
+                    let SigKind::GenericInst { base, .. } = &gsig.kind else {
+                        return false;
+                    };
+                    let (base_asm_tok, base_token) = match &base.kind {
+                        SigKind::Class(token) | SigKind::ValueType(token) => {
+                            (base.assembly, *token)
+                        }
+                        _ => return false,
+                    };
+                    match self.resolve_token(base_asm_tok, base_token) {
+                        Some(Resolved::Def(next_asm, next_td)) => {
+                            cur_asm = next_asm;
+                            cur_td = next_td;
+                        }
+                        Some(Resolved::Ref {
+                            name: ref_name,
+                            namespace: ref_namespace,
+                            ..
+                        }) => return ref_namespace == namespace && ref_name == name,
+                        _ => return false,
+                    }
+                }
             }
         }
-        false
     }
 
     fn base_is_named(
@@ -1065,9 +1082,20 @@ impl<'a> LayoutBuilder<'a> {
                             // non-reference shape still refuses
                             // by name, and exact consumption
                             // still governs the inline decode.
+                            // A string is likewise never a
+                            // managed reference: it is a
+                            // sealed value in the stream
+                            // (length-prefixed), so the
+                            // attribute is inert on it too
+                            // (game #15's PictureContent
+                            // carries [SerializeReference]
+                            // on its string field
+                            // m_showFlagName, whose payloads
+                            // carry the string inline).
                             let inert = matches!(
                                 &sig.kind,
-                                SigKind::Prim(name) if prim_info(name).is_some()
+                                SigKind::Prim(name)
+                                    if prim_info(name).is_some() || *name == "string"
                             );
                             if !inert {
                                 return Err(error);
@@ -3585,11 +3613,22 @@ mod tests {
     }
 
     #[test]
-    fn adversarial_serialize_reference_on_string_still_refused_by_name() {
-        // The inert shape is primitive-only: a string field
-        // carrying [SerializeReference] is not a reference
-        // shape this builder teaches, and still refuses by
-        // the original named construct.
+    fn validation_serialize_reference_on_string_serializes_inline() {
+        // Supersedes the earlier adversarial boundary
+        // (adversarial_serialize_reference_on_string_still_
+        // refused_by_name, struck 2026-12-05): game #15's
+        // PictureContent carries [SerializeReference] on
+        // its string field m_showFlagName (the attribute is
+        // present in the IL2CPP metadata, read independently
+        // by two attribute readers), and its payloads carry
+        // the string inline — a hand parse of
+        // sharedassets2.assets path 12981 reads the value
+        // "EncountEnemy1" in place and consumes the payload
+        // exactly (124 of 124 bytes). A string is a sealed
+        // value in the stream, never a managed reference, so
+        // the attribute is inert on it exactly as on a sized
+        // primitive; the class builds and the field decodes
+        // as an ordinary string.
         let assembly = fixture_assembly(
             ("System", "Object"),
             vec![(0, "label", sig_string())],
@@ -3597,14 +3636,49 @@ mod tests {
         );
         let index = TypeIndex::new(vec![assembly]);
         let builder = LayoutBuilder::new(&index, None);
+        let (fields, _skipped) = builder.class_fields(0, 0, None).unwrap();
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].name, "label");
+        let root = class_node((*fields).clone());
+        let mut decoder = Decoder::new(&builder);
+        let mut data = Vec::new();
+        data.extend_from_slice(&5_i32.to_le_bytes());
+        data.extend_from_slice(b"flag1");
+        data.push(0);
+        data.extend_from_slice(&[0, 0]);
+        let value = decoder.decode_object(&root, &data, true).unwrap();
+        assert_eq!(value["label"], json!("flag1"));
+    }
+
+    #[test]
+    fn adversarial_serialize_reference_on_multidim_array_refused_by_name() {
+        // The adversarial boundary that remains: a
+        // multi-dimensional array is not a reference shape
+        // either (managed references are single references
+        // or one-dimensional collections), and it is not a
+        // value shape the inert rule covers, so it still
+        // refuses by the original named construct.
+        let assembly = fixture_assembly(
+            ("System", "Object"),
+            vec![(0, "grid", sig_multidim_i4())],
+            vec![(1, "UnityEngine.SerializeReference")],
+        );
+        let index = TypeIndex::new(vec![assembly]);
+        let builder = LayoutBuilder::new(&index, None);
         let Err(error) = builder.class_fields(0, 0, None) else {
-            panic!("[SerializeReference] on a string field must refuse by name");
+            panic!("[SerializeReference] on a multi-dimensional array must refuse by name");
         };
         assert_eq!(
             error.construct,
             "[SerializeReference] on non-reference type"
         );
-        assert_eq!(error.detail, "label");
+        assert_eq!(error.detail, "grid");
+    }
+
+    /// Field signature: rank-1 ARRAY of i4 with no sizes or
+    /// bounds (a multi-dimensional array shape).
+    fn sig_multidim_i4() -> Vec<u8> {
+        vec![0x06, 0x14, 0x08, 0x01, 0x00, 0x00]
     }
 
     /// Field signature: SZARRAY of CLASS TypeDef row 2.
@@ -3889,3 +3963,4 @@ mod tests {
         assert_eq!(error.construct, "byte consumption mismatch");
     }
 }
+
