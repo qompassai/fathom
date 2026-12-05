@@ -214,6 +214,7 @@ fn display_name(names: &[String], index: u32, number: u32) -> std::result::Resul
 /// The decoded ScriptObjects table: the global name
 /// batch plus a map from each entry's GlobalIndex to
 /// its name-batch index.
+#[derive(Debug)]
 struct ScriptObjects {
     count_field: i32,
     entries: BTreeMap<u64, u32>,
