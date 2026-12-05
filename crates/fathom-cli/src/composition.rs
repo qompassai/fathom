@@ -218,6 +218,10 @@ mod tests {
         // count line from its 222 base this was recorded as 223;
         // the landed count here is re-measured mechanically at
         // this landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 227);
+        // 228 at the function-matching landing, 2026-12-05: +1 for
+        // match_functions_across_builds (craft-anything adoption
+        // ITEM 7a, plan row 12: staged cross-build function
+        // matching in fathom-native, goblin-read, no engine).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 228);
     }
 }

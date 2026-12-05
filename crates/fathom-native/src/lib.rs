@@ -26,6 +26,7 @@ pub mod cubism;
 pub mod dialogue;
 pub mod dragonbones;
 pub mod engine;
+pub mod function_match;
 pub mod game;
 pub mod gamemaker;
 pub mod ghidra;
@@ -2343,6 +2344,22 @@ pub fn register(registry: &mut Registry) {
             inventory_schema(),
         ),
         Arc::new(ghidra::list_strings),
+    );
+    registry.register(
+        descriptor(
+            "match_functions_across_builds",
+            ToolClass::Read,
+            "native-layout",
+            "Line the functions of two builds of a program up (source = older build, \
+             target = newer build): staged matching by exact name, Rust name without \
+             its compiler hash, identical body bytes, address-masked body bytes, then \
+             structural similarity. Pairs flag renames and carry the body comparison; \
+             ambiguous candidates are reported, never guessed; functions only one \
+             build has are listed as removed (source) and added (target). Read \
+             directly from the artifacts with goblin — no Ghidra run needed",
+            source_and(json!({}), &[]),
+        ),
+        Arc::new(function_match::match_functions_across_builds),
     );
     registry.register(
         descriptor(
