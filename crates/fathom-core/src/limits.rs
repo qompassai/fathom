@@ -372,6 +372,19 @@ pub const RPA_INDEX_BYTES_MAX: usize = 33_554_432;
 /// (readers SPEC §5.4).
 pub const RPA_PICKLE_NODES_MAX: usize = 2_000_000;
 
+/// Decompressed bytes of one Ren'Py rpyc slot.
+pub const RPYC_SLOT_BYTES_MAX: usize = 33_554_432;
+
+/// Opcodes the restricted rpyc pickle interpreter may
+/// execute (and, scaled, values its census may walk).
+pub const RPYC_PICKLE_NODES_MAX: usize = 2_000_000;
+
+/// Bytes of one rpyc target file.
+pub const RPYC_FILE_BYTES_MAX: u64 = 67_108_864;
+
+/// rpyc files one directory target may hold.
+pub const RPYC_FILES_MAX: usize = 10_000;
+
 /// Spec documents (`fathom-spec/1`) are read whole; the
 /// cap keeps a hostile or corrupt record from becoming an
 /// unbounded allocation.

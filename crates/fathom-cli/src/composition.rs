@@ -200,6 +200,14 @@ mod tests {
         // line from its 195 base this was recorded as 196; the
         // landed count here is re-measured mechanically at
         // this landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 221);
+        // 222 at the rpyc integration landing, 2026-12-05: +1 for
+        // decompile_rpyc (the Ren'Py .rpyc decompiler rung:
+        // restricted-unpickler AST recovery for compiled Ren'Py
+        // scripts, commissioned by decision walk item 45). On the
+        // rpyc branch's own count line from its 5ac30c0 base this
+        // was recorded as 218; the integrated count here is
+        // re-measured mechanically at this integration step, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 222);
     }
 }

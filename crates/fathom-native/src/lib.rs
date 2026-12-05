@@ -48,6 +48,7 @@ pub mod renpy;
 pub mod resources;
 pub mod rijndael;
 pub mod rpgmaker;
+pub mod rpyc;
 pub mod sections;
 pub mod spec;
 pub mod spine;
@@ -1298,6 +1299,27 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(unity::extract_unity_bundle),
+    );
+    registry.register(
+        descriptor(
+            "decompile_rpyc",
+            ToolClass::Observe,
+            "renpy",
+            "Decompile Ren'Py .rpyc scripts (RPC2 containers, Ren'Py 8.2 \
+             node set) into readable .rpy reconstructions with a per-file \
+             structural census and a manifest: the pickle layer is a \
+             restricted interpreter that constructs only the rung's own \
+             AST mirror types — arbitrary pickle execution is forbidden \
+             by design; slot 2 (the translation mirror) is censused, \
+             never decompiled; reconstructions are structural, since \
+             formatting and comments are not recoverable from the \
+             compiled form",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(rpyc::decompile_rpyc),
     );
     registry.register(
         descriptor(
