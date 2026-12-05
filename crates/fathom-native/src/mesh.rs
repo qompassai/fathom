@@ -23,14 +23,14 @@ use std::path::Path;
 
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
-use fathom_core::evidence::{Confidence, Evidence, Finding, subject_for_file_with_bound};
+use fathom_core::evidence::{subject_for_file_with_bound, Confidence, Evidence, Finding};
 use fathom_core::limits::{
     ARCHIVE_TARGET_BYTES_MAX, FBX_DEPTH_MAX, FBX_NODES_MAX, GLTF_BYTES_MAX, GLTF_ITEMS_MAX,
 };
 use fathom_core::paths;
 use fathom_core::proof;
-use fathom_core::registry::{Registry, require_str};
-use serde_json::{Value, json};
+use fathom_core::registry::{require_str, Registry};
+use serde_json::{json, Value};
 
 type Result<T> = std::result::Result<T, FathomError>;
 
@@ -493,5 +493,662 @@ mod tests {
         bytes.extend_from_slice(&20u32.to_le_bytes());
         let result = gltf_document(&bytes);
         assert!(result.is_err());
+    }
+}
+
+// ----------------------------------------------------------------
+// glTF geometry census: decode POSITION/index accessors and
+// measure the geometry itself (counts, bounds, topology).
+// The structure census above deliberately stops at the JSON;
+// this rung is the geometry layer beneath it. Fail-closed:
+// external or data-URI buffers, normalised or non-float
+// positions, and non-triangle primitives are named, never
+// silently absorbed (non-triangle primitives are counted as
+// skipped, with their mode recorded).
+// ----------------------------------------------------------------
+
+/// Component byte sizes for the glTF component types the
+/// geometry census decodes.
+fn component_size(component_type: u64) -> Option<usize> {
+    match component_type {
+        5120 | 5121 => Some(1),
+        5122 | 5123 => Some(2),
+        5125 | 5126 => Some(4),
+        _ => None,
+    }
+}
+
+/// Components per element for a glTF accessor type string.
+fn type_components(accessor_type: &str) -> Option<usize> {
+    match accessor_type {
+        "SCALAR" => Some(1),
+        "VEC2" => Some(2),
+        "VEC3" => Some(3),
+        "VEC4" => Some(4),
+        "MAT2" => Some(4),
+        "MAT3" => Some(9),
+        "MAT4" => Some(16),
+        _ => None,
+    }
+}
+
+/// The single geometry buffer's bytes: the GLB BIN chunk, or
+/// nothing (a `.gltf` whose buffer is external or a data URI
+/// is refused by name — the census reads one file only).
+fn geometry_buffer(bytes: &[u8], document: &Value) -> Result<Vec<u8>> {
+    let buffers = document["buffers"].as_array().cloned().unwrap_or_default();
+    if buffers.len() != 1 {
+        return Err(mismatch(format!(
+            "geometry census expects exactly one buffer, found {}",
+            buffers.len()
+        )));
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"glTF" {
+        // Walk chunks to the BIN chunk.
+        let mut pos = 12usize;
+        while pos + 8 <= bytes.len() {
+            let len = u32::from_le_bytes(bytes[pos..pos + 4].try_into().unwrap_or([0; 4])) as usize;
+            let kind = &bytes[pos + 4..pos + 8];
+            let start = pos + 8;
+            let end = start
+                .checked_add(len)
+                .filter(|end| *end <= bytes.len())
+                .ok_or_else(|| mismatch("glb chunk overruns the file".into()))?;
+            if kind == b"BIN\0" {
+                return Ok(bytes[start..end].to_vec());
+            }
+            pos = end;
+        }
+        return Err(mismatch("glb carries no BIN chunk".into()));
+    }
+    match buffers[0]["uri"].as_str() {
+        None => Err(mismatch(
+            "gltf buffer has no uri and the file is not a GLB".into(),
+        )),
+        Some(uri) if uri.starts_with("data:") => Err(mismatch(
+            "data-URI buffers are not decoded by the geometry census".into(),
+        )),
+        Some(uri) => Err(mismatch(format!(
+            "external buffer files are not read by the geometry census ({uri})"
+        ))),
+    }
+}
+
+/// Raw element bytes of one accessor, honouring the
+/// bufferView stride (tight packing when no stride is set).
+fn accessor_elements<'a>(
+    document: &Value,
+    bin: &'a [u8],
+    accessor_index: usize,
+) -> Result<(u64, usize, Vec<&'a [u8]>)> {
+    let accessors = document["accessors"]
+        .as_array()
+        .ok_or_else(|| mismatch("gltf document has no accessors array".into()))?;
+    let accessor = accessors
+        .get(accessor_index)
+        .ok_or_else(|| mismatch(format!("accessor {accessor_index} is out of range")))?;
+    let component_type = accessor["componentType"]
+        .as_u64()
+        .ok_or_else(|| mismatch(format!("accessor {accessor_index} has no componentType")))?;
+    let comp_size = component_size(component_type).ok_or_else(|| {
+        mismatch(format!(
+            "accessor {accessor_index} componentType {component_type} is not decodable"
+        ))
+    })?;
+    let n_comp = type_components(accessor["type"].as_str().unwrap_or(""))
+        .ok_or_else(|| mismatch(format!("accessor {accessor_index} has an unknown type")))?;
+    let count = accessor["count"].as_u64().unwrap_or(0) as usize;
+    let view_index = accessor["bufferView"]
+        .as_u64()
+        .ok_or_else(|| mismatch(format!("accessor {accessor_index} has no bufferView")))?
+        as usize;
+    let views = document["bufferViews"]
+        .as_array()
+        .ok_or_else(|| mismatch("gltf document has no bufferViews array".into()))?;
+    let view = views
+        .get(view_index)
+        .ok_or_else(|| mismatch(format!("bufferView {view_index} is out of range")))?;
+    let view_offset = view["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let elem_size = comp_size * n_comp;
+    let stride = view["byteStride"]
+        .as_u64()
+        .map_or(elem_size, |s| s as usize);
+    if stride < elem_size {
+        return Err(mismatch(format!(
+            "bufferView {view_index} stride {stride} is smaller than its element size {elem_size}"
+        )));
+    }
+    let base = view_offset + accessor["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let at = base + i * stride;
+        let slice = bin.get(at..at + elem_size).ok_or_else(|| {
+            mismatch(format!(
+                "accessor {accessor_index} element {i} overruns the buffer"
+            ))
+        })?;
+        out.push(slice);
+    }
+    Ok((component_type, n_comp, out))
+}
+
+/// Decode a POSITION accessor: float VEC3 only.
+fn decode_positions(document: &Value, bin: &[u8], accessor_index: usize) -> Result<Vec<[f32; 3]>> {
+    let accessor = &document["accessors"][accessor_index];
+    if accessor["normalized"].as_bool() == Some(true) {
+        return Err(mismatch(format!(
+            "accessor {accessor_index} is normalized; positions must be plain float"
+        )));
+    }
+    let (component_type, n_comp, elements) = accessor_elements(document, bin, accessor_index)?;
+    if component_type != 5126 || n_comp != 3 {
+        return Err(mismatch(format!(
+            "accessor {accessor_index} is not a float VEC3 position accessor"
+        )));
+    }
+    Ok(elements
+        .iter()
+        .map(|e| {
+            [
+                f32::from_le_bytes(e[0..4].try_into().unwrap_or([0; 4])),
+                f32::from_le_bytes(e[4..8].try_into().unwrap_or([0; 4])),
+                f32::from_le_bytes(e[8..12].try_into().unwrap_or([0; 4])),
+            ]
+        })
+        .collect())
+}
+
+/// Decode an index accessor: integer SCALAR only, widened
+/// to u32.
+fn decode_indices(document: &Value, bin: &[u8], accessor_index: usize) -> Result<Vec<u32>> {
+    let (component_type, n_comp, elements) = accessor_elements(document, bin, accessor_index)?;
+    if n_comp != 1 {
+        return Err(mismatch(format!(
+            "accessor {accessor_index} is not a scalar index accessor"
+        )));
+    }
+    let mut out = Vec::with_capacity(elements.len());
+    for e in elements {
+        let v = match component_type {
+            5121 => e[0] as u32,
+            5123 => u16::from_le_bytes(e[0..2].try_into().unwrap_or([0; 2])) as u32,
+            5125 => u32::from_le_bytes(e[0..4].try_into().unwrap_or([0; 4])),
+            other => {
+                return Err(mismatch(format!(
+                    "accessor {accessor_index} componentType {other} cannot index"
+                )))
+            }
+        };
+        out.push(v);
+    }
+    Ok(out)
+}
+
+/// 4x4 matrix helpers (column-major, glTF order) for node
+/// world transforms.
+type Mat4 = [f64; 16];
+
+const MAT4_IDENTITY: Mat4 = [
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+];
+
+fn mat4_mul(a: &Mat4, b: &Mat4) -> Mat4 {
+    let mut out = [0.0f64; 16];
+    for col in 0..4 {
+        for row in 0..4 {
+            out[col * 4 + row] = (0..4).map(|k| a[k * 4 + row] * b[col * 4 + k]).sum();
+        }
+    }
+    out
+}
+
+fn mat4_point(m: &Mat4, p: [f32; 3]) -> [f64; 3] {
+    let (x, y, z) = (p[0] as f64, p[1] as f64, p[2] as f64);
+    [
+        m[0] * x + m[4] * y + m[8] * z + m[12],
+        m[1] * x + m[5] * y + m[9] * z + m[13],
+        m[2] * x + m[6] * y + m[10] * z + m[14],
+    ]
+}
+
+/// A node's local matrix from its `matrix` or TRS fields.
+fn node_local_matrix(node: &Value) -> Mat4 {
+    if let Some(m) = node["matrix"].as_array().filter(|m| m.len() == 16) {
+        let mut out = [0.0f64; 16];
+        for (i, v) in m.iter().enumerate() {
+            out[i] = v.as_f64().unwrap_or(0.0);
+        }
+        return out;
+    }
+    let t = node["translation"].as_array();
+    let (tx, ty, tz) = (
+        t.map_or(0.0, |a| a.first().and_then(Value::as_f64).unwrap_or(0.0)),
+        t.map_or(0.0, |a| a.get(1).and_then(Value::as_f64).unwrap_or(0.0)),
+        t.map_or(0.0, |a| a.get(2).and_then(Value::as_f64).unwrap_or(0.0)),
+    );
+    let r = node["rotation"].as_array();
+    let (qx, qy, qz, qw) = (
+        r.map_or(0.0, |a| a.first().and_then(Value::as_f64).unwrap_or(0.0)),
+        r.map_or(0.0, |a| a.get(1).and_then(Value::as_f64).unwrap_or(0.0)),
+        r.map_or(0.0, |a| a.get(2).and_then(Value::as_f64).unwrap_or(0.0)),
+        r.map_or(1.0, |a| a.get(3).and_then(Value::as_f64).unwrap_or(1.0)),
+    );
+    let s = node["scale"].as_array();
+    let (sx, sy, sz) = (
+        s.map_or(1.0, |a| a.first().and_then(Value::as_f64).unwrap_or(1.0)),
+        s.map_or(1.0, |a| a.get(1).and_then(Value::as_f64).unwrap_or(1.0)),
+        s.map_or(1.0, |a| a.get(2).and_then(Value::as_f64).unwrap_or(1.0)),
+    );
+    // Rotation matrix from the quaternion (glTF convention).
+    let rot: Mat4 = [
+        1.0 - 2.0 * (qy * qy + qz * qz),
+        2.0 * (qx * qy + qz * qw),
+        2.0 * (qx * qz - qy * qw),
+        0.0,
+        2.0 * (qx * qy - qz * qw),
+        1.0 - 2.0 * (qx * qx + qz * qz),
+        2.0 * (qy * qz + qx * qw),
+        0.0,
+        2.0 * (qx * qz + qy * qw),
+        2.0 * (qy * qz - qx * qw),
+        1.0 - 2.0 * (qx * qx + qy * qy),
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ];
+    let scale: Mat4 = [
+        sx, 0.0, 0.0, 0.0, 0.0, sy, 0.0, 0.0, 0.0, 0.0, sz, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    let trans: Mat4 = [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, tx, ty, tz, 1.0,
+    ];
+    mat4_mul(&mat4_mul(&trans, &rot), &scale)
+}
+
+/// Union-find over the concatenated vertex space.
+struct UnionFind {
+    parent: Vec<u32>,
+}
+
+impl UnionFind {
+    fn new(n: usize) -> Self {
+        UnionFind {
+            parent: (0..n as u32).collect(),
+        }
+    }
+    fn find(&mut self, mut x: u32) -> u32 {
+        while self.parent[x as usize] != x {
+            let next = self.parent[self.parent[x as usize] as usize];
+            self.parent[x as usize] = next;
+            x = next;
+        }
+        x
+    }
+    fn union(&mut self, a: u32, b: u32) {
+        let (ra, rb) = (self.find(a), self.find(b));
+        if ra != rb {
+            self.parent[rb as usize] = ra;
+        }
+    }
+}
+
+/// The pure geometry measurement: file bytes in, facts out.
+/// Kept separate from the tool wrapper so tests need no
+/// filesystem or config.
+fn gltf_geometry_facts(bytes: &[u8]) -> Result<Value> {
+    let document = gltf_document(bytes)?;
+    let bin = geometry_buffer(bytes, &document)?;
+    let nodes = document["nodes"].as_array().cloned().unwrap_or_default();
+    let meshes = document["meshes"].as_array().cloned().unwrap_or_default();
+
+    // World matrix per node, walked from the default scene.
+    let mut world: Vec<Option<Mat4>> = vec![None; nodes.len()];
+    fn walk(
+        nodes: &[Value],
+        world: &mut [Option<Mat4>],
+        index: usize,
+        parent: &Mat4,
+        depth: usize,
+    ) -> Result<()> {
+        if depth > 256 {
+            return Err(mismatch("gltf node tree exceeds the depth bound".into()));
+        }
+        let node = &nodes[index];
+        let local = node_local_matrix(node);
+        let mine = mat4_mul(parent, &local);
+        world[index] = Some(mine);
+        if let Some(children) = node["children"].as_array() {
+            for child in children {
+                let child = child.as_u64().unwrap_or(0) as usize;
+                if child >= nodes.len() {
+                    return Err(mismatch(format!("node child {child} is out of range")));
+                }
+                walk(nodes, world, child, &mine, depth + 1)?;
+            }
+        }
+        Ok(())
+    }
+    let scene_index = document["scene"].as_u64().unwrap_or(0) as usize;
+    let roots: Vec<usize> = document["scenes"]
+        .as_array()
+        .and_then(|scenes| scenes.get(scene_index))
+        .and_then(|scene| scene["nodes"].as_array())
+        .map(|roots| {
+            roots
+                .iter()
+                .filter_map(Value::as_u64)
+                .map(|v| v as usize)
+                .collect()
+        })
+        .unwrap_or_default();
+    for root in &roots {
+        if *root >= nodes.len() {
+            return Err(mismatch(format!("scene root node {root} is out of range")));
+        }
+        walk(&nodes, &mut world, *root, &MAT4_IDENTITY, 0)?;
+    }
+
+    let mut total_vertices: u64 = 0;
+    let mut total_triangles: u64 = 0;
+    let mut mesh_instances: u64 = 0;
+    let mut primitives_seen: u64 = 0;
+    let mut skipped_primitives: u64 = 0;
+    let mut degenerate: u64 = 0;
+    let mut unique_positions: std::collections::HashSet<(i64, i64, i64)> =
+        std::collections::HashSet::new();
+    let mut edges: std::collections::HashMap<(u32, u32), u32> = std::collections::HashMap::new();
+    let mut union_find = UnionFind::new(0);
+    let mut vertex_base: u32 = 0;
+    let mut local_min = [f64::INFINITY; 3];
+    let mut local_max = [f64::NEG_INFINITY; 3];
+    let mut world_min = [f64::INFINITY; 3];
+    let mut world_max = [f64::NEG_INFINITY; 3];
+
+    for (node_index, node) in nodes.iter().enumerate() {
+        let Some(mesh_index) = node["mesh"].as_u64() else {
+            continue;
+        };
+        let mesh = meshes.get(mesh_index as usize).ok_or_else(|| {
+            mismatch(format!(
+                "node {node_index} mesh {mesh_index} is out of range"
+            ))
+        })?;
+        let matrix = world[node_index].unwrap_or(MAT4_IDENTITY);
+        mesh_instances += 1;
+        let primitives = mesh["primitives"].as_array().cloned().unwrap_or_default();
+        for prim in &primitives {
+            primitives_seen += 1;
+            let mode = prim["mode"].as_u64().unwrap_or(4);
+            if mode != 4 {
+                skipped_primitives += 1;
+                continue;
+            }
+            let pos_index = prim["attributes"]["POSITION"]
+                .as_u64()
+                .ok_or_else(|| mismatch("a triangle primitive has no POSITION attribute".into()))?
+                as usize;
+            let positions = decode_positions(&document, &bin, pos_index)?;
+            let indices: Vec<u32> = match prim["indices"].as_u64() {
+                Some(idx) => decode_indices(&document, &bin, idx as usize)?,
+                None => (0..positions.len() as u32).collect(),
+            };
+            if !indices.len().is_multiple_of(3) {
+                return Err(mismatch(
+                    "triangle index count is not a multiple of three".into(),
+                ));
+            }
+            let n = positions.len();
+            // Grow the union-find to cover this primitive.
+            let need = vertex_base as usize + n;
+            if union_find.parent.len() < need {
+                let start = union_find.parent.len();
+                union_find.parent.extend((start..need).map(|i| i as u32));
+            }
+            for p in &positions {
+                for axis in 0..3 {
+                    let v = p[axis] as f64;
+                    if v < local_min[axis] {
+                        local_min[axis] = v;
+                    }
+                    if v > local_max[axis] {
+                        local_max[axis] = v;
+                    }
+                }
+                let w = mat4_point(&matrix, *p);
+                for axis in 0..3 {
+                    if w[axis] < world_min[axis] {
+                        world_min[axis] = w[axis];
+                    }
+                    if w[axis] > world_max[axis] {
+                        world_max[axis] = w[axis];
+                    }
+                }
+                unique_positions.insert((
+                    (p[0] as f64 * 1e6).round() as i64,
+                    (p[1] as f64 * 1e6).round() as i64,
+                    (p[2] as f64 * 1e6).round() as i64,
+                ));
+            }
+            for tri in indices.as_chunks::<3>().0 {
+                let (a, b, c) = (tri[0], tri[1], tri[2]);
+                if a as usize >= n || b as usize >= n || c as usize >= n {
+                    return Err(mismatch(
+                        "triangle index leaves its primitive's vertex range".into(),
+                    ));
+                }
+                total_triangles += 1;
+                let (ga, gb, gc) = (vertex_base + a, vertex_base + b, vertex_base + c);
+                union_find.union(ga, gb);
+                union_find.union(gb, gc);
+                for (e0, e1) in [(ga, gb), (gb, gc), (gc, ga)] {
+                    let key = if e0 < e1 { (e0, e1) } else { (e1, e0) };
+                    *edges.entry(key).or_insert(0) += 1;
+                }
+                let (pa, pb, pc) = (
+                    positions[a as usize],
+                    positions[b as usize],
+                    positions[c as usize],
+                );
+                let u = [
+                    (pb[0] - pa[0]) as f64,
+                    (pb[1] - pa[1]) as f64,
+                    (pb[2] - pa[2]) as f64,
+                ];
+                let v = [
+                    (pc[0] - pa[0]) as f64,
+                    (pc[1] - pa[1]) as f64,
+                    (pc[2] - pa[2]) as f64,
+                ];
+                let cross = [
+                    u[1] * v[2] - u[2] * v[1],
+                    u[2] * v[0] - u[0] * v[2],
+                    u[0] * v[1] - u[1] * v[0],
+                ];
+                if cross == [0.0, 0.0, 0.0] {
+                    degenerate += 1;
+                }
+            }
+            total_vertices += n as u64;
+            vertex_base += n as u32;
+        }
+    }
+
+    let mut roots_set: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    for i in 0..vertex_base {
+        roots_set.insert(union_find.find(i));
+    }
+    let (mut boundary, mut manifold, mut nonmanifold) = (0u64, 0u64, 0u64);
+    for count in edges.values() {
+        match count {
+            1 => boundary += 1,
+            2 => manifold += 1,
+            _ => nonmanifold += 1,
+        }
+    }
+    let bounds = |min: [f64; 3], max: [f64; 3]| -> Value {
+        if total_vertices == 0 {
+            json!(null)
+        } else {
+            json!({"min": [min[0], min[1], min[2]], "max": [max[0], max[1], max[2]]})
+        }
+    };
+    Ok(json!({
+        "bounds_local": bounds(local_min, local_max),
+        "bounds_world": bounds(world_min, world_max),
+        "counts": {
+            "boundary_edges": boundary,
+            "components": roots_set.len(),
+            "degenerate_triangles": degenerate,
+            "manifold_edges": manifold,
+            "mesh_instances": mesh_instances,
+            "nonmanifold_edges": nonmanifold,
+            "primitives": primitives_seen,
+            "skipped_primitives": skipped_primitives,
+            "triangles": total_triangles,
+            "unique_positions": unique_positions.len(),
+            "vertices": total_vertices,
+        },
+        "format": "glTF geometry census (buffers decoded; positions quantised to 1e-6 for the unique count; components over the concatenated per-instance vertex space)",
+    }))
+}
+
+pub fn census_gltf_geometry(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
+    let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
+    let sha256 = subject.sha256.clone();
+    let file_len = subject.size_bytes;
+    if file_len > GLTF_BYTES_MAX {
+        return Err(FathomError::new(
+            ErrorCode::ResourceConstraint,
+            "gltf file exceeds the census read bound",
+        ));
+    }
+    let mut evidence = Evidence::new("census_gltf_geometry", "mesh");
+    evidence.subject = Some(subject);
+    let mut file =
+        File::open(&path).map_err(|error| mismatch(format!("cannot open gltf file: {error}")))?;
+    let bytes = read_at(&mut file, 0, file_len as usize)?;
+    let mut facts = gltf_geometry_facts(&bytes)?;
+    facts["target_sha256"] = json!(sha256);
+    let retained = json!({
+        "bounds_world": facts["bounds_world"],
+        "counts": facts["counts"],
+    });
+    let (digest, retention_note) =
+        match proof::retain_export(config, &sha256, "gltf_geometry_census", &retained) {
+            Ok(digest) => (Some(digest), None),
+            Err(error) => (None, Some(error.message)),
+        };
+    facts["export_digest"] = json!(digest);
+    evidence.add_finding(Finding::new("gltf_geometry", Confidence::Observed, facts));
+    if let Some(note) = retention_note {
+        evidence.add_unknown(
+            "retention",
+            format!(
+                "census retention failed ({note}); the census facts stand, but no proof can bind this run"
+            ),
+        );
+    }
+    Ok(evidence.to_value())
+}
+
+#[cfg(test)]
+mod geometry_tests {
+    use super::*;
+
+    /// Build a tiny GLB: two triangles sharing an edge plus
+    /// one disjoint triangle (7 vertices, 3 triangles,
+    /// 2 components, 1 manifold edge, 7 boundary edges).
+    fn build_glb() -> Vec<u8> {
+        let positions: Vec<[f32; 3]> = vec![
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [5.0, 0.0, 0.0],
+            [6.0, 0.0, 0.0],
+            [5.0, 1.0, 0.0],
+        ];
+        let indices: Vec<u32> = vec![0, 1, 2, 2, 1, 3, 4, 5, 6];
+        let mut bin: Vec<u8> = Vec::new();
+        for p in &positions {
+            for v in p {
+                bin.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        let index_offset = bin.len();
+        for i in &indices {
+            bin.extend_from_slice(&i.to_le_bytes());
+        }
+        let doc = json!({
+            "asset": {"version": "2.0"},
+            "scene": 0,
+            "scenes": [{"nodes": [0]}],
+            "nodes": [{"mesh": 0, "name": "n0"}],
+            "meshes": [{"name": "m0", "primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 7, "type": "VEC3"},
+                {"bufferView": 1, "componentType": 5125, "count": 9, "type": "SCALAR"}
+            ],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 84},
+                {"buffer": 0, "byteOffset": index_offset, "byteLength": 36}
+            ],
+            "buffers": [{"byteLength": bin.len()}]
+        });
+        let mut json_bytes = serde_json::to_vec(&doc).unwrap();
+        while json_bytes.len() % 4 != 0 {
+            json_bytes.push(b' ');
+        }
+        while bin.len() % 4 != 0 {
+            bin.push(0);
+        }
+        let total = 12 + 8 + json_bytes.len() + 8 + bin.len();
+        let mut out = Vec::new();
+        out.extend_from_slice(b"glTF");
+        out.extend_from_slice(&2u32.to_le_bytes());
+        out.extend_from_slice(&(total as u32).to_le_bytes());
+        out.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(b"JSON");
+        out.extend_from_slice(&json_bytes);
+        out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        out.extend_from_slice(b"BIN\0");
+        out.extend_from_slice(&bin);
+        out
+    }
+
+    #[test]
+    fn geometry_census_counts_a_known_mesh() {
+        let facts = gltf_geometry_facts(&build_glb()).expect("census runs");
+        let counts = &facts["counts"];
+        assert_eq!(counts["vertices"], 7);
+        assert_eq!(counts["triangles"], 3);
+        assert_eq!(counts["components"], 2);
+        assert_eq!(counts["manifold_edges"], 1);
+        assert_eq!(counts["boundary_edges"], 7);
+        assert_eq!(counts["nonmanifold_edges"], 0);
+        assert_eq!(counts["degenerate_triangles"], 0);
+        assert_eq!(counts["unique_positions"], 7);
+        assert_eq!(facts["bounds_world"]["max"][0], 6.0);
+    }
+
+    #[test]
+    fn geometry_census_refuses_a_truncated_glb() {
+        let bytes = build_glb();
+        let cut = &bytes[..bytes.len() / 2];
+        assert!(gltf_geometry_facts(cut).is_err());
+    }
+
+    #[test]
+    fn geometry_census_refuses_an_external_buffer() {
+        let doc = json!({
+            "asset": {"version": "2.0"},
+            "buffers": [{"uri": "elsewhere.bin", "byteLength": 4}]
+        });
+        let bytes = serde_json::to_vec(&doc).unwrap();
+        let error = gltf_geometry_facts(&bytes).expect_err("external buffer refused");
+        assert!(error.message.contains("external buffer"));
     }
 }

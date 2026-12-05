@@ -1,13 +1,51 @@
 //! Unreal IoStore container reader (R5 census, extended by the
 //! IoStore rung, D-1638).
 //!
-//! Parses the full table of contents of a version 8 `.utoc`
-//! (UE 5.x) and extracts chunk payloads from the paired
-//! `.ucas`. The layout below was measured byte-exactly against
-//! two held containers (a 3,871-chunk game container and the
-//! 1-chunk `global` container of the Detailed Cowgirl
-//! Simulator build, UE 5.5); both files' section arithmetic
-//! closes exactly to the file size.
+//! Parses the full table of contents of a `.utoc` (UE 5.x)
+//! and extracts chunk payloads from the paired `.ucas`.
+//! The version 8 layout below was measured byte-exactly
+//! against two held containers (a 3,871-chunk game container
+//! and the 1-chunk `global` container of the Detailed
+//! Cowgirl Simulator build, UE 5.5); both files' section
+//! arithmetic closes exactly to the file size.
+//!
+//! TOC versions 2, 3, 5 and 6 (measured 2026-12-03 against
+//! the held corpus: Deluded v2, Breeders of the Nephelym
+//! v3, HypnoGen and Aruna v5, Sex Trainers Diary and
+//! Guns-Demons v6) share the version 8 section order and
+//! field sizes with three measured differences:
+//!
+//! - Chunk metas are 33 bytes, not 24: the 20-byte chunk
+//!   hash, 12 uninterpreted bytes, and a flags byte at
+//!   offset 32 whose bit 0 is set exactly when the chunk
+//!   has at least one compressed block (verified on every
+//!   chunk of five held containers, 50,000+ chunks).
+//! - A container whose flags carry the Signed bit (4)
+//!   stores an extra section between the compression
+//!   method names and the directory index: a 1,028-byte
+//!   prefix (first word 512 in both measured cases) plus
+//!   a 20-byte hash per compressed block entry. The
+//!   section is bounds-checked and skipped, not
+//!   interpreted.
+//! - The directory index (below) is decoded in full for
+//!   every fully parsed version.
+//!
+//! TOC version 7 has no held container and is not
+//! derived; it (and any other underived version) fails
+//! closed with a named refusal, never a guess-parse.
+//!
+//! Directory index layout (all fully parsed versions;
+//! measured byte-exactly on the v2, v3 and v6 corpus,
+//! closing exactly to the declared index size): the
+//! mount-point FString, a u32 directory-entry count and
+//! that many 16-byte entries (name string index, first
+//! child entry, next sibling entry, first file entry;
+//! `u32::MAX` is the null link), a u32 file-entry count
+//! and that many 12-byte entries (name string index,
+//! next file entry, TOC chunk index), then a u32 string
+//! count and that many FStrings (a negative length is a
+//! UTF-16 string). Walking the entry tree from entry 0
+//! reconstructs every file's container path.
 //!
 //! TOC layout (all header fields little-endian u32 unless
 //! noted):
@@ -95,18 +133,57 @@ const BLOCK_ENTRY_BYTES: u64 = 12;
 const CHUNK_ID_BYTES: u64 = 12;
 /// Serialized size of one chunk meta (FIoHash + flags).
 const CHUNK_META_BYTES: u64 = 24;
+/// Serialized size of one legacy (TOC 2/3/5/6) chunk
+/// meta: FIoHash, 12 uninterpreted bytes, flags byte.
+const CHUNK_META_BYTES_LEGACY: u64 = 33;
+/// Serialized size of one block hash in a signed legacy
+/// container's hash section.
+const BLOCK_HASH_BYTES: u64 = 20;
+/// Fixed prefix of a signed legacy container's hash
+/// section (bounds-checked, not interpreted).
+const SIGNED_SECTION_PREFIX_BYTES: u64 = 1028;
 /// Serialized size of one chunk record.
 const CHUNK_RECORD_BYTES: u64 = 10;
 /// Container flag: payloads are compressed.
 const CONTAINER_FLAG_COMPRESSED: u32 = 1;
 /// Container flag: payloads are encrypted.
 const CONTAINER_FLAG_ENCRYPTED: u32 = 2;
+/// Container flag: the container is signed.
+const CONTAINER_FLAG_SIGNED: u32 = 4;
 /// The TOC header's serialized size.
 const HEADER_BYTES: u64 = 144;
 /// Per-invocation deadline for the external Oodle decoder.
 const OODLE_DECODER_TIMEOUT: Duration = Duration::from_secs(30);
-/// The TOC version this rung parses in full.
-const TOC_VERSION_FULL_PARSE: u32 = 8;
+/// The TOC versions this rung parses in full. Version 7
+/// has no held container and is deliberately absent: it
+/// fails closed rather than being guess-parsed.
+const TOC_VERSIONS_FULL_PARSE: [u32; 5] = [2, 3, 5, 6, 8];
+
+/// Whether `version` has a derived, measured full parse.
+fn full_parse_supported(version: u32) -> bool {
+    TOC_VERSIONS_FULL_PARSE.contains(&version)
+}
+
+/// The serialized chunk-meta size for `version`.
+fn chunk_meta_bytes(version: u32) -> u64 {
+    if version == 8 {
+        CHUNK_META_BYTES
+    } else {
+        CHUNK_META_BYTES_LEGACY
+    }
+}
+
+/// The size of the signed hash section a legacy TOC
+/// stores between the compression method names and the
+/// directory index, or 0 when the container is unsigned
+/// (or version 8, whose measured layout has none).
+fn signed_section_bytes(header: &TocHeader) -> u64 {
+    if header.version != 8 && header.container_flags & CONTAINER_FLAG_SIGNED != 0 {
+        SIGNED_SECTION_PREFIX_BYTES + BLOCK_HASH_BYTES * u64::from(header.block_count)
+    } else {
+        0
+    }
+}
 /// The 16-byte UTOC magic: `-==--==--==--==-`.
 const UTOC_MAGIC: &[u8; 16] = b"-==--==--==--==-";
 
@@ -153,12 +230,22 @@ struct TocHeader {
     version: u32,
 }
 
-/// A fully parsed version 8 TOC.
+/// A decoded directory index: the entry counts and every
+/// file path reconstructed from the entry tree.
+#[derive(Clone, Debug)]
+struct DirectoryIndex {
+    directory_count: usize,
+    file_count: usize,
+    paths: Vec<String>,
+}
+
+/// A fully parsed TOC.
 #[derive(Clone, Debug)]
 struct Toc {
     blocks: Vec<BlockEntry>,
     chunks: Vec<ChunkEntry>,
     compression_methods: Vec<String>,
+    directory: Option<DirectoryIndex>,
     header: TocHeader,
     mount_point: Option<String>,
     trailing_bytes: u64,
@@ -293,25 +380,173 @@ fn read_mount_point(index: &[u8]) -> Option<String> {
     }
 }
 
-/// Parse a complete version 8 TOC from the `.utoc` bytes.
+/// Read one FString at `at` in a directory index: a
+/// little-endian i32 length (positive = UTF-8 bytes
+/// including the NUL terminator, negative = UTF-16 code
+/// units including the terminator). Returns the string
+/// and the offset just past it.
+fn read_index_fstring(bytes: &[u8], at: usize) -> Option<(String, usize)> {
+    let raw_len = i32::from_le_bytes([
+        *bytes.get(at)?,
+        *bytes.get(at + 1)?,
+        *bytes.get(at + 2)?,
+        *bytes.get(at + 3)?,
+    ]);
+    if raw_len > 0 {
+        let count = usize::try_from(raw_len).ok()?;
+        if count > 65536 {
+            return None;
+        }
+        let raw = bytes.get(at + 4..at + 4 + count)?;
+        let text = raw.strip_suffix(&[0])?;
+        Some((String::from_utf8(text.to_vec()).ok()?, at + 4 + count))
+    } else if raw_len < 0 {
+        let count = usize::try_from(raw_len.checked_neg()?).ok()?;
+        if count > 65536 {
+            return None;
+        }
+        let raw = bytes.get(at + 4..at + 4 + count.checked_mul(2)?)?;
+        let (pairs, _rest) = raw.as_chunks::<2>();
+        let units: Vec<u16> = pairs
+            .iter()
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        let units = units.strip_suffix(&[0])?;
+        Some((String::from_utf16(units).ok()?, at + 4 + count * 2))
+    } else {
+        None
+    }
+}
+
+/// Parse a directory index body into its entry counts
+/// and reconstructed file paths. Every count is
+/// bounds-checked against the body, the parse must
+/// consume the body exactly, and the tree walk is
+/// step-bounded so a cyclic or oversized index yields
+/// `None`, never a hang or a panic. `None` means the
+/// index could not be decoded (an encrypted index, or
+/// a layout this rung has not derived); the caller
+/// records that instead of failing the census.
+fn parse_directory_index(index: &[u8]) -> Option<DirectoryIndex> {
+    const NULL: u32 = u32::MAX;
+    let (mount, mut cursor) = read_index_fstring(index, 0)?;
+    let count_at = |cursor: &mut usize| -> Option<usize> {
+        let value = le_u32(index, *cursor)?;
+        *cursor += 4;
+        usize::try_from(value).ok()
+    };
+    let directory_count = count_at(&mut cursor)?;
+    if directory_count > 1_000_000 {
+        return None;
+    }
+    let mut directories: Vec<(u32, u32, u32, u32)> = Vec::with_capacity(directory_count);
+    for _ in 0..directory_count {
+        directories.push((
+            le_u32(index, cursor)?,
+            le_u32(index, cursor + 4)?,
+            le_u32(index, cursor + 8)?,
+            le_u32(index, cursor + 12)?,
+        ));
+        cursor += 16;
+    }
+    let file_count = count_at(&mut cursor)?;
+    if file_count > 10_000_000 {
+        return None;
+    }
+    let mut files: Vec<(u32, u32)> = Vec::with_capacity(file_count);
+    for _ in 0..file_count {
+        files.push((le_u32(index, cursor)?, le_u32(index, cursor + 4)?));
+        cursor += 12;
+    }
+    let string_count = count_at(&mut cursor)?;
+    if string_count > 10_000_000 {
+        return None;
+    }
+    let mut strings: Vec<String> = Vec::with_capacity(string_count);
+    for _ in 0..string_count {
+        let (text, next) = read_index_fstring(index, cursor)?;
+        strings.push(text);
+        cursor = next;
+    }
+    if cursor != index.len() {
+        return None;
+    }
+    let name = |index: u32| -> Option<String> {
+        if index == NULL {
+            Some(String::new())
+        } else {
+            strings.get(index as usize).cloned()
+        }
+    };
+    // Iterative walk in the ground-truth order: a
+    // directory's files first (in chain order), then its
+    // child directories (in sibling order), each child
+    // extending the prefix with its own name. The step
+    // budget and depth cap fail closed on cyclic links.
+    let mut paths: Vec<String> = Vec::with_capacity(file_count);
+    let mut steps: usize = 0;
+    let step_budget = 2 * (directory_count + file_count) + 16;
+    let mut stack: Vec<(usize, String, usize)> = vec![(0, mount, 0)];
+    while let Some((entry, prefix, depth)) = stack.pop() {
+        steps += 1;
+        if steps > step_budget || depth > 512 {
+            return None;
+        }
+        let (_, first_child, _, first_file) = *directories.get(entry)?;
+        let mut file = first_file;
+        while file != NULL {
+            steps += 1;
+            if steps > step_budget {
+                return None;
+            }
+            let (file_name, next_file) = *files.get(file as usize)?;
+            paths.push(format!("{prefix}{}", name(file_name)?));
+            file = next_file;
+        }
+        let mut children: Vec<usize> = Vec::new();
+        let mut child = first_child;
+        while child != NULL {
+            steps += 1;
+            if steps > step_budget {
+                return None;
+            }
+            children.push(child as usize);
+            child = directories.get(child as usize)?.2;
+        }
+        for child in children.into_iter().rev() {
+            let child_name = name(directories.get(child)?.0)?;
+            stack.push((child, format!("{prefix}{child_name}/"), depth + 1));
+        }
+    }
+    if paths.len() != file_count {
+        return None;
+    }
+    Some(DirectoryIndex {
+        directory_count,
+        file_count,
+        paths,
+    })
+}
+
+/// Parse a complete TOC from the `.utoc` bytes.
 /// Every section is bounds-checked against the file; the
 /// chunk/block tiling must close exactly (each block is
 /// consumed by exactly one chunk, and each chunk's blocks
 /// sum exactly to its declared uncompressed length).
 fn parse_toc(bytes: &[u8]) -> Result<Toc> {
     let header = parse_toc_header(bytes)?;
-    if header.version != TOC_VERSION_FULL_PARSE {
+    if !full_parse_supported(header.version) {
         return Err(FathomError::new(
             ErrorCode::UnsupportedTarget,
             format!(
-                "IoStore TOC version {}: the full chunk parse is implemented for version {TOC_VERSION_FULL_PARSE} only",
+                "IoStore TOC version {}: the full chunk parse is implemented for versions {TOC_VERSIONS_FULL_PARSE:?} only",
                 header.version
             ),
         ));
     }
     if u64::from(header.header_size) != HEADER_BYTES {
         return Err(integrity(format!(
-            "TOC header size {} does not equal the version 8 header size {HEADER_BYTES}",
+            "TOC header size {} does not equal the header size {HEADER_BYTES}",
             header.header_size
         )));
     }
@@ -372,6 +607,11 @@ fn parse_toc(bytes: &[u8]) -> Result<Toc> {
             * u64::from(header.compression_method_name_length),
         "compression method name",
     )?;
+    let _signed_section_at = take(
+        &mut cursor,
+        signed_section_bytes(&header),
+        "signed hash section",
+    )?;
     let directory_index_at = take(
         &mut cursor,
         u64::from(header.directory_index_size),
@@ -380,7 +620,7 @@ fn parse_toc(bytes: &[u8]) -> Result<Toc> {
     let metas_at = take(
         &mut cursor,
         chunk_count
-            .checked_mul(CHUNK_META_BYTES)
+            .checked_mul(chunk_meta_bytes(header.version))
             .ok_or_else(|| integrity("TOC chunk meta section size overflows".to_string()))?,
         "chunk meta",
     )?;
@@ -432,16 +672,24 @@ fn parse_toc(bytes: &[u8]) -> Result<Toc> {
                 .ok_or_else(|| integrity("chunk id runs past the section".to_string()))?,
         );
         let record_at = records_at + index * CHUNK_RECORD_BYTES as usize;
-        let meta_at = metas_at + index * CHUNK_META_BYTES as usize;
+        let meta_at = metas_at + index * chunk_meta_bytes(header.version) as usize;
         let mut hash = [0u8; 20];
         hash.copy_from_slice(
             bytes
                 .get(meta_at..meta_at + 20)
                 .ok_or_else(|| integrity("chunk meta runs past the section".to_string()))?,
         );
+        let flags = if header.version == 8 {
+            le_u32(bytes, meta_at + 20).unwrap_or(0)
+        } else {
+            // Legacy metas carry the flags byte at
+            // offset 32 (bit 0: the chunk has at least
+            // one compressed block).
+            u32::from(*bytes.get(meta_at + 32).unwrap_or(&0))
+        };
         chunks.push(ChunkEntry {
             block_range: (0, 0),
-            flags: le_u32(bytes, meta_at + 20).unwrap_or(0),
+            flags,
             hash,
             id,
             serialized_length: 0,
@@ -520,19 +768,23 @@ fn parse_toc(bytes: &[u8]) -> Result<Toc> {
         )));
     }
 
-    let mount_point = if header.directory_index_size > 0 {
+    let (mount_point, directory) = if header.directory_index_size > 0 {
         let index_bytes = bytes
             .get(directory_index_at..directory_index_at + header.directory_index_size as usize)
             .ok_or_else(|| integrity("directory index runs past the section".to_string()))?;
-        read_mount_point(index_bytes)
+        (
+            read_mount_point(index_bytes),
+            parse_directory_index(index_bytes),
+        )
     } else {
-        None
+        (None, None)
     };
 
     Ok(Toc {
         blocks,
         chunks,
         compression_methods,
+        directory,
         header,
         mount_point,
         trailing_bytes,
@@ -571,6 +823,9 @@ fn chunk_list_document(toc: &Toc, utoc_bytes: u64, ucas_bytes: Option<u64>) -> V
         "block_count": toc.blocks.len(),
         "chunk_count": toc.chunks.len(),
         "chunks": chunks,
+        "directory_directory_count": toc.directory.as_ref().map(|d| d.directory_count),
+        "directory_file_count": toc.directory.as_ref().map(|d| d.file_count),
+        "directory_paths": toc.directory.as_ref().map(|d| d.paths.clone()),
         "compression_block_size": toc.header.compression_block_size,
         "compression_methods": toc.compression_methods,
         "container_flags": toc.header.container_flags,
@@ -851,7 +1106,7 @@ pub fn inspect_iostore_container(
     let ucas_path = path.with_extension("ucas");
     let ucas_bytes = std::fs::metadata(&ucas_path).ok().map(|meta| meta.len());
 
-    if header.version != TOC_VERSION_FULL_PARSE {
+    if !full_parse_supported(header.version) {
         let document = json!({
             "compression_block_size": header.compression_block_size,
             "directory_index_size": header.directory_index_size,
@@ -889,7 +1144,7 @@ pub fn inspect_iostore_container(
         evidence.add_unknown(
             "chunk entries",
             format!(
-                "the chunk table is parsed for TOC version {TOC_VERSION_FULL_PARSE} only; this container is version {}",
+                "the chunk table is parsed for TOC versions {TOC_VERSIONS_FULL_PARSE:?} only; this container is version {}",
                 header.version
             ),
         );
@@ -925,6 +1180,8 @@ pub fn inspect_iostore_container(
             "container_encrypted": container_encrypted(&header),
             "container_flags": header.container_flags,
             "container_id": hex_lower(&header.container_id),
+            "directory_directory_count": toc.directory.as_ref().map(|d| d.directory_count),
+            "directory_file_count": toc.directory.as_ref().map(|d| d.file_count),
             "directory_index_size": header.directory_index_size,
             "export_digest": digest,
             "format": "Unreal IoStore container (utoc/ucas)",
@@ -961,10 +1218,16 @@ pub fn inspect_iostore_container(
             ),
         );
     }
-    evidence.add_unknown(
-        "directory index",
-        "directory index entries are hashed and are not interpreted; only the mount point is decoded",
-    );
+    if header.directory_index_size > 0 && toc.directory.is_none() {
+        evidence.add_unknown(
+            "directory index",
+            if container_encrypted(&header) {
+                "the directory index could not be decoded; the container declares encrypted payloads and its index is not plaintext"
+            } else {
+                "the directory index could not be decoded under the derived layout; only the mount point is reported"
+            },
+        );
+    }
     evidence.add_unknown(
         "hash lookup table",
         "the hash-lookup table's contents are recorded by count, not interpreted",
@@ -1396,6 +1659,108 @@ mod tests {
         let text = std::fs::read_to_string(out.join("manifest.json")).unwrap();
         let manifest: Value = serde_json::from_str(&text).unwrap();
         manifest["chunks"].as_array().unwrap().clone()
+    }
+
+    /// Real TOC bytes from held containers (the global
+    /// containers are small enough to carry whole; the
+    /// Breeders optional chunk carries a real directory
+    /// index). These fixtures are the containers' actual
+    /// bytes, not a builder's mirror of the parser.
+    const REAL_V2_GLOBAL: &[u8] = include_bytes!("../tests/fixtures/iostore/toc-v2-global.utoc");
+    const REAL_V3_GLOBAL: &[u8] = include_bytes!("../tests/fixtures/iostore/toc-v3-global.utoc");
+    const REAL_V3_OPTIONAL: &[u8] =
+        include_bytes!("../tests/fixtures/iostore/toc-v3-optional.utoc");
+    const REAL_V5_GLOBAL: &[u8] = include_bytes!("../tests/fixtures/iostore/toc-v5-global.utoc");
+    const REAL_V6_GLOBAL: &[u8] = include_bytes!("../tests/fixtures/iostore/toc-v6-global.utoc");
+
+    #[test]
+    fn validation_real_v2_global_closes() {
+        let toc = parse_toc(REAL_V2_GLOBAL).unwrap();
+        assert_eq!(toc.header.version, 2);
+        assert_eq!(toc.chunks.len(), 3);
+        assert_eq!(toc.blocks.len(), 22);
+        assert_eq!(toc.trailing_bytes, 0);
+    }
+
+    #[test]
+    fn validation_real_v3_signed_global_closes() {
+        let toc = parse_toc(REAL_V3_GLOBAL).unwrap();
+        assert_eq!(toc.header.version, 3);
+        assert_eq!(toc.chunks.len(), 3);
+        assert_eq!(toc.blocks.len(), 16);
+        assert_eq!(toc.trailing_bytes, 0);
+    }
+
+    #[test]
+    fn validation_real_v5_global_closes() {
+        let toc = parse_toc(REAL_V5_GLOBAL).unwrap();
+        assert_eq!(toc.header.version, 5);
+        assert_eq!(toc.chunks.len(), 1);
+        assert_eq!(toc.blocks.len(), 20);
+        assert_eq!(toc.trailing_bytes, 0);
+    }
+
+    #[test]
+    fn validation_real_v6_global_closes() {
+        let toc = parse_toc(REAL_V6_GLOBAL).unwrap();
+        assert_eq!(toc.header.version, 6);
+        assert_eq!(toc.chunks.len(), 1);
+        assert_eq!(toc.blocks.len(), 35);
+        assert_eq!(toc.trailing_bytes, 0);
+    }
+
+    #[test]
+    fn validation_real_v3_directory_paths_match_ground_truth() {
+        // Differential ground truth: the micro-upgrade
+        // lane's independent hand parse of this same
+        // container reconstructed exactly these 4 paths
+        // (seat logs/paths-breeders_pakchunk0optional).
+        let toc = parse_toc(REAL_V3_OPTIONAL).unwrap();
+        assert_eq!(toc.header.version, 3);
+        assert_eq!(toc.chunks.len(), 5);
+        assert_eq!(toc.blocks.len(), 3073);
+        assert_eq!(toc.trailing_bytes, 0);
+        let directory = toc.directory.expect("directory index parses");
+        assert_eq!(directory.directory_count, 8);
+        assert_eq!(directory.file_count, 4);
+        assert_eq!(
+            directory.paths,
+            vec![
+                "../../../BOTN/Content/World/Plants/PlantsPack/Textures/Tex_Plants_Diffuse.uptnl",
+                "../../../BOTN/Content/World/Plants/PlantsPack/Textures/Tex_Plants_Normal.uptnl",
+                "../../../BOTN/Content/World/Architecture/Elemental/Environment/LavaBombCrator/T_PlanetSurface_01_N.uptnl",
+                "../../../BOTN/Content/World/Architecture/Elemental/Environment/LavaBombCrator/T_PlanetSurface_01.uptnl",
+            ]
+        );
+    }
+
+    #[test]
+    fn adversarial_underived_version_fails_closed() {
+        let mut bytes = REAL_V6_GLOBAL.to_vec();
+        bytes[16..20].copy_from_slice(&7u32.to_le_bytes());
+        let error = parse_toc(&bytes).unwrap_err();
+        assert!(error.message.contains("version 7"), "{}", error.message);
+        bytes[16..20].copy_from_slice(&4u32.to_le_bytes());
+        assert!(parse_toc(&bytes).is_err());
+    }
+
+    #[test]
+    fn adversarial_truncated_legacy_toc_fails() {
+        assert!(parse_toc(&REAL_V3_OPTIONAL[..REAL_V3_OPTIONAL.len() / 2]).is_err());
+        assert!(parse_toc(&REAL_V2_GLOBAL[..100]).is_err());
+    }
+
+    #[test]
+    fn adversarial_corrupt_block_size_breaks_tiling() {
+        // Inflate one block's uncompressed size in the v6
+        // global container: the chunk/block tiling must
+        // refuse, not resync.
+        let mut bytes = REAL_V6_GLOBAL.to_vec();
+        let blocks_at = 144 + 12 + 10 + 4;
+        bytes[blocks_at + 8] = 0xFF;
+        bytes[blocks_at + 9] = 0xFF;
+        bytes[blocks_at + 10] = 0xFF;
+        assert!(parse_toc(&bytes).is_err());
     }
 
     #[test]

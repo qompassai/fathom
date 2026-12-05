@@ -1703,6 +1703,16 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "census_gltf_geometry",
+            ToolClass::Read,
+            "mesh",
+            "Geometry census of one glTF model (.gltf JSON or .glb):              decode POSITION and index accessors and measure counts,              local and world bounds, unique positions, connected              components, and the boundary/manifold/nonmanifold edge              census. Single-buffer files only; external or data-URI              buffers are refused by name",
+            target_schema(),
+        ),
+        Arc::new(mesh::census_gltf_geometry),
+    );
+    registry.register(
+        descriptor(
             "inspect_godot_pck",
             ToolClass::Read,
             "godot",
