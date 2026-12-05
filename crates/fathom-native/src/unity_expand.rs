@@ -20,9 +20,17 @@
 //!   below UnityEngine.MonoBehaviour (the fixed header the
 //!   census already consumes); generic bases carry a VAR
 //!   substitution into the base definition's fields;
-//! - bool is a 4-byte 0/1 value; a byte field of a reference
-//!   type occupies a 4-byte slot; inside value types bytes
-//!   pack; a PPtr is 12 bytes (i32 file, i64 path, the i64
+//! - bool is a 4-byte 0/1 value as a class field, but a
+//!   1-byte 0/1 value as an array element (refined
+//!   2026-12-05, GoblinMaster corpus: the blanket 4-byte
+//!   reading refused 147 of 176 PlayMakerFSM objects at
+//!   packed bool arrays — ActionData's per-action enabled
+//!   flags read as 0x01010101 — while a blanket 1-byte
+//!   reading collapsed exact consumption across the corpus
+//!   (5,276 -> 2,908 decoded), proving class-field bools
+//!   really do occupy the 4-byte slot); a byte field of a
+//!   reference type occupies a 4-byte slot; inside value
+//!   types bytes pack; a PPtr is 12 bytes (i32 file, i64 path, the i64
 //!   not 8-aligned); strings and arrays align the stream to
 //!   4 after their variable-length data; alignment is
 //!   min(natural, 4) throughout;
@@ -200,7 +208,8 @@ fn hex_encode(bytes: &[u8]) -> String {
 
 /// Primitive leaf facts by ECMA signature name: (tree type
 /// name, byte size, alignment). bool is a 4-byte 0/1 value
-/// in this serialization (corpus-proven).
+/// as a class field and a 1-byte 0/1 value as an array
+/// element (corpus-refined 2026-12-05; see the module doc).
 fn prim_info(name: &str) -> Option<(&'static str, i64, i64)> {
     Some(match name {
         "bool" => ("bool", 4, 4),
@@ -632,7 +641,7 @@ fn native_layout(namespace: &str, name: &str) -> Option<&'static [(&'static str,
 /// mismatch, so the claim stays falsifiable.
 fn opaque_layout(namespace: &str, name: &str) -> Option<i64> {
     match (namespace, name) {
-        ("UnityEngine", "Gradient") => Some(164),
+        ("UnityEngine", "Gradient") => Some(168),
         _ => None,
     }
 }
@@ -1028,8 +1037,8 @@ impl<'a> LayoutBuilder<'a> {
                     // Corpus rule (TMP_FontAsset.italicStyle /
                     // tabSize, two fonts agreeing): a byte
                     // field of a reference type occupies a
-                    // 4-byte slot, like bool. Inside value
-                    // types bytes pack.
+                    // 4-byte slot, like a bool class field.
+                    // Inside value types bytes pack.
                     node.size.set(4);
                     node.align.set(4);
                 }
@@ -1802,16 +1811,24 @@ impl<'a> Decoder<'a> {
         let fields = self.builder.class_node_fields(node)?;
         let mut out = Map::new();
         for field in fields.iter() {
-            let value = self.decode_node(&field.node, cursor, depth)?;
+            let value = self.decode_node(&field.node, cursor, depth, false)?;
             out.insert(field.name.clone(), value);
         }
         Ok(Value::Object(out))
     }
 
-    fn decode_node(&self, node: &Node, cursor: &mut Cursor, depth: usize) -> XResult<Value> {
+    fn decode_node(
+        &self,
+        node: &Node,
+        cursor: &mut Cursor,
+        depth: usize,
+        packed: bool,
+    ) -> XResult<Value> {
         match node.kind {
-            NodeKind::Prim => self.decode_prim(node.prim.unwrap_or(""), cursor, node.size.get()),
-            NodeKind::Enum => self.decode_prim(node.underlying.unwrap_or("i4"), cursor, -1),
+            NodeKind::Prim => {
+                self.decode_prim(node.prim.unwrap_or(""), cursor, node.size.get(), packed)
+            }
+            NodeKind::Enum => self.decode_prim(node.underlying.unwrap_or("i4"), cursor, -1, false),
             NodeKind::PPtr => {
                 cursor.align(4);
                 let file_id = cursor.read_i32()?;
@@ -1834,7 +1851,7 @@ impl<'a> Decoder<'a> {
                     .ok_or_else(|| refusal("node kind unhandled", "array without element"))?;
                 let mut out = Vec::new();
                 for _ in 0..count {
-                    out.push(self.decode_node(elem, cursor, depth + 1)?);
+                    out.push(self.decode_node(elem, cursor, depth + 1, true)?);
                 }
                 cursor.align(4);
                 Ok(Value::Array(out))
@@ -1885,7 +1902,7 @@ impl<'a> Decoder<'a> {
                 let mut out = Map::new();
                 for (offset, field) in &node.members {
                     cursor.pos = start + usize::try_from(*offset).unwrap_or(0);
-                    let value = self.decode_node(&field.node, cursor, depth + 1)?;
+                    let value = self.decode_node(&field.node, cursor, depth + 1, false)?;
                     out.insert(field.name.clone(), value);
                 }
                 cursor.pos = start + usize::try_from(node.size.get()).unwrap_or(0);
@@ -1894,15 +1911,31 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    fn decode_prim(&self, prim: &str, cursor: &mut Cursor, width: i64) -> XResult<Value> {
+    fn decode_prim(
+        &self,
+        prim: &str,
+        cursor: &mut Cursor,
+        width: i64,
+        packed: bool,
+    ) -> XResult<Value> {
         match prim {
             "bool" => {
-                cursor.align(4);
-                let value = cursor.read_i32()?;
-                if value != 0 && value != 1 {
-                    return Err(refusal("bool value out of range", value.to_string()));
+                if packed {
+                    // Array element: 1 byte, no alignment.
+                    let value = cursor.read_u8()?;
+                    if value > 1 {
+                        return Err(refusal("bool value out of range", value.to_string()));
+                    }
+                    Ok(Value::Bool(value == 1))
+                } else {
+                    // Class field: the 4-byte slot.
+                    cursor.align(4);
+                    let value = cursor.read_i32()?;
+                    if value != 0 && value != 1 {
+                        return Err(refusal("bool value out of range", value.to_string()));
+                    }
+                    Ok(Value::Bool(value == 1))
                 }
-                Ok(Value::Bool(value == 1))
             }
             "char" => {
                 cursor.align(2);
@@ -3214,6 +3247,34 @@ mod tests {
         let data = 7_i32.to_le_bytes().to_vec();
         let error = decoder.decode_object(&root, &data, true).unwrap_err();
         assert_eq!(error.construct, "bool value out of range");
+    }
+
+    #[test]
+    fn decode_bool_array_elements_pack_one_byte() {
+        // Corpus shape (GoblinMaster PlayMaker ActionData):
+        // a bool class field occupies the 4-byte slot, while
+        // bool array elements pack at 1 byte each; the array
+        // aligns the stream to 4 after its elements and the
+        // following i32 field decodes exactly.
+        let builder = empty_builder();
+        let mut decoder = Decoder::new(&builder);
+        let mut array_node = Node::new("Array".to_string(), NodeKind::Array, -1, 4);
+        array_node.elem = Some(Rc::new(Node::prim("bool", "bool", 1, 1)));
+        let root = class_node(vec![
+            field("alive", Node::prim("bool", "bool", 4, 4)),
+            field("flags", array_node),
+            field("count", Node::prim("int", "i4", 4, 4)),
+        ]);
+        let mut data = Vec::new();
+        data.extend_from_slice(&1_i32.to_le_bytes()); // alive, 4-byte slot
+        data.extend_from_slice(&3_i32.to_le_bytes()); // array count
+        data.extend_from_slice(&[1_u8, 1_u8, 0_u8]); // three packed elements
+        data.push(0_u8); // stream aligns to 4 after the array
+        data.extend_from_slice(&42_i32.to_le_bytes()); // count field
+        let value = decoder.decode_object(&root, &data, true).unwrap();
+        assert_eq!(value["alive"], json!(true));
+        assert_eq!(value["flags"], json!([true, true, false]));
+        assert_eq!(value["count"], json!(42));
     }
 
     #[test]
