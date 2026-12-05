@@ -34,6 +34,17 @@
 //!   not 8-aligned); strings and arrays align the stream to
 //!   4 after their variable-length data; alignment is
 //!   min(natural, 4) throughout;
+//! - a value type's serialized size is its packed field
+//!   size rounded up to a multiple of 4: the stream pads
+//!   after a struct's fields out to that size, as a field
+//!   and as an array element alike (corpus-proven
+//!   2026-12-05, BDSM Oasis: MagicaCloth2's
+//!   VertexAttribute, a struct carrying a single byte
+//!   flag, occupies a 4-byte slot per element in
+//!   SelectionData.attributes; read packed it
+//!   desynchronised the stream into the bool that follows
+//!   it, and the byte-consumption mismatches under-read
+//!   by exactly 3 bytes per attribute element);
 //! - [SerializeReference] fields carry only i64 reference
 //!   ids in the field stream, except on a primitive-typed
 //!   field (corpus-proven: EnemyConfig.Level and
@@ -331,6 +342,7 @@ struct Node {
     size: Cell<i64>,
     type_name: String,
     underlying: Option<&'static str>,
+    value_type: bool,
 }
 
 impl Node {
@@ -346,6 +358,7 @@ impl Node {
             size: Cell::new(size),
             type_name,
             underlying: None,
+            value_type: false,
         }
     }
 
@@ -1347,6 +1360,7 @@ impl<'a> LayoutBuilder<'a> {
             -1,
             4,
         );
+        node.value_type = self.index.is_struct(asm_index, td_index);
         node.class_ref = Some(ClassRef {
             assembly: asm_index,
             subst: subst.cloned(),
@@ -1456,7 +1470,15 @@ impl<'a> LayoutBuilder<'a> {
             class_ref.typedef,
             class_ref.subst.as_ref(),
         )?;
-        node.size.set(fixed_size(&fields));
+        let mut size = fixed_size(&fields);
+        if node.value_type && size >= 0 {
+            // A value type's serialized size is its packed
+            // field size rounded up to a multiple of 4
+            // (module doc): the packed size is the floor,
+            // never the size.
+            size = align_up(size, 4);
+        }
+        node.size.set(size);
         node.align.set(
             fields
                 .iter()
@@ -1878,7 +1900,18 @@ impl<'a> Decoder<'a> {
             }
             NodeKind::Class => {
                 cursor.align(node.align.get());
-                self.decode_class_fields(node, cursor, depth + 1)
+                let start = cursor.pos;
+                let value = self.decode_class_fields(node, cursor, depth + 1)?;
+                if node.value_type && node.size.get() >= 0 {
+                    // The stream pads a value type out to
+                    // its serialized size (module doc); the
+                    // fields alone may under-consume it.
+                    let end = start + usize::try_from(node.size.get()).unwrap_or(0);
+                    if cursor.pos < end {
+                        cursor.pos = end;
+                    }
+                }
+                Ok(value)
             }
             NodeKind::Raw => {
                 cursor.align(node.align.get());
@@ -3275,6 +3308,80 @@ mod tests {
         assert_eq!(value["alive"], json!(true));
         assert_eq!(value["flags"], json!([true, true, false]));
         assert_eq!(value["count"], json!(42));
+    }
+
+    #[test]
+    fn validation_value_type_size_rounds_up_to_four() {
+        // Layout level: a struct (base ValueType) carrying
+        // a single packed byte field has packed size 1;
+        // its serialized size is 4.
+        let assembly = fixture_assembly(
+            ("System", "ValueType"),
+            vec![(FIELD_PUBLIC, "value", sig_u1())],
+            Vec::new(),
+        );
+        let index = TypeIndex::new(vec![assembly]);
+        let builder = LayoutBuilder::new(&index);
+        let node = builder
+            .node_for_class(0, 0, "attr", None, None)
+            .unwrap()
+            .expect("struct node");
+        assert!(node.value_type);
+        builder.class_node_fields(&node).unwrap();
+        assert_eq!(node.size.get(), 4);
+    }
+
+    #[test]
+    fn validation_value_type_array_elements_pad_to_size() {
+        // Decoder level, the MagicaCloth2 shape: an array
+        // of a one-byte struct followed by a bool. Each
+        // element occupies a 4-byte slot in the stream;
+        // the bool after the array reads its own slot.
+        let builder = empty_builder();
+        let mut decoder = Decoder::new(&builder);
+        let mut attr = class_node(vec![field("value", Node::prim("byte", "u1", 1, 1))]);
+        attr.value_type = true;
+        attr.size.set(4);
+        let mut array_node = Node::new("Array".to_string(), NodeKind::Array, -1, 4);
+        array_node.elem = Some(Rc::new(attr));
+        let root = class_node(vec![
+            field("attributes", array_node),
+            field("userEdit", Node::prim("bool", "bool", 4, 4)),
+        ]);
+        let mut data = Vec::new();
+        data.extend_from_slice(&2_i32.to_le_bytes());
+        data.extend_from_slice(&[1, 0, 0, 0]);
+        data.extend_from_slice(&[2, 0, 0, 0]);
+        data.extend_from_slice(&1_i32.to_le_bytes());
+        let value = decoder.decode_object(&root, &data, true).unwrap();
+        assert_eq!(
+            value,
+            json!({"attributes": [{"value": 1}, {"value": 2}], "userEdit": true})
+        );
+    }
+
+    #[test]
+    fn adversarial_value_type_unpadded_stream_refused() {
+        // The pre-fill reading of the same shape: elements
+        // packed at 1 byte under-consume the stream and
+        // the bool lands out of range -- the refusal the
+        // BDSM Oasis census recorded 154 times.
+        let builder = empty_builder();
+        let mut decoder = Decoder::new(&builder);
+        let attr = class_node(vec![field("value", Node::prim("byte", "u1", 1, 1))]);
+        let mut array_node = Node::new("Array".to_string(), NodeKind::Array, -1, 4);
+        array_node.elem = Some(Rc::new(attr));
+        let root = class_node(vec![
+            field("attributes", array_node),
+            field("userEdit", Node::prim("bool", "bool", 4, 4)),
+        ]);
+        let mut data = Vec::new();
+        data.extend_from_slice(&2_i32.to_le_bytes());
+        data.extend_from_slice(&[1, 0, 0, 0]);
+        data.extend_from_slice(&[2, 0, 0, 0]);
+        data.extend_from_slice(&1_i32.to_le_bytes());
+        let error = decoder.decode_object(&root, &data, true).unwrap_err();
+        assert_eq!(error.construct, "bool value out of range");
     }
 
     #[test]
