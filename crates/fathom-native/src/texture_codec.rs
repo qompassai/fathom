@@ -8,7 +8,8 @@
 //! (25, BPTC) — rung 3 — or the Crunched wrappers of
 //! rung 4 (DXT1Crunched 28, DXT5Crunched 29: a Crunch
 //! entropy-coded stream that unpacks to the plain DXT1 /
-//! DXT5 mip chain, which then decodes by the rung 1 path)
+//! DXT5 mip chain, which then decodes by the rung 1 path),
+//! or BC6H (24, BPTC float, unsigned form) — rung 5
 //! into RGBA pixels, end to end: serialized object bytes
 //! -> metadata + image-data placement -> per-mip-level
 //! RGBA buffers.
@@ -40,6 +41,31 @@
 //!   unquantization (left-shift to bit 7, replicate the top
 //!   bits down), the rotation swaps for modes 4 and 5, and
 //!   the reserved all-zero block decoding to (0, 0, 0, 0).
+//! - Microsoft, "BC6H Format", and the Khronos
+//!   GL_ARB_texture_compression_bptc appendix's float
+//!   section (the same BPTC text): the fourteen BC6H modes
+//!   and their endpoint precisions and delta widths (table
+//!   MF), the per-mode endpoint bit layouts (table F: a
+//!   field written `v[a:b]` with a < b takes its bits in
+//!   reverse order, the first stream bit landing on bit b),
+//!   the two-subset partition table (the first 32 rows of
+//!   the BC7 P2 table) and its anchor table (the first 32
+//!   entries of A2), the endpoint sign-extension and
+//!   delta-transform rules, the unquantize /
+//!   finish-unquantize pair, and the reserved modes
+//!   (19/23/27/31) decoding to (0, 0, 0, 1). The 5-bit
+//!   partition field sits after the endpoint fields and
+//!   before the indices — a placement the documents leave
+//!   to the layout tables, pinned here by the rung 5
+//!   differential (the other placement disagrees on every
+//!   two-subset block). Unity's BC6H code names the
+//!   unsigned form; the signed form has no TextureFormat
+//!   code and is not decoded. The half-to-byte conversion
+//!   of the decoded texel (clamp to [0, 1], scale by 255,
+//!   round to nearest) is the oracle's, pinned by the
+//!   rung 5 differential; it differs from rung 2's
+//!   truncating float conversion, which its own
+//!   differential pinned for the plain float formats.
 //! - Unity's public TextureFormat documentation: the format
 //!   codes and the uncompressed channel layouts (byte and
 //!   nibble order follow the format name's channel order;
@@ -90,7 +116,7 @@
 //! format, a segmented stream (level data held outside
 //! the stream), and a stream with faces other than 1 all
 //! refuse by name; every still-unsupported format (the
-//! BC6H / BC4 / BC5 family, ETC, ASTC, and the tail) is
+//! BC4 / BC5 pair, ETC, ASTC, and the tail) is
 //! rejected by the decoder with a typed error; R8 decodes
 //! from the documented layout but carries no differential
 //! fixture yet (its only census carriers are
@@ -99,9 +125,11 @@
 //! caller supplying the resource (.resS) bytes — this module
 //! never touches the filesystem for image data; the
 //! `decode_unity_textures` tool resolves streamed data only
-//! for loose SerializedFiles whose resource file is a sibling
-//! of the .assets file (bundle `archive:/` resource paths are
-//! reported, not resolved).
+//! against a resource file that is a sibling of the
+//! SerializedFile: a plain sibling name, or a bundle
+//! `archive:/<cab>/<name>.resS` path whose final component
+//! names that sibling. The recorded path is never followed
+//! beyond the SerializedFile's own directory.
 
 use serde_json::{Value, json};
 use std::fmt;
@@ -120,6 +148,9 @@ use crate::unity::parse_serialized_file_capped;
 pub const TEXTURE_FORMAT_DXT1: i32 = 10;
 /// TextureFormat code for DXT5 (Unity public enum documentation).
 pub const TEXTURE_FORMAT_DXT5: i32 = 12;
+/// TextureFormat code for BC6H (Unity public enum
+/// documentation): the unsigned BPTC float format.
+pub const TEXTURE_FORMAT_BC6H: i32 = 24;
 /// TextureFormat code for BC7 (Unity public enum documentation).
 pub const TEXTURE_FORMAT_BC7: i32 = 25;
 /// TextureFormat code for DXT1Crunched (Unity public enum
@@ -241,7 +272,7 @@ impl fmt::Display for TextureError {
                 write!(
                     f,
                     "unsupported TextureFormat code {code} (supported: DXT1/DXT5, \
-                     BC7, DXT1Crunched/DXT5Crunched, and the rung 2 \
+                     BC6H, BC7, DXT1Crunched/DXT5Crunched, and the rung 2 \
                      uncompressed family)"
                 )
             }
@@ -274,6 +305,9 @@ pub enum PixelFormat {
     Bc1,
     /// DXT5 (TextureFormat 12): 16 bytes per 4x4 block.
     Bc3,
+    /// BC6H (TextureFormat 24): 16 bytes per 4x4 block,
+    /// HDR RGB endpoints in the unsigned half-float form.
+    Bc6h,
     /// BC7 (TextureFormat 25): 16 bytes per 4x4 block,
     /// eight modes (BPTC).
     Bc7,
@@ -322,6 +356,7 @@ impl PixelFormat {
         match code {
             TEXTURE_FORMAT_DXT1 => Ok(PixelFormat::Bc1),
             TEXTURE_FORMAT_DXT5 => Ok(PixelFormat::Bc3),
+            TEXTURE_FORMAT_BC6H => Ok(PixelFormat::Bc6h),
             TEXTURE_FORMAT_BC7 => Ok(PixelFormat::Bc7),
             TEXTURE_FORMAT_DXT1_CRUNCHED => Ok(PixelFormat::Bc1Crunched),
             TEXTURE_FORMAT_DXT5_CRUNCHED => Ok(PixelFormat::Bc3Crunched),
@@ -345,6 +380,7 @@ impl PixelFormat {
         match self {
             PixelFormat::Bc1 => TEXTURE_FORMAT_DXT1,
             PixelFormat::Bc3 => TEXTURE_FORMAT_DXT5,
+            PixelFormat::Bc6h => TEXTURE_FORMAT_BC6H,
             PixelFormat::Bc7 => TEXTURE_FORMAT_BC7,
             PixelFormat::Bc1Crunched => TEXTURE_FORMAT_DXT1_CRUNCHED,
             PixelFormat::Bc3Crunched => TEXTURE_FORMAT_DXT5_CRUNCHED,
@@ -369,6 +405,7 @@ impl PixelFormat {
         match self {
             PixelFormat::Bc1
             | PixelFormat::Bc3
+            | PixelFormat::Bc6h
             | PixelFormat::Bc7
             | PixelFormat::Bc1Crunched
             | PixelFormat::Bc3Crunched => None,
@@ -387,6 +424,7 @@ impl PixelFormat {
         match self {
             PixelFormat::Bc1 => Some(8),
             PixelFormat::Bc3 => Some(16),
+            PixelFormat::Bc6h => Some(16),
             PixelFormat::Bc7 => Some(16),
             // The Crunched variants size by the block of
             // the chain they unpack to (see the variant
@@ -413,6 +451,7 @@ impl PixelFormat {
         match self {
             PixelFormat::Bc1 => "DXT1",
             PixelFormat::Bc3 => "DXT5",
+            PixelFormat::Bc6h => "BC6H",
             PixelFormat::Bc7 => "BC7",
             PixelFormat::Bc1Crunched => "DXT1Crunched",
             PixelFormat::Bc3Crunched => "DXT5Crunched",
@@ -991,7 +1030,7 @@ pub fn decode_level(
     }
     let mut rgba = vec![0_u8; output_bytes];
     match format {
-        PixelFormat::Bc1 | PixelFormat::Bc3 | PixelFormat::Bc7 => {
+        PixelFormat::Bc1 | PixelFormat::Bc3 | PixelFormat::Bc6h | PixelFormat::Bc7 => {
             decode_block_level(format, data, width, height, &mut rgba);
         }
         _ => decode_plain_level(format, data, &mut rgba),
@@ -2101,7 +2140,7 @@ fn unpack_crunched_chain(
 fn decode_block_level(format: PixelFormat, data: &[u8], width: u32, height: u32, rgba: &mut [u8]) {
     let block_bytes = match format {
         PixelFormat::Bc1 => 8,
-        PixelFormat::Bc3 | PixelFormat::Bc7 => 16,
+        PixelFormat::Bc3 | PixelFormat::Bc6h | PixelFormat::Bc7 => 16,
         _ => return,
     };
     let blocks_x = width.div_ceil(4) as usize;
@@ -2115,6 +2154,8 @@ fn decode_block_level(format: PixelFormat, data: &[u8], width: u32, height: u32,
                 decode_color_block(block, false, &mut pixels);
             } else if format == PixelFormat::Bc3 {
                 decode_bc3_block(block, &mut pixels);
+            } else if format == PixelFormat::Bc6h {
+                decode_bc6h_block(block, &mut pixels);
             } else {
                 decode_bc7_block(block, &mut pixels);
             }
@@ -2291,6 +2332,7 @@ fn decode_plain_level(format: PixelFormat, data: &[u8], rgba: &mut [u8]) {
         // decodes as a whole chain in decode_mip_chain).
         PixelFormat::Bc1
         | PixelFormat::Bc3
+        | PixelFormat::Bc6h
         | PixelFormat::Bc7
         | PixelFormat::Bc1Crunched
         | PixelFormat::Bc3Crunched => {}
@@ -2456,6 +2498,324 @@ fn decode_bc3_block(block: &[u8], out: &mut [u8; 64]) {
     for pixel in 0..16_usize {
         let index = ((alpha_bits >> (pixel * 3)) & 0x7) as usize;
         out[pixel * 4 + 3] = alphas[index];
+    }
+}
+
+/// One BC6H endpoint-field run of the spec's table F:
+/// the next `|first - last| + 1` stream bits land in the
+/// endpoint component `field` (`endpoint * 3 + channel`,
+/// endpoints in the order e0, e1, e2, e3 and channels R,
+/// G, B). Written `v[first:last]` in the table: when
+/// `first >= last` the bits land in ascending positions
+/// from `last`; when `first < last` they land reversed,
+/// the first stream bit on bit `last`, descending.
+#[derive(Clone, Copy)]
+struct Bc6hRun {
+    /// Endpoint component id (`endpoint * 3 + channel`).
+    field: usize,
+    /// The table's `a` in `v[a:b]`.
+    first: u32,
+    /// The table's `b` in `v[a:b]`.
+    last: u32,
+}
+
+/// One BC6H mode's parameters (the spec's table MF).
+#[derive(Clone, Copy)]
+struct Bc6hMode {
+    /// The mode number as stored in the block's low bits.
+    number: u32,
+    /// Whether endpoints e1..e3 are deltas from e0.
+    transformed: bool,
+    /// Whether the block carries a 5-bit partition (two
+    /// subsets); otherwise one subset.
+    two_subsets: bool,
+    /// Bits per endpoint channel (EPB).
+    endpoint_bits: u32,
+    /// Delta bits per channel (R, G, B) when transformed.
+    delta_bits: [u32; 3],
+    /// The endpoint field layout (the spec's table F).
+    layout: &'static [Bc6hRun],
+}
+
+const fn bc6h_run(field: usize, first: u32, last: u32) -> Bc6hRun {
+    Bc6hRun { field, first, last }
+}
+
+// Endpoint component ids for the table F runs:
+// endpoint e (0..4), channel c (0..3) -> e * 3 + c.
+const BC6H_R0: usize = 0;
+const BC6H_G0: usize = 1;
+const BC6H_B0: usize = 2;
+const BC6H_R1: usize = 3;
+const BC6H_G1: usize = 4;
+const BC6H_B1: usize = 5;
+const BC6H_R2: usize = 6;
+const BC6H_G2: usize = 7;
+const BC6H_B2: usize = 8;
+const BC6H_R3: usize = 9;
+const BC6H_G3: usize = 10;
+const BC6H_B3: usize = 11;
+
+/// The fourteen BC6H modes with their table F layouts,
+/// in mode-number order of the spec's table MF listing
+/// (0, 1, 2, 6, 10, 14, 18, 22, 26, 30, 3, 7, 11, 15).
+#[rustfmt::skip]
+const BC6H_MODES: [Bc6hMode; 14] = [
+    Bc6hMode { number: 0, transformed: true, two_subsets: true, endpoint_bits: 10, delta_bits: [5, 5, 5], layout: &[
+        bc6h_run(BC6H_G2, 4, 4), bc6h_run(BC6H_B2, 4, 4), bc6h_run(BC6H_B3, 4, 4),
+        bc6h_run(BC6H_R0, 9, 0), bc6h_run(BC6H_G0, 9, 0), bc6h_run(BC6H_B0, 9, 0),
+        bc6h_run(BC6H_R1, 4, 0), bc6h_run(BC6H_G3, 4, 4), bc6h_run(BC6H_G2, 3, 0),
+        bc6h_run(BC6H_G1, 4, 0), bc6h_run(BC6H_B3, 0, 0), bc6h_run(BC6H_G3, 3, 0),
+        bc6h_run(BC6H_B1, 4, 0), bc6h_run(BC6H_B3, 1, 1), bc6h_run(BC6H_B2, 3, 0),
+        bc6h_run(BC6H_R2, 4, 0), bc6h_run(BC6H_B3, 2, 2), bc6h_run(BC6H_R3, 4, 0),
+        bc6h_run(BC6H_B3, 3, 3),
+    ] },
+    Bc6hMode { number: 1, transformed: true, two_subsets: true, endpoint_bits: 7, delta_bits: [6, 6, 6], layout: &[
+        bc6h_run(BC6H_G2, 5, 5), bc6h_run(BC6H_G3, 4, 4), bc6h_run(BC6H_G3, 5, 5),
+        bc6h_run(BC6H_R0, 6, 0), bc6h_run(BC6H_B3, 0, 0), bc6h_run(BC6H_B3, 1, 1),
+        bc6h_run(BC6H_B2, 4, 4), bc6h_run(BC6H_G0, 6, 0), bc6h_run(BC6H_B2, 5, 5),
+        bc6h_run(BC6H_B3, 2, 2), bc6h_run(BC6H_G2, 4, 4), bc6h_run(BC6H_B0, 6, 0),
+        bc6h_run(BC6H_B3, 3, 3), bc6h_run(BC6H_B3, 5, 5), bc6h_run(BC6H_B3, 4, 4),
+        bc6h_run(BC6H_R1, 5, 0), bc6h_run(BC6H_G2, 3, 0), bc6h_run(BC6H_G1, 5, 0),
+        bc6h_run(BC6H_G3, 3, 0), bc6h_run(BC6H_B1, 5, 0), bc6h_run(BC6H_B2, 3, 0),
+        bc6h_run(BC6H_R2, 5, 0), bc6h_run(BC6H_R3, 5, 0),
+    ] },
+    Bc6hMode { number: 2, transformed: true, two_subsets: true, endpoint_bits: 11, delta_bits: [5, 4, 4], layout: &[
+        bc6h_run(BC6H_R0, 9, 0), bc6h_run(BC6H_G0, 9, 0), bc6h_run(BC6H_B0, 9, 0),
+        bc6h_run(BC6H_R1, 4, 0), bc6h_run(BC6H_R0, 10, 10), bc6h_run(BC6H_G2, 3, 0),
+        bc6h_run(BC6H_G1, 3, 0), bc6h_run(BC6H_G0, 10, 10), bc6h_run(BC6H_B3, 0, 0),
+        bc6h_run(BC6H_G3, 3, 0), bc6h_run(BC6H_B1, 3, 0), bc6h_run(BC6H_B0, 10, 10),
+        bc6h_run(BC6H_B3, 1, 1), bc6h_run(BC6H_B2, 3, 0), bc6h_run(BC6H_R2, 4, 0),
+        bc6h_run(BC6H_B3, 2, 2), bc6h_run(BC6H_R3, 4, 0), bc6h_run(BC6H_B3, 3, 3),
+    ] },
+    Bc6hMode { number: 6, transformed: true, two_subsets: true, endpoint_bits: 11, delta_bits: [4, 5, 4], layout: &[
+        bc6h_run(BC6H_R0, 9, 0), bc6h_run(BC6H_G0, 9, 0), bc6h_run(BC6H_B0, 9, 0),
+        bc6h_run(BC6H_R1, 3, 0), bc6h_run(BC6H_R0, 10, 10), bc6h_run(BC6H_G3, 4, 4),
+        bc6h_run(BC6H_G2, 3, 0), bc6h_run(BC6H_G1, 4, 0), bc6h_run(BC6H_G0, 10, 10),
+        bc6h_run(BC6H_G3, 3, 0), bc6h_run(BC6H_B1, 3, 0), bc6h_run(BC6H_B0, 10, 10),
+        bc6h_run(BC6H_B3, 1, 1), bc6h_run(BC6H_B2, 3, 0), bc6h_run(BC6H_R2, 3, 0),
+        bc6h_run(BC6H_B3, 0, 0), bc6h_run(BC6H_B3, 2, 2), bc6h_run(BC6H_R3, 3, 0),
+        bc6h_run(BC6H_G2, 4, 4), bc6h_run(BC6H_B3, 3, 3),
+    ] },
+    Bc6hMode { number: 10, transformed: true, two_subsets: true, endpoint_bits: 11, delta_bits: [4, 4, 5], layout: &[
+        bc6h_run(BC6H_R0, 9, 0), bc6h_run(BC6H_G0, 9, 0), bc6h_run(BC6H_B0, 9, 0),
+        bc6h_run(BC6H_R1, 3, 0), bc6h_run(BC6H_R0, 10, 10), bc6h_run(BC6H_B2, 4, 4),
+        bc6h_run(BC6H_G2, 3, 0), bc6h_run(BC6H_G1, 3, 0), bc6h_run(BC6H_G0, 10, 10),
+        bc6h_run(BC6H_B3, 0, 0), bc6h_run(BC6H_G3, 3, 0), bc6h_run(BC6H_B1, 4, 0),
+        bc6h_run(BC6H_B0, 10, 10), bc6h_run(BC6H_B2, 3, 0), bc6h_run(BC6H_R2, 3, 0),
+        bc6h_run(BC6H_B3, 1, 1), bc6h_run(BC6H_B3, 2, 2), bc6h_run(BC6H_R3, 3, 0),
+        bc6h_run(BC6H_B3, 4, 4), bc6h_run(BC6H_B3, 3, 3),
+    ] },
+    Bc6hMode { number: 14, transformed: true, two_subsets: true, endpoint_bits: 9, delta_bits: [5, 5, 5], layout: &[
+        bc6h_run(BC6H_R0, 8, 0), bc6h_run(BC6H_B2, 4, 4), bc6h_run(BC6H_G0, 8, 0),
+        bc6h_run(BC6H_G2, 4, 4), bc6h_run(BC6H_B0, 8, 0), bc6h_run(BC6H_B3, 4, 4),
+        bc6h_run(BC6H_R1, 4, 0), bc6h_run(BC6H_G3, 4, 4), bc6h_run(BC6H_G2, 3, 0),
+        bc6h_run(BC6H_G1, 4, 0), bc6h_run(BC6H_B3, 0, 0), bc6h_run(BC6H_G3, 3, 0),
+        bc6h_run(BC6H_B1, 4, 0), bc6h_run(BC6H_B3, 1, 1), bc6h_run(BC6H_B2, 3, 0),
+        bc6h_run(BC6H_R2, 4, 0), bc6h_run(BC6H_B3, 2, 2), bc6h_run(BC6H_R3, 4, 0),
+        bc6h_run(BC6H_B3, 3, 3),
+    ] },
+    Bc6hMode { number: 18, transformed: true, two_subsets: true, endpoint_bits: 8, delta_bits: [6, 5, 5], layout: &[
+        bc6h_run(BC6H_R0, 7, 0), bc6h_run(BC6H_G3, 4, 4), bc6h_run(BC6H_B2, 4, 4),
+        bc6h_run(BC6H_G0, 7, 0), bc6h_run(BC6H_B3, 2, 2), bc6h_run(BC6H_G2, 4, 4),
+        bc6h_run(BC6H_B0, 7, 0), bc6h_run(BC6H_B3, 3, 3), bc6h_run(BC6H_B3, 4, 4),
+        bc6h_run(BC6H_R1, 5, 0), bc6h_run(BC6H_G2, 3, 0), bc6h_run(BC6H_G1, 4, 0),
+        bc6h_run(BC6H_B3, 0, 0), bc6h_run(BC6H_G3, 3, 0), bc6h_run(BC6H_B1, 4, 0),
+        bc6h_run(BC6H_B3, 1, 1), bc6h_run(BC6H_B2, 3, 0), bc6h_run(BC6H_R2, 5, 0),
+        bc6h_run(BC6H_R3, 5, 0),
+    ] },
+    Bc6hMode { number: 22, transformed: true, two_subsets: true, endpoint_bits: 8, delta_bits: [5, 6, 5], layout: &[
+        bc6h_run(BC6H_R0, 7, 0), bc6h_run(BC6H_B3, 0, 0), bc6h_run(BC6H_B2, 4, 4),
+        bc6h_run(BC6H_G0, 7, 0), bc6h_run(BC6H_G2, 5, 5), bc6h_run(BC6H_G2, 4, 4),
+        bc6h_run(BC6H_B0, 7, 0), bc6h_run(BC6H_G3, 5, 5), bc6h_run(BC6H_B3, 4, 4),
+        bc6h_run(BC6H_R1, 4, 0), bc6h_run(BC6H_G3, 4, 4), bc6h_run(BC6H_G2, 3, 0),
+        bc6h_run(BC6H_G1, 5, 0), bc6h_run(BC6H_G3, 3, 0), bc6h_run(BC6H_B1, 4, 0),
+        bc6h_run(BC6H_B3, 1, 1), bc6h_run(BC6H_B2, 3, 0), bc6h_run(BC6H_R2, 4, 0),
+        bc6h_run(BC6H_B3, 2, 2), bc6h_run(BC6H_R3, 4, 0), bc6h_run(BC6H_B3, 3, 3),
+    ] },
+    Bc6hMode { number: 26, transformed: true, two_subsets: true, endpoint_bits: 8, delta_bits: [5, 5, 6], layout: &[
+        bc6h_run(BC6H_R0, 7, 0), bc6h_run(BC6H_B3, 1, 1), bc6h_run(BC6H_B2, 4, 4),
+        bc6h_run(BC6H_G0, 7, 0), bc6h_run(BC6H_B2, 5, 5), bc6h_run(BC6H_G2, 4, 4),
+        bc6h_run(BC6H_B0, 7, 0), bc6h_run(BC6H_B3, 5, 5), bc6h_run(BC6H_B3, 4, 4),
+        bc6h_run(BC6H_R1, 4, 0), bc6h_run(BC6H_G3, 4, 4), bc6h_run(BC6H_G2, 3, 0),
+        bc6h_run(BC6H_G1, 4, 0), bc6h_run(BC6H_B3, 0, 0), bc6h_run(BC6H_G3, 3, 0),
+        bc6h_run(BC6H_B1, 5, 0), bc6h_run(BC6H_B2, 3, 0), bc6h_run(BC6H_R2, 4, 0),
+        bc6h_run(BC6H_B3, 2, 2), bc6h_run(BC6H_R3, 4, 0), bc6h_run(BC6H_B3, 3, 3),
+    ] },
+    Bc6hMode { number: 30, transformed: false, two_subsets: true, endpoint_bits: 6, delta_bits: [6, 6, 6], layout: &[
+        bc6h_run(BC6H_R0, 5, 0), bc6h_run(BC6H_G3, 4, 4), bc6h_run(BC6H_B3, 0, 0),
+        bc6h_run(BC6H_B3, 1, 1), bc6h_run(BC6H_B2, 4, 4), bc6h_run(BC6H_G0, 5, 0),
+        bc6h_run(BC6H_G2, 5, 5), bc6h_run(BC6H_B2, 5, 5), bc6h_run(BC6H_B3, 2, 2),
+        bc6h_run(BC6H_G2, 4, 4), bc6h_run(BC6H_B0, 5, 0), bc6h_run(BC6H_G3, 5, 5),
+        bc6h_run(BC6H_B3, 3, 3), bc6h_run(BC6H_B3, 5, 5), bc6h_run(BC6H_B3, 4, 4),
+        bc6h_run(BC6H_R1, 5, 0), bc6h_run(BC6H_G2, 3, 0), bc6h_run(BC6H_G1, 5, 0),
+        bc6h_run(BC6H_G3, 3, 0), bc6h_run(BC6H_B1, 5, 0), bc6h_run(BC6H_B2, 3, 0),
+        bc6h_run(BC6H_R2, 5, 0), bc6h_run(BC6H_R3, 5, 0),
+    ] },
+    Bc6hMode { number: 3, transformed: false, two_subsets: false, endpoint_bits: 10, delta_bits: [10, 10, 10], layout: &[
+        bc6h_run(BC6H_R0, 9, 0), bc6h_run(BC6H_G0, 9, 0), bc6h_run(BC6H_B0, 9, 0),
+        bc6h_run(BC6H_R1, 9, 0), bc6h_run(BC6H_G1, 9, 0), bc6h_run(BC6H_B1, 9, 0),
+    ] },
+    Bc6hMode { number: 7, transformed: true, two_subsets: false, endpoint_bits: 11, delta_bits: [9, 9, 9], layout: &[
+        bc6h_run(BC6H_R0, 9, 0), bc6h_run(BC6H_G0, 9, 0), bc6h_run(BC6H_B0, 9, 0),
+        bc6h_run(BC6H_R1, 8, 0), bc6h_run(BC6H_R0, 10, 10), bc6h_run(BC6H_G1, 8, 0),
+        bc6h_run(BC6H_G0, 10, 10), bc6h_run(BC6H_B1, 8, 0), bc6h_run(BC6H_B0, 10, 10),
+    ] },
+    Bc6hMode { number: 11, transformed: true, two_subsets: false, endpoint_bits: 12, delta_bits: [8, 8, 8], layout: &[
+        bc6h_run(BC6H_R0, 9, 0), bc6h_run(BC6H_G0, 9, 0), bc6h_run(BC6H_B0, 9, 0),
+        bc6h_run(BC6H_R1, 7, 0), bc6h_run(BC6H_R0, 10, 11), bc6h_run(BC6H_G1, 7, 0),
+        bc6h_run(BC6H_G0, 10, 11), bc6h_run(BC6H_B1, 7, 0), bc6h_run(BC6H_B0, 10, 11),
+    ] },
+    Bc6hMode { number: 15, transformed: true, two_subsets: false, endpoint_bits: 16, delta_bits: [4, 4, 4], layout: &[
+        bc6h_run(BC6H_R0, 9, 0), bc6h_run(BC6H_G0, 9, 0), bc6h_run(BC6H_B0, 9, 0),
+        bc6h_run(BC6H_R1, 3, 0), bc6h_run(BC6H_R0, 10, 15), bc6h_run(BC6H_G1, 3, 0),
+        bc6h_run(BC6H_G0, 10, 15), bc6h_run(BC6H_B1, 3, 0), bc6h_run(BC6H_B0, 10, 15),
+    ] },
+];
+
+/// Sign-extend a `bits`-wide two's-complement value.
+fn bc6h_sign_extend(value: u32, bits: u32) -> i32 {
+    if bits == 0 || bits >= 32 {
+        return value as i32;
+    }
+    let shift = 32 - bits;
+    ((value << shift) as i32) >> shift
+}
+
+/// The unsigned BC6H endpoint unquantization (the spec's
+/// `unquantize`): expand an `endpoint_bits`-wide value to
+/// the 16-bit working range, with the all-ones value
+/// mapping to 0xFFFF exactly.
+fn bc6h_unquantize(value: i32, endpoint_bits: u32) -> i32 {
+    if endpoint_bits >= 15 {
+        return value;
+    }
+    if value == 0 {
+        return 0;
+    }
+    if value == (1_i32 << endpoint_bits) - 1 {
+        return 0xFFFF;
+    }
+    ((value << 16) + 0x8000) >> endpoint_bits
+}
+
+/// Convert one finished BC6H channel (a half-float bit
+/// pattern in the 16-bit working range) to a byte: the
+/// value widens to f32, clamps to [0, 1], scales by 255
+/// and rounds to nearest — the conversion the rung 5
+/// differential pinned against the oracle (rung 2's
+/// plain-float conversion truncates instead; each rung
+/// keeps the conversion its own differential measured).
+fn bc6h_half_bits_to_byte(bits: i32) -> u8 {
+    let value = half_to_f32(bits as u16);
+    if value.is_nan() {
+        return 0;
+    }
+    (value.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+}
+
+/// Decode one 16-byte BC6H block (unsigned form) into 16
+/// RGBA pixels (row-major, 64 bytes). Reserved mode
+/// numbers (19, 23, 27, 31) decode to (0, 0, 0, 255),
+/// the spec's stated result; alpha is always 255.
+fn decode_bc6h_block(block: &[u8], out: &mut [u8; 64]) {
+    debug_assert!(block.len() >= 16);
+    let mut reader = Bc7Reader {
+        value: u128::from_le_bytes(block[..16].try_into().unwrap()),
+        position: 0,
+    };
+    let low = reader.read(2);
+    let number = if low < 2 {
+        low
+    } else {
+        low | (reader.read(3) << 2)
+    };
+    let Some(mode) = BC6H_MODES.iter().find(|m| m.number == number) else {
+        // Reserved mode: the spec's result is all zeroes
+        // in every channel except alpha.
+        for pixel in out.as_chunks_mut::<4>().0 {
+            pixel.copy_from_slice(&[0, 0, 0, 255]);
+        }
+        return;
+    };
+    // Endpoint fields, in table F stream order.
+    let mut raw = [[0_u32; 3]; 4];
+    for run in mode.layout {
+        let count = run.first.abs_diff(run.last) + 1;
+        let bits = reader.read(count);
+        let slot = &mut raw[run.field / 3][run.field % 3];
+        if run.first >= run.last {
+            *slot |= bits << run.last;
+        } else {
+            for i in 0..count {
+                if (bits >> i) & 1 == 1 {
+                    *slot |= 1 << (run.last - i);
+                }
+            }
+        }
+    }
+    // The partition field follows the endpoint fields
+    // (the placement the rung 5 differential pinned).
+    let partition = if mode.two_subsets {
+        reader.read(5) as usize
+    } else {
+        0
+    };
+    // Sign extension and the delta transform: in the
+    // unsigned form e0 is never sign-extended; e1..e3 are
+    // sign-extended at their delta widths when the mode
+    // is transformed, then wrapped-added onto e0 at the
+    // endpoint precision.
+    let endpoint_count = if mode.two_subsets { 4 } else { 2 };
+    let mut endpoints = [[0_i32; 3]; 4];
+    for (slot, raw_slot) in endpoints.iter_mut().zip(raw.iter()) {
+        *slot = raw_slot.map(|v| v as i32);
+    }
+    if mode.transformed {
+        let mask = (1_i32 << mode.endpoint_bits) - 1;
+        for endpoint in 1..endpoint_count {
+            for channel in 0..3 {
+                let delta = bc6h_sign_extend(raw[endpoint][channel], mode.delta_bits[channel]);
+                endpoints[endpoint][channel] = (endpoints[0][channel] + delta) & mask;
+            }
+        }
+    }
+    // Indices: 3 bits per texel in two-subset modes, 4 in
+    // one-subset modes; each subset's anchor texel (texel
+    // 0, and the partition's A2 anchor for subset 1) is
+    // stored one bit short. Partitions and anchors are
+    // the first 32 rows / entries of the BC7 tables.
+    let index_bits = if mode.two_subsets { 3 } else { 4 };
+    let subsets = BC7_PARTITIONS_2[partition];
+    let anchor_second = BC7_ANCHORS_2[partition] as usize;
+    let mut indices = [0_u32; 16];
+    for (texel, slot) in indices.iter_mut().enumerate() {
+        let anchor =
+            texel == 0 || (mode.two_subsets && subsets[texel] == 1 && texel == anchor_second);
+        *slot = reader.read(if anchor { index_bits - 1 } else { index_bits });
+    }
+    for texel in 0..16_usize {
+        let subset = if mode.two_subsets {
+            usize::from(subsets[texel])
+        } else {
+            0
+        };
+        let (first, second) = if subset == 0 {
+            (endpoints[0], endpoints[1])
+        } else {
+            (endpoints[2], endpoints[3])
+        };
+        let weight = bc7_weights(index_bits, indices[texel]);
+        let mut pixel = [0_u8; 4];
+        for channel in 0..3 {
+            let a = bc6h_unquantize(first[channel], mode.endpoint_bits);
+            let b = bc6h_unquantize(second[channel], mode.endpoint_bits);
+            let interpolated =
+                (((a * (64 - weight as i32) + b * weight as i32 + 32) >> 6) * 31) >> 6;
+            pixel[channel] = bc6h_half_bits_to_byte(interpolated);
+        }
+        pixel[3] = 255;
+        out[texel * 4..texel * 4 + 4].copy_from_slice(&pixel);
     }
 }
 
@@ -2968,8 +3328,9 @@ const BC7_ANCHORS_3_THIRD: [u8; 64] = [
 /// .assets target) into per-level `.rgba` files plus a JSON
 /// manifest. Observe-class: default-deny, named in
 /// allow_tools. Streamed textures resolve only against a
-/// sibling resource file; bundle targets and `archive:/`
-/// stream paths are recorded as unsupported, never guessed.
+/// sibling resource file; `archive:/` stream paths resolve
+/// by their final component against that same sibling rule,
+/// never by following the recorded path itself.
 pub fn decode_unity_textures(
     _: &Registry,
     config: &Config,
@@ -3155,10 +3516,64 @@ fn collect_assets_files(
     Ok(())
 }
 
+/// Reduce a recorded stream path to the plain file name of
+/// a sibling resource, or refuse it. Two forms are admitted:
+/// a plain sibling name (optionally under plain relative
+/// components, as loose SerializedFiles record it), and the
+/// Unity bundle form `archive:/<cab>/<name>.resS` that
+/// Addressables-era CABs record — in both cases only the
+/// final component is ever used, as a file name inside the
+/// SerializedFile's own directory. Anything that could point
+/// elsewhere is refused: `..` or `.` components, absolute
+/// paths, backslashes, drive or scheme colons other than the
+/// exact `archive:/` prefix, deeper `archive:/` nesting, and
+/// names that are not a `.resS` file. (The guard's original
+/// purpose is not stated beyond "sibling resource, never
+/// guessed" in the surrounding docs; this preserves the
+/// confinement the original shape enforced — a single plain
+/// file name next to the SerializedFile — while admitting
+/// the bundle-internal scheme.)
+fn sibling_resource_name(path: &str) -> Result<&str, String> {
+    let refuse = || format!("stream path {path} is not a sibling resource");
+    let name = if let Some(rest) = path.strip_prefix("archive:/") {
+        let mut components = rest.split('/');
+        let cab = components.next().unwrap_or("");
+        let name = components.next().ok_or_else(refuse)?;
+        if components.next().is_some()
+            || cab.is_empty()
+            || cab == "."
+            || cab == ".."
+            || cab.contains('\\')
+            || cab.contains(':')
+        {
+            return Err(refuse());
+        }
+        name
+    } else {
+        if path.contains(':') || path.contains('\\') || path.starts_with('/') {
+            return Err(refuse());
+        }
+        for component in path.split('/') {
+            if component.is_empty() || component == "." || component == ".." {
+                return Err(refuse());
+            }
+        }
+        path.rsplit('/').next().unwrap_or(path)
+    };
+    if name.len() <= ".resS".len()
+        || !name.ends_with(".resS")
+        || name.contains(':')
+        || name.contains('\\')
+    {
+        return Err(refuse());
+    }
+    Ok(name)
+}
+
 /// Resolve a streamed texture's resource bytes from the
 /// sibling file next to its SerializedFile. Inline textures
-/// need nothing. `archive:/` paths (bundle-resident) are a
-/// stated boundary: they name no sibling file.
+/// need nothing. The recorded stream path is reduced by
+/// `sibling_resource_name`; it is never followed itself.
 fn resolve_resource(
     object: &Texture2dObject,
     sf_file: &Path,
@@ -3167,10 +3582,7 @@ fn resolve_resource(
     let ImagePlacement::Streamed { path, .. } = &object.placement else {
         return Ok(None);
     };
-    if path.contains(':') || (path.contains('/') && !path.ends_with(".resS")) {
-        return Err(format!("stream path {path} is not a sibling resource"));
-    }
-    let base = path.rsplit('/').next().unwrap_or(path);
+    let base = sibling_resource_name(path)?;
     if let Some((_, bytes)) = cache.iter().find(|(name, _)| name == base) {
         return Ok(Some(bytes.clone()));
     }
@@ -3272,6 +3684,61 @@ mod tests {
         let level = decode_level(PixelFormat::Bc3, &block, 4, 4).unwrap();
         let alphas: Vec<u8> = (0..8).map(|i| level.rgba[i * 4 + 3]).collect();
         assert_eq!(alphas, vec![0, 255, 51, 102, 153, 204, 0, 255]);
+    }
+
+    #[test]
+    fn validation_bc6h_format_code_maps() {
+        assert_eq!(
+            PixelFormat::from_format_code(TEXTURE_FORMAT_BC6H).unwrap(),
+            PixelFormat::Bc6h
+        );
+        assert_eq!(PixelFormat::Bc6h.format_code(), TEXTURE_FORMAT_BC6H);
+        assert_eq!(PixelFormat::Bc6h.name(), "BC6H");
+        assert_eq!(PixelFormat::Bc6h.block_bytes(), Some(16));
+    }
+
+    #[test]
+    fn validation_bc6h_mode3_solid_endpoint() {
+        // Mode 3 (00011): one subset, untransformed, 10-bit
+        // endpoints. e0 = (1023, 0, 0) is the maximum red;
+        // every index is 0, so every texel is e0 exactly:
+        // unquantize(1023, 10) = 0xFFFF, finish = 0x7BFF
+        // (the maximum half), which converts to 255.
+        let mut bits: u128 = 0;
+        let mut position = 0_u32;
+        let mut put = |value: u128, count: u32| {
+            bits |= value << position;
+            position += count;
+        };
+        put(0b00011, 5);
+        put(1023, 10);
+        put(0, 10);
+        put(0, 10);
+        put(0, 10);
+        put(0, 10);
+        put(0, 10);
+        put(0, 3);
+        for _ in 0..15 {
+            put(0, 4);
+        }
+        assert_eq!(position, 128);
+        let block = bits.to_le_bytes();
+        let level = decode_level(PixelFormat::Bc6h, &block, 4, 4).unwrap();
+        for pixel in level.rgba.as_chunks::<4>().0 {
+            assert_eq!(pixel, &[255, 0, 0, 255]);
+        }
+    }
+
+    #[test]
+    fn validation_bc6h_reserved_mode_is_black() {
+        // Mode 19 is reserved: the spec's result is all
+        // zeroes except alpha, whatever the other bits say.
+        let mut block = [0xFF_u8; 16];
+        block[0] = 0b0001_0011; // low five bits: 19
+        let level = decode_level(PixelFormat::Bc6h, &block, 4, 4).unwrap();
+        for pixel in level.rgba.as_chunks::<4>().0 {
+            assert_eq!(pixel, &[0, 0, 0, 255]);
+        }
     }
 
     #[test]
@@ -3438,6 +3905,115 @@ mod tests {
             let data = object.image_data(Some(&resource)).unwrap();
             assert_eq!(data, &image[..]);
         }
+    }
+
+    // ---- validation + adversarial: stream-path resolution ----
+
+    fn streamed_object(path: &str) -> Texture2dObject {
+        Texture2dObject {
+            name: "Synth".to_string(),
+            width: 8,
+            height: 8,
+            complete_image_size: 32,
+            format_code: 10,
+            mip_count: 1,
+            layout: TextureLayout::Unity6,
+            placement: ImagePlacement::Streamed {
+                offset: 0,
+                size: 32,
+                path: path.to_string(),
+            },
+        }
+    }
+
+    #[test]
+    fn validation_sibling_resource_name_forms() {
+        assert_eq!(
+            sibling_resource_name("resources.assets.resS").unwrap(),
+            "resources.assets.resS"
+        );
+        assert_eq!(
+            sibling_resource_name("archive:/CAB-abc/CAB-abc.resS").unwrap(),
+            "CAB-abc.resS"
+        );
+        // The sharedAssets sibling form Pure Onyx records.
+        assert_eq!(
+            sibling_resource_name("archive:/CAB-abc/CAB-def.sharedAssets.resS").unwrap(),
+            "CAB-def.sharedAssets.resS"
+        );
+    }
+
+    #[test]
+    fn validation_resolve_resource_archive_reads_sibling() {
+        let root =
+            std::env::temp_dir().join(format!("fathom-texture-resolve-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let sf_file = root.join("CAB-abc.assets");
+        std::fs::write(&sf_file, b"sf").unwrap();
+        std::fs::write(root.join("CAB-abc.resS"), vec![7_u8; 32]).unwrap();
+        let object = streamed_object("archive:/CAB-abc/CAB-abc.resS");
+        let mut cache: Vec<(String, Vec<u8>)> = Vec::new();
+        let bytes = resolve_resource(&object, &sf_file, &mut cache)
+            .unwrap()
+            .unwrap();
+        assert_eq!(bytes, vec![7_u8; 32]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adversarial_sibling_resource_name_refusals() {
+        for path in [
+            "../outside.resS",
+            "sub/../../outside.resS",
+            "/tmp/outside.resS",
+            "C:/outside.resS",
+            "C:\\outside.resS",
+            "file:/tmp/outside.resS",
+            "https://example.invalid/outside.resS",
+            "archive:/../outside.resS",
+            "archive:/CAB-abc/../../outside.resS",
+            "archive:/CAB-abc/sub/outside.resS",
+            "archive:/CAB-abc/not-a-resource.txt",
+            "archive:CAB-abc/CAB-abc.resS",
+            "plain.txt",
+            "",
+        ] {
+            assert!(
+                sibling_resource_name(path).is_err(),
+                "path {path} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn adversarial_resolve_resource_escaping_path_is_refused() {
+        // Positive control: a planted resource OUTSIDE the
+        // SerializedFile's directory must not be read, by a
+        // traversal path or by an absolute path.
+        let root =
+            std::env::temp_dir().join(format!("fathom-texture-escape-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let inside = root.join("inside");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let sf_file = inside.join("CAB-abc.assets");
+        std::fs::write(&sf_file, b"sf").unwrap();
+        std::fs::write(outside.join("planted.resS"), vec![9_u8; 32]).unwrap();
+        let mut cache: Vec<(String, Vec<u8>)> = Vec::new();
+        for path in [
+            "../outside/planted.resS",
+            outside.join("planted.resS").to_str().unwrap(),
+        ] {
+            let object = streamed_object(path);
+            assert!(
+                resolve_resource(&object, &sf_file, &mut cache).is_err(),
+                "escaping path {path} must be refused"
+            );
+        }
+        assert!(cache.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // ---- validation: the rung 2 uncompressed family ----
@@ -4202,6 +4778,69 @@ mod corpus_tests {
             modes_seen.len(),
             8,
             "BC7 fixtures must jointly exercise all eight modes, saw {modes_seen:?}"
+        );
+    }
+
+    /// The BC6H differential (rung 5): real BC6H blocks
+    /// from two Pure Onyx character-material textures
+    /// (provenance in `manifest_bc6h.json`), assembled
+    /// into synthetic strips so all fourteen modes are
+    /// exercised, decoded by this codec and compared
+    /// byte-for-byte against the oracle RGBA buffer under
+    /// the same pinned flip as the rung 1-3 corpora. The
+    /// oracle is texture2ddecoder's BC6H decode (the
+    /// UnityPy route; its PIL wrapping rejects the
+    /// format, so the decoder was called directly and its
+    /// BGRA output channel-swapped — see the manifest).
+    /// The bar is bit-exact on every texel of every strip,
+    /// and the strips jointly cover all fourteen modes.
+    #[test]
+    fn corpus_bc6h_differential_bit_exact() {
+        let dir = fixtures_dir();
+        let manifest: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("manifest_bc6h.json")).unwrap())
+                .unwrap();
+        let fixtures = manifest["fixtures"].as_array().unwrap();
+        assert!(
+            fixtures.len() >= 2,
+            "BC6H fixture set shrank: {}",
+            fixtures.len()
+        );
+        let mut modes_seen = std::collections::BTreeSet::new();
+        for fixture in fixtures {
+            let id = fixture["id"].as_str().unwrap();
+            assert_eq!(fixture["format"].as_i64().unwrap(), 24, "{id}: not BC6H");
+            let width = fixture["width"].as_u64().unwrap() as u32;
+            let height = fixture["height"].as_u64().unwrap() as u32;
+            let mip_count = fixture["mip_count"].as_u64().unwrap() as u32;
+            for mode in fixture["modes_base_level"].as_array().unwrap() {
+                modes_seen.insert(mode.as_u64().unwrap());
+            }
+            let data = std::fs::read(dir.join(format!("{id}.data"))).unwrap();
+            let oracle = std::fs::read(dir.join(format!("{id}.rgba"))).unwrap();
+            assert_eq!(
+                sha256_hex(&data),
+                fixture["data_sha256"].as_str().unwrap(),
+                "{id}: raw data hash drifted from the manifest"
+            );
+            assert_eq!(
+                sha256_hex(&oracle),
+                fixture["oracle_sha256"].as_str().unwrap(),
+                "{id}: oracle hash drifted from the manifest"
+            );
+            let levels = decode_mip_chain(PixelFormat::Bc6h, &data, width, height, mip_count)
+                .unwrap_or_else(|error| panic!("{id}: chain decode failed: {error}"));
+            assert_eq!(levels.len() as u32, mip_count, "{id}: level count");
+            let flipped = flip_vertical(&levels[0].rgba, width, height);
+            assert_eq!(
+                flipped, oracle,
+                "{id}: base level is not bit-exact against the oracle under the pinned flip"
+            );
+        }
+        assert_eq!(
+            modes_seen.len(),
+            14,
+            "BC6H fixtures must jointly exercise all fourteen modes, saw {modes_seen:?}"
         );
     }
 
