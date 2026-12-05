@@ -3130,7 +3130,7 @@ fn parse_packed_bit_vector(cursor: &mut MediaCursor, float_variant: bool) -> Opt
 /// enough to report its timing and dense/stream/constant
 /// clip facts; the pose arrays are walked by size, not
 /// retained. Returns None on any structural surprise.
-fn parse_muscle_clip(cursor: &mut MediaCursor) -> Option<Value> {
+fn parse_muscle_clip(cursor: &mut MediaCursor, keep_samples: bool) -> Option<Value> {
     // HumanPose (m_DeltaPose).
     parse_xform(cursor)?;
     cursor.skip_f32s(3)?; // m_LookAtPosition
@@ -3168,7 +3168,20 @@ fn parse_muscle_clip(cursor: &mut MediaCursor) -> Option<Value> {
     let dense_sample_rate = cursor.f32()?;
     let dense_begin_time = cursor.f32()?;
     let dense_samples = cursor.count_sized(4)?;
-    cursor.skip_f32s(dense_samples)?;
+    // The dense sample array IS the clip's motion data:
+    // on the extraction path it is retained as values
+    // under a size cap (larger arrays stay census-only
+    // facts, and the raw payload file carries the bytes).
+    let dense_sample_values: Vec<f32> = if keep_samples && dense_samples <= 200_000 {
+        let mut values = Vec::with_capacity(dense_samples);
+        for _ in 0..dense_samples {
+            values.push(cursor.f32()?);
+        }
+        values
+    } else {
+        cursor.skip_f32s(dense_samples)?;
+        Vec::new()
+    };
     let constant_words = cursor.count_sized(4)?;
     cursor.skip_f32s(constant_words)?;
     let start_time = cursor.f32()?;
@@ -3187,15 +3200,19 @@ fn parse_muscle_clip(cursor: &mut MediaCursor) -> Option<Value> {
     if !start_time.is_finite() || !stop_time.is_finite() || stop_time < start_time {
         return None;
     }
+    let mut dense_clip = json!({
+        "begin_time": dense_begin_time,
+        "curve_count": dense_curve_count,
+        "frame_count": dense_frame_count,
+        "sample_array_len": dense_samples,
+        "sample_rate": dense_sample_rate,
+    });
+    if !dense_sample_values.is_empty() {
+        dense_clip["sample_array"] = json!(dense_sample_values);
+    }
     Some(json!({
         "constant_data_words": constant_words,
-        "dense_clip": {
-            "begin_time": dense_begin_time,
-            "curve_count": dense_curve_count,
-            "frame_count": dense_frame_count,
-            "sample_array_len": dense_samples,
-            "sample_rate": dense_sample_rate,
-        },
+        "dense_clip": dense_clip,
         "start_time": start_time,
         "stop_time": stop_time,
         "streamed_clip": {
@@ -3327,7 +3344,7 @@ fn parse_animation_clip(
     cursor.skip_f32s(6)?; // m_Bounds (center + extent)
     let muscle_clip_size = cursor.u32()?;
     let muscle_start = cursor.position;
-    let muscle = parse_muscle_clip(&mut cursor);
+    let muscle = parse_muscle_clip(&mut cursor, keep_keyframes);
     let muscle = match muscle {
         Some(muscle) => muscle,
         None => {
@@ -4049,6 +4066,28 @@ pub fn extract_unity_media_objects(
                         }
                         None => {
                             entry["status"] = json!("skipped_budget");
+                        }
+                    }
+                    // The raw payload rides along byte-exact:
+                    // the streamed/dense muscle data the JSON
+                    // censuses is the motion itself, and the
+                    // seat keeps the bytes it was measured from.
+                    if entry["status"] == "extracted" {
+                        let raw_name = format!(
+                            "{}_{}.animclip.bin",
+                            safe_file_name(clip_name, "clip"),
+                            payload.path_id
+                        );
+                        match write_budgeted(&mut state, &dir, &raw_name, slice)? {
+                            Some(digest) => {
+                                entry["raw_bytes_written"] = json!(slice.len());
+                                entry["raw_file"] =
+                                    json!(format!("animation/{file_stem}/{raw_name}"));
+                                entry["raw_sha256"] = json!(digest);
+                            }
+                            None => {
+                                entry["raw_status"] = json!("skipped_budget");
+                            }
                         }
                     }
                     state.entries.push(entry);
@@ -5963,6 +6002,17 @@ target_roots = [{:?}]
         )
         .unwrap();
         assert_eq!(document["name"], "Clip1");
+        // The dense sample array is retained as values,
+        // and the raw payload rides along byte-exact.
+        assert_eq!(
+            document["muscle_clip"]["dense_clip"]["sample_array"]
+                .as_array()
+                .unwrap()
+                .len(),
+            30
+        );
+        let raw = dir.join("out").join(anim["raw_file"].as_str().unwrap());
+        assert!(fs::read(&raw).unwrap().len() > 100);
         assert_eq!(document["curves"]["rotation"][0]["path"], "root");
         assert_eq!(
             document["curves"]["rotation"][0]["keyframes"]
