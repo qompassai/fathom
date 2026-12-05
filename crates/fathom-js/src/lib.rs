@@ -44,6 +44,24 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "extract_asar",
+            ToolClass::Observe,
+            "asar",
+            "Extract the packed entries of an ASAR archive into an output directory under a target root, with a sha256 manifest; unpacked entries and paths that would escape the output directory are reported in the manifest, never written",
+            json!({
+                "type": "object",
+                "properties": {
+                    "output_dir": {"type": "string", "description": "Output directory under a configured target root"},
+                    "target": {"type": "string", "description": "Path under a configured target root"},
+                },
+                "required": ["output_dir", "target"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(asar::extract_asar),
+    );
+    registry.register(
+        descriptor(
             "inspect_source_map",
             ToolClass::Read,
             "javascript",

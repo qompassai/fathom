@@ -134,6 +134,14 @@ mod tests {
         // blob-set decryptor generalizing the W12 construction
         // recovery; BLOCH origin_lane=ntranch, content_label=sfw
         // mechanism).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 208);
+        // 209 at the clean-room programme game #3 fill, 2026-12-04:
+        // +1 for census_gltf_geometry; 210 at the game #5 fill,
+        // 2026-12-04: +1 for census_tauri_assets (both landed on
+        // this branch stack without the count update; the assertion
+        // was failing at the stack tip before this change);
+        // 211 at the game #7 fill, 2026-12-04: +1 for extract_asar
+        // (the ASAR extraction half of the inspect_asar rung;
+        // BLOCH origin_lane=ntranch, content_label=sfw mechanism).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 211);
     }
 }
