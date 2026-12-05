@@ -227,6 +227,14 @@ mod tests {
         // (craft-anything adoption ITEM 7b, plan row 13: V8-coverage
         // line matching and source-map source recovery in
         // fathom-js).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 230);
+        // 231 at the Apple census rung landing, 2026-12-05: +1 for
+        // census_apple_target (craft-anything adoption ITEM 5:
+        // BinaryPlist + keyed archive + NIB + .car + Mach-O
+        // ObjC/Swift/code-signature census, Apache-2.0 election).
+        // On this branch's own count line from its 227 base this was
+        // recorded as 228; the landed count here is re-measured
+        // mechanically at this landing, not carried forward by
+        // arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 231);
     }
 }

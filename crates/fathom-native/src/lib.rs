@@ -12,6 +12,7 @@ pub mod addressables;
 pub mod aes;
 pub mod animator;
 pub mod aotopsy;
+pub mod apple;
 pub mod artifact;
 pub mod asset_normalize;
 pub mod asset_tree;
@@ -349,6 +350,24 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(addressables::census_addressables),
+    );
+    registry.register(
+        descriptor(
+            "census_apple_target",
+            ToolClass::Read,
+            "apple",
+            "Census an Apple-format target: a Mach-O (fat slices, load-command \
+             inventory, code-signature detail, ObjC classes/protocols/methods, \
+             Swift 5 types/protocols and demangled Swift symbols), a binary or \
+             XML plist, an NSKeyedArchiver archive (object table and projected \
+             object graph), a compiled NIB (NIBArchive or keyed-archive \
+             encoding), or a compiled asset catalog (.car BOM store: header, \
+             key format, facets, appearances, renditions). Mechanism adapted \
+             from storytold/craft-anything under the Apache-2.0 election; \
+             decoders are fail-closed (ITEM 5)",
+            target_schema(),
+        ),
+        Arc::new(apple::census_apple_target),
     );
     registry.register(
         descriptor(
