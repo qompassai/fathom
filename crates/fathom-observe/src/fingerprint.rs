@@ -102,11 +102,19 @@ pub(crate) fn fingerprint_findings(inputs: &FingerprintInputs) -> Vec<Finding> {
     push(fyrox_rule(inputs));
     push(flutter_rule(inputs));
     // IL2CPP and Mono are two readings of one Unity surface;
-    // the IL2CPP pair decides which one may fire.
+    // the IL2CPP pair decides which one may fire. Suppression
+    // keys on the pair actually firing — an *identified*
+    // IL2CPP reading (at least two independent marker groups).
+    // A `possible` reading can rest on libunity.so alone, a
+    // marker group both layouts share; keying the veto on any
+    // IL2CPP finding at all let that one shared marker silence
+    // a two-group Mono identification outright.
     let il2cpp = unity_il2cpp_rule(inputs);
-    let il2cpp_fired = il2cpp.is_some();
+    let il2cpp_identified = il2cpp
+        .as_ref()
+        .is_some_and(|finding| finding.facts["identification"].as_str() == Some("identified"));
     push(il2cpp);
-    if !il2cpp_fired {
+    if !il2cpp_identified {
         push(unity_mono_rule(inputs));
     }
     push(godot_rule(inputs));
@@ -654,6 +662,52 @@ mod tests {
             Some("identified")
         );
         assert!(identification(&findings, "unity_mono").is_none());
+    }
+
+    #[test]
+    fn adversarial_il2cpp_pair_suppresses_mono_despite_managed_assemblies() {
+        // Adversarial control for the suppression key: the
+        // IL2CPP pair itself (libil2cpp.so + libunity.so) with
+        // a full Mono-shaped managed-assembly surface and NO
+        // global-metadata.dat must still identify as IL2CPP and
+        // must not double-report Mono — suppression rests on
+        // the pair firing, not on the metadata blob.
+        let names = [
+            "lib/arm64-v8a/libil2cpp.so",
+            "lib/arm64-v8a/libunity.so",
+            "assets/bin/Data/Managed/Assembly-CSharp.dll",
+            "assets/bin/Data/Managed/UnityEngine.dll",
+            "assets/bin/Data/Managed/mscorlib.dll",
+        ];
+        let findings = fingerprint_findings(&inputs(&names, None, &[]));
+        assert_eq!(
+            identification(&findings, "unity_il2cpp").as_deref(),
+            Some("identified")
+        );
+        assert!(identification(&findings, "unity_mono").is_none());
+    }
+
+    #[test]
+    fn adversarial_shared_unity_library_alone_does_not_veto_mono() {
+        // The defect this guards: libunity.so is a marker group
+        // in BOTH Unity rules. As an IL2CPP reading on its own
+        // it is a single-group `possible`; that reading must
+        // not suppress the Mono rule, whose own two groups
+        // (unity library + managed assemblies) identify.
+        let names = [
+            "lib/arm64-v8a/libunity.so",
+            "assets/bin/Data/Managed/Assembly-CSharp.dll",
+            "assets/bin/Data/Managed/UnityEngine.dll",
+        ];
+        let findings = fingerprint_findings(&inputs(&names, None, &[]));
+        assert_eq!(
+            identification(&findings, "unity_il2cpp").as_deref(),
+            Some("possible")
+        );
+        assert_eq!(
+            identification(&findings, "unity_mono").as_deref(),
+            Some("identified")
+        );
     }
 
     #[test]

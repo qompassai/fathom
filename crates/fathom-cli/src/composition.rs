@@ -260,6 +260,15 @@ mod tests {
         // 5ac30c0 base this was recorded as 218; the landed
         // count here is re-measured mechanically at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 240);
+        // 241 at the C-11 landing, 2026-12-05: +1 for
+        // inspect_rgs_scene (the C5b Fyrox .rgs census rung in
+        // fathom-observe, with the F2 fingerprint layer riding
+        // the existing inspect_android_apk envelope; BLOCH
+        // origin_lane=ntranch, content_label=nsfw). On the
+        // C-11 branch's own count line from its 5ac30c0 base
+        // this was recorded as 218; the landed count here is
+        // re-measured mechanically at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 241);
     }
 }

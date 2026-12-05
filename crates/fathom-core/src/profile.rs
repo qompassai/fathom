@@ -68,6 +68,7 @@ const PACKS: &[Pack] = &[
             "cubism",
             "dialogue",
             "fmod",
+            "fyrox",
             "game",
             "gamemaker",
             "godot",
