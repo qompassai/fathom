@@ -1,0 +1,104 @@
+{
+ "oracle": "Oracle RGBA buffers produced by texture2ddecoder.decode_bc6 (the UnityPy BC6H route; UnityPy's PIL wrapping rejects the format, so the decoder was called directly). Its output is BGRA in stored row order; buffers here are channel-swapped to RGBA and flipped vertically, matching the corpus convention (oracle == codec base level flipped vertically).",
+ "compared_levels": "base level (mip 0) byte-for-byte; the strip is a synthetic 256-wide image assembled from real blocks of the named texture's base level, selected deterministically (first blocks of each mode, capped per mode) so all fourteen BC6H modes are exercised",
+ "fixtures": [
+  {
+   "id": "pure_onyx_bc6h_01_Gloves_low_normal",
+   "format": 24,
+   "format_name": "BC6H",
+   "width": 256,
+   "height": 64,
+   "mip_count": 1,
+   "name": "Gloves_low_normal",
+   "title": "pure-onyx",
+   "source_file": "9ae7b570bd4ad8a3ab2cdcfe0c2c9c2c.bundle",
+   "source_texture": {
+    "width": 2048,
+    "height": 2048
+   },
+   "data_bytes": 16384,
+   "data_sha256": "6ceb0f17ca7a8a503f98463c7122d9490d311a5269e99c37b1bf6e1d7a7dc60d",
+   "oracle_sha256": "1e03c0bfe9d83833545c29d99f2143d49c507ab60475cde16f20e76d571a8a6b",
+   "modes_base_level": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    7,
+    10,
+    11,
+    14,
+    15,
+    18,
+    22,
+    26,
+    30
+   ],
+   "blocks_per_mode": {
+    "0": 96,
+    "1": 27,
+    "2": 96,
+    "3": 96,
+    "6": 96,
+    "7": 96,
+    "10": 83,
+    "11": 96,
+    "14": 96,
+    "15": 96,
+    "18": 47,
+    "22": 96,
+    "26": 2,
+    "30": 1
+   }
+  },
+  {
+   "id": "pure_onyx_bc6h_02_Shoes_low_normal",
+   "format": 24,
+   "format_name": "BC6H",
+   "width": 256,
+   "height": 64,
+   "mip_count": 1,
+   "name": "Shoes_low_normal",
+   "title": "pure-onyx",
+   "source_file": "9ae7b570bd4ad8a3ab2cdcfe0c2c9c2c.bundle",
+   "source_texture": {
+    "width": 2048,
+    "height": 2048
+   },
+   "data_bytes": 16384,
+   "data_sha256": "8b4e06ff7fa5315b7d51048d1ea61cec6dc90e562d5e923eec53b8ec8b17a507",
+   "oracle_sha256": "6efb84d6a2f3d0580e702dbb35c8c994e2671beb69919514504d09ba89a38efc",
+   "modes_base_level": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    7,
+    10,
+    11,
+    14,
+    15,
+    18,
+    22,
+    26
+   ],
+   "blocks_per_mode": {
+    "0": 96,
+    "1": 10,
+    "2": 96,
+    "3": 96,
+    "6": 96,
+    "7": 96,
+    "10": 53,
+    "11": 96,
+    "14": 96,
+    "15": 96,
+    "18": 96,
+    "22": 96,
+    "26": 1
+   }
+  }
+ ]
+}
