@@ -14,7 +14,7 @@ use std::path::Path;
 
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
-use fathom_core::evidence::{Confidence, Evidence, Finding};
+use fathom_core::evidence::{Confidence, Evidence, Finding, sha256_hex};
 use fathom_core::paths;
 use fathom_core::registry::{Registry, require_str};
 
@@ -56,6 +56,11 @@ pub struct SourceMap {
     /// Per-source `sourcesContent` presence, aligned with
     /// `sources`: true only where the entry is an actual string.
     pub sources_content_present: Vec<bool>,
+    /// Per-source embedded content, aligned with `sources`:
+    /// `Some` only where the entry is an actual string. Retained
+    /// for `recover_source_map_sources` (ITEM 7b); the inspector
+    /// reports presence only.
+    pub sources_content: Vec<Option<String>>,
 }
 
 /// An original position resolved from a generated position.
@@ -106,18 +111,24 @@ pub fn parse_source_map(text: &str) -> Result<SourceMap, FathomError> {
             .ok_or_else(|| unsupported("sources entries must be strings"))?;
         sources.push(source.to_string());
     }
-    let sources_content_present = match document.get("sourcesContent") {
-        None => vec![false; sources.len()],
-        Some(Value::Null) => vec![false; sources.len()],
+    let sources_content: Vec<Option<String>> = match document.get("sourcesContent") {
+        None => vec![None; sources.len()],
+        Some(Value::Null) => vec![None; sources.len()],
         Some(value) => {
             let entries = value
                 .as_array()
                 .ok_or_else(|| malformed("sourcesContent must be an array when present"))?;
             (0..sources.len())
-                .map(|index| entries.get(index).is_some_and(Value::is_string))
+                .map(|index| {
+                    entries
+                        .get(index)
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
                 .collect()
         }
     };
+    let sources_content_present = sources_content.iter().map(Option::is_some).collect();
     let mut names = Vec::new();
     if let Some(value) = document.get("names") {
         let entries = value
@@ -161,6 +172,7 @@ pub fn parse_source_map(text: &str) -> Result<SourceMap, FathomError> {
             .map(str::to_string),
         sources,
         sources_content_present,
+        sources_content,
     })
 }
 
@@ -434,6 +446,99 @@ pub fn inspect_source_map(
     Ok(evidence.to_value())
 }
 
+/// Recover the original sources embedded in one source map
+/// (craft-anything adoption ITEM 7b, plan row 13: `js_sources_restore`
+/// in the upstream behavioural spec). Each source whose
+/// `sourcesContent` entry is a string is returned verbatim, with
+/// the sha256 of its UTF-8 bytes so a caller can diff the recovery
+/// against the originals mechanically. A source with no embedded
+/// content is reported `not_recoverable` — its text is never
+/// reconstructed from the mappings or invented.
+pub fn recover_source_map_sources(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let target = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    if !target
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().ends_with(".map"))
+    {
+        return Err(unsupported("target is not a .map file"));
+    }
+    let metadata = fs::metadata(&target).map_err(|e| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot stat source map: {e}"),
+        )
+    })?;
+    if metadata.len() > MAP_BYTES_MAX {
+        return Err(FathomError::new(
+            ErrorCode::ResourceConstraint,
+            format!("source map exceeds the read bound of {MAP_BYTES_MAX} bytes"),
+        ));
+    }
+    let text = fs::read_to_string(&target).map_err(|e| {
+        FathomError::new(
+            ErrorCode::UnreadableOutput,
+            format!("cannot read source map as UTF-8: {e}"),
+        )
+    })?;
+    let map = parse_source_map(&text)?;
+    let mut recovered_count = 0_usize;
+    let rows: Vec<Value> = map
+        .sources
+        .iter()
+        .enumerate()
+        .map(|(index, _source)| {
+            let content = map.sources_content.get(index).cloned().unwrap_or(None);
+            match content {
+                Some(content) => {
+                    recovered_count += 1;
+                    json!({
+                        "source": map.source_at(index),
+                        "status": "recovered",
+                        "content": content,
+                        "sha256": sha256_hex(content.as_bytes()),
+                        "bytes": content.len(),
+                        "lines": content.lines().count(),
+                    })
+                }
+                None => json!({
+                    "source": map.source_at(index),
+                    "status": "not_recoverable",
+                    "content": Value::Null,
+                    "sha256": Value::Null,
+                    "bytes": Value::Null,
+                    "lines": Value::Null,
+                }),
+            }
+        })
+        .collect();
+    let mut evidence = Evidence::new("recover_source_map_sources", "javascript");
+    evidence.add_finding(Finding::new(
+        "recovered_sources",
+        Confidence::Observed,
+        json!({
+            "file": target.file_name().map(|n| n.to_string_lossy().into_owned()),
+            "generated_file": map.generated_file,
+            "sources": rows,
+            "sources_count": map.sources.len(),
+            "recovered_count": recovered_count,
+            "not_recoverable_count": map.sources.len() - recovered_count,
+        }),
+    ));
+    if recovered_count < map.sources.len() {
+        evidence.add_unknown(
+            "sources without embedded content",
+            "one or more sources carry no sourcesContent string; those sources are reported not_recoverable and their text is not reconstructed",
+        );
+    }
+    evidence.coverage.examined = recovered_count as u64;
+    evidence.coverage.total = map.sources.len() as u64;
+    Ok(evidence.to_value())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -474,6 +579,47 @@ mod tests {
     fn validation_sources_content_presence_is_per_source() {
         let map = parse_source_map(MAP_TEXT).unwrap();
         assert_eq!(map.sources_content_present, vec![false, true]);
+    }
+
+    #[test]
+    fn validation_recovery_returns_embedded_content_verbatim() {
+        let root = std::env::temp_dir().join(format!("fathom-recover-test-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let mut file = fs::File::create(root.join("app.js.map")).unwrap();
+        file.write_all(MAP_TEXT.as_bytes()).unwrap();
+        let config = Config::from_toml_str(&format!(
+            "state_dir = {:?}\ntarget_roots = [{:?}]\n",
+            root.join("state"),
+            root,
+        ))
+        .unwrap();
+        let args = json!({"target": root.join("app.js.map").display().to_string()});
+        let value = recover_source_map_sources(&Registry::new(), &config, &args).unwrap();
+        let facts = &value["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["kind"] == "recovered_sources")
+            .expect("recovery finding")["facts"];
+        assert_eq!(facts["recovered_count"], 1);
+        assert_eq!(facts["not_recoverable_count"], 1);
+        let rows = facts["sources"].as_array().unwrap();
+        // MAP_TEXT's second source carries the only content.
+        assert_eq!(rows[1]["status"], "recovered");
+        assert_eq!(rows[1]["content"], "export const x = 1;");
+        assert_eq!(rows[1]["sha256"], sha256_hex(b"export const x = 1;"));
+        assert_eq!(rows[1]["bytes"], 19);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_missing_content_is_not_recoverable_never_invented() {
+        let map = parse_source_map(MAP_TEXT).unwrap();
+        assert_eq!(map.sources_content[0], None);
+        assert_eq!(
+            map.sources_content[1].as_deref(),
+            Some("export const x = 1;")
+        );
     }
 
     #[test]

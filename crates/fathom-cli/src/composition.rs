@@ -222,6 +222,11 @@ mod tests {
         // match_functions_across_builds (craft-anything adoption
         // ITEM 7a, plan row 12: staged cross-build function
         // matching in fathom-native, goblin-read, no engine).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 228);
+        // 230 at the JS runtime-match landing, 2026-12-05: +2 for
+        // match_js_runtime_code and recover_source_map_sources
+        // (craft-anything adoption ITEM 7b, plan row 13: V8-coverage
+        // line matching and source-map source recovery in
+        // fathom-js).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 230);
     }
 }
