@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod addressables;
 pub mod aes;
 pub mod animator;
 pub mod aotopsy;
@@ -327,6 +328,22 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(ghidra::binary_overview),
+    );
+    registry.register(
+        descriptor(
+            "census_addressables",
+            ToolClass::Observe,
+            "unity",
+            "Census a Unity Addressables content catalog (catalog.bin \
+             BinaryStorageBuffer version 2, or the Addressables 1.x \
+             catalog.json): the address map from every key to its \
+             resource locations \u{2014} primary key, internal id, provider, \
+             resource type, dependencies, and AssetBundleRequestOptions \
+             (bundle name, hash, CRC, size) where the catalog carries \
+             them. Only the catalog file is read; no bundle is opened",
+            target_schema(),
+        ),
+        Arc::new(addressables::census_addressables),
     );
     registry.register(
         descriptor(
