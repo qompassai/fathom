@@ -818,6 +818,7 @@ dependencies = [
 name = "fathom-web"
 version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
  "fathom-core",
  "serde",
  "serde_json",

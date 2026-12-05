@@ -16,12 +16,19 @@
 //! slot, named caps everywhere, and cap hits reported as
 //! truncation flags rather than absorbed silently.
 //!
+//! The crate also carries the stand-in backend (see
+//! [`standin`]): record a site's network answers into a
+//! versioned `standin.json`, verify the recording, and
+//! replay it as a local loopback mock server so behaviour
+//! checks for web-backed targets can run offline.
+//!
 //! The tool is Observe-class: the operator names it in
 //! `allow_tools` before it may run (policy-first dispatch,
 //! SPEC §8), because it causes network egress.
 #![forbid(unsafe_code)]
 
 mod render;
+pub mod standin;
 mod transport;
 mod tree;
 mod url;
@@ -64,6 +71,82 @@ pub fn register(registry: &mut Registry) {
             }),
         ),
         Arc::new(web_notion_tree),
+    );
+    registry.register(
+        descriptor(
+            "web_standin_record",
+            ToolClass::Observe,
+            "web",
+            "Record a site's network answers into a versioned standin.json under the web state dir: fetch a bounded list of requests from one base URL (HTTPS, or HTTP on loopback only) with an owned curl child, store status, kept headers and exact body bytes with SHA-256 digests, and drop credential-shaped response headers at record time",
+            json!({
+                "type": "object",
+                "properties": {
+                    "base_url": {"type": "string",
+                        "description": "Base URL the requests are made against (https, or http on a loopback host)"},
+                    "name": {"type": "string",
+                        "description": "Recording file name inside the stand-in dir (plain *.json name; default standin.json)"},
+                    "requests": {"type": "array", "minItems": 1,
+                        "description": "Requests to record, in order: {method, path (path-and-query starting with '/'), body (optional text)}",
+                        "items": {"type": "object",
+                            "properties": {
+                                "body": {"type": "string"},
+                                "method": {"type": "string"},
+                                "path": {"type": "string"},
+                            },
+                            "required": ["method", "path"],
+                            "additionalProperties": false}},
+                },
+                "required": ["base_url", "requests"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(web_standin_record),
+    );
+    registry.register(
+        descriptor(
+            "web_standin_verify",
+            ToolClass::Read,
+            "web",
+            "Verify one recorded standin.json in the stand-in dir: format and version, every body digest, and the file digest. A mutated recording fails with a typed refusal and is never replayed",
+            json!({
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string",
+                        "description": "Recording file name inside the stand-in dir (plain *.json name)"},
+                },
+                "required": ["name"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(web_standin_verify),
+    );
+    registry.register(
+        descriptor(
+            "web_standin_start",
+            ToolClass::Execute,
+            "web",
+            "Start replaying one verified standin.json as a local mock server bound to 127.0.0.1 on an ephemeral port; recorded answers are served byte-for-byte, unknown paths get a 404 naming the nearest recorded paths. Refuses a mutated recording and refuses if a replay server is already running",
+            json!({
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string",
+                        "description": "Recording file name inside the stand-in dir (plain *.json name)"},
+                },
+                "required": ["name"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(web_standin_start),
+    );
+    registry.register(
+        descriptor(
+            "web_standin_stop",
+            ToolClass::Execute,
+            "web",
+            "Stop the running stand-in replay server and report how many answers it served and how many requests it refused",
+            json!({"type": "object", "properties": {}, "additionalProperties": false}),
+        ),
+        Arc::new(web_standin_stop),
     );
 }
 
@@ -181,6 +264,131 @@ fn web_notion_tree(
     Ok(result)
 }
 
+/// The directory recordings live in, under the web state dir.
+fn standin_dir(config: &Config) -> Result<std::path::PathBuf, FathomError> {
+    let dir = config.state_dir.join("web").join("standins");
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        FathomError::new(
+            ErrorCode::ExecutionFailure,
+            format!("cannot create the stand-in dir {}: {e}", dir.display()),
+        )
+    })?;
+    Ok(dir)
+}
+
+fn web_standin_record(
+    _registry: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let base_url = require_str(args, "base_url")?;
+    let raw_requests = args.get("requests").cloned().unwrap_or(Value::Null);
+    let requests: Vec<standin::RecordRequest> =
+        serde_json::from_value(raw_requests).map_err(|e| {
+            FathomError::new(
+                ErrorCode::InvalidRequest,
+                format!("argument 'requests' must be an array of {{method, path, body?}}: {e}"),
+            )
+        })?;
+    let name = args
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("standin.json");
+    let dir = standin_dir(config)?;
+    let path = standin::standin_file(&dir, name)?;
+    let scratch = config.state_dir.join("web");
+    let fetcher = standin::CurlFetcher {
+        program: config.web.fetcher_program.clone(),
+        scratch,
+    };
+    let recorded = standin::record(&fetcher, base_url, &requests)?;
+    let bytes = recorded.to_bytes()?;
+    std::fs::write(&path, &bytes).map_err(|e| {
+        FathomError::new(
+            ErrorCode::ExecutionFailure,
+            format!("cannot write the stand-in file {}: {e}", path.display()),
+        )
+    })?;
+    let routes: Vec<Value> = recorded
+        .entries
+        .iter()
+        .map(|entry| {
+            json!({
+                "body_bytes": standin::entry_body(entry).map(|b| b.len()).unwrap_or(0),
+                "body_sha256": entry.body_sha256,
+                "method": entry.method,
+                "path": entry.path,
+                "status": entry.status,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "base_url": recorded.base_url,
+        "digest": recorded.digest,
+        "dropped_headers": recorded.dropped_headers,
+        "entries": recorded.entries.len(),
+        "file": name,
+        "format": standin::STANDIN_FORMAT,
+        "path": path.display().to_string(),
+        "routes": routes,
+        "version": recorded.version,
+    }))
+}
+
+fn web_standin_verify(
+    _registry: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let name = require_str(args, "name")?;
+    let dir = standin_dir(config)?;
+    let path = standin::standin_file(&dir, name)?;
+    let recorded = standin::StandIn::load(&path)?;
+    Ok(json!({
+        "base_url": recorded.base_url,
+        "digest": recorded.digest,
+        "dropped_headers": recorded.dropped_headers,
+        "entries": recorded.entries.len(),
+        "file": name,
+        "format": recorded.format,
+        "valid": true,
+        "version": recorded.version,
+    }))
+}
+
+fn web_standin_start(
+    _registry: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let name = require_str(args, "name")?;
+    let dir = standin_dir(config)?;
+    let path = standin::standin_file(&dir, name)?;
+    // Load verifies: a mutated recording is refused here and
+    // never reaches the replay server.
+    let recorded = standin::StandIn::load(&path)?;
+    let (url, port, entries) = standin::start_running(recorded)?;
+    Ok(json!({
+        "entries": entries,
+        "file": name,
+        "port": port,
+        "url": url,
+    }))
+}
+
+fn web_standin_stop(
+    _registry: &Registry,
+    _config: &Config,
+    _args: &Value,
+) -> Result<Value, FathomError> {
+    let (served, refused) = standin::stop_running()?;
+    Ok(json!({
+        "refused": refused,
+        "served": served,
+        "stopped": true,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,8 +458,15 @@ mod tests {
     fn validation_catalog_carries_the_tool_as_observe() {
         let registry = registry();
         let descriptors = registry.descriptors();
-        assert_eq!(descriptors.len(), 1);
+        assert_eq!(descriptors.len(), 5);
         assert_eq!(descriptors[0].name, "web_notion_tree");
+        assert_eq!(descriptors[1].name, "web_standin_record");
+        assert_eq!(descriptors[1].tool_class.as_str(), "observe");
+        assert_eq!(descriptors[2].name, "web_standin_start");
+        assert_eq!(descriptors[2].tool_class.as_str(), "execute");
+        assert_eq!(descriptors[3].name, "web_standin_stop");
+        assert_eq!(descriptors[4].name, "web_standin_verify");
+        assert_eq!(descriptors[4].tool_class.as_str(), "read");
         assert_eq!(descriptors[0].tool_class.as_str(), "observe");
         assert_eq!(descriptors[0].provider, "web");
     }

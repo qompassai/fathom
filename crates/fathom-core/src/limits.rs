@@ -591,3 +591,19 @@ pub const WEB_PAGES_MAX: usize = 64;
 /// Bytes of one public page's HTML bootstrap document
 /// (web lane).
 pub const WEB_PAGE_HTML_BYTES_MAX: usize = 4_194_304;
+
+/// Bytes of one recorded stand-in response body (web lane).
+pub const WEB_STANDIN_BODY_BYTES_MAX: usize = 4_194_304;
+
+/// Entries retained in one stand-in recording (web lane).
+pub const WEB_STANDIN_ENTRIES_MAX: usize = 256;
+
+/// Bytes of one stand-in recording file (web lane).
+pub const WEB_STANDIN_FILE_BYTES_MAX: usize = 33_554_432;
+
+/// Bytes of one request read by the stand-in replay server,
+/// header block plus declared body (web lane).
+pub const WEB_STANDIN_REQUEST_BYTES_MAX: usize = 1_048_576;
+
+/// Requests recorded in one stand-in recording pass (web lane).
+pub const WEB_STANDIN_REQUESTS_MAX: usize = 64;
