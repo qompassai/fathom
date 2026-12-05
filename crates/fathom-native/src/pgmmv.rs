@@ -49,11 +49,11 @@ fn leaves(list: &Value) -> Vec<&Value> {
     let mut out = Vec::new();
     if let Some(items) = list.as_array() {
         for item in items {
-            if item.get("folder").and_then(Value::as_bool) == Some(true) {
-                if let Some(children) = item.get("children") {
-                    out.extend(leaves(children));
-                    continue;
-                }
+            if item.get("folder").and_then(Value::as_bool) == Some(true)
+                && let Some(children) = item.get("children")
+            {
+                out.extend(leaves(children));
+                continue;
             }
             out.push(item);
         }
@@ -167,24 +167,56 @@ fn pgmmv_project_facts(bytes: &[u8]) -> Result<Value> {
         }
     }
 
+    // Plugin registrations. The shipped player document carries
+    // them in the top-level, folder-nested pluginList, each leaf
+    // naming its file under filename; the editor-side document
+    // nests a flat list under file.pluginList with fileName.
+    // Read the shipped shape first, the editor shape as fallback.
     let mut plugin_names: Vec<String> = Vec::new();
-    if let Some(plugins) = root
-        .get("file")
-        .and_then(|file| file.get("pluginList"))
-        .and_then(Value::as_array)
-    {
-        for plugin in plugins {
-            if let Some(name) = plugin.get("fileName").and_then(Value::as_str) {
+    if let Some(plugins) = root.get("pluginList") {
+        for plugin in leaves(plugins) {
+            if let Some(name) = plugin
+                .get("filename")
+                .or_else(|| plugin.get("fileName"))
+                .and_then(Value::as_str)
+            {
                 plugin_names.push(name.to_string());
             }
         }
     }
+    if plugin_names.is_empty()
+        && let Some(plugins) = root
+            .get("file")
+            .and_then(|file| file.get("pluginList"))
+            .and_then(Value::as_array)
+    {
+        for plugin in plugins {
+            if let Some(name) = plugin
+                .get("fileName")
+                .or_else(|| plugin.get("filename"))
+                .and_then(Value::as_str)
+            {
+                plugin_names.push(name.to_string());
+            }
+        }
+    }
+    // Player object id. The shipped document carries per-player
+    // object id lists in playerCharacter (player 1 first); the
+    // editor-side document uses playerObjectList entries.
     let player_object_id = root
-        .get("playerObjectList")
+        .get("playerCharacter")
         .and_then(Value::as_array)
-        .and_then(|list| list.first())
-        .and_then(|entry| entry.get("objectId"))
+        .and_then(|players| players.first())
+        .and_then(Value::as_array)
+        .and_then(|ids| ids.first())
         .cloned()
+        .or_else(|| {
+            root.get("playerObjectList")
+                .and_then(Value::as_array)
+                .and_then(|list| list.first())
+                .and_then(|entry| entry.get("objectId"))
+                .cloned()
+        })
         .unwrap_or(Value::Null);
 
     Ok(json!({
@@ -300,6 +332,33 @@ mod tests {
         assert_eq!(facts["link_condition_vocabulary"]["hpZero"], 1);
         assert_eq!(facts["plugin_count"], 2);
         assert_eq!(facts["player_object_id"], 7);
+    }
+
+    #[test]
+    fn shipped_shape_plugins_and_player() {
+        // The shipped player document: top-level folder-nested
+        // pluginList with filename leaves, and playerCharacter
+        // per-player object id lists.
+        let doc = json!({
+            "sceneList": [{"name": "S1", "partList": []}],
+            "objectList": [{"id": 6, "name": "PLAYER", "actionList": [], "actionLinkList": []}],
+            "animationList": [{"name": "A1"}],
+            "textList": [],
+            "pluginList": [
+                {"folder": true, "children": [
+                    {"filename": "plugins/004.js"},
+                    {"filename": "plugins/010.js"}
+                ]},
+                {"filename": "plugins/017.JS"}
+            ],
+            "playerCharacter": [[6], [], [], []]
+        });
+        let bytes = serde_json::to_vec(&doc).unwrap();
+        let facts = pgmmv_project_facts(&bytes).unwrap();
+        assert_eq!(facts["plugin_count"], 3);
+        assert_eq!(facts["plugins"][0], "plugins/004.js");
+        assert_eq!(facts["plugins"][2], "plugins/017.JS");
+        assert_eq!(facts["player_object_id"], 6);
     }
 
     #[test]
