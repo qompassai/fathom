@@ -56,6 +56,7 @@ pub mod unity;
 pub mod unity_expand;
 pub mod unreal;
 pub mod vrm;
+pub mod vrm_census;
 
 pub use engine::locate_headless;
 
@@ -589,6 +590,26 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(vrm::verify_vrm_humanoid),
+    );
+    registry.register(
+        descriptor(
+            "census_vrm",
+            ToolClass::Observe,
+            "game",
+            "Full census of one VRM model file (0.x VRM and 1.0 \
+             VRMC_vrm extensions over glTF binary): humanoid bone \
+             mapping, blendshape / expression groups with their \
+             morph binds, spring-bone secondary motion (collider \
+             groups and joint chains), MToon / material properties, \
+             mesh / primitive / morph counts, first-person and \
+             look-at settings, and the embedded meta licence block \
+             carried verbatim with a recognised-terms \
+             classification — an unrecognised licence claim is \
+             refused, never defaulted. Structural inconsistencies \
+             are named anomalies, never silently mis-censused",
+            target_schema(),
+        ),
+        Arc::new(vrm_census::census_vrm),
     );
     registry.register(
         descriptor(

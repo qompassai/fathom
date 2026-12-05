@@ -141,6 +141,11 @@ mod tests {
         // build_animation_original_brief over its retained
         // artefacts; BLOCH origin_lane=ntranch, content_label=sfw
         // mechanism.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 211);
+        // 212 at the VRM-census landing, 2026-12-04: +1 for
+        // census_vrm (the VRM 0.x / 1.0 model census rung of the
+        // platform-adaptation plan, proven on the CC0 VRoid β
+        // specimen corpus; BLOCH origin_lane=ntranch,
+        // content_label=sfw mechanism).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 212);
     }
 }
