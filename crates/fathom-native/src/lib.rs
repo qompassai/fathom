@@ -49,6 +49,7 @@ pub mod sections;
 pub mod spec;
 pub mod spine;
 pub mod spine_grammar;
+pub mod srd_data;
 pub mod tauri;
 pub mod texture_codec;
 pub mod uasset;
@@ -1202,6 +1203,26 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(mvmz::extract_rpgmaker_mv_images),
+    );
+    registry.register(
+        descriptor(
+            "extract_rpgmaker_mv_data",
+            ToolClass::Observe,
+            "rpgmaker",
+            "Decompress and extract a RPG Maker MV/MZ game's SRD Data \
+             Compressor database (data/compressed/*.json, each stored as \
+             LZ-string base64) into an output directory under a target \
+             root as plain JSON, with a manifest; payloads that do not \
+             decompress or do not parse as JSON are recorded, never \
+             written. Restores the plain data tree the other MV/MZ \
+             lanes locate (data/System.json and the map/database \
+             files) for titles that ship compressed-only",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(srd_data::extract_rpgmaker_mv_data),
     );
     registry.register(
         descriptor(

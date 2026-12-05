@@ -162,6 +162,12 @@ mod tests {
         // mechanism; on the stack's own count line this was its
         // 211). Merged count re-measured mechanically at this
         // merge step.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 215);
+        // 216 at the branch-stack main merge, 2026-12-05: +1 for
+        // extract_rpgmaker_mv_data (the SRD DataCompressor rung:
+        // the LZ-string base64 data lane for SRD-compressed MV
+        // titles, landed 2026-12-04; on the stack's own count
+        // line this was its 212). Merged count re-measured
+        // mechanically at this merge step.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 216);
     }
 }
