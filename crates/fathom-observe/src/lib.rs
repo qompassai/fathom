@@ -11,6 +11,7 @@ mod browser;
 mod capture;
 mod evm;
 mod firmware;
+mod firmware_regions;
 mod har;
 
 use std::sync::Arc;
@@ -79,6 +80,34 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(firmware::inspect_firmware),
+    );
+    registry.register(
+        descriptor(
+            "list_firmware_regions",
+            ToolClass::Read,
+            "firmware",
+            "Firmware region identification: header-validated regions (uImage, device tree, squashfs, ELF, TRX, tar, cpio, zip) with derived extents, plus rejected and unbounded candidates with reasons (no extraction)",
+            target_schema(),
+        ),
+        Arc::new(firmware_regions::list_firmware_regions),
+    );
+    registry.register(
+        descriptor(
+            "extract_firmware_regions",
+            ToolClass::Observe,
+            "firmware",
+            "Extract every header-validated region of a firmware image into an output directory under a target root, with a sha256 manifest; rejected and unbounded candidates are named in the manifest as refused, never written",
+            json!({
+                "type": "object",
+                "properties": {
+                    "output_dir": {"type": "string", "description": "Output directory under a configured target root"},
+                    "target": {"type": "string", "description": "Path under a configured target root"},
+                },
+                "required": ["output_dir", "target"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(firmware_regions::extract_firmware_regions),
     );
     registry.register(
         descriptor(

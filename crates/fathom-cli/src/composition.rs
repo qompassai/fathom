@@ -235,6 +235,11 @@ mod tests {
         // recorded as 228; the landed count here is re-measured
         // mechanically at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 231);
+        // 233 at the craft-anything ITEM 7d firmware landing,
+        // 2026-12-05: +2 for list_firmware_regions and
+        // extract_firmware_regions (header-validated firmware
+        // region identification and extraction beside
+        // inspect_firmware).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 233);
     }
 }
