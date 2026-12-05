@@ -1044,11 +1044,15 @@ mod tests {
 
     #[test]
     fn validation_fyrox_shaped_apk_fingerprints() {
+        // The ground-truth staging shape (2026-11-30 smoke
+        // APK): the `data/` contents at the assets root — scene
+        // payload, its meta sidecar, the resource registry.
         let zip = build_zip(&[
             ("AndroidManifest.xml", 0, fixture_axml(), fixture_axml()),
-            ("assets/data/scene.rgs", 0, vec![1], vec![1]),
-            ("assets/data/textures/bricks.png", 0, vec![2], vec![2]),
-            ("lib/arm64-v8a/libexecutor_android.so", 0, vec![3], vec![3]),
+            ("assets/resources.registry", 0, vec![1], vec![1]),
+            ("assets/scene.rgs", 0, vec![2], vec![2]),
+            ("assets/scene.rgs.meta", 0, vec![3], vec![3]),
+            ("lib/arm64-v8a/libexecutor_android.so", 0, vec![4], vec![4]),
         ]);
         let entries = parse_zip(&zip).unwrap();
         let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
