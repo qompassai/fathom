@@ -20,7 +20,7 @@
 //! read, free text is never echoed, and identifiers are
 //! echoed only when they fit a narrow character set.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256, Sha512};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
 use fathom_core::evidence::{
-    Confidence, Evidence, Finding, sha256_hex, subject_for_file_with_bound,
+    sha256_hex, subject_for_file_with_bound, Confidence, Evidence, Finding,
 };
 use fathom_core::limits::{
     ARCHIVE_TARGET_BYTES_MAX, MPAB_MANIFEST_ROWS_MAX, MPAB_REPEAT_SCAN_BLOCKS_MAX,
@@ -37,7 +37,7 @@ use fathom_core::limits::{
 };
 use fathom_core::paths;
 use fathom_core::proof;
-use fathom_core::registry::{Registry, require_str};
+use fathom_core::registry::{require_str, Registry};
 
 use crate::unity;
 
@@ -859,12 +859,10 @@ mod tests {
         assert_eq!(row["name_derivation"]["content_part_matches"], true);
         assert_eq!(facts["decryption"]["attempted"], false);
         assert_eq!(facts["decryption"]["status"], "blocked");
-        assert!(
-            facts["decryption"]["missing"]
-                .as_str()
-                .unwrap()
-                .contains("no password")
-        );
+        assert!(facts["decryption"]["missing"]
+            .as_str()
+            .unwrap()
+            .contains("no password"));
         assert_eq!(
             facts["crypto_metadata"]["consistency"]["chunk_tag_period"],
             576
@@ -1042,11 +1040,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(facts(&value)["payload_kind"], "opaque");
-        assert!(
-            value["unknowns"]
-                .to_string()
-                .contains("no UnityFS signature")
-        );
+        assert!(value["unknowns"]
+            .to_string()
+            .contains("no UnityFS signature"));
         // Valid signature, blocks-info region declared past the payload.
         let mut bundle = unityfs(&[(0, 16, 0, "n")], &[0; 16], 0, 0);
         let info_size_at = 8 + 4 + "5.x.x\x006000.4.2f1\x00".len() + 8;

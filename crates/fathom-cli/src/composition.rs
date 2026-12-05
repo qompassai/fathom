@@ -192,7 +192,7 @@ mod tests {
         // main merge, and the integrated count here is re-measured
         // mechanically at this integration step, not carried
         // forward by arithmetic.
-                // 221 at the MPAB rung landing, 2026-12-05: +1 for
+        // 221 at the MPAB rung landing, 2026-12-05: +1 for
         // inspect_protected_bundle (the MPAB1/MPSC1 protected-
         // bundle structural reader, gated on its own branch
         // 2026-11-17; BLOCH origin_lane=ntranch,
