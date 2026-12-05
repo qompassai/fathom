@@ -1,0 +1,22 @@
+[package]
+name = "selftest-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Game self-test protocol + mechanics-declaration contract. MECHANISM ONLY - this crate contains no game content. Defines the versioned file formats mechanics/1 (mechanics.json) and self-test/1 (self-test.json), a validator library, and a hand-usable CLI with identical results. Bundled whole into torogao and lumen independently (canon-core pattern); neither engine is a dependency of this crate or of the other."
+
+[lib]
+name = "selftest_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "selftest-core"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[lints.rust]
+unsafe_code = "forbid"

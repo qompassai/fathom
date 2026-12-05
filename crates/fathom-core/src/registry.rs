@@ -63,7 +63,8 @@ impl Registry {
     }
 
     /// Register an implemented tool.
-    pub fn register(&mut self, descriptor: ToolDescriptor, handler: ToolHandler) {
+    pub fn register(&mut self, mut descriptor: ToolDescriptor, handler: ToolHandler) {
+        augment_census_schema(&mut descriptor);
         let name = descriptor.name.clone();
         let previous = self.tools.insert(
             name.clone(),
@@ -78,6 +79,7 @@ impl Registry {
     /// Register a scaffolded tool: listed in the catalog, answers
     /// `not_implemented`, runs no handler.
     pub fn register_not_implemented(&mut self, mut descriptor: ToolDescriptor, spec: &str) {
+        augment_census_schema(&mut descriptor);
         descriptor.availability = Availability::NotImplemented {
             spec: spec.to_string(),
         };
@@ -157,10 +159,204 @@ impl Registry {
                     .handler
                     .as_ref()
                     .expect("available tools always carry a handler");
-                handler(self, config, args)
+                // Census view arguments are validated before the
+                // handler runs, so a malformed view request fails
+                // fast and never spends a census.
+                let view = CensusView::parse(name, args)?;
+                let value = handler(self, config, args)?;
+                Ok(match view {
+                    Some(view) => view.apply(value),
+                    None => value,
+                })
             }
         }
     }
+}
+
+/// The census summary/paging view (craft-anything adoption
+/// item 3, plan row 1 residual; charter fence opened by Owner
+/// ruling 2026-12-05). Census tools (`census_*`) accept three
+/// optional arguments, following the proof tools'
+/// `detail: summary | complete` precedent (SPEC §6.1 shape):
+///
+/// - `detail`: `"complete"` (default) returns the handler's
+///   evidence unchanged; `"summary"` replaces each finding's
+///   `facts` with the SHA-256 digest of their canonical form
+///   (`facts_digest`), keeping `kind`, `confidence`, and
+///   `location` — enough to browse a large census and to cite
+///   a finding, without paying its payload.
+/// - `page` / `page_size`: page the findings array (page is
+///   zero-based; page_size defaults to 50, bound 500).
+///
+/// The view is applied centrally here, at dispatch, so every
+/// census tool gains the arguments with one implementation and
+/// no per-handler drift. With no view arguments present the
+/// handler's result is returned byte-identical — the
+/// compatibility contract for existing consumers (phlow's
+/// 40,000-char tool-result cap discipline, SPEC §4.1.3, is
+/// served by callers opting into `summary`; nothing about the
+/// default payload changes). A `view` block naming the applied
+/// view and the findings totals is added whenever a view is
+/// applied. Non-census tools are untouched: the proof tools'
+/// own `detail` handling is theirs.
+struct CensusView {
+    detail_summary: bool,
+    page: u64,
+    page_size: u64,
+}
+
+const CENSUS_PAGE_SIZE_DEFAULT: u64 = 50;
+const CENSUS_PAGE_SIZE_MAX: u64 = 500;
+
+impl CensusView {
+    fn parse(name: &str, args: &Value) -> Result<Option<Self>, FathomError> {
+        if !name.starts_with("census_") {
+            return Ok(None);
+        }
+        let detail = args.get("detail");
+        let page = args.get("page");
+        let page_size = args.get("page_size");
+        if detail.is_none() && page.is_none() && page_size.is_none() {
+            return Ok(None);
+        }
+        let detail_summary = match detail.and_then(Value::as_str) {
+            None | Some("complete") => false,
+            Some("summary") => true,
+            Some(other) => {
+                return Err(FathomError::new(
+                    ErrorCode::InvalidRequest,
+                    format!(
+                        "tool '{name}': argument 'detail' must be \"summary\" or \"complete\", got \"{other}\""
+                    ),
+                ));
+            }
+        };
+        let page = match page {
+            None => 0,
+            Some(v) => v.as_u64().ok_or_else(|| {
+                FathomError::new(
+                    ErrorCode::InvalidRequest,
+                    format!("tool '{name}': argument 'page' must be a non-negative integer"),
+                )
+            })?,
+        };
+        let page_size = match page_size {
+            None => CENSUS_PAGE_SIZE_DEFAULT,
+            Some(v) => {
+                let n = v.as_u64().ok_or_else(|| {
+                    FathomError::new(
+                        ErrorCode::InvalidRequest,
+                        format!("tool '{name}': argument 'page_size' must be a positive integer"),
+                    )
+                })?;
+                if n == 0 || n > CENSUS_PAGE_SIZE_MAX {
+                    return Err(FathomError::new(
+                        ErrorCode::InvalidRequest,
+                        format!(
+                            "tool '{name}': argument 'page_size' must be within 1..={CENSUS_PAGE_SIZE_MAX}"
+                        ),
+                    ));
+                }
+                n
+            }
+        };
+        Ok(Some(CensusView {
+            detail_summary,
+            page,
+            page_size,
+        }))
+    }
+
+    fn apply(self, mut result: Value) -> Value {
+        let Some(object) = result.as_object_mut() else {
+            return result;
+        };
+        let Some(findings) = object.get_mut("findings").and_then(Value::as_array_mut) else {
+            return result;
+        };
+        let total = findings.len() as u64;
+        if self.detail_summary {
+            for finding in findings.iter_mut() {
+                let Some(f) = finding.as_object() else {
+                    continue;
+                };
+                let mut summary = serde_json::Map::new();
+                if let Some(kind) = f.get("kind") {
+                    summary.insert("kind".to_string(), kind.clone());
+                }
+                if let Some(confidence) = f.get("confidence") {
+                    summary.insert("confidence".to_string(), confidence.clone());
+                }
+                if let Some(location) = f.get("location") {
+                    summary.insert("location".to_string(), location.clone());
+                }
+                if let Some(facts) = f.get("facts") {
+                    summary.insert(
+                        "facts_digest".to_string(),
+                        Value::String(crate::proof::value_digest(facts)),
+                    );
+                }
+                *finding = Value::Object(summary);
+            }
+        }
+        let start = (self.page.saturating_mul(self.page_size)).min(total) as usize;
+        let end = (start as u64).saturating_add(self.page_size).min(total) as usize;
+        let returned = (end - start) as u64;
+        findings.drain(..start);
+        findings.truncate(returned as usize);
+        object.insert(
+            "view".to_string(),
+            json!({
+                "detail": if self.detail_summary { "summary" } else { "complete" },
+                "findings_returned": returned,
+                "findings_total": total,
+                "page": self.page,
+                "page_size": self.page_size,
+            }),
+        );
+        result
+    }
+}
+
+/// Add the census view arguments to one descriptor's input
+/// schema, in place, when the tool is a census tool. Existing
+/// properties are never overwritten.
+fn augment_census_schema(descriptor: &mut ToolDescriptor) {
+    if !descriptor.name.starts_with("census_") {
+        return;
+    }
+    let Some(schema) = descriptor.input_schema.as_object_mut() else {
+        return;
+    };
+    let properties = schema
+        .entry("properties")
+        .or_insert_with(|| json!({}))
+        .as_object_mut();
+    let Some(properties) = properties else {
+        return;
+    };
+    properties.entry("detail".to_string()).or_insert_with(|| {
+        json!({
+            "type": "string",
+            "enum": ["summary", "complete"],
+            "description": "Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, location, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.",
+        })
+    });
+    properties.entry("page".to_string()).or_insert_with(|| {
+        json!({
+            "type": "integer",
+            "minimum": 0,
+            "description": "Zero-based page of the findings array to return, with 'page_size'.",
+        })
+    });
+    properties.entry("page_size".to_string()).or_insert_with(|| {
+        json!({
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "Findings per page when 'page' or 'page_size' is given (default 50).",
+        })
+    });
 }
 
 /// The `session_info` result: identity and discovery (SPEC §4).
@@ -383,5 +579,140 @@ mod tests {
             names,
             vec!["build_video_guide", "session_info", "spec_record"]
         );
+    }
+}
+
+#[cfg(test)]
+mod census_view_tests {
+    use super::*;
+    use crate::config::ConfigFile;
+    use serde_json::json;
+
+    fn config(allow: &[&str]) -> Config {
+        Config::from_file_form(ConfigFile {
+            allow_tools: Some(allow.iter().map(|s| s.to_string()).collect()),
+            ..ConfigFile::default()
+        })
+        .unwrap()
+    }
+
+    fn census_registry() -> Registry {
+        let mut registry = Registry::new();
+        registry.register(
+            ToolDescriptor {
+                name: "census_fake".to_string(),
+                tool_class: ToolClass::Observe,
+                provider: "test".to_string(),
+                description: "fake census".to_string(),
+                input_schema: target_schema(),
+                availability: Availability::Available,
+            },
+            Arc::new(|_, _, _| {
+                let findings: Vec<Value> = (0..5)
+                    .map(|i| {
+                        json!({
+                            "kind": "item",
+                            "confidence": "observed",
+                            "location": format!("row {i}"),
+                            "facts": {"index": i, "payload": "x".repeat(512)},
+                        })
+                    })
+                    .collect();
+                Ok(json!({"tool": "census_fake", "findings": findings}))
+            }),
+        );
+        registry
+    }
+
+    #[test]
+    fn census_schema_gains_view_arguments_non_census_does_not() {
+        let registry = census_registry();
+        let d = &registry.descriptors()[0];
+        let props = &d.input_schema["properties"];
+        assert!(props.get("detail").is_some());
+        assert!(props.get("page").is_some());
+        assert!(props.get("page_size").is_some());
+        // The pre-existing target property is untouched.
+        assert!(props.get("target").is_some());
+    }
+
+    #[test]
+    fn census_default_result_is_byte_identical() {
+        // Consumer compatibility: no view arguments, no change —
+        // the phlow-facing default payload is exactly the
+        // handler's evidence.
+        let registry = census_registry();
+        let plain = registry
+            .call(
+                &config(&["census_fake"]),
+                "census_fake",
+                &json!({"target": "x"}),
+            )
+            .unwrap();
+        assert!(plain.get("view").is_none());
+        assert_eq!(plain["findings"].as_array().unwrap().len(), 5);
+        assert!(plain["findings"][0].get("facts").is_some());
+    }
+
+    #[test]
+    fn census_summary_view_replaces_facts_with_digest_and_shrinks() {
+        let registry = census_registry();
+        let cfg = config(&["census_fake"]);
+        let plain = registry
+            .call(&cfg, "census_fake", &json!({"target": "x"}))
+            .unwrap();
+        let summary = registry
+            .call(
+                &cfg,
+                "census_fake",
+                &json!({"target": "x", "detail": "summary"}),
+            )
+            .unwrap();
+        assert_eq!(summary["view"]["detail"], "summary");
+        assert_eq!(summary["view"]["findings_total"], 5);
+        let f0 = &summary["findings"][0];
+        assert!(f0.get("facts").is_none());
+        assert_eq!(f0["kind"], "item");
+        assert_eq!(f0["facts_digest"].as_str().unwrap().len(), 64);
+        assert!(
+            serde_json::to_string(&summary).unwrap().len()
+                < serde_json::to_string(&plain).unwrap().len()
+        );
+    }
+
+    #[test]
+    fn census_paging_slices_findings_and_reports_totals() {
+        let registry = census_registry();
+        let page = registry
+            .call(
+                &config(&["census_fake"]),
+                "census_fake",
+                &json!({"target": "x", "page": 1, "page_size": 2}),
+            )
+            .unwrap();
+        assert_eq!(page["view"]["findings_total"], 5);
+        assert_eq!(page["view"]["findings_returned"], 2);
+        let locs: Vec<&str> = page["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["location"].as_str().unwrap())
+            .collect();
+        assert_eq!(locs, vec!["row 2", "row 3"]);
+    }
+
+    #[test]
+    fn census_bad_view_arguments_are_refused() {
+        let registry = census_registry();
+        let cfg = config(&["census_fake"]);
+        for args in [
+            json!({"target": "x", "detail": "partial"}),
+            json!({"target": "x", "page": -1}),
+            json!({"target": "x", "page_size": 0}),
+            json!({"target": "x", "page_size": 501}),
+        ] {
+            let err = registry.call(&cfg, "census_fake", &args).unwrap_err();
+            assert_eq!(err.code, ErrorCode::InvalidRequest, "{args}");
+        }
     }
 }

@@ -719,6 +719,63 @@ presented:
   reader later is an addition, not a migration.
 
 
+### 4.1.14 The behaviour-check stage (Check)
+
+Status: **built** (craft-anything adoption item 3, Owner
+ruling 2026-12-05 opening the charter fence for this stage
+and for the census view arguments below). The stage is the
+§4.1 discipline applied to remake behaviour: for a remade
+title, every measured constant and behaviour in its dynamics
+spec becomes an obligation in a digest-bound ledger
+(`fathom_core::behaviour`, landed under D-1097); an
+obligation is discharged only by a fixture run whose retained
+artifact the evaluator re-resolves and re-digests, or it
+stands open with its reason. Outcomes are per-obligation —
+DISCHARGED / FAILED / OPEN — and no likeness scalar, ratio,
+or percentage is computed anywhere in the stage. An open
+obligation blocks "remade" fail-closed, exactly as an
+undischarged proof claim blocks a reconstruction conclusion
+under §4.1.8.
+
+Two check inputs join the ledger in this build:
+
+- **Self-test artefacts** (`self-test/1`, item 4's protocol,
+  consumed via the vendored `selftest-core` crate — mechanism
+  only, bundled byte-identically from its crate-of-record,
+  never edited in place). A self-test is one check input
+  beside fixture runs: it can discharge named obligations, it
+  does not replace fixture evidence. The ledger-facing
+  observed facts of a self-test are derived from its raw
+  evidence blocks only (`fathom_core::checkstage::
+  self_test_observed`), never from the producer's per-check
+  claims — a build whose self-report claims success while its
+  raw evidence diverges discharges nothing.
+- **Mechanics declarations** (`mechanics/1`, item 4's
+  contract). The fathom-side checker
+  (`fathom_core::checkstage::evaluate_mechanics`, runner:
+  the `check_stage` example) joins a declaration to a
+  self-test artefact: each declared mechanic is an obligation
+  discharged by measurement, failed by measurement, or OPEN
+  with its reason, in the `selftest-report/1` shape. A
+  declaration claiming an unmeasured mechanic stays an open
+  obligation, mechanically.
+
+**Census view arguments (plan row 1 residual).** Census
+tools (`census_*`) accept optional `detail`
+(`summary | complete`, this section's §6.1 precedent shape),
+`page`, and `page_size` arguments, applied centrally at
+registry dispatch. `summary` replaces each finding's facts
+with the SHA-256 digest of their canonical form, keeping
+kind, confidence, and location; paging slices the findings
+array and reports totals in a `view` block. With no view
+arguments the result is byte-identical to the pre-view
+result — the compatibility contract for existing consumers
+(§4.1.3's 40,000-char cap is served by opting into
+`summary`; defaults do not move). This is the one change
+this build makes to existing tool input schemas, and it is
+additive-only: no property is removed, renamed, or
+re-typed, and no tool is added or removed by this section.
+
 ## 5. Per-capability Rust strategy
 
 Crates verified against crates.io on 2026-10-10 (name, version,
