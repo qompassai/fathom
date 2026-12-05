@@ -181,6 +181,17 @@ mod tests {
         // line from its 211 base this landing was recorded as 213;
         // the integrated count here is re-measured mechanically at
         // this integration step, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 219);
+        // 220 at the fill-integration landing, 2026-12-05: +1 for
+        // census_addressables (the Unity Addressables catalog
+        // reader, an Amendment #2 tooling fill from the originals
+        // clean-room programme closing game #22's unread
+        // catalog.bin address map; BLOCH origin_lane=ntranch,
+        // content_label=sfw mechanism). On the fill branch's own
+        // count line from its pre-stack-merge 208 base this landing
+        // was recorded as 209; that ledger predates the branch-stack
+        // main merge, and the integrated count here is re-measured
+        // mechanically at this integration step, not carried
+        // forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 220);
     }
 }
