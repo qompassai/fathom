@@ -2182,7 +2182,57 @@ impl<'a> Decoder<'a> {
             };
             out.insert(field.name.clone(), value);
         }
+        // Odin hook: a Sirenix SerializationData class
+        // whose format is Binary (0) and whose byte field
+        // is non-empty gets its bytes replaced by the
+        // decoded Odin tree. A stream that does not parse
+        // refuses the whole object by name — never a
+        // partial tree beside the raw bytes.
+        if self
+            .builder
+            .class_key(node)
+            .is_some_and(|(namespace, name)| {
+                namespace == "Sirenix.Serialization" && name == "SerializationData"
+            })
+        {
+            self.decode_odin_payload(&mut out)?;
+        }
         Ok(Value::Object(out))
+    }
+
+    fn decode_odin_payload(&self, out: &mut Map<String, Value>) -> XResult<()> {
+        if out.get("SerializedFormat").and_then(Value::as_i64) != Some(0) {
+            // JSON and Nodes formats surface through
+            // SerializedBytesString / SerializationNodes,
+            // which the ordinary decode already produced.
+            return Ok(());
+        }
+        let Some(bytes_value) = out.get("SerializedBytes") else {
+            return Ok(());
+        };
+        let Some(items) = bytes_value.as_array() else {
+            return Ok(());
+        };
+        if items.is_empty() {
+            return Ok(());
+        }
+        let mut bytes = Vec::with_capacity(items.len());
+        for item in items {
+            let Some(byte) = item.as_u64().filter(|b| *b <= 255) else {
+                return Err(refusal(
+                    "odin serialized bytes",
+                    "SerializedBytes holds a non-byte element",
+                ));
+            };
+            bytes.push(byte as u8);
+        }
+        let tree = crate::unity_odin::parse_odin_stream(&bytes)
+            .map_err(|error| refusal("odin serialized bytes", error))?;
+        out.insert(
+            "SerializedBytes".to_string(),
+            json!({"@odin": tree, "byte_len": bytes.len()}),
+        );
+        Ok(())
     }
 
     /// Decode one array field under a layout variant's
