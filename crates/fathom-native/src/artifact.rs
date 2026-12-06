@@ -39,6 +39,14 @@ pub fn inspect_artifact(_: &Registry, config: &Config, args: &Value) -> Result<V
 /// classification (readers SPEC §0.4).
 const PAK_FOOTER_BYTES: usize = 204;
 const PAK_MAGIC: [u8; 4] = [0xe1, 0x12, 0x6f, 0x5a];
+/// The pre-v4 pak footer is the file's last 45 bytes
+/// (TOOLING-GAP-fathom-pak-footer45): index-encryption
+/// flag, magic, version, index offset/size, index SHA-1.
+/// The pak reader carries the same constants
+/// (`unreal.rs`); the version the 45-byte layout admits
+/// is 5, the only one a fixture establishes there.
+const PAK_FOOTER45_BYTES: usize = 45;
+const PAK_VERSION_FOOTER45: u32 = 5;
 
 /// Tail window for the PyInstaller cookie probe: the cookie
 /// is 88 bytes and builds with appended data put it within
@@ -49,11 +57,16 @@ fn inspect_file(path: &Path) -> Result<Value, FathomError> {
     let subject = subject_for_file(path)?;
     let head = read_head(path, 4096)?;
     let mut classification = classify(&head);
-    if classification == "unknown" && subject.size_bytes >= PAK_FOOTER_BYTES as u64 {
-        // Bounded tail probe: exactly the footer size, read
-        // once, only when the head said nothing.
-        if let Ok(tail) = read_tail(path, PAK_FOOTER_BYTES)
-            && tail.starts_with(&PAK_MAGIC)
+    if classification == "unknown" && subject.size_bytes >= PAK_FOOTER45_BYTES as u64 {
+        // Bounded tail probe: one read of at most the
+        // 204-byte footer window, only when the head said
+        // nothing. Both footer layouts are checked, in the
+        // pak reader's own order (`unreal.rs` load_footer):
+        // the 204-byte footer first, then the 45-byte
+        // pre-v4 footer, each under its own validation.
+        let tail_len = (subject.size_bytes as usize).min(PAK_FOOTER_BYTES);
+        if let Ok(tail) = read_tail(path, tail_len)
+            && is_pak_tail(&tail, subject.size_bytes)
         {
             classification = "Unreal pak";
         }
@@ -87,6 +100,44 @@ fn inspect_file(path: &Path) -> Result<Value, FathomError> {
         }),
     ));
     Ok(evidence.to_value())
+}
+
+/// True when a file's tail carries a pak footer in
+/// either layout. `tail` is the file's last `tail.len()`
+/// bytes (at most the 204-byte footer window) and
+/// `size_bytes` is the file's full size.
+///
+/// Precedence is the reader's: the 204-byte layout is
+/// checked first, under the probe's original validation
+/// (the magic opens the window). The 45-byte layout is
+/// validated as footer45, not by a bare offset widening:
+/// the magic sits one byte in (behind the
+/// index-encryption flag), the version must be the one
+/// the layout admits, the declared index offset/size
+/// must be non-negative, and the index must end exactly
+/// where the footer begins — the invariant the corpus
+/// fixture proves (offset + size = file size - 45).
+fn is_pak_tail(tail: &[u8], size_bytes: u64) -> bool {
+    if tail.len() >= PAK_FOOTER_BYTES && tail.starts_with(&PAK_MAGIC) {
+        return true;
+    }
+    if tail.len() < PAK_FOOTER45_BYTES {
+        return false;
+    }
+    let footer = &tail[tail.len() - PAK_FOOTER45_BYTES..];
+    if footer[1..5] != PAK_MAGIC {
+        return false;
+    }
+    if u32::from_le_bytes(footer[5..9].try_into().unwrap()) != PAK_VERSION_FOOTER45 {
+        return false;
+    }
+    let index_offset = i64::from_le_bytes(footer[9..17].try_into().unwrap());
+    let index_size = i64::from_le_bytes(footer[17..25].try_into().unwrap());
+    if index_offset < 0 || index_size < 0 {
+        return false;
+    }
+    (index_offset as u64).checked_add(index_size as u64)
+        == Some(size_bytes - PAK_FOOTER45_BYTES as u64)
 }
 
 fn inspect_directory(path: &Path) -> Result<Value, FathomError> {
@@ -316,6 +367,7 @@ fn read_head(path: &Path, max: usize) -> Result<Vec<u8>, FathomError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha1::{Digest, Sha1};
 
     #[test]
     fn adversarial_plist_key_absent_is_none() {
@@ -369,6 +421,130 @@ mod tests {
         assert_eq!(classify(b"#!/bin/sh\n"), "script");
         assert_eq!(classify(b"plain text"), "text");
         assert_eq!(classify(&[0x00, 0x01]), "unknown");
+    }
+
+    /// One legacy entry record (method None): offset,
+    /// stored size, uncompressed size, method, stored
+    /// SHA-1, encrypted flag, block size — the index copy
+    /// and the data-area header are the same bytes.
+    fn legacy_record(offset: i64, stored: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&offset.to_le_bytes());
+        out.extend_from_slice(&(stored.len() as i64).to_le_bytes());
+        out.extend_from_slice(&(stored.len() as i64).to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&Sha1::digest(stored));
+        out.push(0);
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out
+    }
+
+    fn fstring(text: &str) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&((text.len() + 1) as i32).to_le_bytes());
+        out.extend_from_slice(text.as_bytes());
+        out.push(0);
+        out
+    }
+
+    /// A footer45 pak in the corpus's shape: one stored
+    /// entry (header + bytes), the legacy index, then the
+    /// 45-byte footer — the same construction the pak
+    /// reader's own fixtures use, with a real index SHA-1
+    /// (the reader verifies this fixture class end to end).
+    fn build_footer45_fixture(content: &[u8]) -> Vec<u8> {
+        let mut out = legacy_record(0, content);
+        out.extend_from_slice(content);
+        let index_at = out.len();
+        let mut index = fstring("../../../");
+        index.extend_from_slice(&1_i32.to_le_bytes());
+        index.extend_from_slice(&fstring("Game/Content/b.txt"));
+        index.extend_from_slice(&legacy_record(0, content));
+        let index_sha1 = Sha1::digest(&index);
+        out.extend_from_slice(&index);
+        out.push(0);
+        out.extend_from_slice(&PAK_MAGIC);
+        out.extend_from_slice(&PAK_VERSION_FOOTER45.to_le_bytes());
+        out.extend_from_slice(&(index_at as i64).to_le_bytes());
+        out.extend_from_slice(&(index.len() as i64).to_le_bytes());
+        out.extend_from_slice(&index_sha1);
+        out
+    }
+
+    fn classify_written(name: &str, bytes: &[u8]) -> String {
+        let root = std::env::temp_dir().join(format!(
+            "fathom-native-test-{}-artifact-{name}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let target = root.join("sample.bin");
+        fs::write(&target, bytes).unwrap();
+        let value = inspect_file(&target).unwrap();
+        let classification =
+            value["findings"][0]["facts"]["classification"].as_str().unwrap().to_string();
+        fs::remove_dir_all(&root).ok();
+        classification
+    }
+
+    #[test]
+    fn validation_footer45_pak_classifies_as_unreal_pak() {
+        let content: Vec<u8> = b"hello footer45 world".iter().cycle().take(80).cloned().collect();
+        let bytes = build_footer45_fixture(&content);
+        assert!(bytes.len() >= PAK_FOOTER_BYTES);
+        assert_eq!(classify_written("footer45", &bytes), "Unreal pak");
+    }
+
+    #[test]
+    fn validation_footer45_pak_below_204_bytes_classifies() {
+        // A footer45 pak smaller than the 204-byte window:
+        // the probe must still find its footer (the old
+        // probe never even ran below 204 bytes).
+        let bytes = build_footer45_fixture(b"tiny");
+        assert!(bytes.len() < PAK_FOOTER_BYTES);
+        assert_eq!(classify_written("footer45-small", &bytes), "Unreal pak");
+    }
+
+    #[test]
+    fn validation_standard_pak_still_classifies_as_unreal_pak() {
+        let mut bytes = vec![0_u8; 300];
+        let footer_at = bytes.len();
+        bytes.extend_from_slice(&PAK_MAGIC);
+        bytes.extend_from_slice(&11_u32.to_le_bytes());
+        bytes.extend_from_slice(&0_i64.to_le_bytes());
+        bytes.extend_from_slice(&0_i64.to_le_bytes());
+        bytes.extend_from_slice(&[0_u8; 20]);
+        bytes.extend_from_slice(&[0_u8; 160]);
+        assert_eq!(bytes.len() - footer_at, PAK_FOOTER_BYTES);
+        assert_eq!(classify_written("standard", &bytes), "Unreal pak");
+    }
+
+    #[test]
+    fn adversarial_footer45_magic_wrong_version_does_not_classify() {
+        // The magic planted at the footer45 position with
+        // a version the layout does not admit: garbage
+        // wearing the magic is not a pak.
+        let mut bytes = build_footer45_fixture(b"tiny");
+        let version_at = bytes.len() - 40;
+        bytes[version_at..version_at + 4].copy_from_slice(&6_u32.to_le_bytes());
+        assert_ne!(classify_written("footer45-v6", &bytes), "Unreal pak");
+    }
+
+    #[test]
+    fn adversarial_footer45_lying_index_span_does_not_classify() {
+        // Magic and version in place, but the declared
+        // index does not end where the footer begins.
+        let mut bytes = build_footer45_fixture(b"tiny");
+        let size_at = bytes.len() - 28;
+        let lying = i64::from_le_bytes(bytes[size_at..size_at + 8].try_into().unwrap()) + 1;
+        bytes[size_at..size_at + 8].copy_from_slice(&lying.to_le_bytes());
+        assert_ne!(classify_written("footer45-lying-span", &bytes), "Unreal pak");
+    }
+
+    #[test]
+    fn adversarial_truncated_footer45_does_not_classify() {
+        let bytes = build_footer45_fixture(b"hello footer45 world, truncated");
+        let truncated = &bytes[..bytes.len() - 20];
+        assert_ne!(classify_written("footer45-truncated", truncated), "Unreal pak");
     }
 
     #[test]
