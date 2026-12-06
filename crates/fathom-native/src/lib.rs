@@ -42,6 +42,7 @@ pub mod jadart;
 pub mod keyhunt;
 pub mod kirikiri;
 pub mod layout;
+pub mod lzma1;
 pub mod mesh;
 pub mod mpab;
 pub mod mvmz;
@@ -65,6 +66,7 @@ pub mod ue_cooked;
 pub mod ui;
 pub mod unity;
 pub mod unity_expand;
+pub mod unity_odin;
 pub mod unreal;
 pub mod vrm;
 pub mod vrm_census;
@@ -1083,7 +1085,7 @@ pub fn register(registry: &mut Registry) {
              script references, null script references, and header \
              anomalies named, never dropped. UnityFS bundles \
              (data.unity3d) are censused node by node; LZMA blocks-info \
-             bundles are reported, not decoded. Script field payloads \
+             bundles are decoded by the in-tree LZMA1 decoder. Script field payloads \
              are counted in bytes, not expanded",
             target_schema(),
         ),
@@ -1094,12 +1096,14 @@ pub fn register(registry: &mut Registry) {
             "census_unity_media_objects",
             ToolClass::Observe,
             "unity",
-            "Census the media objects (AudioClip, AnimationClip, Texture2D) \
+            "Census the media objects (AudioClip, AnimationClip, Texture2D, VideoClip) \
              inside the SerializedFiles of a Unity *_Data directory: \
              per-object format facts parsed from the raw payloads \
              (audio channels / frequency / length and its streamed-resource \
              locator, animation curve counts / keyframe totals / muscle-clip \
              timing and dense-clip facts, texture dimensions / format and \
+             its stream locator, video dimensions / frame rate / frame \
+             count / duration and its stream locator), per-file and total \
              its stream locator), per-file and total counts by class, \
              payloads that do not parse named as unparsed, and an FSB5 \
              magic census of the directory's .resource / .resS stream \
@@ -1372,7 +1376,7 @@ pub fn register(registry: &mut Registry) {
              SerializedFile into an output directory under a target root, with a \
              manifest: TextAsset script bytes verbatim, Texture2D metadata plus \
              raw payload (pixels not decoded), MonoBehaviour raw payloads plus \
-             carved moc3 spans; LZMA blocks-info bundles are reported, not decoded",
+             carved moc3 spans; LZMA-compressed blocks info and data blocks are decoded",
             target_and(
                 json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
                 &["output_dir"],

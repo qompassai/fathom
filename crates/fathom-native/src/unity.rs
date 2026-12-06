@@ -9,9 +9,13 @@
 //! counted and identified, type trees are SKIPPED byte-exact
 //! and never expanded, objects are counted exactly.
 //!
-//! Honesty contract: LZMA-compressed blocks info is reported
-//! as LZMA and not decoded (no LZMA decoder is adopted —
-//! readers SPEC §7.10); the 16-byte blocks-info data hash is
+//! Honesty contract: LZMA-compressed blocks info and
+//! data blocks are decoded by the in-tree LZMA1 decoder
+//! (the `lzma1` module — adopted by the 2026-12-05
+//! tooling-gaps tranche, superseding the readers SPEC
+//! §7.10 decline); a region that does not decode is a
+//! named error, never a partial read; the 16-byte
+//! blocks-info data hash is
 //! recorded as an unverified fact because no public
 //! specification of its algorithm was found; a declared
 //! bundle size disagreeing with the file is a stated fact,
@@ -751,9 +755,8 @@ fn node_bytes(
                 .map_err(|error| error.message.clone())?;
             let plain = match block.compression {
                 0 => stored,
-                1 => {
-                    return Err("node spans an LZMA-compressed block (not decoded)".to_string());
-                }
+                1 => crate::lzma1::decode_unity_block(&stored, block.uncompressed_size as usize)
+                    .map_err(|error| format!("lzma block does not decode: {error}"))?,
                 2 | 3 => lz4_flex::block::decompress(&stored, block.uncompressed_size as usize)
                     .map_err(|error| format!("lz4 block does not decompress: {error}"))?,
                 other => {
@@ -865,41 +868,9 @@ pub fn inspect_unity_bundle(
     });
     let mut evidence = Evidence::new("inspect_unity_bundle", "unity");
     evidence.subject = Some(subject);
-    // LZMA blocks info: header-only census (SPEC §7.4).
-    if compression == 1 {
-        record["blocks_info_decoded"] = json!(false);
-        let document = json!({"unity_bundle": record.clone()});
-        let (digest, retention_note) =
-            match proof::retain_export(config, &subject_sha256, "archive_census", &document) {
-                Ok(digest) => (Some(digest), None),
-                Err(error) => (None, Some(error.message)),
-            };
-        let mut facts = record;
-        facts["export_digest"] = match &digest {
-            Some(digest) => json!(digest),
-            None => Value::Null,
-        };
-        evidence.add_finding(Finding::new("unity_bundle", Confidence::Observed, facts));
-        if let Some(note) = retention_note {
-            evidence.add_unknown(
-                "retention",
-                format!(
-                    "census retention failed ({note}); the census facts stand, but no proof can bind this run"
-                ),
-            );
-        }
-        evidence.add_unknown(
-            "node directory",
-            "the blocks-info region is LZMA-compressed and is not decoded by this reader (LZMA support declined, readers SPEC §7.10); the node census is unknown",
-        );
-        evidence.coverage.examined = 0;
-        evidence.coverage.total = 0;
-        evidence.coverage.exhaustive = false;
-        return Ok(evidence.to_value());
-    }
-    if !matches!(compression, 0 | 2 | 3) {
+    if !matches!(compression, 0 | 1 | 2 | 3) {
         return Err(unsupported(format!(
-            "blocks-info compression code {compression} is not implemented (supported: 0 none, 2 LZ4, 3 LZ4HC; 1 LZMA is reported, not decoded)"
+            "blocks-info compression code {compression} is not implemented (supported: 0 none, 1 LZMA, 2 LZ4, 3 LZ4HC)"
         )));
     }
     if header.uncompressed_blocks_info_size as usize > UNITY_BLOCKS_INFO_BYTES_MAX {
@@ -927,6 +898,11 @@ pub fn inspect_unity_bundle(
     )?;
     let info_bytes = match compression {
         0 => stored_info,
+        1 => crate::lzma1::decode_unity_block(
+            &stored_info,
+            header.uncompressed_blocks_info_size as usize,
+        )
+        .map_err(|error| mismatch(format!("blocks info LZMA does not decode: {error}")))?,
         _ => {
             lz4_flex::block::decompress(&stored_info, header.uncompressed_blocks_info_size as usize)
                 .map_err(|error| mismatch(format!("blocks info does not decompress: {error}")))?
@@ -1447,8 +1423,8 @@ pub(crate) fn walk_mb_candidates(root: &Path) -> (Vec<PathBuf>, bool, usize) {
 
 /// Decode one UnityFS bundle's serialized nodes to
 /// (node path, bytes) pairs, mirroring the census path in
-/// `inspect_unity_bundle`: LZMA blocks info and undecodable
-/// blocks are named errors, never worked around.
+/// `inspect_unity_bundle`: undecodable blocks info and
+/// data blocks are named errors, never worked around.
 pub(crate) fn bundle_serialized_nodes(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     let file_len = std::fs::metadata(path)
         .map_err(|error| format!("cannot stat bundle: {error}"))?
@@ -1471,10 +1447,7 @@ pub(crate) fn bundle_serialized_nodes(path: &Path) -> Result<Vec<(String, Vec<u8
     }
     let header = parse_bundle_header(&prefix).map_err(|error| error.message)?;
     let compression = header.flags & 0x3F;
-    if compression == 1 {
-        return Err("blocks info is LZMA-compressed and is not decoded by this reader".to_string());
-    }
-    if !matches!(compression, 0 | 2 | 3) {
+    if !matches!(compression, 0 | 1 | 2 | 3) {
         return Err(format!(
             "blocks-info compression code {compression} is not implemented"
         ));
@@ -1501,6 +1474,11 @@ pub(crate) fn bundle_serialized_nodes(path: &Path) -> Result<Vec<(String, Vec<u8
         .map_err(|error| error.message)?;
     let info_bytes = match compression {
         0 => stored_info,
+        1 => crate::lzma1::decode_unity_block(
+            &stored_info,
+            header.uncompressed_blocks_info_size as usize,
+        )
+        .map_err(|error| format!("blocks info LZMA does not decode: {error}"))?,
         _ => {
             lz4_flex::block::decompress(&stored_info, header.uncompressed_blocks_info_size as usize)
                 .map_err(|error| format!("blocks info does not decompress: {error}"))?
@@ -2543,21 +2521,17 @@ fn extract_mono_behaviour(
 
 /// Decode a bundle's blocks-info block (the parallel of
 /// the inline path in `inspect_unity_bundle`, kept separate
-/// so the census path is untouched). Ok(None) means the
-/// blocks-info block itself is LZMA-compressed — the §7.10
-/// gap the census path also declines.
+/// so the census path is untouched). LZMA-compressed
+/// blocks info is decoded by the in-tree LZMA1 decoder.
 fn load_blocks_info(
     reader: &mut RegionReader,
     header: &BundleHeader,
     file_len: u64,
-) -> Result<Option<(BlocksInfo, u64)>, FathomError> {
+) -> Result<(BlocksInfo, u64), FathomError> {
     let compression = header.flags & 0x3F;
-    if compression == 1 {
-        return Ok(None);
-    }
-    if !matches!(compression, 0 | 2 | 3) {
+    if !matches!(compression, 0 | 1 | 2 | 3) {
         return Err(unsupported(format!(
-            "blocks-info compression code {compression} is not implemented (supported: 0 none, 2 LZ4, 3 LZ4HC; 1 LZMA is reported, not decoded)"
+            "blocks-info compression code {compression} is not implemented (supported: 0 none, 1 LZMA, 2 LZ4, 3 LZ4HC)"
         )));
     }
     if header.uncompressed_blocks_info_size as usize > UNITY_BLOCKS_INFO_BYTES_MAX {
@@ -2582,6 +2556,11 @@ fn load_blocks_info(
     )?;
     let info_bytes = match compression {
         0 => stored_info,
+        1 => crate::lzma1::decode_unity_block(
+            &stored_info,
+            header.uncompressed_blocks_info_size as usize,
+        )
+        .map_err(|error| mismatch(format!("blocks info LZMA does not decode: {error}")))?,
         _ => {
             lz4_flex::block::decompress(&stored_info, header.uncompressed_blocks_info_size as usize)
                 .map_err(|error| mismatch(format!("blocks info does not decompress: {error}")))?
@@ -2600,7 +2579,7 @@ fn load_blocks_info(
     } else {
         blocks_info_offset + u64::from(header.compressed_blocks_info_size)
     };
-    Ok(Some((info, blocks_file_start)))
+    Ok((info, blocks_file_start))
 }
 
 /// Header and node-directory census of a UnityFS bundle
@@ -2627,11 +2606,7 @@ pub(crate) fn unityfs_directory(
         "unity_revision": header.unity_revision,
         "unity_version": header.unity_version,
     });
-    if compression == 1 {
-        record["blocks_info_decoded"] = json!(false);
-        return Ok(record);
-    }
-    if !matches!(compression, 0 | 2 | 3) {
+    if !matches!(compression, 0 | 1 | 2 | 3) {
         return Err(unsupported(format!(
             "blocks-info compression code {compression} is not implemented"
         )));
@@ -2659,6 +2634,11 @@ pub(crate) fn unityfs_directory(
     let stored = read(info_offset, stored_len)?;
     let info_bytes = match compression {
         0 => stored,
+        1 => crate::lzma1::decode_unity_block(
+            &stored,
+            header.uncompressed_blocks_info_size as usize,
+        )
+        .map_err(|error| mismatch(format!("blocks info LZMA does not decode: {error}")))?,
         _ => lz4_flex::block::decompress(&stored, header.uncompressed_blocks_info_size as usize)
             .map_err(|error| mismatch(format!("blocks info does not decompress: {error}")))?,
     };
@@ -2748,14 +2728,7 @@ fn extract_from_bundle(
     facts["container"] = json!("unityfs");
     facts["format_version"] = json!(header.format_version);
     facts["unity_version"] = json!(header.unity_version);
-    let Some((info, blocks_file_start)) = load_blocks_info(reader, header, file_len)? else {
-        facts["blocks_info_decoded"] = json!(false);
-        state.notes.push(
-            "blocks info block is LZMA-compressed (readers SPEC §7.10): not decoded by this reader, no extraction performed"
-                .to_string(),
-        );
-        return Ok(());
-    };
+    let (info, blocks_file_start) = load_blocks_info(reader, header, file_len)?;
     facts["blocks_info_decoded"] = json!(true);
     facts["block_count"] = json!(info.blocks.len());
     facts["node_count"] = json!(info.nodes.len());
@@ -2958,6 +2931,7 @@ pub fn extract_unity_bundle(
 
 const CLASS_ANIMATION_CLIP: i64 = 74;
 const CLASS_AUDIO_CLIP: i64 = 83;
+const CLASS_VIDEO_CLIP: i64 = 329;
 
 /// Per-array element bound inside one AnimationClip: a
 /// curve array past this is a parse refusal, not a walk.
@@ -3046,6 +3020,10 @@ impl<'a> MediaCursor<'a> {
 
     fn f32(&mut self) -> Option<f32> {
         Some(f32::from_bits(self.u32()?))
+    }
+
+    fn f64(&mut self) -> Option<f64> {
+        Some(f64::from_bits(self.u64()?))
     }
 
     /// One Unity serialized string (i32 length, bytes,
@@ -3187,6 +3165,98 @@ fn parse_audio_clip(payload: &[u8], little: bool) -> Option<Value> {
             "source": source,
         },
         "subsound_index": subsound_index,
+    }))
+}
+
+/// Parse a VideoClip payload (class 329): name, original
+/// path, proxy and coded dimensions, pixel aspect ratio,
+/// frame rate and count, the audio channel / sample-rate
+/// / language vectors, the shader reference count, the
+/// streamed resource locator, and the split-alpha / sRGB
+/// flags. The layout is the modern one (Unity 2019+
+/// through 6000.x), derived field-by-field from real
+/// corpus payloads in the BunnyHero title and checked
+/// against the UnityPy type database; the parse must
+/// consume the payload exactly and the header facts must
+/// be plausible, or the payload is unparsed — the older
+/// pre-2019 layout is not guessed at.
+fn parse_video_clip(payload: &[u8], little: bool) -> Option<Value> {
+    let mut cursor = MediaCursor::new(payload, little);
+    let name = cursor.string()?;
+    let original_path = cursor.string()?;
+    let proxy_width = cursor.u32()?;
+    let proxy_height = cursor.u32()?;
+    let width = cursor.u32()?;
+    let height = cursor.u32()?;
+    let par_num = cursor.u32()?;
+    let par_den = cursor.u32()?;
+    let frame_rate = cursor.f64()?;
+    let frame_count = cursor.u64()?;
+    let format = cursor.i32()?;
+    cursor.align();
+    let channel_count = cursor.count(64)?;
+    let mut audio_channels = Vec::with_capacity(channel_count);
+    for _ in 0..channel_count {
+        audio_channels.push(cursor.u16()?);
+    }
+    cursor.align();
+    let rate_count = cursor.count(64)?;
+    let mut audio_rates = Vec::with_capacity(rate_count);
+    for _ in 0..rate_count {
+        audio_rates.push(cursor.u32()?);
+    }
+    cursor.align();
+    let language_count = cursor.count(64)?;
+    let mut audio_languages = Vec::with_capacity(language_count);
+    for _ in 0..language_count {
+        audio_languages.push(cursor.string()?);
+    }
+    cursor.align();
+    let shader_count = cursor.count(1024)?;
+    for _ in 0..shader_count {
+        cursor.i32()?;
+        cursor.i64()?;
+    }
+    let source = cursor.string()?;
+    let offset = cursor.u64()?;
+    let size = cursor.u64()?;
+    let has_split_alpha = cursor.boolean()?;
+    let srgb = cursor.boolean()?;
+    if !cursor.at_end() {
+        return None;
+    }
+    if !(1..=16_384).contains(&width)
+        || !(1..=16_384).contains(&height)
+        || par_den == 0
+        || !frame_rate.is_finite()
+        || frame_rate <= 0.0
+        || frame_rate > 1000.0
+    {
+        return None;
+    }
+    Some(json!({
+        "audio_channel_count": audio_channels,
+        "audio_language": audio_languages,
+        "audio_sample_rate": audio_rates,
+        "duration_seconds": frame_count as f64 / frame_rate,
+        "format": format,
+        "frame_count": frame_count,
+        "frame_rate": frame_rate,
+        "has_split_alpha": has_split_alpha,
+        "height": height,
+        "name": name,
+        "original_path": original_path,
+        "pixel_aspect_ratio": {"den": par_den, "num": par_num},
+        "proxy_height": proxy_height,
+        "proxy_width": proxy_width,
+        "srgb": srgb,
+        "stream": {
+            "offset": offset,
+            "size": size,
+            "source": source,
+        },
+        "video_shader_count": shader_count,
+        "width": width,
     }))
 }
 
@@ -3660,6 +3730,7 @@ fn media_class_name(class_id: i64) -> Option<&'static str> {
         CLASS_ANIMATION_CLIP => Some("AnimationClip"),
         CLASS_AUDIO_CLIP => Some("AudioClip"),
         CLASS_TEXTURE_2D => Some("Texture2D"),
+        CLASS_VIDEO_CLIP => Some("VideoClip"),
         _ => None,
     }
 }
@@ -3835,6 +3906,7 @@ pub fn census_unity_media_objects(
             let parsed = payload_slice(&source.bytes, &summary, payload).and_then(|slice| {
                 match payload.class_id {
                     CLASS_AUDIO_CLIP => parse_audio_clip(slice, summary.little),
+                    CLASS_VIDEO_CLIP => parse_video_clip(slice, summary.little),
                     CLASS_ANIMATION_CLIP => {
                         parse_animation_clip(slice, summary.little, false).map(|(record, _)| record)
                     }
@@ -3930,6 +4002,7 @@ pub fn census_unity_media_objects(
         "totals": {
             "animation_clips": totals.get("AnimationClip").copied().unwrap_or(0),
             "audio_clips": totals.get("AudioClip").copied().unwrap_or(0),
+            "video_clips": totals.get("VideoClip").copied().unwrap_or(0),
             "objects": objects.len(),
             "parsed": parsed_count,
             "sources": sources.len(),
@@ -4223,6 +4296,20 @@ pub fn extract_unity_media_objects(
                     }
                     state.entries.push(entry);
                 }
+                CLASS_VIDEO_CLIP => {
+                    let Some(clip) = parse_video_clip(slice, summary.little) else {
+                        entry["reason"] = json!(
+                            "VideoClip payload did not parse under the serialized layout"
+                        );
+                        state.entries.push(entry);
+                        continue;
+                    };
+                    entry["media"] = clip;
+                    entry["reason"] = json!(
+                        "VideoClip payloads are census-only in this rung; the streamed video bytes are not extracted"
+                    );
+                    state.entries.push(entry);
+                }
                 _ => {
                     entry["media"] =
                         parse_texture_media(slice, summary.little).unwrap_or(Value::Null);
@@ -4447,6 +4534,11 @@ mod tests {
         let mut plain_data = sf.to_vec();
         plain_data.extend_from_slice(plain);
         let (block_stored, block_compressed_size) = match options.data_block_compression {
+            1 => {
+                let compressed = crate::lzma1::encode_literals_unity_block(&plain_data);
+                let len = compressed.len() as u32;
+                (compressed, len)
+            }
             2 | 3 => {
                 let compressed = lz4_flex::block::compress(&plain_data);
                 let len = compressed.len() as u32;
@@ -4474,6 +4566,11 @@ mod tests {
         info.extend_from_slice(&0_u32.to_be_bytes());
         info.extend_from_slice(b"readme.txt\0");
         let (info_stored, info_compressed_size) = match options.blocks_info_compression {
+            1 => {
+                let compressed = crate::lzma1::encode_literals_unity_block(&info);
+                let len = compressed.len() as u32;
+                (compressed, len)
+            }
             2 | 3 => {
                 let compressed = lz4_flex::block::compress(&info);
                 let len = compressed.len() as u32;
@@ -4704,7 +4801,7 @@ mod tests {
     // --------------------------------------------------------
 
     #[test]
-    fn adversarial_lzma_blocks_info_is_header_only() {
+    fn lzma_blocks_info_decodes_and_censuses_nodes() {
         let sf = build_sf(true);
         let bundle = build_bundle(
             &sf,
@@ -4718,20 +4815,41 @@ mod tests {
         let value = result.unwrap();
         let facts = bundle_facts(&value);
         assert_eq!(facts["blocks_info_compression"], "lzma");
-        assert_eq!(facts["blocks_info_decoded"], false);
-        assert!(
-            value["unknowns"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|u| u["aspect"] == "node directory")
-        );
-        assert_eq!(value["coverage"]["exhaustive"], false);
+        assert_eq!(facts["blocks_info_decoded"], true);
+        assert_eq!(facts["blocks"].as_array().unwrap().len(), 1);
+        let rows = node_rows(&value);
+        assert_eq!(rows[0]["status"], "censused");
         fs::remove_dir_all(&root).ok();
     }
 
     #[test]
-    fn adversarial_node_spanning_lzma_block_is_unreadable() {
+    fn adversarial_lzma_blocks_info_with_bad_properties_is_refused() {
+        let sf = build_sf(true);
+        let mut bundle = build_bundle(
+            &sf,
+            b"data",
+            &BundleOptions {
+                blocks_info_compression: 1,
+                ..BundleOptions::default()
+            },
+        );
+        // Find the blocks-info LZMA stream by its
+        // properties + dictionary-size header (0x5D,
+        // 1<<23 little-endian) and corrupt the properties
+        // byte: 0xFF is out of range for an LZMA stream.
+        let at = bundle
+            .windows(5)
+            .position(|w| w == [0x5D, 0x00, 0x00, 0x80, 0x00])
+            .unwrap();
+        bundle[at] = 0xFF;
+        let (root, result) = run("unity-lzma-badprops", &bundle);
+        let error = result.unwrap_err();
+        assert!(error.message.contains("LZMA"), "{}", error.message);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn lzma_data_block_decodes_and_censuses_nodes() {
         let sf = build_sf(true);
         let bundle = build_bundle(
             &sf,
@@ -4744,8 +4862,67 @@ mod tests {
         let (root, result) = run("unity-lzma-block", &bundle);
         let value = result.unwrap();
         let rows = node_rows(&value);
-        assert_eq!(rows[0]["status"], "unreadable");
+        assert_eq!(rows[0]["status"], "censused");
+        assert_eq!(rows[1]["status"], "listed");
         fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn video_clip_payload_parses_with_exact_consumption() {
+        fn push_string(out: &mut Vec<u8>, text: &str) {
+            out.extend_from_slice(&(text.len() as i32).to_le_bytes());
+            out.extend_from_slice(text.as_bytes());
+            while !out.len().is_multiple_of(4) {
+                out.push(0);
+            }
+        }
+        fn align(out: &mut Vec<u8>) {
+            while !out.len().is_multiple_of(4) {
+                out.push(0);
+            }
+        }
+        let mut payload = Vec::new();
+        push_string(&mut payload, "BlackScreenVideo");
+        push_string(&mut payload, "Assets/Video/BlackScreenVideo.mp4");
+        payload.extend_from_slice(&480_u32.to_le_bytes()); // proxy width
+        payload.extend_from_slice(&360_u32.to_le_bytes()); // proxy height
+        payload.extend_from_slice(&480_u32.to_le_bytes()); // width
+        payload.extend_from_slice(&360_u32.to_le_bytes()); // height
+        payload.extend_from_slice(&1_u32.to_le_bytes()); // PAR num
+        payload.extend_from_slice(&1_u32.to_le_bytes()); // PAR den
+        payload.extend_from_slice(&29.97_f64.to_le_bytes());
+        payload.extend_from_slice(&20_u64.to_le_bytes()); // frame count
+        payload.extend_from_slice(&0_i32.to_le_bytes()); // format
+        align(&mut payload);
+        payload.extend_from_slice(&1_i32.to_le_bytes()); // one audio channel entry
+        payload.extend_from_slice(&2_u16.to_le_bytes());
+        align(&mut payload);
+        payload.extend_from_slice(&1_i32.to_le_bytes()); // one sample rate
+        payload.extend_from_slice(&44_100_u32.to_le_bytes());
+        align(&mut payload);
+        payload.extend_from_slice(&0_i32.to_le_bytes()); // no languages
+        align(&mut payload);
+        payload.extend_from_slice(&0_i32.to_le_bytes()); // no shaders
+        push_string(&mut payload, "archive:/CAB-test");
+        payload.extend_from_slice(&1024_u64.to_le_bytes());
+        payload.extend_from_slice(&2048_u64.to_le_bytes());
+        payload.push(0); // has split alpha
+        payload.push(1); // sRGB
+        let parsed = parse_video_clip(&payload, true).unwrap();
+        assert_eq!(parsed["name"], "BlackScreenVideo");
+        assert_eq!(parsed["width"], 480);
+        assert_eq!(parsed["frame_count"], 20);
+        assert_eq!(parsed["audio_channel_count"], serde_json::json!([2]));
+        assert_eq!(parsed["audio_sample_rate"], serde_json::json!([44100]));
+        assert_eq!(parsed["stream"]["size"], 2048);
+        let duration = parsed["duration_seconds"].as_f64().unwrap();
+        assert!((duration - 20.0 / 29.97).abs() < 1e-9);
+        // Truncation and an implausible width refuse.
+        assert!(parse_video_clip(&payload[..payload.len() - 1], true).is_none());
+        let mut corrupt = payload.clone();
+        // Width sits at byte 68 (two aligned strings, then proxy dims).
+        corrupt[68..72].copy_from_slice(&0_u32.to_le_bytes());
+        assert!(parse_video_clip(&corrupt, true).is_none());
     }
 
     #[test]
