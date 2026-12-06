@@ -9,7 +9,12 @@
 //! (branch `pax/fathom-fyrox-signature-20261130`, landed
 //! ahead of F2) as its Fyrox rule, per the PHASE.md addendum:
 //! "When the F2 build lands, it absorbs this module as its
-//! Fyrox row rather than re-deriving it."
+//! Fyrox row rather than re-deriving it." The C5 re-spec
+//! of that row — the ground-truth staged-companion layout
+//! marker, the executor library name asserted as
+//! observed-with-provenance, and the single-specimen
+//! limitation — landed into the rule below on 2026-12-05
+//! from the same branch (commit `35e0a81`).
 //!
 //! Rule shape (the wing's spoof-control discipline): each
 //! rule collects independent marker *groups* — a group is a
@@ -226,14 +231,39 @@ fn is_native_library(name: &str) -> bool {
     !abi.is_empty() && library.ends_with(".so") && !library.contains('/')
 }
 
+/// A companion of the scene payloads in the staged `data/`
+/// contents. cargo-apk stages the project's `data/` folder
+/// *contents* at the APK's `assets/` root (ground truth: the
+/// 2026-11-30 smoke APK — `assets/scene.rgs`,
+/// `assets/scene.rgs.meta`, `assets/resources.registry`, no
+/// `data` segment on any entry), so the layout marker keys on
+/// the companions observed there: the resource registry the
+/// Fyrox resource manager writes at the staged root, and the
+/// `.rgs.meta` sidecar staged beside each scene payload.
+fn is_staged_data_companion(name: &str) -> bool {
+    name == "assets/resources.registry"
+        || (name.starts_with("assets/") && name.ends_with(".rgs.meta"))
+}
+
 // ---- Rules ---------------------------------------------------
 
-/// Fyrox — the C5a row, absorbed unchanged in shape: the
-/// `.rgs` scene payload is discriminating; a firm report
+/// Fyrox — the C5a row, absorbed in shape and re-specified
+/// against ground truth at the C5 landing (2026-12-05, branch
+/// `pax/fathom-fyrox-signature-20261130` commit `35e0a81`):
+/// the `.rgs` scene payload is discriminating; a firm report
 /// additionally requires a supporting marker from a different
-/// entry (the `data/` asset layout or a native executor
-/// library), so the payload alone — even at the canonical
-/// path — reports only `possible`.
+/// entry (the assets-root staged data companions or a native
+/// executor library), so the payload alone — even at the
+/// canonical path — reports only `possible`. Ground truth
+/// corrected the layout marker: cargo-apk stages the
+/// *contents* of the project's `data/` folder at the APK's
+/// `assets/` root — no `data` path segment exists in the real
+/// APK — so the layout marker keys on the staged companions
+/// observed there, not on a `data/` segment. The executor
+/// library name observed on that APK, `libexecutor_android.so`,
+/// is asserted in the finding as an observation with its
+/// provenance; the library marker keys on the `lib/<abi>/*.so`
+/// shape, never the name.
 fn fyrox_rule(inputs: &FingerprintInputs) -> Option<Finding> {
     let scene_matches = suffix_matches(inputs.entry_names, ".rgs");
     if scene_matches.is_empty() {
@@ -245,29 +275,37 @@ fn fyrox_rule(inputs: &FingerprintInputs) -> Option<Finding> {
         if name.ends_with(".rgs") {
             continue;
         }
-        if name.split('/').any(|segment| segment == "data") {
-            // The scene payloads themselves live under `data/`;
-            // the layout marker counts the *other* entries, so
-            // one planted file cannot satisfy both markers.
+        if is_staged_data_companion(name) {
+            // The layout marker counts the payload's staged
+            // companions — different entries from the payload
+            // itself, so one planted file cannot satisfy both
+            // markers.
             data_matches.push(name.to_string());
         }
         if is_native_library(name) {
             library_matches.push(name.to_string());
         }
     }
-    rule_finding(
+    let mut finding = rule_finding(
         "fyrox",
-        "documentation-derived signature: markers specified from Fyrox's documented build route (Fyrox Book — cargo-apk executor-android, project data/ asset folder, .rgs scene payloads); the marker matches below are observed entry names",
-        "identified requires the .rgs scene payload plus at least one supporting marker from a different entry (data/ asset layout or a native executor library); the payload alone reports possible",
+        "signature specified from Fyrox's documented build route (Fyrox Book — cargo-apk executor-android, project data/ asset folder, .rgs scene payloads) and verified against one observed ground-truth APK: the Fyrox 1.0.1 template smoke APK (sha256 0e3ad6692c0d7bf0f9c5a85971f79a7e73635fb6d6145e2294910484ad233019; entry census in the C5 execution record); the marker matches below are observed entry names",
+        "identified requires the .rgs scene payload plus at least one supporting marker from a different entry (assets-root staged data companions — assets/resources.registry or a .rgs.meta sidecar — or a native executor library); the payload alone reports possible",
         vec![
             Group::new("rgs_scene_payload", "discriminating", scene_matches),
             Group::new("data_asset_layout", "supporting", data_matches),
             Group::new("native_executor_library", "supporting", library_matches),
         ],
         Some(
-            "signature rule is documentation-derived; no Fyrox APK ground truth has been observed yet",
+            "signature verified against a single observed specimen (the Fyrox 1.0.1 template smoke APK); other Fyrox versions and non-template projects are unobserved",
         ),
-    )
+    )?;
+    finding.facts["ground_truth"] = json!({
+        "apk": "Fyrox 1.0.1 fyrox-template smoke APK, built 2026-11-30",
+        "apk_sha256": "0e3ad6692c0d7bf0f9c5a85971f79a7e73635fb6d6145e2294910484ad233019",
+        "executor_library_name": "libexecutor_android.so",
+        "executor_library_name_status": "observed on the ground-truth APK — an observation, not a format constant: the name is derived from the executor crate name, a renamed crate changes it, and the native_executor_library marker keys on the lib/<abi>/*.so shape, never the name",
+    });
+    Some(finding)
 }
 
 fn flutter_rule(inputs: &FingerprintInputs) -> Option<Finding> {
@@ -599,6 +637,95 @@ mod tests {
             identification(&findings, "fyrox").as_deref(),
             Some("possible")
         );
+    }
+
+    #[test]
+    fn validation_ground_truth_census_identifies_as_derived() {
+        // The censused entry list of record for the real smoke
+        // APK (C5 execution record, 2026-12-05 addendum):
+        // payload, its meta sidecar, and the resource registry
+        // staged at the assets root, plus the executor library.
+        // Landed with the C5 re-spec (2026-12-05).
+        let names = [
+            "assets/resources.registry",
+            "assets/scene.rgs",
+            "assets/scene.rgs.meta",
+            "lib/arm64-v8a/libexecutor_android.so",
+        ];
+        let findings = fingerprint_findings(&inputs(&names, None, &[]));
+        let finding = findings
+            .iter()
+            .find(|finding| finding.facts["framework"] == "fyrox")
+            .expect("fingerprint must fire on the ground-truth census");
+        assert_eq!(finding.confidence, Confidence::Derived);
+        assert_eq!(finding.facts["identification"], "identified");
+        let marker_names: Vec<&str> = finding.facts["markers"]
+            .as_array()
+            .expect("markers are an array")
+            .iter()
+            .filter_map(|marker| marker["marker"].as_str())
+            .collect();
+        assert!(marker_names.contains(&"rgs_scene_payload"));
+        assert!(marker_names.contains(&"data_asset_layout"));
+        assert!(marker_names.contains(&"native_executor_library"));
+        // The observed executor library name is asserted as an
+        // observation with its provenance, not a constant.
+        assert_eq!(
+            finding.facts["ground_truth"]["executor_library_name"],
+            "libexecutor_android.so"
+        );
+        assert_eq!(
+            finding.facts["ground_truth"]["apk_sha256"],
+            "0e3ad6692c0d7bf0f9c5a85971f79a7e73635fb6d6145e2294910484ad233019"
+        );
+    }
+
+    #[test]
+    fn validation_fyrox_scene_plus_staged_companions_identifies() {
+        // The re-specified layout marker carries an
+        // identification on its own: payload plus the registry,
+        // or payload plus its meta sidecar, no library present.
+        let registry = ["assets/resources.registry", "assets/scene.rgs"];
+        let findings = fingerprint_findings(&inputs(&registry, None, &[]));
+        assert_eq!(
+            identification(&findings, "fyrox").as_deref(),
+            Some("identified")
+        );
+        let sidecar = ["assets/scene.rgs", "assets/scene.rgs.meta"];
+        let findings = fingerprint_findings(&inputs(&sidecar, None, &[]));
+        assert_eq!(
+            identification(&findings, "fyrox").as_deref(),
+            Some("identified")
+        );
+    }
+
+    #[test]
+    fn adversarial_data_segment_alone_no_longer_identifies() {
+        // Re-spec regression: under the documentation-derived
+        // spec this tree identified via the `data/` layout.
+        // Ground truth shows cargo-apk stages no `data`
+        // segment, so a `data/`-segment tree with no staged
+        // companions and no library is only `possible`.
+        let names = ["assets/data/scene.rgs", "assets/data/textures/bricks.png"];
+        let findings = fingerprint_findings(&inputs(&names, None, &[]));
+        assert_eq!(
+            identification(&findings, "fyrox").as_deref(),
+            Some("possible")
+        );
+    }
+
+    #[test]
+    fn adversarial_staged_companions_without_payload_do_not_detect() {
+        // The staged companions without a scene payload say
+        // nothing: the payload is the discriminating marker and
+        // no supporting marker fires alone.
+        let companions_only = [
+            "assets/resources.registry",
+            "assets/scene.rgs.meta",
+            "lib/arm64-v8a/libexecutor_android.so",
+        ];
+        let findings = fingerprint_findings(&inputs(&companions_only, None, &[]));
+        assert!(identification(&findings, "fyrox").is_none());
     }
 
     #[test]

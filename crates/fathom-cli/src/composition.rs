@@ -269,6 +269,15 @@ mod tests {
         // this was recorded as 218; the landed count here is
         // re-measured mechanically at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 241);
+        // 243 at the C5 Fyrox re-spec landing, 2026-12-05: +2
+        // from the art provider riding the landed
+        // pax/fathom-fyrox-signature-20261130 branch —
+        // census_media_file and discern_hand_animation (the
+        // media-discernment amendment, 2026-11-27; on the
+        // branch's own count line from its 7552cb40 base these
+        // were recorded as 195). The landed count here is
+        // re-measured mechanically at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 243);
     }
 }
