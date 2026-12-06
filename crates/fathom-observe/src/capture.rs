@@ -140,9 +140,11 @@ mod tests {
     use fathom_core::policy::ToolClass;
     use fathom_core::registry::{Registry, descriptor};
 
-    fn config(allow_programs: &[&str]) -> Config {
-        let state_dir =
-            std::env::temp_dir().join(format!("fathom-observe-capture-{}", std::process::id()));
+    fn config(test_name: &str, allow_programs: &[&str]) -> Config {
+        let state_dir = std::env::temp_dir().join(format!(
+            "fathom-observe-capture-{}-{test_name}",
+            std::process::id()
+        ));
         Config::from_file_form(ConfigFile {
             allow_programs: Some(allow_programs.iter().map(|s| s.to_string()).collect()),
             allow_tools: Some(vec!["capture_process".to_string()]),
@@ -171,7 +173,7 @@ mod tests {
     fn validation_echo_capture_records_exit_and_hashes() {
         let value = registry()
             .call(
-                &config(&["echo"]),
+                &config("echo-capture", &["echo"]),
                 "capture_process",
                 &json!({"command": ["echo", "hello"]}),
             )
@@ -190,7 +192,7 @@ mod tests {
     fn validation_false_exit_code_is_a_finding_not_an_error() {
         let value = registry()
             .call(
-                &config(&["false"]),
+                &config("false-exit", &["false"]),
                 "capture_process",
                 &json!({"command": ["false"]}),
             )
@@ -202,7 +204,7 @@ mod tests {
     fn adversarial_program_not_allowlisted_is_denied() {
         let err = registry()
             .call(
-                &config(&["echo"]),
+                &config("not-allowlisted", &["echo"]),
                 "capture_process",
                 &json!({"command": ["sh", "-c", "id"]}),
             )
@@ -214,7 +216,7 @@ mod tests {
     fn adversarial_program_path_is_rejected() {
         let err = registry()
             .call(
-                &config(&["echo"]),
+                &config("program-path", &["echo"]),
                 "capture_process",
                 &json!({"command": ["/bin/echo", "hi"]}),
             )
@@ -226,7 +228,7 @@ mod tests {
     fn adversarial_empty_command_is_rejected() {
         let err = registry()
             .call(
-                &config(&["echo"]),
+                &config("empty-command", &["echo"]),
                 "capture_process",
                 &json!({"command": []}),
             )

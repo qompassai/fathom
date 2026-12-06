@@ -165,9 +165,9 @@ fn build_serialized_file() -> Vec<u8> {
     out
 }
 
-fn run_expand() -> Value {
+fn run_expand(test_name: &str) -> Value {
     let root = std::env::temp_dir().join(format!(
-        "fathom-native-test-{}-unity-expand-fixture",
+        "fathom-native-test-{}-unity-expand-fixture-{test_name}",
         std::process::id()
     ));
     let data_dir = root.join("F6Data_Data");
@@ -208,7 +208,7 @@ fn run_expand() -> Value {
 
 #[test]
 fn validation_expand_decodes_shipped_instances_byte_exact() {
-    let facts = run_expand();
+    let facts = run_expand("decodes-shipped-instances");
     assert_eq!(facts["decoded"], 4);
     assert_eq!(facts["refused"], 0);
     assert_eq!(facts["total_monobehaviours"], 4);
@@ -237,7 +237,7 @@ fn validation_expand_decodes_shipped_instances_byte_exact() {
 
 #[test]
 fn validation_expand_reports_instance_less_classes_not_recovered() {
-    let facts = run_expand();
+    let facts = run_expand("instance-less-not-recovered");
     assert_eq!(facts["unrecovered_class_count"], 2);
     let rows = facts["unrecovered_classes"].as_array().unwrap();
     let ghost = rows.iter().find(|row| row["class"] == "GhostData").unwrap();
