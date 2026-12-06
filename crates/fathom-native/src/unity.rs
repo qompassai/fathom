@@ -868,7 +868,7 @@ pub fn inspect_unity_bundle(
     });
     let mut evidence = Evidence::new("inspect_unity_bundle", "unity");
     evidence.subject = Some(subject);
-    if !matches!(compression, 0 | 1 | 2 | 3) {
+    if !matches!(compression, 0..=3) {
         return Err(unsupported(format!(
             "blocks-info compression code {compression} is not implemented (supported: 0 none, 1 LZMA, 2 LZ4, 3 LZ4HC)"
         )));
@@ -1447,7 +1447,7 @@ pub(crate) fn bundle_serialized_nodes(path: &Path) -> Result<Vec<(String, Vec<u8
     }
     let header = parse_bundle_header(&prefix).map_err(|error| error.message)?;
     let compression = header.flags & 0x3F;
-    if !matches!(compression, 0 | 1 | 2 | 3) {
+    if !matches!(compression, 0..=3) {
         return Err(format!(
             "blocks-info compression code {compression} is not implemented"
         ));
@@ -2529,7 +2529,7 @@ fn load_blocks_info(
     file_len: u64,
 ) -> Result<(BlocksInfo, u64), FathomError> {
     let compression = header.flags & 0x3F;
-    if !matches!(compression, 0 | 1 | 2 | 3) {
+    if !matches!(compression, 0..=3) {
         return Err(unsupported(format!(
             "blocks-info compression code {compression} is not implemented (supported: 0 none, 1 LZMA, 2 LZ4, 3 LZ4HC)"
         )));
@@ -2606,7 +2606,7 @@ pub(crate) fn unityfs_directory(
         "unity_revision": header.unity_revision,
         "unity_version": header.unity_version,
     });
-    if !matches!(compression, 0 | 1 | 2 | 3) {
+    if !matches!(compression, 0..=3) {
         return Err(unsupported(format!(
             "blocks-info compression code {compression} is not implemented"
         )));
