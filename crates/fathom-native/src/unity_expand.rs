@@ -71,7 +71,22 @@
 //!   (Gradient) decodes as a named opaque blob whose size
 //!   follows the file's own Unity version (its tail was
 //!   repacked by the 2023.1 Gradient rework), so an
-//!   instance of the other era's size refuses by mismatch.
+//!   instance of the other era's size refuses by mismatch;
+//! - a class whose stream follows a different layout
+//!   vintage than its shipped DLL declares decodes under
+//!   a named layout variant, selected explicitly per
+//!   class by the rung's `layout_variants` argument —
+//!   never inferred from the stream or the file version,
+//!   never a fallback: an unselected class decodes under
+//!   the DLL layout or refuses. The one measured variant
+//!   (Bell Master, Unity 2018.3; decomposition verified
+//!   on 83/83 streams with exact consumption): TMPro
+//!   TextMeshProUGUI streams whose TMP_TextInfo arrays
+//!   carry their element counts but zero element bytes,
+//!   with 72 zero bytes after the last field; the variant
+//!   is gated by exact consumption and the tail's zeros
+//!   are verified, so a stream that does not follow it
+//!   refuses by name.
 //!
 //! Exact consumption is the law: a decoder that does not
 //! consume exactly the payload byte count refuses the
@@ -83,7 +98,10 @@
 //! strings; a PPtr is `{"@pptr": [file, path]}`; a managed
 //! reference is `{"@ref": {assembly, data, type}}`; a raw
 //! field is `{"@raw": hex}`; an opaque blob is
-//! `{"@opaque": type, "len": n, "hex": hex}`.
+//! `{"@opaque": type, "len": n, "hex": hex}`; an array
+//! decoded count-only under a layout variant is
+//! `{"@countonly": n}` — the stream carries the count
+//! and no elements, so no element values are invented.
 
 use serde_json::{Map, Value, json};
 use std::cell::{Cell, RefCell};
@@ -735,6 +753,157 @@ fn opaque_layout(namespace: &str, name: &str, unity_version: Option<(u32, u32)>)
     }
 }
 
+/// One array-field group that a layout variant decodes
+/// count-only: the stream carries each named array's i32
+/// element count and zero element bytes.
+#[derive(Clone, Copy)]
+struct CountOnlyArrays {
+    /// Namespace of the class carrying the arrays.
+    namespace: &'static str,
+    /// Name of the class carrying the arrays.
+    class: &'static str,
+    /// The array field names, as the class declares them.
+    fields: &'static [&'static str],
+}
+
+/// A named per-class layout variant: a measured way one
+/// class's serialized stream departs from the layout its
+/// shipped DLL declares. Variants are selected explicitly
+/// per class through the rung's `layout_variants`
+/// argument; nothing is inferred from the stream or the
+/// file's Unity version, and a class with no selected
+/// variant decodes under the DLL layout exactly as
+/// before.
+#[derive(Clone, Copy)]
+struct LayoutVariant {
+    /// The variant's name, as the argument spells it.
+    name: &'static str,
+    /// Array groups decoded count-only under the variant.
+    count_only: Option<CountOnlyArrays>,
+    /// Zero bytes the root object's stream carries after
+    /// its last field; consumed and verified zero, so a
+    /// stream without them refuses.
+    tail_zero_bytes: usize,
+}
+
+/// The measured layout variants, by (namespace, class,
+/// variant). One entry exists, from the Bell Master
+/// corpus (Unity 2018.3.0f2 holding; the shipped
+/// Unity.TextMeshPro.dll declares the modern TMP_TextInfo
+/// layout — elements inline — while every one of the 83
+/// TextMeshProUGUI streams in the holding carries the six
+/// TMP_TextInfo arrays as counts with zero element bytes
+/// and 72 zero bytes after the last field, verified with
+/// exact consumption on 83/83; the shipped DLL's own
+/// layout decodes the Unity 2021 corpus exactly, so the
+/// divergence is the stream's authoring vintage, not the
+/// reader). A second corpus confirming or refuting that
+/// the variant generalizes is named future evidence; the
+/// mechanism does not presume it.
+const LAYOUT_VARIANTS: &[(&str, &str, LayoutVariant)] = &[(
+    "TMPro",
+    "TextMeshProUGUI",
+    LayoutVariant {
+        name: "2018-count-only-text-info",
+        count_only: Some(CountOnlyArrays {
+            namespace: "TMPro",
+            class: "TMP_TextInfo",
+            fields: &[
+                "characterInfo",
+                "wordInfo",
+                "linkInfo",
+                "lineInfo",
+                "pageInfo",
+                "meshInfo",
+            ],
+        }),
+        tail_zero_bytes: 72,
+    },
+)];
+
+/// The registered variant for one (namespace, class,
+/// variant name) triple, when one exists.
+fn layout_variant(namespace: &str, name: &str, variant: &str) -> Option<LayoutVariant> {
+    LAYOUT_VARIANTS
+        .iter()
+        .find(|(ns, class, entry)| *ns == namespace && *class == name && entry.name == variant)
+        .map(|(_, _, entry)| *entry)
+}
+
+/// One `layout_variants` argument entry, parsed and
+/// resolved against the registry: the class it applies
+/// to and the measured variant to decode it under.
+#[derive(Clone)]
+struct SelectedVariant {
+    namespace: String,
+    class: String,
+    variant: LayoutVariant,
+}
+
+impl SelectedVariant {
+    /// The entry in the argument's spelling, normalized:
+    /// `Namespace.Class=variant` (no leading dot when the
+    /// class carries no namespace).
+    fn describe(&self) -> String {
+        if self.namespace.is_empty() {
+            format!("{}={}", self.class, self.variant.name)
+        } else {
+            format!("{}.{}={}", self.namespace, self.class, self.variant.name)
+        }
+    }
+}
+
+/// Parse the rung's optional `layout_variants` argument:
+/// an array of `Namespace.Class=variant-name` strings.
+/// Every entry must name a registered variant for its
+/// class; anything else is an invalid request naming the
+/// entry — a variant is never guessed, substituted, or
+/// silently ignored.
+fn parse_layout_variants(args: &Value) -> Result<Vec<SelectedVariant>, FathomError> {
+    let Some(raw) = args.get("layout_variants") else {
+        return Ok(Vec::new());
+    };
+    let invalid = |message: String| FathomError::new(ErrorCode::InvalidRequest, message);
+    let Some(entries) = raw.as_array() else {
+        return Err(invalid(
+            "layout_variants must be an array of \"Namespace.Class=variant\" strings".to_string(),
+        ));
+    };
+    let registered = LAYOUT_VARIANTS
+        .iter()
+        .map(|(ns, class, entry)| format!("{ns}.{class}={}", entry.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut out = Vec::new();
+    for entry in entries {
+        let Some(text) = entry.as_str() else {
+            return Err(invalid(format!(
+                "layout_variants entry {entry} is not a string; registered variants: {registered}"
+            )));
+        };
+        let Some((class_key, variant_name)) = text.split_once('=') else {
+            return Err(invalid(format!(
+                "layout_variants entry \"{text}\" is not of the form Namespace.Class=variant; registered variants: {registered}"
+            )));
+        };
+        let (namespace, class) = match class_key.rsplit_once('.') {
+            Some((ns, cls)) => (ns.to_string(), cls.to_string()),
+            None => (String::new(), class_key.to_string()),
+        };
+        let Some(variant) = layout_variant(&namespace, &class, variant_name) else {
+            return Err(invalid(format!(
+                "unknown layout variant \"{text}\": no variant named \"{variant_name}\" is registered for {class_key}; registered variants: {registered}"
+            )));
+        };
+        out.push(SelectedVariant {
+            namespace,
+            class,
+            variant,
+        });
+    }
+    Ok(out)
+}
+
 /// One class's serialized fields plus its skipped fields
 /// with reasons.
 type ClassFields = (Rc<Vec<FieldLayout>>, Rc<Vec<(String, String)>>);
@@ -751,6 +920,12 @@ struct LayoutBuilder<'a> {
     /// across Unity generations (see `opaque_layout`), so
     /// a builder is pinned to one version's layouts.
     unity_version: Option<(u32, u32)>,
+    /// Caller-selected per-class layout variants (the
+    /// rung's `layout_variants` argument, resolved against
+    /// the registry). Empty unless the caller selected
+    /// some; selection is explicit and never inferred, so
+    /// an unselected run lays out exactly as before.
+    variants: Vec<SelectedVariant>,
 }
 
 impl<'a> LayoutBuilder<'a> {
@@ -760,7 +935,31 @@ impl<'a> LayoutBuilder<'a> {
             depth: Cell::new(0),
             index,
             unity_version,
+            variants: Vec::new(),
         }
+    }
+
+    /// Install the caller-selected layout variants (see
+    /// the `variants` field). Replaces any prior selection.
+    fn set_layout_variants(&mut self, variants: Vec<SelectedVariant>) {
+        self.variants = variants;
+    }
+
+    /// The selected variant for one class, when the caller
+    /// selected one for it.
+    fn layout_variant_for(&self, namespace: &str, name: &str) -> Option<LayoutVariant> {
+        self.variants
+            .iter()
+            .find(|selected| selected.namespace == namespace && selected.class == name)
+            .map(|selected| selected.variant)
+    }
+
+    /// The (namespace, name) a class node expands, when
+    /// the node carries a class reference.
+    fn class_key(&self, node: &Node) -> Option<(String, String)> {
+        let class_ref = node.class_ref.as_ref()?;
+        let type_def = &self.index.assemblies[class_ref.assembly].type_defs[class_ref.typedef];
+        Some((type_def.namespace.clone(), type_def.name.clone()))
     }
 
     fn assembly(&self, asm_index: usize) -> &'a AssemblySchema {
@@ -1766,6 +1965,10 @@ struct RefEntry {
 struct Decoder<'a> {
     builder: &'a LayoutBuilder<'a>,
     entries: BTreeMap<i64, RefEntry>,
+    /// The layout variant selected for the root class of
+    /// the object currently decoding, when one was
+    /// selected; reset by every `decode_object`.
+    active_variant: Option<LayoutVariant>,
 }
 
 impl<'a> Decoder<'a> {
@@ -1773,17 +1976,44 @@ impl<'a> Decoder<'a> {
         Decoder {
             builder,
             entries: BTreeMap::new(),
+            active_variant: None,
         }
     }
 
     fn decode_object(&mut self, root: &Node, data: &[u8], little: bool) -> XResult<Value> {
         self.entries.clear();
+        self.active_variant = self
+            .builder
+            .class_key(root)
+            .and_then(|(namespace, name)| self.builder.layout_variant_for(&namespace, &name));
         let mut cursor = Cursor {
             bytes: data,
             little,
             pos: 0,
         };
         let value = self.decode_class_fields(root, &mut cursor, 0)?;
+        if let Some(variant) = self.active_variant
+            && variant.tail_zero_bytes > 0
+        {
+            // The variant's measured tail: zero bytes
+            // after the root object's last field (before
+            // any managed-reference block; the registered
+            // variant's class carries no reference fields
+            // in the measured corpus). The bytes are
+            // consumed and verified — a stream whose tail
+            // is short or nonzero does not follow the
+            // variant and refuses by name.
+            let tail = cursor.read_bytes(variant.tail_zero_bytes)?;
+            if let Some(offset) = tail.iter().position(|byte| *byte != 0) {
+                return Err(refusal(
+                    "layout variant tail not zero",
+                    format!(
+                        "byte {offset} of the {}-byte tail is {:#04x}",
+                        variant.tail_zero_bytes, tail[offset]
+                    ),
+                ));
+            }
+        }
         if tree_has_refs(self.builder, root, &mut HashSet::new()) {
             self.decode_ref_block(&mut cursor)?;
         }
@@ -1926,12 +2156,49 @@ impl<'a> Decoder<'a> {
             return Err(refusal("nesting depth over bound", ""));
         }
         let fields = self.builder.class_node_fields(node)?;
+        // Under the root object's selected variant, the
+        // registered count-only array group of this class
+        // (when this class is that group) decodes by the
+        // count-only rule; every other field decodes
+        // normally.
+        let count_only = self
+            .active_variant
+            .and_then(|variant| variant.count_only)
+            .filter(|group| {
+                self.builder
+                    .class_key(node)
+                    .is_some_and(|(namespace, name)| {
+                        namespace == group.namespace && name == group.class
+                    })
+            });
         let mut out = Map::new();
         for field in fields.iter() {
-            let value = self.decode_node(&field.node, cursor, depth, false)?;
+            let value = if count_only.is_some_and(|group| {
+                group.fields.contains(&field.name.as_str()) && field.node.kind == NodeKind::Array
+            }) {
+                self.decode_count_only_array(cursor)?
+            } else {
+                self.decode_node(&field.node, cursor, depth, false)?
+            };
             out.insert(field.name.clone(), value);
         }
         Ok(Value::Object(out))
+    }
+
+    /// Decode one array field under a layout variant's
+    /// count-only rule: the stream carries the array's i32
+    /// element count and zero element bytes. The value
+    /// names the count and nothing else — no elements are
+    /// invented. The stream alignment mirrors the ordinary
+    /// array arm (align before the count, align after).
+    fn decode_count_only_array(&self, cursor: &mut Cursor) -> XResult<Value> {
+        cursor.align(4);
+        let count = cursor.read_i32()?;
+        if !(0..=ARRAY_COUNT_MAX).contains(&count) {
+            return Err(refusal("array count out of bounds", count.to_string()));
+        }
+        cursor.align(4);
+        Ok(json!({"@countonly": count}))
     }
 
     fn decode_node(
@@ -2394,6 +2661,9 @@ fn build_class_entry(
                 };
             }
             info.insert("status".to_string(), json!("reconstructed"));
+            if let Some(variant) = builder.layout_variant_for(&type_def.namespace, &type_def.name) {
+                info.insert("layout_variant".to_string(), json!(variant.name));
+            }
             info.insert("field_count".to_string(), json!(fields.len()));
             let skipped_rows: Vec<Value> = skipped
                 .iter()
@@ -2535,6 +2805,7 @@ pub fn expand_unity_monobehaviours(
         names
     };
     let index = TypeIndex::new(schemas);
+    let selected_variants = parse_layout_variants(args)?;
 
     let (candidates, walk_capped, walk_unreadable) = walk_mb_candidates(&target);
     // Expand candidates into sources (loose files + bundle
@@ -2745,6 +3016,7 @@ pub fn expand_unity_monobehaviours(
                 entries: BTreeMap::new(),
             });
         let LayoutKit { builder, entries } = kit;
+        builder.set_layout_variants(selected_variants.clone());
         let mut decoder = Decoder::new(builder);
         let mut file_behaviours: u64 = 0;
         let mut file_decoded: u64 = 0;
@@ -3017,7 +3289,7 @@ pub fn expand_unity_monobehaviours(
             .map(|(construct, count)| (construct.clone(), json!(count)))
             .collect::<Map<String, Value>>()
     );
-    let record = json!({
+    let mut record = json!({
         "assemblies": assembly_names,
         "classes": classes,
         "decoded": decoded,
@@ -3037,6 +3309,14 @@ pub fn expand_unity_monobehaviours(
         "unrecovered_classes": unrecovered_classes,
         "value_samples": value_samples,
     });
+    if !selected_variants.is_empty() {
+        record["layout_variants"] = json!(
+            selected_variants
+                .iter()
+                .map(SelectedVariant::describe)
+                .collect::<Vec<_>>()
+        );
+    }
     // Retention binds to the expansion record's own hash.
     let canonical = serde_json::to_string(&record).unwrap_or_default();
     let key = sha256_hex(canonical.as_bytes());
@@ -3429,6 +3709,197 @@ mod tests {
         let data = 7_i32.to_le_bytes().to_vec();
         let error = decoder.decode_object(&root, &data, true).unwrap_err();
         assert_eq!(error.construct, "bool value out of range");
+    }
+
+    /// An index whose two TypeDefs are the TMP pair the
+    /// registered layout variant names: row 1 TMP_TextInfo,
+    /// row 2 TextMeshProUGUI, both in namespace TMPro. The
+    /// decoder tests below hand-build their nodes; the
+    /// index exists so class references resolve to the
+    /// names the variant registry keys on.
+    fn tmp_fixture_index() -> TypeIndex {
+        let typedef = |name: &str| TypeDefSchema {
+            extends: None,
+            field_begin: 1,
+            field_end: 1,
+            flags: 0,
+            method_begin: 1,
+            method_end: 1,
+            name: name.to_string(),
+            namespace: "TMPro".to_string(),
+        };
+        TypeIndex::new(vec![AssemblySchema {
+            assembly_refs: Vec::new(),
+            attributes: BTreeMap::new(),
+            class_layouts: BTreeMap::new(),
+            field_layouts: BTreeMap::new(),
+            fields: Vec::new(),
+            name: "Unity.TextMeshPro.dll".to_string(),
+            type_defs: vec![typedef("TMP_TextInfo"), typedef("TextMeshProUGUI")],
+            type_refs: Vec::new(),
+            type_specs: Vec::new(),
+        }])
+    }
+
+    fn i4_array_node() -> Node {
+        let mut node = Node::new("Array".to_string(), NodeKind::Array, -1, 4);
+        node.elem = Some(Rc::new(Node::prim("int", "i4", 4, 4)));
+        node
+    }
+
+    /// A TextMeshProUGUI-shaped root: m_textInfo (a
+    /// TMP_TextInfo with one scalar count and two of the
+    /// six count-only arrays) and a final i4 field.
+    fn tmp_root_node() -> Node {
+        let text_info = typed_class_node(
+            0,
+            vec![
+                field("characterCount", Node::prim("int", "i4", 4, 4)),
+                field("characterInfo", i4_array_node()),
+                field("wordInfo", i4_array_node()),
+            ],
+        );
+        typed_class_node(
+            1,
+            vec![
+                field("m_textInfo", text_info),
+                field("m_maskOffset", Node::prim("int", "i4", 4, 4)),
+            ],
+        )
+    }
+
+    /// The variant-shaped payload for `tmp_root_node`:
+    /// counts inline, zero element bytes, the 72-byte zero
+    /// tail.
+    fn tmp_variant_payload() -> Vec<u8> {
+        let mut data = Vec::new();
+        data.extend_from_slice(&2_i32.to_le_bytes());
+        data.extend_from_slice(&1_i32.to_le_bytes());
+        data.extend_from_slice(&0_i32.to_le_bytes());
+        data.extend_from_slice(&9_i32.to_le_bytes());
+        data.extend_from_slice(&[0_u8; 72]);
+        data
+    }
+
+    fn tmp_variant_builder(index: &TypeIndex) -> LayoutBuilder<'_> {
+        let mut builder = LayoutBuilder::new(index, None);
+        builder.set_layout_variants(
+            parse_layout_variants(
+                &json!({"layout_variants": ["TMPro.TextMeshProUGUI=2018-count-only-text-info"]}),
+            )
+            .unwrap(),
+        );
+        builder
+    }
+
+    #[test]
+    fn validation_layout_variant_parse_and_registry() {
+        let parsed = parse_layout_variants(
+            &json!({"layout_variants": ["TMPro.TextMeshProUGUI=2018-count-only-text-info"]}),
+        )
+        .unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].namespace, "TMPro");
+        assert_eq!(parsed[0].class, "TextMeshProUGUI");
+        assert_eq!(parsed[0].variant.name, "2018-count-only-text-info");
+        assert_eq!(parsed[0].variant.tail_zero_bytes, 72);
+        assert_eq!(
+            parsed[0].describe(),
+            "TMPro.TextMeshProUGUI=2018-count-only-text-info"
+        );
+        // Absent argument: no selection, the default run.
+        assert!(parse_layout_variants(&json!({})).unwrap().is_empty());
+        // The registry resolves only the measured triple.
+        assert!(layout_variant("TMPro", "TextMeshProUGUI", "2018-count-only-text-info").is_some());
+        assert!(layout_variant("TMPro", "TextMeshProUGUI", "modern").is_none());
+        assert!(layout_variant("TMPro", "TMP_TextInfo", "2018-count-only-text-info").is_none());
+    }
+
+    #[test]
+    fn adversarial_layout_variant_unknown_entries_refused() {
+        for args in [
+            json!({"layout_variants": ["TMPro.TextMeshProUGUI=modern"]}),
+            json!({"layout_variants": ["TMPro.TMP_TextInfo=2018-count-only-text-info"]}),
+            json!({"layout_variants": ["TMPro.TextMeshProUGUI"]}),
+            json!({"layout_variants": [42]}),
+            json!({"layout_variants": "TMPro.TextMeshProUGUI=2018-count-only-text-info"}),
+        ] {
+            let Err(error) = parse_layout_variants(&args) else {
+                panic!("entry {args} must be an invalid request");
+            };
+            assert_eq!(error.code, ErrorCode::InvalidRequest);
+        }
+    }
+
+    #[test]
+    fn validation_layout_variant_decodes_count_only_stream() {
+        let index = tmp_fixture_index();
+        let builder = tmp_variant_builder(&index);
+        let mut decoder = Decoder::new(&builder);
+        let value = decoder
+            .decode_object(&tmp_root_node(), &tmp_variant_payload(), true)
+            .unwrap();
+        assert_eq!(
+            value,
+            json!({
+                "m_maskOffset": 9,
+                "m_textInfo": {
+                    "characterCount": 2,
+                    "characterInfo": {"@countonly": 1},
+                    "wordInfo": {"@countonly": 0},
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn adversarial_layout_variant_stream_refused_without_selection() {
+        // The same bytes under the DLL layout (no variant
+        // selected) refuse: the count-only stream misaligns
+        // the ordinary decode. Selection is the only door.
+        let index = tmp_fixture_index();
+        let builder = LayoutBuilder::new(&index, None);
+        let mut decoder = Decoder::new(&builder);
+        assert!(
+            decoder
+                .decode_object(&tmp_root_node(), &tmp_variant_payload(), true)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn adversarial_layout_variant_nonzero_tail_refused() {
+        let index = tmp_fixture_index();
+        let builder = tmp_variant_builder(&index);
+        let mut decoder = Decoder::new(&builder);
+        let mut data = tmp_variant_payload();
+        let last = data.len() - 1;
+        data[last] = 1;
+        let error = decoder
+            .decode_object(&tmp_root_node(), &data, true)
+            .unwrap_err();
+        assert_eq!(error.construct, "layout variant tail not zero");
+    }
+
+    #[test]
+    fn adversarial_layout_variant_on_modern_stream_refused() {
+        // A modern-layout stream (array elements inline, no
+        // tail) forced under the variant refuses rather
+        // than silently mis-decoding.
+        let index = tmp_fixture_index();
+        let builder = tmp_variant_builder(&index);
+        let mut decoder = Decoder::new(&builder);
+        let mut data = Vec::new();
+        data.extend_from_slice(&2_i32.to_le_bytes());
+        data.extend_from_slice(&1_i32.to_le_bytes());
+        data.extend_from_slice(&77_i32.to_le_bytes());
+        data.extend_from_slice(&0_i32.to_le_bytes());
+        data.extend_from_slice(&9_i32.to_le_bytes());
+        assert!(
+            decoder
+                .decode_object(&tmp_root_node(), &data, true)
+                .is_err()
+        );
     }
 
     #[test]

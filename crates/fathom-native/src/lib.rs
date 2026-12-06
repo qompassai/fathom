@@ -1136,8 +1136,17 @@ pub fn register(registry: &mut Registry) {
             refusals by construct are reported. Script classes that \
             ship with the title but have no instance in the expanded \
             files are reported not_recovered by name, never silently \
-            absent and never given invented values",
-            target_schema(),
+            absent and never given invented values. With the optional \
+             layout_variants argument, a named class is decoded under a \
+             registered measured layout variant (a stream layout that \
+             departs from the class's shipped DLL declaration) instead \
+             of the DLL layout; a variant applies only when named here, \
+             never by inference",
+            target_and(
+                json!({"layout_variants": {"type": "array", "items": {"type": "string"},
+                    "description": "Per-class layout variants to decode under, each \"Namespace.Class=variant-name\"; registered: TMPro.TextMeshProUGUI=2018-count-only-text-info"}}),
+                &[],
+            ),
         ),
         Arc::new(unity_expand::expand_unity_monobehaviours),
     );
