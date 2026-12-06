@@ -12,6 +12,7 @@ pub mod addressables;
 pub mod aes;
 pub mod animator;
 pub mod aotopsy;
+pub mod apple;
 pub mod artifact;
 pub mod asset_normalize;
 pub mod asset_tree;
@@ -26,6 +27,7 @@ pub mod cubism;
 pub mod dialogue;
 pub mod dragonbones;
 pub mod engine;
+pub mod function_match;
 pub mod game;
 pub mod gamemaker;
 pub mod ghidra;
@@ -55,9 +57,11 @@ pub mod spec;
 pub mod spine;
 pub mod spine_grammar;
 pub mod srd_data;
+pub mod swift_demangle;
 pub mod tauri;
 pub mod texture_codec;
 pub mod uasset;
+pub mod ue_cooked;
 pub mod ui;
 pub mod unity;
 pub mod unity_expand;
@@ -347,6 +351,24 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(addressables::census_addressables),
+    );
+    registry.register(
+        descriptor(
+            "census_apple_target",
+            ToolClass::Read,
+            "apple",
+            "Census an Apple-format target: a Mach-O (fat slices, load-command \
+             inventory, code-signature detail, ObjC classes/protocols/methods, \
+             Swift 5 types/protocols and demangled Swift symbols), a binary or \
+             XML plist, an NSKeyedArchiver archive (object table and projected \
+             object graph), a compiled NIB (NIBArchive or keyed-archive \
+             encoding), or a compiled asset catalog (.car BOM store: header, \
+             key format, facets, appearances, renditions). Mechanism adapted \
+             from storytold/craft-anything under the Apache-2.0 election; \
+             decoders are fail-closed (ITEM 5)",
+            target_schema(),
+        ),
+        Arc::new(apple::census_apple_target),
     );
     registry.register(
         descriptor(
@@ -953,6 +975,27 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "demangle_swift_symbols",
+            ToolClass::Read,
+            "apple",
+            "Demangle Swift symbols: turn mangled Swift symbol names into readable \
+             declarations, in order, each marked demangled, unchanged (not a Swift \
+             name) or invalid with its reason. Built-in demangler imported from \
+             storytold/craft-anything (Apache-2.0 election); no target needed",
+            json!({
+                "type": "object",
+                "properties": {
+                    "symbols": {"type": "array", "items": {"type": "string"},
+                        "description": "1-10000 mangled Swift symbol names, one per entry"},
+                },
+                "required": ["symbols"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(swift_demangle::demangle_swift_symbols),
+    );
+    registry.register(
+        descriptor(
             "detect_crypto_constants",
             ToolClass::Read,
             "ghidra",
@@ -1187,6 +1230,33 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(iostore::extract_iostore_chunks),
+    );
+    registry.register(
+        descriptor(
+            "extract_unreal_cooked_values",
+            ToolClass::Observe,
+            "unreal",
+            "Extract cooked values from one Unreal IoStore container's \
+             ExportBundleData chunks (Zen packages) into an output \
+             directory under a target root, as one deterministic \
+             cooked-values.json: package names and name batches, \
+             import maps and export maps with class / super / \
+             template indices resolved against the sibling global \
+             container's ScriptObjects chunk, and FRichCurve keys \
+             for CurveFloat exports. Every value is claimed only \
+             when its layout closes exactly; chunks that cannot be \
+             decoded (Oodle without a configured ooz decoder, \
+             encrypted containers, hash mismatches) are recorded \
+             unavailable and headers that do not close are recorded \
+             parse_refused — never guessed. Property-level CDO \
+             defaults are not decoded: the unversioned property \
+             schema (.usmap) is not shipped in the container",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(ue_cooked::extract_unreal_cooked_values),
     );
     registry.register(
         descriptor(
@@ -2330,6 +2400,22 @@ pub fn register(registry: &mut Registry) {
             inventory_schema(),
         ),
         Arc::new(ghidra::list_strings),
+    );
+    registry.register(
+        descriptor(
+            "match_functions_across_builds",
+            ToolClass::Read,
+            "native-layout",
+            "Line the functions of two builds of a program up (source = older build, \
+             target = newer build): staged matching by exact name, Rust name without \
+             its compiler hash, identical body bytes, address-masked body bytes, then \
+             structural similarity. Pairs flag renames and carry the body comparison; \
+             ambiguous candidates are reported, never guessed; functions only one \
+             build has are listed as removed (source) and added (target). Read \
+             directly from the artifacts with goblin — no Ghidra run needed",
+            source_and(json!({}), &[]),
+        ),
+        Arc::new(function_match::match_functions_across_builds),
     );
     registry.register(
         descriptor(

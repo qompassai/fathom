@@ -34,7 +34,7 @@ struct Cli {
     config: Option<PathBuf>,
 
     /// Tool profile to serve (D-910): core (default), full, or a
-    /// comma-separated pack list (art, games, ghidra, js, managed,
+    /// comma-separated pack list (apple, art, games, ghidra, js, managed,
     /// media, observe, web). Overrides FATHOM_TOOL_PROFILE and the
     /// config file's tool_profile.
     #[arg(long, global = true)]

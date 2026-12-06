@@ -5,8 +5,10 @@
 
 Clean-room format notes for a Unity "protected bundle" layer found
 in a shipped IL2CPP Unity 6 title (Unity `6000.4.2f1`, UnityFS
-format 8). Derived statically from the shipped files only; nothing
-was executed. Reader: `inspect_protected_bundle`
+format 8). Derived statically from the shipped files (the 2026-11-17
+census) and, for the MPAB1 cipher, from the shipped IL2CPP client
+code (the 2026-12-05 deeper attempt; see "MPAB1 — recovered
+scheme"). Reader: `inspect_protected_bundle`
 (`crates/fathom-native/src/mpab.rs`).
 
 Confidence labels: **observed** (read from bytes, holds on every
@@ -64,7 +66,7 @@ an unverified fact (*inferred*: an integrity MAC).
 | Offset | Size | Field |
 |--------|------|-------|
 | 0 | 5 | magic `MPAB1` |
-| 5 | rest | opaque body |
+| 5 | rest | opaque body (2026-11-17 reading; corrected below) |
 
 No length, version, IV, or entry-table field is visible: bytes from
 offset 5 are uniformly high-entropy. Indicators the reader reports:
@@ -83,6 +85,66 @@ offset 5 are uniformly high-entropy. Indicators the reader reports:
 The structural inventory of an MPAB1 file is therefore its header,
 body extent, hashes, these indicators, and the manifest join. Entry
 tables exist only inside the decrypted UnityFS payload.
+
+## MPAB1 — recovered scheme (2026-12-05, observed in the client code)
+
+The 2026-11-17 reading above is superseded. Static analysis of the
+shipped client's `ProtectedAssetBundleLoader` (Assembly-CSharp,
+IL2CPP metadata v39 in `global-metadata.dat`, native bodies in
+`GameAssembly.dll`) gives the real layout and scheme. The header
+length is 5 + 32 = 37 bytes of authenticated prefix plus a 32-byte
+tag; the client's own constant is the magic string's length (5).
+
+| Offset | Size | Field |
+|--------|------|-------|
+| 0 | 5 | magic `MPAB1` |
+| 5 | 16 | salt (PBKDF2 salt, per file) |
+| 21 | 16 | IV (AES-CBC IV, per file) |
+| 37 | 32 | tag: HMAC-SHA256 over bytes `[0..37) ++ [69..end)` |
+| 69 | rest | ciphertext: AES-256-CBC, PKCS7 padding |
+
+Consistency check: every file's length is ≡ 5 (mod 16) — the 69-byte
+header plus a block-multiple ciphertext — on all 10 samples.
+
+Key derivation, per file, in client order:
+
+1. `password = Base64(decoded) + "|" + bundleId`, where `decoded[i]
+   = SecretMaterial[i] XOR SecretMask[i % 8]` (32-byte material,
+   8-byte mask; both are static byte arrays in the client, filled by
+   its class constructor from compiler-generated RVA backing data —
+   see the provenance note below).
+2. `PBKDF2-HMAC-SHA256(password as UTF-8, salt, 12,000 iterations)`,
+   64 bytes derived in one call: the first 32 bytes are the AES key,
+   the next 32 the HMAC key (the .NET `Rfc2898DeriveBytes.GetBytes`
+   stream order).
+3. Authenticate first: HMAC-SHA256 over the buffer above, compared
+   in fixed time against the stored tag; a mismatch is a hard error.
+4. Decrypt: AES-256-CBC with the header IV, PKCS7 unpadding. The
+   plaintext is a UnityFS bundle whose header-declared size equals
+   its length.
+
+Secret provenance (how the two arrays were recovered statically):
+the class constructor passes two field-RVA handles to
+`RuntimeHelpers.InitializeArray`. In metadata v39 a kind-4
+(field-info) metadata-usage value indexes the metadata's `fieldRefs`
+table; the two handles resolve to fields 14976 and 14977 of the
+compiler-generated `<PrivateImplementationDetails>` type, whose
+field-default-value entries carry the data (blob offsets 81592 and
+81632). Each recovered array's SHA-256 equals its field's
+compiler-generated name — an independent structural check on the
+extraction. The arrays themselves are client key material and are
+deliberately not reproduced in this document or in the reader's
+output; the reader accepts them only as caller-supplied arguments
+(`mpab_secret_material_hex`, `mpab_secret_mask_hex`, with
+`mpab_bundle_id`).
+
+Oracle (mechanical, all 10 bundles): HMAC verifies 10/10 with the
+recovered secret; a planted wrong password verifies 0/10; AES-CBC
+decryption yields a `UnityFS` plaintext whose declared size equals
+its length 10/10. The sidecar metadata's scheme (previous section)
+matches none of this: it is a decoy in every particular (mode,
+padding, KDF algorithm and cost, chunking, tag algorithm and
+placement).
 
 ## `pab_crypto_metadata.json` — claimed, contradicted
 
@@ -104,9 +166,11 @@ observed bytes:
 4. **Provenance.** The file's mtime equals the planted
    `.cursorrules` file's, not the bundles' (an observation, weak alone).
 
-*Inferred*: the metadata is a decoy. The real scheme lives in the
-IL2CPP client code (`GameAssembly.dll` + `global-metadata.dat`),
-which is outside a metadata-only reader.
+*Inferred* (2026-11-17): the metadata is a decoy. The real scheme
+lives in the IL2CPP client code (`GameAssembly.dll` +
+`global-metadata.dat`), which is outside a metadata-only reader.
+**Confirmed 2026-12-05**: the recovered scheme (next section)
+contradicts every claimed parameter.
 
 ## Hostile data
 
@@ -118,6 +182,10 @@ by the reader — only typed fields are.
 
 ## What the reader does not do
 
-- No decryption is attempted. A required key is absent.
+- Without caller-supplied secret arguments, no MPAB1 decryption is
+  attempted: the census records the decryption as blocked. With the
+  three arguments supplied, the reader authenticates (HMAC first)
+  and decrypts in memory, reporting only sizes and the UnityFS
+  structural check — never the secret, the keys, or the plaintext.
 - No key is guessed and nothing is brute-forced.
 - The MPSC1 tag is recorded, never verified (no key).

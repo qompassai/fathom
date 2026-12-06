@@ -8,6 +8,7 @@
 
 pub mod behaviour;
 pub mod bundle;
+pub mod checkstage;
 pub mod config;
 pub mod error;
 pub mod evidence;

@@ -2,16 +2,23 @@
 //!
 //! `capture_process` (execute class, default-deny), HAR capture
 //! reading, browser observation, firmware inspection, and EVM
-//! selector extraction, and the Android APK provider are
-//! built.
+//! selector extraction, the Android APK provider, and the
+//! Android device surface (census/pull/logcat observe-class;
+//! install/launch/force-stop execute-class) are built.
 #![forbid(unsafe_code)]
 
 mod android;
 mod browser;
 mod capture;
+mod device;
+mod dex;
 mod evm;
+mod fingerprint;
 mod firmware;
+mod firmware_regions;
 mod har;
+mod pck;
+mod rgs;
 
 use std::sync::Arc;
 
@@ -55,6 +62,124 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "inspect_rgs_scene",
+            ToolClass::Read,
+            "fyrox",
+            "Static Fyrox .rgs scene census: FTAX Visitor text form (node/field-type census, scene-graph pool cross-check, TypeUuid inventory); the binary Visitor form is reported cannot-establish, never guessed",
+            target_schema(),
+        ),
+        Arc::new(rgs::inspect_rgs_scene),
+    );
+    registry.register(
+        descriptor(
+            "census_android_device",
+            ToolClass::Observe,
+            "android",
+            "Live Android device census over adb: attached-device facts (release, build id, SDK, ABI, boot state) plus a shell control-echo round-trip; an absent or unready named device fails closed",
+            json!({
+                "type": "object",
+                "properties": {
+                    "serial": {"type": "string", "description": "Device serial; omit only when exactly one device is attached"},
+                },
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(device::census_android_device),
+    );
+    registry.register(
+        descriptor(
+            "force_stop_android_app",
+            ToolClass::Execute,
+            "android",
+            "Force-stop one package on an attached Android device over adb (execute class, policy-gated)",
+            json!({
+                "type": "object",
+                "properties": {
+                    "package": {"type": "string"},
+                    "serial": {"type": "string", "description": "Device serial; omit only when exactly one device is attached"},
+                },
+                "required": ["package"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(device::force_stop_android_app),
+    );
+    registry.register(
+        descriptor(
+            "install_android_apk",
+            ToolClass::Execute,
+            "android",
+            "Install an APK from a validated target path onto an attached Android device over adb (execute class, policy-gated)",
+            json!({
+                "type": "object",
+                "properties": {
+                    "serial": {"type": "string", "description": "Device serial; omit only when exactly one device is attached"},
+                    "target": {"type": "string", "description": "APK file under a target root"},
+                },
+                "required": ["target"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(device::install_android_apk),
+    );
+    registry.register(
+        descriptor(
+            "launch_android_activity",
+            ToolClass::Execute,
+            "android",
+            "Launch one activity (package/activity) on an attached Android device over adb (execute class, policy-gated)",
+            json!({
+                "type": "object",
+                "properties": {
+                    "activity": {"type": "string"},
+                    "package": {"type": "string"},
+                    "serial": {"type": "string", "description": "Device serial; omit only when exactly one device is attached"},
+                },
+                "required": ["activity", "package"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(device::launch_android_activity),
+    );
+    registry.register(
+        descriptor(
+            "pull_android_apk",
+            ToolClass::Observe,
+            "android",
+            "Pull an installed package's APK(s) off an attached Android device over adb into a validated output directory, hashing the pulled bytes",
+            json!({
+                "type": "object",
+                "properties": {
+                    "output_dir": {"type": "string", "description": "Output directory under a target root"},
+                    "package": {"type": "string"},
+                    "serial": {"type": "string", "description": "Device serial; omit only when exactly one device is attached"},
+                },
+                "required": ["output_dir", "package"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(device::pull_android_apk),
+    );
+    registry.register(
+        descriptor(
+            "read_android_logcat",
+            ToolClass::Observe,
+            "android",
+            "Read an attached Android device's logcat dump over adb, optionally substring-filtered, with bounded scan and return",
+            json!({
+                "type": "object",
+                "properties": {
+                    "filter": {"type": "string", "description": "Substring a returned line must contain"},
+                    "max_lines": {"type": "integer", "minimum": 1, "maximum": 5000},
+                    "serial": {"type": "string", "description": "Device serial; omit only when exactly one device is attached"},
+                },
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(device::read_android_logcat),
+    );
+    registry.register(
+        descriptor(
             "inspect_evm_bytecode",
             ToolClass::Read,
             "evm",
@@ -79,6 +204,34 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(firmware::inspect_firmware),
+    );
+    registry.register(
+        descriptor(
+            "list_firmware_regions",
+            ToolClass::Read,
+            "firmware",
+            "Firmware region identification: header-validated regions (uImage, device tree, squashfs, ELF, TRX, tar, cpio, zip) with derived extents, plus rejected and unbounded candidates with reasons (no extraction)",
+            target_schema(),
+        ),
+        Arc::new(firmware_regions::list_firmware_regions),
+    );
+    registry.register(
+        descriptor(
+            "extract_firmware_regions",
+            ToolClass::Observe,
+            "firmware",
+            "Extract every header-validated region of a firmware image into an output directory under a target root, with a sha256 manifest; rejected and unbounded candidates are named in the manifest as refused, never written",
+            json!({
+                "type": "object",
+                "properties": {
+                    "output_dir": {"type": "string", "description": "Output directory under a configured target root"},
+                    "target": {"type": "string", "description": "Path under a configured target root"},
+                },
+                "required": ["output_dir", "target"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(firmware_regions::extract_firmware_regions),
     );
     registry.register(
         descriptor(

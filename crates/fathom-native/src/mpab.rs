@@ -11,11 +11,17 @@
 //! embedded UnityFS node directory (MPSC1), and the join
 //! against the sidecar manifests beside the file.
 //!
-//! Honesty contract: no decryption is attempted. The
-//! shipped crypto metadata names a KDF but carries no
-//! password or key, so the scheme is not recoverable
-//! from it; the reader says so per file and never
-//! guesses. The MPSC1 tag is recorded, never verified.
+//! Honesty contract: the shipped crypto metadata is a
+//! decoy (see `docs/mpab-format.md`) and is reported as
+//! claims, never trusted. MPAB1 decryption is implemented
+//! for the scheme recovered from the shipped client build
+//! (header salt/IV/tag, PBKDF2-HMAC-SHA256, AES-256-CBC)
+//! and runs only when the caller supplies the client
+//! secret (secret material + mask) and the bundle id:
+//! authenticate first, decrypt second, never guess. With
+//! no secret supplied the reader stays a structural
+//! census and says so per file. The MPSC1 tag is recorded,
+//! never verified.
 //! Sidecars are hostile data: only typed fields are
 //! read, free text is never echoed, and identifiers are
 //! echoed only when they fit a narrow character set.
@@ -51,6 +57,23 @@ const KEY_WALK_DEPTH_MAX: usize = 8;
 const MANIFEST_NAME: &str = "protected_manifest.json";
 /// The MPAB1 magic; the body starts right after it.
 const MPAB_MAGIC: &[u8; 5] = b"MPAB1";
+/// MPAB1 header salt length (after the magic).
+const MPAB_SALT_BYTES: usize = 16;
+/// MPAB1 header IV length (after the salt).
+const MPAB_IV_BYTES: usize = 16;
+/// MPAB1 header HMAC-SHA256 tag length (after the IV).
+const MPAB_TAG_BYTES: usize = 32;
+/// MPAB1 header: magic + salt + IV + tag; the ciphertext
+/// follows. The MAC covers the header up to the tag
+/// (magic + salt + IV) and the ciphertext.
+const MPAB_HEADER_BYTES: usize =
+    MPAB_MAGIC.len() + MPAB_SALT_BYTES + MPAB_IV_BYTES + MPAB_TAG_BYTES;
+/// PBKDF2-HMAC-SHA256 iterations the client derives with.
+const MPAB_KDF_ITERATIONS: u32 = 12_000;
+/// Client secret material length in bytes.
+const MPAB_MATERIAL_BYTES: usize = 32;
+/// Client secret mask length in bytes.
+const MPAB_MASK_BYTES: usize = 8;
 /// The MPSC1 magic.
 const MPSC_MAGIC: &[u8; 5] = b"MPSC1";
 /// MPSC1 fixed header: magic, version, header_len, tag_len.
@@ -394,6 +417,238 @@ fn crypto_claims(config: &Config, dir: &Path, body_len: u64) -> Value {
     })
 }
 
+
+use aes::Aes256;
+use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+use base64::Engine as _;
+
+/// The MPAB1 client secret, supplied by the caller. The
+/// secret material and mask are the two static byte arrays
+/// the client build carries; the per-bundle password is
+/// derived from them (see `mpab_password`). The secret is
+/// never recorded in evidence.
+struct MpabSecret {
+    bundle_id: String,
+    material: [u8; MPAB_MATERIAL_BYTES],
+    mask: [u8; MPAB_MASK_BYTES],
+}
+
+/// Parse exactly `N` bytes from a hex string.
+fn hex_array<const N: usize>(text: &str) -> Option<[u8; N]> {
+    let bytes = text.as_bytes();
+    if bytes.len() != N * 2 {
+        return None;
+    }
+    let mut out = [0_u8; N];
+    for (i, pair) in bytes.chunks_exact(2).enumerate() {
+        let hi = (pair[0] as char).to_digit(16)?;
+        let lo = (pair[1] as char).to_digit(16)?;
+        out[i] = ((hi << 4) | lo) as u8;
+    }
+    Some(out)
+}
+
+/// The caller-supplied MPAB1 secret from the tool args:
+/// `mpab_bundle_id`, `mpab_secret_material_hex` (64 hex),
+/// and `mpab_secret_mask_hex` (16 hex) — all three or none.
+fn mpab_secret_from_args(args: &Value) -> Result<Option<MpabSecret>, FathomError> {
+    let bundle_id = args.get("mpab_bundle_id").and_then(Value::as_str);
+    let material = args
+        .get("mpab_secret_material_hex")
+        .and_then(Value::as_str);
+    let mask = args.get("mpab_secret_mask_hex").and_then(Value::as_str);
+    if bundle_id.is_none() && material.is_none() && mask.is_none() {
+        return Ok(None);
+    }
+    let (Some(bundle_id), Some(material), Some(mask)) = (bundle_id, material, mask) else {
+        return Err(error(
+            ErrorCode::InvalidRequest,
+            "mpab_bundle_id, mpab_secret_material_hex, and mpab_secret_mask_hex must be supplied together",
+        ));
+    };
+    let material = hex_array(material).ok_or_else(|| {
+        error(
+            ErrorCode::InvalidRequest,
+            "mpab_secret_material_hex must be 64 hex characters (32 bytes)",
+        )
+    })?;
+    let mask = hex_array(mask).ok_or_else(|| {
+        error(
+            ErrorCode::InvalidRequest,
+            "mpab_secret_mask_hex must be 16 hex characters (8 bytes)",
+        )
+    })?;
+    Ok(Some(MpabSecret {
+        bundle_id: bundle_id.to_string(),
+        material,
+        mask,
+    }))
+}
+
+/// HMAC-SHA256 over the concatenation of `parts` (RFC 2104).
+fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+    let mut block = [0_u8; 64];
+    if key.len() > 64 {
+        block[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let mut inner_pad = [0_u8; 64];
+    let mut outer_pad = [0_u8; 64];
+    for i in 0..64 {
+        inner_pad[i] = block[i] ^ 0x36;
+        outer_pad[i] = block[i] ^ 0x5c;
+    }
+    let mut inner = Sha256::new();
+    inner.update(inner_pad);
+    for part in parts {
+        inner.update(part);
+    }
+    let mut outer = Sha256::new();
+    outer.update(outer_pad);
+    outer.update(inner.finalize());
+    outer.finalize().into()
+}
+
+/// PBKDF2-HMAC-SHA256 (RFC 2898): derive `out.len()` bytes.
+fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32, out: &mut [u8]) {
+    let mut block_index: u32 = 1;
+    let mut offset = 0;
+    while offset < out.len() {
+        let mut u = hmac_sha256(password, &[salt, &block_index.to_be_bytes()]);
+        let mut t = u;
+        for _ in 1..iterations {
+            u = hmac_sha256(password, &[&u]);
+            for (x, y) in t.iter_mut().zip(u.iter()) {
+                *x ^= y;
+            }
+        }
+        let take = (out.len() - offset).min(32);
+        out[offset..offset + take].copy_from_slice(&t[..take]);
+        offset += take;
+        block_index += 1;
+    }
+}
+
+/// The client's per-bundle password: base64 of the secret
+/// material decoded by XOR with the repeating mask, then
+/// `|`, then the bundle id (the client's `BuildSecret`).
+fn mpab_password(
+    bundle_id: &str,
+    material: &[u8; MPAB_MATERIAL_BYTES],
+    mask: &[u8; MPAB_MASK_BYTES],
+) -> String {
+    let decoded: Vec<u8> = material
+        .iter()
+        .enumerate()
+        .map(|(i, byte)| byte ^ mask[i % MPAB_MASK_BYTES])
+        .collect();
+    format!(
+        "{}|{}",
+        base64::engine::general_purpose::STANDARD.encode(decoded),
+        bundle_id
+    )
+}
+
+/// Authenticate and decrypt one MPAB1 file. The MAC is
+/// verified before any decryption (the client's order):
+/// HMAC-SHA256 over header[0..37] ++ ciphertext, keyed by
+/// the second half of a 64-byte PBKDF2-HMAC-SHA256
+/// derivation (12,000 iterations, header salt); the first
+/// half keys AES-256-CBC with PKCS7 padding and the
+/// header IV.
+fn decrypt_mpab(file_bytes: &[u8], secret: &MpabSecret) -> Result<Vec<u8>, FathomError> {
+    if !file_bytes.starts_with(MPAB_MAGIC) {
+        return Err(error(
+            ErrorCode::UnsupportedTarget,
+            "not an MPAB1 file",
+        ));
+    }
+    if file_bytes.len() < MPAB_HEADER_BYTES {
+        return Err(error(
+            ErrorCode::Truncated,
+            format!(
+                "{} bytes is shorter than the {MPAB_HEADER_BYTES}-byte MPAB1 header",
+                file_bytes.len()
+            ),
+        ));
+    }
+    let salt = &file_bytes[MPAB_MAGIC.len()..MPAB_MAGIC.len() + MPAB_SALT_BYTES];
+    let iv_at = MPAB_MAGIC.len() + MPAB_SALT_BYTES;
+    let iv = &file_bytes[iv_at..iv_at + MPAB_IV_BYTES];
+    let tag_at = iv_at + MPAB_IV_BYTES;
+    let tag = &file_bytes[tag_at..tag_at + MPAB_TAG_BYTES];
+    let ciphertext = &file_bytes[MPAB_HEADER_BYTES..];
+    if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(16) {
+        return Err(error(
+            ErrorCode::Truncated,
+            "MPAB1 ciphertext is not a whole number of AES blocks",
+        ));
+    }
+    let password = mpab_password(&secret.bundle_id, &secret.material, &secret.mask);
+    let mut derived = [0_u8; 64];
+    pbkdf2_hmac_sha256(password.as_bytes(), salt, MPAB_KDF_ITERATIONS, &mut derived);
+    let enc_key: [u8; 32] = derived[..32].try_into().expect("half of 64");
+    let mac_key: [u8; 32] = derived[32..].try_into().expect("half of 64");
+    let mac = hmac_sha256(&mac_key, &[&file_bytes[..tag_at], ciphertext]);
+    let mut diff = 0_u8;
+    for (a, b) in mac.iter().zip(tag.iter()) {
+        diff |= a ^ b;
+    }
+    if diff != 0 {
+        return Err(error(
+            ErrorCode::ArtifactIntegrityMismatch,
+            "MPAB1 HMAC-SHA256 verification failed (wrong client secret or tampered file)",
+        ));
+    }
+    let cipher = Aes256::new(&enc_key.into());
+    let mut plaintext = Vec::with_capacity(ciphertext.len());
+    let mut previous: [u8; 16] = iv.try_into().expect("header IV is 16 bytes");
+    for chunk in ciphertext.chunks_exact(16) {
+        let mut block = *aes::Block::from_slice(chunk);
+        cipher.decrypt_block(&mut block);
+        for (i, byte) in block.iter().enumerate() {
+            plaintext.push(byte ^ previous[i]);
+        }
+        previous = chunk.try_into().expect("AES block is 16 bytes");
+    }
+    let pad = match plaintext.last() {
+        Some(last) => *last as usize,
+        None => 0,
+    };
+    if pad == 0
+        || pad > 16
+        || pad > plaintext.len()
+        || plaintext[plaintext.len() - pad..]
+            .iter()
+            .any(|byte| *byte as usize != pad)
+    {
+        return Err(error(
+            ErrorCode::ArtifactIntegrityMismatch,
+            "MPAB1 AES-256-CBC decryption failed at PKCS7 unpadding after a valid MAC",
+        ));
+    }
+    plaintext.truncate(plaintext.len() - pad);
+    Ok(plaintext)
+}
+
+/// The declared bundle size in a plaintext UnityFS header
+/// (signature, format version, two NUL-terminated version
+/// strings, then a big-endian i64), or `None` when the
+/// header does not parse.
+fn unityfs_declared_size(plaintext: &[u8]) -> Option<i64> {
+    if !plaintext.starts_with(UNITYFS_SIGNATURE) {
+        return None;
+    }
+    let mut offset = UNITYFS_SIGNATURE.len() + 4;
+    for _ in 0..2 {
+        let end = plaintext[offset..].iter().position(|byte| *byte == 0)? + offset;
+        offset = end + 1;
+    }
+    let bytes: [u8; 8] = plaintext.get(offset..offset + 8)?.try_into().ok()?;
+    Some(i64::from_be_bytes(bytes))
+}
+
 /// Census one MPAB1 file.
 fn census_mpab(
     config: &Config,
@@ -402,6 +657,7 @@ fn census_mpab(
     path: &Path,
     file_sha256: &str,
     evidence: &mut Evidence,
+    secret: Option<&MpabSecret>,
 ) -> Result<Value, FathomError> {
     let body_offset = MPAB_MAGIC.len() as u64;
     let body = scan_region(file, body_offset, file_len - body_offset)?;
@@ -412,21 +668,57 @@ fn census_mpab(
         .unwrap_or_default();
     let manifest = manifest_join(config, dir, &file_name, file_len, file_sha256);
     let crypto = crypto_claims(config, dir, body.bytes);
-    let key_present = crypto["key_fields"]
-        .as_array()
-        .is_some_and(|fields| !fields.is_empty());
-    let missing = match crypto["status"].as_str() {
-        Some("read") if key_present => {
-            "a key-shaped metadata field exists, but this reader implements no decryption; the scheme the field feeds is unverified"
+    let decryption = match secret {
+        Some(secret) => {
+            let bytes = read_at(file, file_len, 0, file_len)?;
+            let plaintext = decrypt_mpab(&bytes, secret)?;
+            let declared_size = unityfs_declared_size(&plaintext);
+            let size_matches =
+                declared_size.is_some_and(|size| size >= 0 && size as usize == plaintext.len());
+            evidence.add_finding(
+                Finding::new(
+                    "mpab_decryption",
+                    Confidence::Observed,
+                    json!({
+                        "bundle_id": safe_echo(&secret.bundle_id),
+                        "plaintext_bytes": plaintext.len(),
+                        "unityfs_declared_size": declared_size,
+                        "unityfs_signature": plaintext.starts_with(UNITYFS_SIGNATURE),
+                        "unityfs_size_matches": size_matches,
+                    }),
+                )
+                .with_limitation(
+                    "decrypted with a caller-supplied client secret; the secret is never recorded",
+                ),
+            );
+            json!({
+                "attempted": true,
+                "bundle_id": safe_echo(&secret.bundle_id),
+                "plaintext_bytes": plaintext.len(),
+                "status": "decrypted",
+                "unityfs_declared_size": declared_size,
+                "unityfs_size_matches": size_matches,
+            })
         }
-        Some("read") => {
-            "the crypto metadata names a KDF (salt, iterations) but carries no password, passphrase, or key; the scheme is not recoverable from it"
-        }
-        _ => {
-            "no usable crypto metadata beside the bundle; the cipher, mode, and key are all unknown"
+        None => {
+            let key_present = crypto["key_fields"]
+                .as_array()
+                .is_some_and(|fields| !fields.is_empty());
+            let missing = match crypto["status"].as_str() {
+                Some("read") if key_present => {
+                    "a key-shaped metadata field exists, but no caller-supplied client secret was provided; the scheme the field feeds is unverified"
+                }
+                Some("read") => {
+                    "the crypto metadata names a KDF (salt, iterations) but carries no password, passphrase, or key; decryption needs the client secret, supplied by the caller"
+                }
+                _ => {
+                    "no usable crypto metadata beside the bundle; decryption needs the client secret, supplied by the caller"
+                }
+            };
+            evidence.add_unknown("decryption", format!("not attempted: {missing}"));
+            json!({"attempted": false, "missing": missing, "status": "blocked"})
         }
     };
-    evidence.add_unknown("decryption", format!("not attempted: {missing}"));
     evidence.add_finding(
         Finding::new(
             "encryption_indicators",
@@ -444,7 +736,7 @@ fn census_mpab(
         "body_offset": body_offset,
         "container": "mpab1",
         "crypto_metadata": crypto,
-        "decryption": {"attempted": false, "missing": missing, "status": "blocked"},
+        "decryption": decryption,
         "entry_table": "none in the container — entries live inside the encrypted UnityFS payload",
         "header_bytes": body_offset,
         "manifest": manifest,
@@ -590,6 +882,7 @@ pub fn inspect_protected_bundle(
     let subject_sha256 = subject.sha256.clone();
     let file_len = subject.size_bytes;
     let mut file = File::open(&path).map_err(|e| io_error("open", e))?;
+    let secret = mpab_secret_from_args(args)?;
     if file_len < MPAB_MAGIC.len() as u64 {
         return Err(error(
             ErrorCode::Truncated,
@@ -606,6 +899,7 @@ pub fn inspect_protected_bundle(
             &path,
             &subject_sha256,
             &mut evidence,
+            secret.as_ref(),
         )?
     } else if magic == MPSC_MAGIC {
         census_mpsc(config, &mut file, file_len, &path, &mut evidence)?
@@ -726,6 +1020,16 @@ mod tests {
     /// Write `files` (name, bytes) into a fresh root and run
     /// the reader on `target`.
     fn run(test: &str, files: &[(&str, Vec<u8>)], target: &str) -> Result<Value, FathomError> {
+        run_args(test, files, target, &json!({}))
+    }
+
+    /// `run` with extra tool args merged in.
+    fn run_args(
+        test: &str,
+        files: &[(&str, Vec<u8>)],
+        target: &str,
+        extra: &Value,
+    ) -> Result<Value, FathomError> {
         let root = std::env::temp_dir().join(format!(
             "fathom-native-test-{}-mpab-{test}",
             std::process::id()
@@ -741,10 +1045,32 @@ mod tests {
             root,
         ))
         .unwrap();
-        let args = json!({"target": root.join(target).display().to_string()});
+        let mut args = json!({"target": root.join(target).display().to_string()});
+        for (key, value) in extra.as_object().unwrap() {
+            args[key] = value.clone();
+        }
         let result = inspect_protected_bundle(&Registry::new(), &config, &args);
         fs::remove_dir_all(&root).ok();
         result
+    }
+
+    /// `run` with a caller-supplied MPAB1 client secret.
+    fn run_secret(
+        test: &str,
+        files: &[(&str, Vec<u8>)],
+        target: &str,
+        secret: &MpabSecret,
+    ) -> Result<Value, FathomError> {
+        run_args(
+            test,
+            files,
+            target,
+            &json!({
+                "mpab_bundle_id": secret.bundle_id,
+                "mpab_secret_material_hex": hex_bytes(&secret.material),
+                "mpab_secret_mask_hex": hex_bytes(&secret.mask),
+            }),
+        )
     }
 
     fn facts(value: &Value) -> Value {
@@ -1135,6 +1461,175 @@ mod tests {
         )
         .unwrap();
         assert_eq!(facts_of_status(&value), "unreadable");
+    }
+
+
+    // ---- MPAB1 decryption ----
+
+    fn test_secret() -> MpabSecret {
+        let mut material = [0_u8; MPAB_MATERIAL_BYTES];
+        for (i, byte) in material.iter_mut().enumerate() {
+            *byte = (i as u8).wrapping_mul(7).wrapping_add(3);
+        }
+        MpabSecret {
+            bundle_id: "avatar_test".to_string(),
+            material,
+            mask: [0xA5, 0x5A, 0x11, 0xEE, 0x00, 0xFF, 0x42, 0x24],
+        }
+    }
+
+    /// Encrypt a plaintext the recovered client way.
+    fn mpab_encrypt(
+        plaintext: &[u8],
+        secret: &MpabSecret,
+        salt: &[u8; MPAB_SALT_BYTES],
+        iv: &[u8; MPAB_IV_BYTES],
+    ) -> Vec<u8> {
+        let password = mpab_password(&secret.bundle_id, &secret.material, &secret.mask);
+        let mut derived = [0_u8; 64];
+        pbkdf2_hmac_sha256(password.as_bytes(), salt, MPAB_KDF_ITERATIONS, &mut derived);
+        let enc_key: [u8; 32] = derived[..32].try_into().unwrap();
+        let mac_key: [u8; 32] = derived[32..].try_into().unwrap();
+        let mut padded = plaintext.to_vec();
+        let pad = 16 - padded.len() % 16;
+        padded.extend(std::iter::repeat_n(pad as u8, pad));
+        let cipher = Aes256::new(&enc_key.into());
+        let mut ciphertext = Vec::with_capacity(padded.len());
+        let mut previous: [u8; 16] = *iv;
+        for chunk in padded.chunks_exact(16) {
+            let mut block = aes::Block::default();
+            for (i, byte) in block.iter_mut().enumerate() {
+                *byte = chunk[i] ^ previous[i];
+            }
+            cipher.encrypt_block(&mut block);
+            ciphertext.extend_from_slice(&block);
+            previous = block.into();
+        }
+        let mut out = MPAB_MAGIC.to_vec();
+        out.extend_from_slice(salt);
+        out.extend_from_slice(iv);
+        let tag = hmac_sha256(&mac_key, &[&out.clone(), &ciphertext]);
+        out.extend_from_slice(&tag);
+        out.extend_from_slice(&ciphertext);
+        out
+    }
+
+    #[test]
+    fn mpab_crypto_known_answers() {
+        // RFC 4231 test case 1 (HMAC-SHA-256).
+        let mac = hmac_sha256(&[0x0b; 20], &[b"Hi There"]);
+        assert_eq!(
+            hex_bytes(&mac),
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+        );
+        // PBKDF2-HMAC-SHA256 published vectors (password/salt).
+        let mut dk = [0_u8; 32];
+        pbkdf2_hmac_sha256(b"password", b"salt", 1, &mut dk);
+        assert_eq!(
+            hex_bytes(&dk),
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+        );
+        pbkdf2_hmac_sha256(b"password", b"salt", 2, &mut dk);
+        assert_eq!(
+            hex_bytes(&dk),
+            "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
+        );
+        // A 64-byte derivation keeps the 32-byte prefix
+        // (block 1 is identical; block 2 extends it).
+        let mut dk64 = [0_u8; 64];
+        pbkdf2_hmac_sha256(b"password", b"salt", 1, &mut dk64);
+        pbkdf2_hmac_sha256(b"password", b"salt", 1, &mut dk);
+        assert_eq!(&dk64[..32], &dk[..]);
+        assert_ne!(&dk64[32..], &dk[..]);
+    }
+
+    #[test]
+    fn validation_mpab_decryption_roundtrip() {
+        let secret = test_secret();
+        let bundle = unityfs(&[(0, 16, 0, "n")], &[7; 64], 0, 0);
+        let file = mpab_encrypt(&bundle, &secret, &[3; MPAB_SALT_BYTES], &[9; MPAB_IV_BYTES]);
+        // Unit level: exact plaintext back.
+        assert_eq!(decrypt_mpab(&file, &secret).unwrap(), bundle);
+        // Reader level: the census reports the decryption
+        // and the UnityFS size check.
+        let value = run_secret("decrypt", &[("b.pab", file)], "b.pab", &secret).unwrap();
+        let facts = facts(&value);
+        assert_eq!(facts["decryption"]["status"], "decrypted");
+        assert_eq!(facts["decryption"]["attempted"], true);
+        assert_eq!(
+            facts["decryption"]["plaintext_bytes"],
+            bundle.len() as u64
+        );
+        assert_eq!(facts["decryption"]["unityfs_size_matches"], true);
+    }
+
+    #[test]
+    fn adversarial_mpab_wrong_secret_fails_mac() {
+        let secret = test_secret();
+        let bundle = unityfs(&[(0, 16, 0, "n")], &[7; 64], 0, 0);
+        let file = mpab_encrypt(&bundle, &secret, &[3; MPAB_SALT_BYTES], &[9; MPAB_IV_BYTES]);
+        // Wrong mask: the derived password differs.
+        let mut wrong = test_secret();
+        wrong.mask[0] ^= 0x01;
+        assert_eq!(
+            decrypt_mpab(&file, &wrong).unwrap_err().code,
+            ErrorCode::ArtifactIntegrityMismatch
+        );
+        // Wrong bundle id: same effect through BuildSecret.
+        let mut wrong = test_secret();
+        wrong.bundle_id = "avatar_other".to_string();
+        assert_eq!(
+            decrypt_mpab(&file, &wrong).unwrap_err().code,
+            ErrorCode::ArtifactIntegrityMismatch
+        );
+        // Reader level: the failure is a hard error.
+        assert_eq!(
+            code(run_secret("wrong", &[("b.pab", file)], "b.pab", &wrong)),
+            ErrorCode::ArtifactIntegrityMismatch
+        );
+    }
+
+    #[test]
+    fn adversarial_mpab_tampered_file_fails_mac() {
+        let secret = test_secret();
+        let bundle = unityfs(&[(0, 16, 0, "n")], &[7; 64], 0, 0);
+        let mut file = mpab_encrypt(&bundle, &secret, &[3; MPAB_SALT_BYTES], &[9; MPAB_IV_BYTES]);
+        let last = file.len() - 1;
+        file[last] ^= 0x01;
+        assert_eq!(
+            decrypt_mpab(&file, &secret).unwrap_err().code,
+            ErrorCode::ArtifactIntegrityMismatch
+        );
+        // A truncated header never reaches the MAC.
+        let mut short = MPAB_MAGIC.to_vec();
+        short.extend_from_slice(&[0; 40]);
+        assert_eq!(
+            decrypt_mpab(&short, &secret).unwrap_err().code,
+            ErrorCode::Truncated
+        );
+    }
+
+    #[test]
+    fn adversarial_mpab_partial_secret_args_rejected() {
+        assert_eq!(
+            mpab_secret_from_args(&json!({"mpab_bundle_id": "x"}))
+                .err()
+                .unwrap()
+                .code,
+            ErrorCode::InvalidRequest
+        );
+        assert_eq!(
+            mpab_secret_from_args(&json!({
+                "mpab_bundle_id": "x",
+                "mpab_secret_material_hex": "zz",
+                "mpab_secret_mask_hex": "0011223344556677",
+            }))
+            .err()
+            .unwrap()
+            .code,
+            ErrorCode::InvalidRequest
+        );
+        assert!(mpab_secret_from_args(&json!({})).unwrap().is_none());
     }
 
     fn facts_of_status(value: &Value) -> String {

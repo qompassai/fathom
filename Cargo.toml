@@ -22,6 +22,7 @@ members = [
     "crates/fathom-tui",
     "crates/fathom-video",
     "crates/fathom-web",
+    "crates/selftest-core",
 ]
 resolver = "2"
 

@@ -210,6 +210,74 @@ mod tests {
         // was recorded as 218; the integrated count here is
         // re-measured mechanically at this integration step, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 226);
+        // 227 at the Swift-demangler landing, 2026-12-05: +1 for
+        // demangle_swift_symbols (craft-anything adoption ITEM 2:
+        // the Swift demangler imported from storytold/craft-anything
+        // under the Apache-2.0 election, validated by differential
+        // run against swift-demangle 6.1.2). On this branch's own
+        // count line from its 222 base this was recorded as 223;
+        // the landed count here is re-measured mechanically at
+        // this landing, not carried forward by arithmetic.
+        // 228 at the function-matching landing, 2026-12-05: +1 for
+        // match_functions_across_builds (craft-anything adoption
+        // ITEM 7a, plan row 12: staged cross-build function
+        // matching in fathom-native, goblin-read, no engine).
+        // 230 at the JS runtime-match landing, 2026-12-05: +2 for
+        // match_js_runtime_code and recover_source_map_sources
+        // (craft-anything adoption ITEM 7b, plan row 13: V8-coverage
+        // line matching and source-map source recovery in
+        // fathom-js).
+        // 231 at the Apple census rung landing, 2026-12-05: +1 for
+        // census_apple_target (craft-anything adoption ITEM 5:
+        // BinaryPlist + keyed archive + NIB + .car + Mach-O
+        // ObjC/Swift/code-signature census, Apache-2.0 election).
+        // On this branch's own count line from its 227 base this was
+        // recorded as 228; the landed count here is re-measured
+        // mechanically at this landing, not carried forward by
+        // arithmetic.
+        // 233 at the craft-anything ITEM 7d firmware landing,
+        // 2026-12-05: +2 for list_firmware_regions and
+        // extract_firmware_regions (header-validated firmware
+        // region identification and extraction beside
+        // inspect_firmware).
+        // 239 at the ADB device-surface landing, 2026-12-05: +6 for
+        // census_android_device, pull_android_apk, and
+        // read_android_logcat (observe class) plus
+        // install_android_apk, launch_android_activity, and
+        // force_stop_android_app (execute class, policy-gated) —
+        // craft-anything adoption ITEM 7c, plan row 16: the
+        // selective ADB device surface in fathom-observe
+        // mechanizing the by-hand C-07 Android rung. On this
+        // branch's own count line from its 230 base this was
+        // recorded as 236; the landed count here is re-measured
+        // mechanically at this landing, not carried forward by
+        // arithmetic.
+        // 240 at the C-06 landing, 2026-12-05: +1 for
+        // extract_unreal_cooked_values (the C-06 Zen
+        // cooked-value rung: CDO-adjacent header values and
+        // FRichCurve keys from UE IoStore/Zen packages).
+        // On the rung branch's own count line from its
+        // 5ac30c0 base this was recorded as 218; the landed
+        // count here is re-measured mechanically at this
+        // landing, not carried forward by arithmetic.
+        // 241 at the C-11 landing, 2026-12-05: +1 for
+        // inspect_rgs_scene (the C5b Fyrox .rgs census rung in
+        // fathom-observe, with the F2 fingerprint layer riding
+        // the existing inspect_android_apk envelope; BLOCH
+        // origin_lane=ntranch, content_label=nsfw). On the
+        // C-11 branch's own count line from its 5ac30c0 base
+        // this was recorded as 218; the landed count here is
+        // re-measured mechanically at this landing, not
+        // carried forward by arithmetic.
+        // 243 at the C5 Fyrox re-spec landing, 2026-12-05: +2
+        // from the art provider riding the landed
+        // pax/fathom-fyrox-signature-20261130 branch —
+        // census_media_file and discern_hand_animation (the
+        // media-discernment amendment, 2026-11-27; on the
+        // branch's own count line from its 7552cb40 base these
+        // were recorded as 195). The landed count here is
+        // re-measured mechanically at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 243);
     }
 }

@@ -11,6 +11,7 @@ blake3.workspace = true
 brotli = "3"
 fathom-core = { version = "0.2.0", path = "../fathom-core" }
 base64.workspace = true
+aes = "0.8"
 fathom-managed = { version = "0.2.0", path = "../fathom-managed" }
 flate2.workspace = true
 goblin = "0.10"

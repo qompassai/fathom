@@ -12,6 +12,7 @@
 pub mod analyzer;
 pub mod app;
 pub mod asar;
+pub mod runtime_match;
 pub mod sourcemap;
 
 use std::sync::Arc;
@@ -78,5 +79,40 @@ pub fn register(registry: &mut Registry) {
             }),
         ),
         Arc::new(sourcemap::inspect_source_map),
+    );
+    registry.register(
+        descriptor(
+            "match_js_runtime_code",
+            ToolClass::Read,
+            "javascript",
+            "Runtime code match: line a static JS file up with what actually executed, from a V8 coverage document (Node/Electron/Chromium), reporting executed and not-executed lines and per-function call counts",
+            json!({
+                "type": "object",
+                "properties": {
+                    "coverage": {"type": "string", "description": "Path to a V8 coverage JSON document under a configured target root"},
+                    "target": {"type": "string", "description": "Path to the static JS file under a configured target root"},
+                },
+                "required": ["coverage", "target"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(runtime_match::match_js_runtime_code),
+    );
+    registry.register(
+        descriptor(
+            "recover_source_map_sources",
+            ToolClass::Read,
+            "javascript",
+            "Source-map source recovery: return each source's embedded sourcesContent with its sha256, byte and line counts; sources without embedded content are reported not-recoverable, never invented",
+            json!({
+                "type": "object",
+                "properties": {
+                    "target": {"type": "string", "description": "Path to a .map file under a configured target root"},
+                },
+                "required": ["target"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(sourcemap::recover_source_map_sources),
     );
 }

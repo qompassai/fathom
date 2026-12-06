@@ -22,7 +22,7 @@ diver config, rust-analyzer/bacon-ls/crates-lsp, 0 errors),
 One-shot generation:
 
 ```
-nix run github:qompassai/nix?dir=repomap -- /path/to/repo --budget 15000 --out .repomap.txt
+bloch /path/to/repo --budget 15000 --out .repomap.txt
 ```
 
 `.repomap.txt` is a derived artifact — gitignore it, never commit it.

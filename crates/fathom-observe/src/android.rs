@@ -6,8 +6,12 @@
 //! AXML parser for `AndroidManifest.xml` covering the manifest
 //! element, permissions, features, the application element, and
 //! components with their intent-filter actions/categories.
-//! DEX contents and `resources.arsc` are inventoried by name only
-//! and declared unknown — they are not decoded here.
+//! DEX class/method contents and `resources.arsc` are
+//! inventoried by name only and declared unknown — they are
+//! not decoded here. The DEX *string pool* is censused by the
+//! framework fingerprint layer (`fingerprint.rs` + `dex.rs`,
+//! F2), and an embedded Godot `.pck` entry is censused in
+//! place (`pck.rs`, F3a's wing side).
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -35,6 +39,12 @@ const ELEMENT_ATTRIBUTES_MAX: u16 = 512;
 const ELEMENTS_MAX: usize = 65_536;
 /// ZIP entries accepted from one archive.
 const ZIP_ENTRIES_MAX: usize = 100_000;
+/// Uncompressed bytes accepted for one DEX entry (Layer B).
+const DEX_BYTES_MAX: usize = 33_554_432;
+/// Uncompressed bytes accepted for one embedded PCK entry.
+const PCK_BYTES_MAX: usize = 268_435_456;
+/// PCK directory entries listed in the finding.
+const PCK_ENTRIES_LISTED_MAX: usize = 256;
 
 #[derive(Debug, Serialize)]
 struct ApplicationInfo {
@@ -142,6 +152,7 @@ pub(crate) fn inspect_android_apk(
         Confidence::Observed,
         contents_facts(&entries),
     ));
+    let mut manifest_classes: Vec<String> = Vec::new();
     match entries
         .iter()
         .find(|entry| entry.name == "AndroidManifest.xml")
@@ -149,6 +160,17 @@ pub(crate) fn inspect_android_apk(
         Some(entry) => match extract_entry(&data, entry, MANIFEST_BYTES_MAX) {
             Ok(manifest_bytes) => match parse_axml(&manifest_bytes) {
                 Ok(manifest) => {
+                    if let Some(application) = &manifest.application
+                        && let Some(name) = &application.name
+                    {
+                        manifest_classes.push(name.clone());
+                    }
+                    manifest_classes.extend(
+                        manifest
+                            .components
+                            .iter()
+                            .filter_map(|component| component.name.clone()),
+                    );
                     evidence.add_finding(Finding::new(
                         "android_manifest",
                         Confidence::Observed,
@@ -170,10 +192,157 @@ pub(crate) fn inspect_android_apk(
             "archive has no AndroidManifest.xml entry",
         ),
     }
-    evidence.add_unknown(
-        "dex_contents",
-        "DEX files are inventoried by name; class/method decoding is not implemented",
-    );
+    // F2 Layer B: bounded DEX string-pool census, feeding the
+    // fingerprint layer. A DEX that fails to parse is recorded
+    // by reason; it never voids the rest of the census.
+    let mut dex_census = crate::dex::DexCensus::default();
+    let mut dex_failure: Option<String> = None;
+    for entry in entries
+        .iter()
+        .filter(|entry| entry.name.starts_with("classes") && entry.name.ends_with(".dex"))
+    {
+        match extract_entry(&data, entry, DEX_BYTES_MAX) {
+            Ok(bytes) => {
+                if let Err(error) = crate::dex::census_dex(&bytes, &mut dex_census) {
+                    dex_failure = Some(format!("{}: {}", entry.name, error.message));
+                }
+            }
+            Err(error) => {
+                dex_failure = Some(format!("{}: {}", entry.name, error.message));
+            }
+        }
+    }
+    let dex_files: Vec<String> = entries
+        .iter()
+        .filter(|entry| entry.name.starts_with("classes") && entry.name.ends_with(".dex"))
+        .map(|entry| entry.name.clone())
+        .collect();
+    let native_libraries: Vec<String> = entries
+        .iter()
+        .filter_map(|entry| {
+            let rest = entry.name.strip_prefix("lib/")?;
+            let (abi, library) = rest.split_once('/')?;
+            if !abi.is_empty() && library.ends_with(".so") && !library.contains('/') {
+                Some(library.to_string())
+            } else {
+                None
+            }
+        })
+        .collect();
+    let entry_names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+    let fingerprint_inputs = crate::fingerprint::FingerprintInputs {
+        entry_names: &entry_names,
+        dex: if dex_census.files_examined > 0 {
+            Some(&dex_census)
+        } else {
+            None
+        },
+        manifest_classes: &manifest_classes,
+        dex_files: &dex_files,
+        native_libraries: &native_libraries,
+    };
+    let mut unity_fired = false;
+    for finding in crate::fingerprint::fingerprint_findings(&fingerprint_inputs) {
+        if finding.facts["framework"] == "unity_il2cpp"
+            || finding.facts["framework"] == "unity_mono"
+        {
+            unity_fired = true;
+        }
+        evidence.add_finding(finding);
+    }
+    // F3a (wing side): an embedded Godot pack is censused in
+    // place — header + directory, nothing extracted.
+    for entry in entries.iter().filter(|entry| entry.name.ends_with(".pck")) {
+        match extract_entry(&data, entry, PCK_BYTES_MAX) {
+            Ok(bytes) => match crate::pck::census_pck(&bytes) {
+                Ok(census) => evidence.add_finding(Finding::new(
+                    "godot_pck",
+                    Confidence::Observed,
+                    json!({
+                        "directory_encrypted": census.directory_encrypted,
+                        "engine_version": census.engine_version,
+                        "entries": census
+                            .entries
+                            .iter()
+                            .take(PCK_ENTRIES_LISTED_MAX)
+                            .map(|row| json!({
+                                "encrypted": row.encrypted,
+                                "flags": row.flags,
+                                "path": row.path,
+                                "size": row.size,
+                            }))
+                            .collect::<Vec<_>>(),
+                        "entries_truncated": census.entries.len() > PCK_ENTRIES_LISTED_MAX,
+                        "entry": entry.name,
+                        "entry_count": census.entries.len(),
+                        "format_version": census.format_version,
+                        "pack_flags": census.pack_flags,
+                    }),
+                )),
+                Err(error) => evidence.add_unknown(
+                    "godot_pck",
+                    format!(
+                        "embedded pack {} did not parse: {}",
+                        entry.name, error.message
+                    ),
+                ),
+            },
+            Err(error) => evidence.add_unknown(
+                "godot_pck",
+                format!(
+                    "embedded pack {} could not be read: {}",
+                    entry.name, error.message
+                ),
+            ),
+        }
+    }
+    // F3b (APK side): the Unity Data census that feeds the
+    // ingest programme's AnimationClip adapter. Clip objects
+    // live inside the serialized files below; counting files
+    // is what the zip surface can honestly establish.
+    if unity_fired {
+        let candidates: Vec<&str> = entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .filter(|name| {
+                name.starts_with("assets/bin/Data/")
+                    && (name.ends_with(".assets")
+                        || !name.rsplit('/').next().unwrap_or("").contains('.'))
+            })
+            .collect();
+        let data_entries = entries
+            .iter()
+            .filter(|entry| entry.name.starts_with("assets/bin/Data/"))
+            .count();
+        evidence.add_finding(Finding::new(
+            "unity_data_census",
+            Confidence::Observed,
+            json!({
+                "data_entry_count": data_entries,
+                "serialized_candidate_count": candidates.len(),
+                "serialized_candidates": candidates
+                    .iter()
+                    .take(PCK_ENTRIES_LISTED_MAX)
+                    .collect::<Vec<_>>(),
+            }),
+        ));
+        evidence.add_unknown(
+            "unity_animation_clips",
+            "AnimationClip objects live inside the serialized files censused above; clip extraction is the ingest programme's F3b adapter, fed by the AssetRipper rung — the APK surface establishes the candidate files, not clip contents",
+        );
+    }
+    match &dex_failure {
+        Some(reason) => evidence.add_unknown(
+            "dex_contents",
+            format!(
+                "DEX string-pool census failed ({reason}); class/method decoding is not implemented"
+            ),
+        ),
+        None => evidence.add_unknown(
+            "dex_contents",
+            "DEX files are inventoried by name and their string pool is censused by the fingerprint layer; class/method decoding is not implemented",
+        ),
+    }
     evidence.add_unknown(
         "resources_arsc_contents",
         "resources.arsc is inventoried by name; resource table decoding is not implemented",
@@ -1030,6 +1199,68 @@ mod tests {
     }
 
     #[test]
+    fn validation_fyrox_shaped_apk_fingerprints() {
+        // The ground-truth staging shape (2026-11-30 smoke
+        // APK): the `data/` contents at the assets root — scene
+        // payload, its meta sidecar, the resource registry.
+        // Fixture rebuilt to this shape at the C5 re-spec
+        // landing (2026-12-05).
+        let zip = build_zip(&[
+            ("AndroidManifest.xml", 0, fixture_axml(), fixture_axml()),
+            ("assets/resources.registry", 0, vec![1], vec![1]),
+            ("assets/scene.rgs", 0, vec![2], vec![2]),
+            ("assets/scene.rgs.meta", 0, vec![3], vec![3]),
+            ("lib/arm64-v8a/libexecutor_android.so", 0, vec![4], vec![4]),
+        ]);
+        let entries = parse_zip(&zip).unwrap();
+        let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        let inputs = crate::fingerprint::FingerprintInputs {
+            entry_names: &names,
+            dex: None,
+            manifest_classes: &[],
+            dex_files: &[],
+            native_libraries: &[],
+        };
+        let findings = crate::fingerprint::fingerprint_findings(&inputs);
+        let finding = findings
+            .iter()
+            .find(|finding| finding.facts["framework"] == "fyrox")
+            .expect("a Fyrox-shaped archive must fingerprint");
+        assert_eq!(finding.kind, "framework_fingerprint");
+        assert_eq!(finding.confidence, Confidence::Derived);
+        assert_eq!(finding.facts["identification"], "identified");
+    }
+
+    #[test]
+    fn adversarial_tauri_shaped_apk_has_no_fyrox_fingerprint() {
+        let zip = build_zip(&[
+            ("AndroidManifest.xml", 0, fixture_axml(), fixture_axml()),
+            ("classes.dex", 0, vec![1], vec![1]),
+            (
+                "lib/arm64-v8a/libtauri_shell_smoke_lib.so",
+                0,
+                vec![2],
+                vec![2],
+            ),
+        ]);
+        let entries = parse_zip(&zip).unwrap();
+        let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        let inputs = crate::fingerprint::FingerprintInputs {
+            entry_names: &names,
+            dex: None,
+            manifest_classes: &[],
+            dex_files: &[],
+            native_libraries: &[],
+        };
+        let findings = crate::fingerprint::fingerprint_findings(&inputs);
+        assert!(
+            findings
+                .iter()
+                .all(|finding| finding.facts["framework"] != "fyrox")
+        );
+    }
+
+    #[test]
     fn adversarial_truncated_string_pool_is_a_typed_error() {
         let mut axml = fixture_axml();
         axml.truncate(40);
@@ -1037,4 +1268,11 @@ mod tests {
         // must fail typed, never panic.
         assert!(parse_axml(&axml).is_err());
     }
+
+    // The branch lineage's duplicate copies of the two tests
+    // above (written against its standalone `fyrox_fingerprint`
+    // entry point) were dropped at the landing merge: main's
+    // same-named tests cover both scenarios through
+    // `fingerprint_findings`, with the Fyrox fixture rebuilt to
+    // the ground-truth staging shape.
 }

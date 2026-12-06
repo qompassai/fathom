@@ -19,3 +19,33 @@ instead of a persistent bridge process), SPEC.md names the deviation
 and the reason.
 
 Licensing of fathom: Apache-2.0. See LICENSE in this directory.
+
+Swift demangler (crates/fathom-native/src/swift_demangle.rs)
+--------------------------------------------------------------
+Imported 2026-12-05 from storytold/craft-anything (ArtCraft Team
+and the Craft Anything contributors), file
+crates/formats/src/swift_demangle.rs at commit
+bb3209f684b1c46c7bb03a7786a9bef06c02738a. Craft Anything is
+dual-licensed under the MIT License or the Apache License,
+Version 2.0, at the adopter's option; fathom elects the Apache
+License, Version 2.0 (see LICENSE in this directory). No
+docs/brand/ material was imported: the ArtCraft name, wordmark
+and logos are trademarks and are not covered by the licence.
+
+Apple census rung (crates/fathom-native/src/apple.rs)
+--------------------------------------------------------------
+Adapted 2026-12-05 from storytold/craft-anything (ArtCraft Team
+and the Craft Anything contributors), files
+crates/formats/src/{plist,keyed_archive,nib,car,macho,codesign,
+swift}.rs, and storytold/craft-libs (crates/plist) at commit
+a7fb3c3cd8e88628bf9edaf9ec07fb38c66b210e, both dual-licensed
+under the MIT License or the Apache License, Version 2.0, at the
+adopter's option; fathom elects the Apache License, Version 2.0
+(see LICENSE in this directory). The mechanism (BOM/.car store,
+NIBArchive tables, NSKeyedArchiver projection, ObjC2 and Swift 5
+metadata layouts, code-signature superblob) is adapted; the
+BinaryPlist reader and the decoders in apple.rs are a clean
+implementation in fathom idiom, proven against planted fixtures
+and llvm-objdump ground truth. No docs/brand/ material was
+imported: the ArtCraft name, wordmark and logos are trademarks
+and are not covered by the licence.
