@@ -235,17 +235,17 @@ fn key_stage(
     let mut s_groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     let mut t_groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, p) in source.iter().enumerate() {
-        if !matched_s.contains(&i) {
-            if let Some(k) = key(p) {
-                s_groups.entry(k).or_default().push(i);
-            }
+        if !matched_s.contains(&i)
+            && let Some(k) = key(p)
+        {
+            s_groups.entry(k).or_default().push(i);
         }
     }
     for (i, p) in target.iter().enumerate() {
-        if !matched_t.contains(&i) {
-            if let Some(k) = key(p) {
-                t_groups.entry(k).or_default().push(i);
-            }
+        if !matched_t.contains(&i)
+            && let Some(k) = key(p)
+        {
+            t_groups.entry(k).or_default().push(i);
         }
     }
     for (k, s_idx) in &s_groups {
@@ -292,7 +292,7 @@ fn key_stage(
 }
 
 /// The staged matcher. Pure: inventories in, outcome out.
-pub fn match_inventories(source: &[Print], target: &[Print]) -> MatchOutcome {
+fn match_inventories(source: &[Print], target: &[Print]) -> MatchOutcome {
     let mut outcome = MatchOutcome::default();
     let mut matched_s = BTreeSet::new();
     let mut matched_t = BTreeSet::new();

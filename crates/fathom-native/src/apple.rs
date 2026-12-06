@@ -225,8 +225,10 @@ impl Bplist<'_> {
                 let (len, at) = self.read_length(body, info)?;
                 let raw = self.slice(at, len.checked_mul(2).ok_or("string length overflow")?)?;
                 let units: Vec<u16> = raw
-                    .chunks_exact(2)
-                    .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| u16::from_be_bytes(*c))
                     .collect();
                 let text: String = char::decode_utf16(units)
                     .collect::<Result<String, _>>()
@@ -382,7 +384,6 @@ fn read_element(text: &str, pos: &mut usize) -> AResult<(String, String, bool)> 
     let self_closing = tag_inner.ends_with('/');
     let tag = tag_inner
         .trim_end_matches('/')
-        .trim()
         .split_whitespace()
         .next()
         .unwrap_or("")
@@ -412,7 +413,6 @@ fn open_tag(text: &str, pos: &mut usize) -> AResult<(String, bool)> {
     let self_closing = inner.ends_with('/');
     let tag = inner
         .trim_end_matches('/')
-        .trim()
         .split_whitespace()
         .next()
         .unwrap_or("")
@@ -434,7 +434,6 @@ fn parse_xml_value(text: &str, pos: &mut usize, depth: usize) -> AResult<PVal> {
     let gt = rest.find('>').ok_or("unterminated tag")?;
     let tag = rest[1..gt]
         .trim_end_matches('/')
-        .trim()
         .split_whitespace()
         .next()
         .unwrap_or("")
@@ -603,11 +602,11 @@ fn collect_uids(v: &PVal, out: &mut Vec<u64>) {
             }
         }
         PVal::Dict(entries) => {
-            if entries.len() == 1 {
-                if let Some(u) = uid_of(v) {
-                    out.push(u);
-                    return;
-                }
+            if entries.len() == 1
+                && let Some(u) = uid_of(v)
+            {
+                out.push(u);
+                return;
             }
             for (_, val) in entries {
                 collect_uids(val, out);
@@ -675,13 +674,12 @@ impl KeyedArchive {
             PVal::Dict(entries) => {
                 let mut map = serde_json::Map::new();
                 for (k, val) in entries {
-                    if k == "$class" {
-                        if let Some(u) = uid_of(val) {
-                            if let Some(name) = self.class_name_from_ref(u) {
-                                map.insert("$class".into(), json!(name));
-                                continue;
-                            }
-                        }
+                    if k == "$class"
+                        && let Some(u) = uid_of(val)
+                        && let Some(name) = self.class_name_from_ref(u)
+                    {
+                        map.insert("$class".into(), json!(name));
+                        continue;
                     }
                     map.insert(
                         k.clone(),
@@ -824,14 +822,14 @@ pub fn parse_nib(data: &[u8]) -> AResult<Value> {
                     "class": archive.class_name(i as u64).unwrap_or(""),
                     "values": values,
                 }));
-            } else if let PVal::Str(s) = obj {
-                if s != "$null" {
-                    objects.push(json!({
-                        "index": i,
-                        "class": "NSString",
-                        "values": {"NS.string": s},
-                    }));
-                }
+            } else if let PVal::Str(s) = obj
+                && s != "$null"
+            {
+                objects.push(json!({
+                    "index": i,
+                    "class": "NSString",
+                    "values": {"NS.string": s},
+                }));
             }
         }
         Ok(json!({
@@ -1010,12 +1008,6 @@ enum Endian {
 }
 
 impl Endian {
-    fn u16(self, b: &[u8]) -> u16 {
-        match self {
-            Endian::Little => u16::from_le_bytes(b.try_into().unwrap()),
-            Endian::Big => u16::from_be_bytes(b.try_into().unwrap()),
-        }
-    }
     fn u32(self, b: &[u8]) -> u32 {
         match self {
             Endian::Little => u32::from_le_bytes(b.try_into().unwrap()),
@@ -1035,11 +1027,9 @@ impl Endian {
 
 struct Slice<'a> {
     data: &'a [u8],
-    base: usize,
     en: Endian,
     is64: bool,
     cpu_type: u32,
-    cpu_subtype: u32,
     filetype: u32,
     segments: Vec<(u64, u64, u64)>, // (vmaddr, fileoff, filesize)
     sections: Vec<Section>,
@@ -1116,10 +1106,10 @@ impl<'a> Slice<'a> {
         let mut out = Vec::with_capacity(count.min(MAX_LISTED));
         for i in 0..count.min(MAX_LISTED) {
             let at = sec.offset as usize + i * 8;
-            if let Ok(v) = self.ru64(at) {
-                if v != 0 {
-                    out.push(v);
-                }
+            if let Ok(v) = self.ru64(at)
+                && v != 0
+            {
+                out.push(v);
             }
         }
         out
@@ -1164,7 +1154,6 @@ fn parse_slice(data: &[u8], base: usize, size: usize) -> AResult<Slice<'_>> {
             .ok_or_else(|| "Mach-O header truncated".to_string())
     };
     let cpu_type = get32(4)?;
-    let cpu_subtype = get32(8)?;
     let filetype = get32(12)?;
     let ncmds = get32(16)? as usize;
     if ncmds > 4096 {
@@ -1172,11 +1161,9 @@ fn parse_slice(data: &[u8], base: usize, size: usize) -> AResult<Slice<'_>> {
     }
     let mut slice = Slice {
         data: raw,
-        base,
         en,
         is64,
         cpu_type,
-        cpu_subtype,
         filetype,
         segments: Vec::new(),
         sections: Vec::new(),
@@ -1440,18 +1427,16 @@ fn protocol_at_depth(slice: &Slice<'_>, addr: u64, depth: usize) -> AResult<Valu
     };
     let mut inherited = Vec::new();
     let plist_addr = slice.ru64(off + 16).unwrap_or(0);
-    if plist_addr != 0 {
-        if let Some(poff) = slice.vm_off(plist_addr) {
-            if let Ok(count) = slice.ru64(poff) {
-                for i in 0..(count as usize).min(256) {
-                    if let Ok(p) = slice.ru64(poff + 8 + i * 8) {
-                        if let Ok(v) = protocol_at_depth(slice, p, depth + 1) {
-                            if let Some(n) = v.get("name").and_then(Value::as_str) {
-                                inherited.push(n.to_string());
-                            }
-                        }
-                    }
-                }
+    if plist_addr != 0
+        && let Some(poff) = slice.vm_off(plist_addr)
+        && let Ok(count) = slice.ru64(poff)
+    {
+        for i in 0..(count as usize).min(256) {
+            if let Ok(p) = slice.ru64(poff + 8 + i * 8)
+                && let Ok(v) = protocol_at_depth(slice, p, depth + 1)
+                && let Some(n) = v.get("name").and_then(Value::as_str)
+            {
+                inherited.push(n.to_string());
             }
         }
     }
@@ -1477,10 +1462,10 @@ fn protocol_list(slice: &Slice<'_>, addr: u64) -> Vec<Value> {
     };
     let mut out = Vec::new();
     for i in 0..(count as usize).min(1024) {
-        if let Ok(p) = slice.ru64(off + 8 + i * 8) {
-            if let Ok(v) = protocol_at(slice, p) {
-                out.push(v);
-            }
+        if let Ok(p) = slice.ru64(off + 8 + i * 8)
+            && let Ok(v) = protocol_at(slice, p)
+        {
+            out.push(v);
         }
     }
     out
@@ -1519,12 +1504,11 @@ fn class_at(slice: &Slice<'_>, addr: u64, depth: usize) -> AResult<Value> {
         None
     };
     let mut class_methods: Vec<Value> = Vec::new();
-    if isa != 0 {
-        if let Ok(meta) = class_at(slice, isa, depth + 1) {
-            if let Some(Value::Array(a)) = meta.get("instance_methods") {
-                class_methods = a.clone();
-            }
-        }
+    if isa != 0
+        && let Ok(meta) = class_at(slice, isa, depth + 1)
+        && let Some(Value::Array(a)) = meta.get("instance_methods")
+    {
+        class_methods = a.clone();
     }
     let ivars = ivar_list(slice, ivars_ptr);
     let properties = property_list(slice, props_ptr);
@@ -2049,10 +2033,10 @@ pub fn car_census(data: &[u8]) -> AResult<Value> {
         .unwrap_or_default();
     if let Some(b) = bom.var("KEYFORMATWORKAROUND") {
         for (i, id) in key_ids.iter_mut().enumerate() {
-            if let Some(w) = le_u32(b, i * 4) {
-                if w != 0 {
-                    *id = w;
-                }
+            if let Some(w) = le_u32(b, i * 4)
+                && w != 0
+            {
+                *id = w;
             }
         }
     }
@@ -2091,10 +2075,10 @@ pub fn car_census(data: &[u8]) -> AResult<Value> {
     for (k, v) in bom.tree_entries("RENDITIONS")? {
         let mut key = serde_json::Map::new();
         for (i, id) in key_ids.iter().enumerate() {
-            if let Some(val) = le_u16(k, i * 2) {
-                if val != 0 {
-                    key.insert(car_attribute_name(*id), json!(val));
-                }
+            if let Some(val) = le_u16(k, i * 2)
+                && val != 0
+            {
+                key.insert(car_attribute_name(*id), json!(val));
             }
         }
         let facet = ident_pos
