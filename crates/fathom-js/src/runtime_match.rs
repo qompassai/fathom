@@ -365,11 +365,10 @@ mod tests {
         )
     }
 
-    fn run_match(app: &str, coverage: &str) -> Result<Value, FathomError> {
+    fn run_match(test_name: &str, app: &str, coverage: &str) -> Result<Value, FathomError> {
         let root = std::env::temp_dir().join(format!(
-            "fathom-runtime-match-test-{}-{}",
-            std::process::id(),
-            app.len() * 131 + coverage.len()
+            "fathom-runtime-match-test-{}-{test_name}",
+            std::process::id()
         ));
         fs::create_dir_all(&root).unwrap();
         let mut file = fs::File::create(root.join("app.js")).unwrap();
@@ -402,7 +401,7 @@ mod tests {
 
     #[test]
     fn validation_executed_and_planted_never_lines() {
-        let value = run_match(APP_JS, &coverage_json()).unwrap();
+        let value = run_match("executed-and-planted", APP_JS, &coverage_json()).unwrap();
         let facts = facts(&value);
         assert_eq!(facts["executed_lines"], json!([1, 3, 4]));
         // The planted control: neverUsed's line exists statically
@@ -436,7 +435,7 @@ mod tests {
             ]}}]}}"#,
             total - "console.log(pick(1));\n".chars().count()
         );
-        let value = run_match(app, &coverage).unwrap();
+        let value = run_match("zero-range-clears-line", app, &coverage).unwrap();
         let facts = facts(&value);
         assert_eq!(facts["executed_lines"], json!([1, 3, 4]));
         assert_eq!(facts["not_executed_lines"], json!([2]));
@@ -447,7 +446,9 @@ mod tests {
         let coverage =
             r#"{"result": [{"scriptId": "9", "url": "file:///other/thing.js", "functions": []}]}"#;
         assert_eq!(
-            run_match(APP_JS, coverage).unwrap_err().code,
+            run_match("no-matching-script", APP_JS, coverage)
+                .unwrap_err()
+                .code,
             ErrorCode::UnsupportedTarget
         );
     }
@@ -458,7 +459,9 @@ mod tests {
             {"functionName": "", "isBlockCoverage": true, "ranges": [{"startOffset": 0, "endOffset": 99999, "count": 1}]}
         ]}]}"#;
         assert_eq!(
-            run_match(APP_JS, coverage).unwrap_err().code,
+            run_match("range-past-end", APP_JS, coverage)
+                .unwrap_err()
+                .code,
             ErrorCode::InvalidRequest
         );
     }
@@ -469,7 +472,9 @@ mod tests {
             {"functionName": "", "isBlockCoverage": true, "ranges": [{"startOffset": 10, "endOffset": 4, "count": 1}]}
         ]}]}"#;
         assert_eq!(
-            run_match(APP_JS, coverage).unwrap_err().code,
+            run_match("inverted-range", APP_JS, coverage)
+                .unwrap_err()
+                .code,
             ErrorCode::InvalidRequest
         );
     }
@@ -477,7 +482,9 @@ mod tests {
     #[test]
     fn adversarial_non_coverage_json_is_unsupported() {
         assert_eq!(
-            run_match(APP_JS, r#"{"hello": 1}"#).unwrap_err().code,
+            run_match("non-coverage-json", APP_JS, r#"{"hello": 1}"#)
+                .unwrap_err()
+                .code,
             ErrorCode::UnsupportedTarget
         );
     }
