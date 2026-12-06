@@ -419,7 +419,7 @@ fn crypto_claims(config: &Config, dir: &Path, body_len: u64) -> Value {
 
 
 use aes::Aes256;
-use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+use aes::cipher::{BlockDecrypt, KeyInit};
 use base64::Engine as _;
 
 /// The MPAB1 client secret, supplied by the caller. The
@@ -440,7 +440,7 @@ fn hex_array<const N: usize>(text: &str) -> Option<[u8; N]> {
         return None;
     }
     let mut out = [0_u8; N];
-    for (i, pair) in bytes.chunks_exact(2).enumerate() {
+    for (i, pair) in bytes.as_chunks::<2>().0.iter().enumerate() {
         let hi = (pair[0] as char).to_digit(16)?;
         let lo = (pair[1] as char).to_digit(16)?;
         out[i] = ((hi << 4) | lo) as u8;
@@ -604,13 +604,13 @@ fn decrypt_mpab(file_bytes: &[u8], secret: &MpabSecret) -> Result<Vec<u8>, Fatho
     let cipher = Aes256::new(&enc_key.into());
     let mut plaintext = Vec::with_capacity(ciphertext.len());
     let mut previous: [u8; 16] = iv.try_into().expect("header IV is 16 bytes");
-    for chunk in ciphertext.chunks_exact(16) {
+    for chunk in ciphertext.as_chunks::<16>().0 {
         let mut block = *aes::Block::from_slice(chunk);
         cipher.decrypt_block(&mut block);
         for (i, byte) in block.iter().enumerate() {
             plaintext.push(byte ^ previous[i]);
         }
-        previous = chunk.try_into().expect("AES block is 16 bytes");
+        previous = *chunk;
     }
     let pad = match plaintext.last() {
         Some(last) => *last as usize,
@@ -948,6 +948,7 @@ pub fn inspect_protected_bundle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aes::cipher::BlockEncrypt;
     use std::fs;
 
     /// Deterministic high-entropy bytes (xorshift64*).
@@ -1496,7 +1497,7 @@ mod tests {
         let cipher = Aes256::new(&enc_key.into());
         let mut ciphertext = Vec::with_capacity(padded.len());
         let mut previous: [u8; 16] = *iv;
-        for chunk in padded.chunks_exact(16) {
+        for chunk in padded.as_chunks::<16>().0 {
             let mut block = aes::Block::default();
             for (i, byte) in block.iter_mut().enumerate() {
                 *byte = chunk[i] ^ previous[i];

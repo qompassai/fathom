@@ -306,20 +306,20 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
                 continue;
             }
             for k in 0..argc as usize {
-                if let Some(slot) = positions.get_mut(start as usize + k) {
-                    if slot.is_none() {
-                        *slot = u16::try_from(k).ok();
-                    }
+                if let Some(slot) = positions.get_mut(start as usize + k)
+                    && slot.is_none()
+                {
+                    *slot = u16::try_from(k).ok();
                 }
             }
         }
     }
     let mut generic_params = Vec::with_capacity(param_count);
-    for i in 0..param_count {
+    for (i, position) in positions.into_iter().enumerate() {
         let at = generic_params_sec.offset + i * GENERIC_PARAM_SIZE;
         let stored = u16_at(bytes, at + 10).ok_or("metadata truncated in generic parameters")?;
         generic_params.push(GenericParamRec {
-            num: positions[i].unwrap_or(stored),
+            num: position.unwrap_or(stored),
         });
     }
     let mut images = Vec::with_capacity(images_sec.size / IMAGE_DEF_SIZE);
@@ -1044,7 +1044,7 @@ fn synthesize(
             *slot = image_index;
         }
     }
-    if image_of.iter().any(|&slot| slot == usize::MAX) {
+    if image_of.contains(&usize::MAX) {
         return Err("image type ranges do not cover the type definition table".to_string());
     }
     let mut synth = Synth {

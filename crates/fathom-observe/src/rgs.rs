@@ -40,10 +40,13 @@ fn refusal(message: impl Into<String>) -> FathomError {
     FathomError::new(ErrorCode::InvalidRequest, message.into())
 }
 
+/// One parsed field: (name, type, value).
+type Field = (String, String, String);
+
 #[derive(Debug)]
 struct Node {
     name: String,
-    fields: Vec<(String, String, String)>,
+    fields: Vec<Field>,
     children: Vec<Node>,
 }
 
@@ -194,10 +197,7 @@ fn read_bounded(target: &Path) -> Result<Vec<u8>, FathomError> {
 
 /// Parse the field list starting just past `[`; returns the
 /// fields and the position just past `]`.
-fn parse_fields(
-    text: &str,
-    mut pos: usize,
-) -> Result<(Vec<(String, String, String)>, usize), FathomError> {
+fn parse_fields(text: &str, mut pos: usize) -> Result<(Vec<Field>, usize), FathomError> {
     let bytes = text.as_bytes();
     let mut fields = Vec::new();
     loop {

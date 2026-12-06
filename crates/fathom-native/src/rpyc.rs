@@ -738,7 +738,7 @@ impl<'a> Unpickler<'a> {
                     let items = self.pop_mark()?;
                     self.stack.push(PickleValue::Tuple(items));
                 }
-                0x85 | 0x86 | 0x87 => {
+                0x85..=0x87 => {
                     let count = usize::from(opcode - 0x84);
                     if self.stack.len() < count {
                         return Err(shape("pickle stack underflow at TUPLEn".to_string()));
@@ -901,13 +901,13 @@ impl<'a> Unpickler<'a> {
                     let kwargs = self.pop()?;
                     let args = self.pop()?;
                     let class = self.pop()?;
-                    if let Some(pairs) = value_pairs(&kwargs) {
-                        if !pairs.is_empty() {
-                            return Err(unsupported(
-                                "NEWOBJ_EX with keyword arguments is outside the proven set"
-                                    .to_string(),
-                            ));
-                        }
+                    if let Some(pairs) = value_pairs(&kwargs)
+                        && !pairs.is_empty()
+                    {
+                        return Err(unsupported(
+                            "NEWOBJ_EX with keyword arguments is outside the proven set"
+                                .to_string(),
+                        ));
                     }
                     let value = self.construct(class, args)?;
                     self.stack.push(value);
@@ -1367,13 +1367,12 @@ fn shape_root(value: &PickleValue) -> Result<RootShape, FathomError> {
 /// is a seven-tuple whose first element is a state
 /// version: the corpus carries version 1 uniformly,
 /// and any other version refuses with itself named —
-/// the field meanings are version-bound.
+/// the field meanings are version-bound. Only the
+/// source element is materialized; the rest of the
+/// tuple is shape-checked (seven elements, version 1)
+/// but not decoded.
 struct PyCodeParts {
     source: String,
-    mode: String,
-    filename: String,
-    line: i64,
-    hash: i64,
 }
 
 fn pycode_parts(object: &ObjectValue) -> Result<PyCodeParts, FathomError> {
@@ -1404,35 +1403,7 @@ fn pycode_parts(object: &ObjectValue) -> Result<PyCodeParts, FathomError> {
     }
     let source = expr_text(&items[1])
         .ok_or_else(|| shape("PyCode source element is not an expression".to_string()))?;
-    let (filename, line) = match seq_items(&items[2]) {
-        Some(location) if location.len() == 2 => {
-            let filename = match &location[0] {
-                PickleValue::Str(text) => text.clone(),
-                _ => String::new(),
-            };
-            let line = match &location[1] {
-                PickleValue::Int(number) => *number,
-                _ => 0,
-            };
-            (filename, line)
-        }
-        _ => (String::new(), 0),
-    };
-    let mode = match &items[3] {
-        PickleValue::Str(text) => text.clone(),
-        _ => String::new(),
-    };
-    let hash = match &items[5] {
-        PickleValue::Int(number) => *number,
-        _ => 0,
-    };
-    Ok(PyCodeParts {
-        source,
-        mode,
-        filename,
-        line,
-        hash,
-    })
+    Ok(PyCodeParts { source })
 }
 
 // ----------------------------------------------------------------
@@ -1625,14 +1596,14 @@ impl Census {
                         }
                         drop(object);
                         for item in &items {
-                            if let Some(parts) = seq_items(item) {
-                                if parts.len() == 3 {
-                                    if let PickleValue::Str(caption) = &parts[0] {
-                                        self.menu_captions.push(caption.clone());
-                                    }
-                                    let block = seq_items(&parts[2]).unwrap_or_default();
-                                    self.walk_structure(&block, depth + 1)?;
+                            if let Some(parts) = seq_items(item)
+                                && parts.len() == 3
+                            {
+                                if let PickleValue::Str(caption) = &parts[0] {
+                                    self.menu_captions.push(caption.clone());
                                 }
+                                let block = seq_items(&parts[2]).unwrap_or_default();
+                                self.walk_structure(&block, depth + 1)?;
                             }
                         }
                         self.walk_structure(&rest, depth + 1)?;
@@ -1910,10 +1881,10 @@ fn format_signature(object: &ObjectValue, key: &str) -> Result<String, FathomErr
             if kind == 2 {
                 star_emitted = true;
             }
-            if let Some(default) = field(&parameter, "default") {
-                if let Some(source) = expr_text(&default) {
-                    text.push_str(&format!("={source}"));
-                }
+            if let Some(default) = field(&parameter, "default")
+                && let Some(source) = expr_text(&default)
+            {
+                text.push_str(&format!("={source}"));
             }
             parts.push(text);
         }
@@ -2135,12 +2106,12 @@ fn emit_atl(
 /// property/expression terms, or `pause <duration>`
 /// when nothing else is present.
 fn atl_multipurpose(node: &ObjectValue) -> Result<String, FathomError> {
-    if let Some(circles) = field_int(node, "circles") {
-        if circles != 0 {
-            return Err(shape(
-                "RawMultipurpose circular motion is outside the emitter's proven set".to_string(),
-            ));
-        }
+    if let Some(circles) = field_int(node, "circles")
+        && circles != 0
+    {
+        return Err(shape(
+            "RawMultipurpose circular motion is outside the emitter's proven set".to_string(),
+        ));
     }
     let warper = field_str(node, "warper").map(str::to_string);
     let duration = field(node, "duration")
@@ -2159,13 +2130,12 @@ fn atl_multipurpose(node: &ObjectValue) -> Result<String, FathomError> {
         parts.push(duration.clone());
     }
     for property in &properties {
-        if let Some(pair) = seq_items(property) {
-            if pair.len() == 2 {
-                if let (PickleValue::Str(name), Some(source)) = (&pair[0], expr_text(&pair[1])) {
-                    parts.push(format!("{name} {source}"));
-                    continue;
-                }
-            }
+        if let Some(pair) = seq_items(property)
+            && pair.len() == 2
+            && let (PickleValue::Str(name), Some(source)) = (&pair[0], expr_text(&pair[1]))
+        {
+            parts.push(format!("{name} {source}"));
+            continue;
         }
         if let Some(source) = expr_text(property) {
             parts.push(source);
@@ -2282,12 +2252,11 @@ fn emit_sl(
 /// Screen-language keyword pairs as property lines.
 fn emit_sl_keywords(keyword: &[PickleValue], indent: usize, out: &mut Vec<String>) {
     for pair in keyword {
-        if let Some(parts) = seq_items(pair) {
-            if parts.len() == 2 {
-                if let (PickleValue::Str(name), Some(source)) = (&parts[0], expr_text(&parts[1])) {
-                    out.push(format!("{}{name} {source}", indent_of(indent)));
-                }
-            }
+        if let Some(parts) = seq_items(pair)
+            && parts.len() == 2
+            && let (PickleValue::Str(name), Some(source)) = (&parts[0], expr_text(&parts[1]))
+        {
+            out.push(format!("{}{name} {source}", indent_of(indent)));
         }
     }
 }
@@ -2423,16 +2392,16 @@ fn emit_statement(
             let block = field_seq(object, "block").unwrap_or_default();
             // The `init python:` form: an init-0 block
             // holding exactly one block-form Python.
-            if priority == 0 && block.len() == 1 {
-                if let PickleValue::Object(child) = &block[0] {
-                    let child = child.borrow();
-                    if child.name == "Python" {
-                        if let Some(parts) = pycode_of(&child)? {
-                            if is_block_form(&parts.source) {
-                                return emit_python_node(&child, indent, out, true);
-                            }
-                        }
-                    }
+            if priority == 0
+                && block.len() == 1
+                && let PickleValue::Object(child) = &block[0]
+            {
+                let child = child.borrow();
+                if child.name == "Python"
+                    && let Some(parts) = pycode_of(&child)?
+                    && is_block_form(&parts.source)
+                {
+                    return emit_python_node(&child, indent, out, true);
                 }
             }
             if priority == 0 {
@@ -2440,22 +2409,21 @@ fn emit_statement(
             } else if block.len() == 1 {
                 if let PickleValue::Object(child) = &block[0] {
                     let child = child.borrow();
-                    if child.name == "Python" {
-                        if let Some(parts) = pycode_of(&child)? {
-                            if is_block_form(&parts.source) {
-                                out.push(format!(
-                                    "{}init {priority} python{}:",
-                                    indent_of(indent),
-                                    if field_bool(&child, "hide") == Some(true) {
-                                        " hide"
-                                    } else {
-                                        ""
-                                    }
-                                ));
-                                emit_python_body(&parts.source, indent + 1, out);
-                                return Ok(());
+                    if child.name == "Python"
+                        && let Some(parts) = pycode_of(&child)?
+                        && is_block_form(&parts.source)
+                    {
+                        out.push(format!(
+                            "{}init {priority} python{}:",
+                            indent_of(indent),
+                            if field_bool(&child, "hide") == Some(true) {
+                                " hide"
+                            } else {
+                                ""
                             }
-                        }
+                        ));
+                        emit_python_body(&parts.source, indent + 1, out);
+                        return Ok(());
                     }
                 }
                 out.push(format!("{}init {priority}:", indent_of(indent)));
@@ -2528,29 +2496,29 @@ fn emit_statement(
                     _ => continue,
                 };
                 let mut line = format!("{}{}", indent_of(indent + 1), quote_text(&caption));
-                if let Some(condition) = expr_text(&parts[1]) {
-                    if condition != "True" {
-                        line.push_str(&format!(" if {condition}"));
-                    }
+                if let Some(condition) = expr_text(&parts[1])
+                    && condition != "True"
+                {
+                    line.push_str(&format!(" if {condition}"));
                 }
-                if let Some(argument) = arguments.get(index) {
-                    if let PickleValue::Object(argument) = argument {
-                        let text = {
-                            // Reuse the ArgumentInfo formatter
-                            // through a synthetic holder.
-                            let holder = ObjectValue {
-                                name: "MenuItem".to_string(),
-                                fields: vec![(
-                                    "args".to_string(),
-                                    PickleValue::Object(argument.clone()),
-                                )],
-                                items: Vec::new(),
-                            };
-                            format_arguments(&holder, "args")?
+                if let Some(argument) = arguments.get(index)
+                    && let PickleValue::Object(argument) = argument
+                {
+                    let text = {
+                        // Reuse the ArgumentInfo formatter
+                        // through a synthetic holder.
+                        let holder = ObjectValue {
+                            name: "MenuItem".to_string(),
+                            fields: vec![(
+                                "args".to_string(),
+                                PickleValue::Object(argument.clone()),
+                            )],
+                            items: Vec::new(),
                         };
-                        if text != "()" {
-                            line.push_str(&format!(" {text}"));
-                        }
+                        format_arguments(&holder, "args")?
+                    };
+                    if text != "()" {
+                        line.push_str(&format!(" {text}"));
                     }
                 }
                 match &parts[2] {

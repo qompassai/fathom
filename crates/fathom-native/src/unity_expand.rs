@@ -4395,17 +4395,13 @@ mod tests {
         // Classic era: a 168-byte blob decodes exactly.
         let (builder, root) = gradient_root(&index, Some((2021, 3)));
         let mut decoder = Decoder::new(&builder);
-        let value = decoder
-            .decode_object(&root, &vec![0_u8; 168], true)
-            .unwrap();
+        let value = decoder.decode_object(&root, &[0_u8; 168], true).unwrap();
         assert_eq!(value["gradient"]["@opaque"], json!("Gradient"));
         assert_eq!(value["gradient"]["len"], json!(168));
         // Repacked era: a 164-byte blob decodes exactly.
         let (builder, root) = gradient_root(&index, Some((6000, 0)));
         let mut decoder = Decoder::new(&builder);
-        let value = decoder
-            .decode_object(&root, &vec![0_u8; 164], true)
-            .unwrap();
+        let value = decoder.decode_object(&root, &[0_u8; 164], true).unwrap();
         assert_eq!(value["gradient"]["@opaque"], json!("Gradient"));
         assert_eq!(value["gradient"]["len"], json!(164));
     }
@@ -4423,13 +4419,13 @@ mod tests {
         let (builder, root) = gradient_root(&index, Some((2021, 3)));
         let mut decoder = Decoder::new(&builder);
         let error = decoder
-            .decode_object(&root, &vec![0_u8; 164], true)
+            .decode_object(&root, &[0_u8; 164], true)
             .unwrap_err();
         assert_eq!(error.construct, "unexpected end of payload");
         let (builder, root) = gradient_root(&index, Some((6000, 0)));
         let mut decoder = Decoder::new(&builder);
         let error = decoder
-            .decode_object(&root, &vec![0_u8; 168], true)
+            .decode_object(&root, &[0_u8; 168], true)
             .unwrap_err();
         assert_eq!(error.construct, "byte consumption mismatch");
     }

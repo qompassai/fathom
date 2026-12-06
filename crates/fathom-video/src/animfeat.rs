@@ -716,7 +716,7 @@ mod tests {
 
     #[test]
     fn validation_coupling_follows_a_delayed_driver() {
-        let driver = series_from(400, |i| ((i as f32 * 0.11).sin() * 5.0 + 10.0));
+        let driver = series_from(400, |i| (i as f32 * 0.11).sin() * 5.0 + 10.0);
         let mut follower = vec![0.0_f32; 400];
         for i in 3..400 {
             follower[i] = driver[i - 3] * 0.9;

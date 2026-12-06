@@ -170,8 +170,10 @@ fn parse_name_batch(bytes: &[u8], at: usize) -> std::result::Result<(Vec<String>
                 .get(cursor..end)
                 .ok_or("name string past end".to_string())?;
             let units: Vec<u16> = slice
-                .chunks_exact(2)
-                .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_le_bytes(*pair))
                 .collect();
             let text = String::from_utf16(&units)
                 .map_err(|_| "name string is not valid UTF-16".to_string())?;
@@ -246,7 +248,7 @@ fn parse_script_objects(bytes: &[u8]) -> std::result::Result<ScriptObjects, Stri
     }
     let count_field = le_i32(bytes, end).ok_or("script objects: no count field")?;
     let start = end + 4;
-    if (bytes.len() - start) % SCRIPT_OBJECT_ENTRY_BYTES != 0 {
+    if !(bytes.len() - start).is_multiple_of(SCRIPT_OBJECT_ENTRY_BYTES) {
         return Err("script entries do not tile the chunk".to_string());
     }
     let entry_count = (bytes.len() - start) / SCRIPT_OBJECT_ENTRY_BYTES;
@@ -359,10 +361,10 @@ fn parse_zen_candidate(
         ));
     }
     let continuation = continuations[0].0;
-    if (fields.export_offset - fields.import_offset) % 8 != 0 {
+    if !(fields.export_offset - fields.import_offset).is_multiple_of(8) {
         return Err("import map not integral".to_string());
     }
-    if (fields.bundle_offset - fields.export_offset) % 72 != 0 {
+    if !(fields.bundle_offset - fields.export_offset).is_multiple_of(72) {
         return Err("export map not integral".to_string());
     }
     let import_count = (fields.export_offset - fields.import_offset) / 8;
@@ -373,7 +375,7 @@ fn parse_zen_candidate(
                 .ok_or("import map past end".to_string())?,
         );
     }
-    if (fields.import_offset - fields.hashes_offset) % 8 != 0 {
+    if !(fields.import_offset - fields.hashes_offset).is_multiple_of(8) {
         return Err("hash section not integral".to_string());
     }
     let hash_count = (fields.import_offset - fields.hashes_offset) / 8;
@@ -837,10 +839,10 @@ pub fn extract_unreal_cooked_values(
             "uncompressed_length": chunk.uncompressed_length,
             "uncompressed_offset": chunk.uncompressed_offset,
         });
-        let mut finish = |rows: &mut Vec<Value>,
-                          counts: &mut BTreeMap<&str, u64>,
-                          row: &mut Value,
-                          status: &'static str| {
+        let finish = |rows: &mut Vec<Value>,
+                      counts: &mut BTreeMap<&str, u64>,
+                      row: &mut Value,
+                      status: &'static str| {
             row["status"] = json!(status);
             *counts.entry(status).or_insert(0) += 1;
             rows.push(row.clone());
