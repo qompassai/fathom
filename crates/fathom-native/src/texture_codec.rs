@@ -484,7 +484,18 @@ pub enum TextureLayout {
     Legacy8,
     /// Unity 2020.x - 2021.x: 8 prefix bytes + mips-stripped.
     Modern,
-    /// Unity 2022.x: 8 prefix bytes + mips-stripped, and a
+    /// Unity 2022.0 - 2022.1: 8 prefix bytes +
+    /// mips-stripped, structural tail WITHOUT the
+    /// mipmap-limit group string — that field does not
+    /// exist in this era's Texture2D serialization
+    /// (measured on a 2022.1.23f1 holding: the typetree
+    /// carries no such field and a hand-walk of a real
+    /// payload closes exact-consumption without it;
+    /// TEX-2022 cure record). Walking the group string
+    /// here shifts the whole tail and every texture
+    /// fails at the platform blob.
+    Modern21,
+    /// Unity 2022.2+: 8 prefix bytes + mips-stripped, and a
     /// tail that carries the mipmap-limit group string
     /// (absent in the 2021 form), so the tail is walked
     /// structurally, never as a fixed word count — the
@@ -512,6 +523,7 @@ impl TextureLayout {
             (5, _) | (2017, 0..=1) => Some(TextureLayout::Legacy),
             (2017, _) | (2018, _) | (2019, _) => Some(TextureLayout::Legacy8),
             (2020, _) | (2021, _) => Some(TextureLayout::Modern),
+            (2022, 0..=1) => Some(TextureLayout::Modern21),
             (2022, _) => Some(TextureLayout::Modern22),
             (6000, _) => Some(TextureLayout::Unity6),
             _ => None,
@@ -524,6 +536,7 @@ impl TextureLayout {
             TextureLayout::Legacy => "legacy",
             TextureLayout::Legacy8 => "legacy8",
             TextureLayout::Modern => "modern",
+            TextureLayout::Modern21 => "modern21",
             TextureLayout::Modern22 => "modern22",
             TextureLayout::Unity6 => "unity6",
         }
@@ -533,7 +546,10 @@ impl TextureLayout {
     fn prefix_skip_bytes(self) -> usize {
         match self {
             TextureLayout::Legacy => 0,
-            TextureLayout::Legacy8 | TextureLayout::Modern | TextureLayout::Modern22 => 8,
+            TextureLayout::Legacy8
+            | TextureLayout::Modern
+            | TextureLayout::Modern21
+            | TextureLayout::Modern22 => 8,
             TextureLayout::Unity6 => 4,
         }
     }
@@ -543,7 +559,10 @@ impl TextureLayout {
     fn has_mips_stripped(self) -> bool {
         matches!(
             self,
-            TextureLayout::Modern | TextureLayout::Modern22 | TextureLayout::Unity6
+            TextureLayout::Modern
+                | TextureLayout::Modern21
+                | TextureLayout::Modern22
+                | TextureLayout::Unity6
         )
     }
 
@@ -560,13 +579,14 @@ impl TextureLayout {
             TextureLayout::Legacy => 9,
             TextureLayout::Legacy8 => 12,
             TextureLayout::Modern => 13,
+            TextureLayout::Modern21 => 13,
             TextureLayout::Modern22 => 15,
             TextureLayout::Unity6 => 15,
         }
     }
 
     /// Whether the era's tail carries the mipmap-limit
-    /// group string after the flag bools (the 2022+ form;
+    /// group string after the flag bools (the 2022.2+ form;
     /// the media census's tail walk tries it as its first
     /// variant and closes exact-consumption on it).
     fn has_mip_limit_group(self) -> bool {
@@ -586,7 +606,10 @@ impl TextureLayout {
     fn has_structural_tail(self) -> bool {
         matches!(
             self,
-            TextureLayout::Modern | TextureLayout::Modern22 | TextureLayout::Unity6
+            TextureLayout::Modern
+                | TextureLayout::Modern21
+                | TextureLayout::Modern22
+                | TextureLayout::Unity6
         )
     }
 
@@ -625,7 +648,10 @@ impl TextureLayout {
     fn stream_offset_bytes(self) -> usize {
         match self {
             TextureLayout::Legacy | TextureLayout::Legacy8 => 4,
-            TextureLayout::Modern | TextureLayout::Modern22 | TextureLayout::Unity6 => 8,
+            TextureLayout::Modern
+            | TextureLayout::Modern21
+            | TextureLayout::Modern22
+            | TextureLayout::Unity6 => 8,
         }
     }
 }
@@ -3967,6 +3993,14 @@ mod tests {
             Some(TextureLayout::Modern)
         );
         assert_eq!(
+            TextureLayout::pinned_for_generator_version("2022.1.23f1"),
+            Some(TextureLayout::Modern21)
+        );
+        assert_eq!(
+            TextureLayout::pinned_for_generator_version("2022.3.62f3c1"),
+            Some(TextureLayout::Modern22)
+        );
+        assert_eq!(
             TextureLayout::pinned_for_generator_version("6000.3.5f2"),
             Some(TextureLayout::Unity6)
         );
@@ -4343,6 +4377,84 @@ mod tests {
         grouped[48..52].copy_from_slice(&3_i32.to_le_bytes());
         grouped.splice(52..52, b"abc\0".iter().copied());
         assert!(parse_texture2d_object(&grouped, true, TextureLayout::Modern).is_err());
+    }
+
+    #[test]
+    fn validation_modern21_streamed_object_parses() {
+        // The 2022.1 form: same streamed DXT1 shape as the
+        // Modern22 fixture but under the no-group-string
+        // tail. The structural walk must land on the same
+        // stream fields (offset 64, size 32, the .resS path).
+        let payload =
+            synthetic_object(TextureLayout::Modern21, 10, 8, 8, 1, &[], true);
+        let object =
+            parse_texture2d_object(&payload, true, TextureLayout::Modern21).unwrap();
+        assert_eq!(object.layout, TextureLayout::Modern21);
+        match &object.placement {
+            ImagePlacement::Streamed { offset, size, path } => {
+                assert_eq!(*offset, 64);
+                assert_eq!(*size, 32);
+                assert_eq!(path, "resources.assets.resS");
+            }
+            other => panic!("expected streamed placement, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn validation_modern21_inline_object_parses() {
+        // An inline (non-streamed) 2022.1 texture: the
+        // image bytes ride in the payload itself.
+        let image = vec![0_u8; 32];
+        let payload =
+            synthetic_object(TextureLayout::Modern21, 10, 8, 8, 1, &image, false);
+        let object =
+            parse_texture2d_object(&payload, true, TextureLayout::Modern21).unwrap();
+        match &object.placement {
+            ImagePlacement::Inline(bytes) => assert_eq!(bytes, &image),
+            other => panic!("expected inline placement, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn adversarial_modern22_pin_rejects_modern21_tail() {
+        // The TEX-2022 failure shape, as a control: a
+        // genuine 2022.1 (no-group) payload offered under
+        // the 2022.2+ Modern22 pin — which walks a group
+        // string this era does not carry — must NOT parse.
+        // This is the exact misparse that decoded 0/326 on
+        // the 2022.1.23f1 holding before the era split.
+        let payload =
+            synthetic_object(TextureLayout::Modern21, 10, 8, 8, 1, &[], true);
+        assert!(parse_texture2d_object(&payload, true, TextureLayout::Modern22).is_err());
+    }
+
+    #[test]
+    fn adversarial_modern21_pin_rejects_grouped_tail() {
+        // The mirror control: grouped 2022.2+ bytes under
+        // the 2022.1 pin must NOT parse either — the split
+        // is an era pin, never a race in both directions.
+        let (payload, _resource) = streamed_fixture();
+        let mut grouped = payload.clone();
+        grouped[48..52].copy_from_slice(&3_i32.to_le_bytes());
+        grouped.splice(52..52, b"abc\0".iter().copied());
+        assert!(parse_texture2d_object(&grouped, true, TextureLayout::Modern21).is_err());
+    }
+
+    #[test]
+    fn adversarial_modern21_truncated_platform_blob_refused_by_name() {
+        // Planted control: the platform-blob length word
+        // (tail offset 44 + 48 = byte 92 of the fixture:
+        // 3 flag bools + streaming bool + 12 streaming
+        // words + 24 GL words + lightmap + colour space)
+        // claims 4096 bytes the payload does not carry.
+        // The refusal must name the platform blob, never
+        // decode garbage or panic.
+        let mut payload =
+            synthetic_object(TextureLayout::Modern21, 10, 8, 8, 1, &[], true);
+        payload[92..96].copy_from_slice(&4096_i32.to_le_bytes());
+        let err = parse_texture2d_object(&payload, true, TextureLayout::Modern21)
+            .unwrap_err();
+        assert_eq!(err.to_string(), "truncated: platform blob");
     }
 
     #[test]
