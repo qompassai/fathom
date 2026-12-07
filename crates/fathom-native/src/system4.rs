@@ -1359,6 +1359,29 @@ fn carve_bytes(bytes: &[u8]) -> AfaCarve {
     scanner.carve
 }
 
+/// Read the AFA index region — the bytes
+/// [8, 8 + index_field) of the archive: the version
+/// word, then stream A — under the census bound. The
+/// handler's byte profile and the index decoder consume
+/// this one buffer, so the profile can never drift from
+/// the region the decoder reads. (The pre-cure profile
+/// window started at offset 16 — eight bytes into the
+/// region — and ran eight bytes past its end.)
+fn read_afa_index_region(file: &mut File, header: &AfaHeader) -> Result<Vec<u8>> {
+    if u64::from(header.index_field) > SYSTEM4_AFA_INDEX_MAX {
+        return Err(mismatch(format!(
+            "afa index field {} exceeds the census bound",
+            header.index_field
+        )));
+    }
+    let mut region = vec![0u8; header.index_field as usize];
+    file.seek(std::io::SeekFrom::Start(8))
+        .map_err(|error| mismatch(format!("cannot seek to afa index region: {error}")))?;
+    file.read_exact(&mut region)
+        .map_err(|error| mismatch(format!("cannot read afa index region: {error}")))?;
+    Ok(region)
+}
+
 pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
     let subject = subject_for_file_with_bound(&path, PAK_TARGET_BYTES_MAX)?;
@@ -1372,28 +1395,13 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
     file.read_exact(&mut head)
         .map_err(|error| mismatch(format!("cannot read afa header: {error}")))?;
     let header = parse_afa_header(&head)?;
-    // Index region profile: the bytes right after the
-    // header, bounded by the declared field and the cap.
-    let index_len = (header.index_field as u64).min(SYSTEM4_AFA_INDEX_MAX);
-    let mut index_bytes = vec![0u8; index_len as usize];
-    file.read_exact(&mut index_bytes)
-        .map_err(|error| mismatch(format!("cannot read afa index region: {error}")))?;
-    let (index_entropy, index_distinct) = byte_profile(&index_bytes);
-    // Decode the index itself (SYSTEM4-AFA-FILL). The index
-    // region is [8, 8 + index_field): the version word, then
-    // stream A. A v3 index that does not decode fails the
-    // census closed, by name.
-    if u64::from(header.index_field) > SYSTEM4_AFA_INDEX_MAX {
-        return Err(mismatch(format!(
-            "afa index field {} exceeds the census bound",
-            header.index_field
-        )));
-    }
-    let mut region = vec![0u8; header.index_field as usize];
-    file.seek(std::io::SeekFrom::Start(8))
-        .map_err(|error| mismatch(format!("cannot seek to afa index region: {error}")))?;
-    file.read_exact(&mut region)
-        .map_err(|error| mismatch(format!("cannot read afa index region: {error}")))?;
+    // Index region (SYSTEM4-AFA-FILL): the bytes
+    // [8, 8 + index_field) — the version word, then
+    // stream A. The byte profile and the decoder consume
+    // the same buffer, read once. A v3 index that does
+    // not decode fails the census closed, by name.
+    let region = read_afa_index_region(&mut file, &header)?;
+    let (index_entropy, index_distinct) = byte_profile(&region);
     let index = parse_afa_index(&region)?;
     let data_start = 8u64 + u64::from(header.index_field);
     let entry_count = index.entries.len() as u64;
@@ -3278,6 +3286,158 @@ mod afa_fill_tests {
         let last = region.len() - 1;
         region[last] ^= 0xFF;
         assert!(parse_afa_index(&region).is_err());
+    }
+
+    /// Write a synthetic AFA archive — `AFAH` magic, the
+    /// declared index field, the index region, then
+    /// trailing data bytes — to a temp file and return
+    /// its path. The region's first four bytes double as
+    /// the header's version word, exactly as in a real
+    /// v3 archive.
+    fn write_afa_archive_fixture(tag: &str, region: &[u8], trailing: &[u8]) -> std::path::PathBuf {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"AFAH");
+        bytes.extend_from_slice(&(region.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(region);
+        bytes.extend_from_slice(trailing);
+        let path =
+            std::env::temp_dir().join(format!("fathom-system4-afa-{tag}-{}", std::process::id()));
+        std::fs::write(&path, &bytes).expect("write afa fixture");
+        path
+    }
+
+    #[test]
+    fn validation_afa_profile_window_is_the_decoder_region() {
+        // The byte profile must cover exactly the region
+        // the decoder reads — [8, 8 + index_field) — not
+        // the pre-cure window that started at offset 16.
+        let region = build_afa_index_fixture(None);
+        let path = write_afa_archive_fixture("profile-region", &region, &[0xEE; 64]);
+        let mut file = File::open(&path).expect("open fixture");
+        let mut head = vec![0u8; 16];
+        file.read_exact(&mut head).expect("read head");
+        let header = parse_afa_header(&head).expect("v3 header");
+        let read_back = read_afa_index_region(&mut file, &header).expect("read region");
+        assert_eq!(
+            read_back, region,
+            "the region read is [8, 8 + index_field), byte for byte"
+        );
+        // Profile and decoder consume the same buffer:
+        // the read-back's profile is the fixture region's
+        // profile, and the read-back decodes to the
+        // fixture's entries, offsets and sizes included.
+        assert_eq!(byte_profile(&read_back), byte_profile(&region));
+        let index = parse_afa_index(&read_back).expect("region decodes");
+        let want = fixture_entries();
+        assert_eq!(index.entries.len(), want.len());
+        for (got, (_, _, _, off, size)) in index.entries.iter().zip(&want) {
+            assert_eq!(got.offset, *off);
+            assert_eq!(got.size, *size);
+        }
+        // The pre-cure window [16, 16 + len) is a
+        // different byte string: it drops the region's
+        // first eight bytes and absorbs eight trailing
+        // data bytes instead.
+        let raw = std::fs::read(&path).expect("read fixture");
+        let old_window = &raw[16..16 + region.len()];
+        assert_ne!(old_window, &read_back[..]);
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn adversarial_afa_byte_shifted_region_is_refused_by_name() {
+        // Planted control: shift the index region one
+        // byte right while the header still declares the
+        // same index field. The reconciled path must
+        // refuse by name — never silently profile or
+        // decode the shifted bytes as if they were the
+        // region.
+        let region = build_afa_index_fixture(None);
+        let mut shifted_region = vec![0u8];
+        shifted_region.extend_from_slice(&region[..region.len() - 1]);
+        let error = parse_afa_index(&shifted_region).unwrap_err();
+        assert!(error.message.contains("version"), "{}", error.message);
+        // The same shift at the file level is refused by
+        // the header's version check, by name.
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"AFAH");
+        bytes.extend_from_slice(&(region.len() as u32).to_le_bytes());
+        bytes.push(0u8);
+        bytes.extend_from_slice(&region);
+        let path =
+            std::env::temp_dir().join(format!("fathom-system4-afa-shifted-{}", std::process::id()));
+        std::fs::write(&path, &bytes).expect("write shifted fixture");
+        let mut head = vec![0u8; 16];
+        File::open(&path)
+            .expect("open shifted fixture")
+            .read_exact(&mut head)
+            .expect("read head");
+        let error = match parse_afa_header(&head) {
+            Ok(_) => panic!("the shifted header parses"),
+            Err(error) => error,
+        };
+        assert!(error.message.contains("version"), "{}", error.message);
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// Corpus gate for the profile reconciliation (not
+    /// run by the default suite): for each of the four
+    /// Dohna archives, the handler's region reader
+    /// returns exactly the bytes [8, 8 + index_field) —
+    /// checked against an independent slice read — the
+    /// byte profile over that buffer is the profile the
+    /// census reports, and the same buffer decodes to
+    /// the carved ground truth, entry for entry (offsets
+    /// and sizes; CG has no carved ground truth and must
+    /// simply decode in full).
+    #[test]
+    #[ignore = "corpus gate: set AFA_CORPUS_DIR to the Dohna harvest seat"]
+    fn corpus_afa_profile_agrees_with_decoder_region() {
+        let dir = std::env::var("AFA_CORPUS_DIR").expect("AFA_CORPUS_DIR");
+        let root = Path::new(&dir);
+        let cases = [
+            ("dohnadohnaSound.afa", Some("gt-sound.json"), 1_036usize),
+            ("dohnadohnaVoice.afa", Some("gt-voice.json"), 22_428usize),
+            ("dohnadohnaPact.afa", Some("gt-pact.json"), 195usize),
+            ("dohnadohnaCG.afa", None, 14_353usize),
+        ];
+        for (afa, gt_name, want) in cases {
+            let path = root.join(afa);
+            let mut file = File::open(&path).expect("open archive");
+            let mut head = vec![0u8; 16];
+            file.read_exact(&mut head).expect("read header");
+            let header = parse_afa_header(&head).expect("v3 header");
+            let region = read_afa_index_region(&mut file, &header).expect("read region");
+            // Independent slice of the same file, read
+            // without the production helper.
+            let mut slice_file = File::open(&path).expect("reopen archive");
+            let mut slice = vec![0u8; header.index_field as usize];
+            slice_file.seek(std::io::SeekFrom::Start(8)).expect("seek");
+            slice_file.read_exact(&mut slice).expect("read slice");
+            assert_eq!(region, slice, "{afa} region bytes");
+            assert_eq!(
+                byte_profile(&region),
+                byte_profile(&slice),
+                "{afa} profile agreement"
+            );
+            let index = parse_afa_index(&region).expect("index decodes");
+            assert_eq!(index.entries.len(), want, "{afa} entry count");
+            if let Some(gt_name) = gt_name {
+                let gt: Vec<(u64, u64)> =
+                    serde_json::from_str(&std::fs::read_to_string(root.join(gt_name)).unwrap())
+                        .unwrap();
+                assert_eq!(gt.len(), want, "{afa} ground truth count");
+                let data_start = 8u64 + u64::from(header.index_field);
+                for (i, (entry, (abs, size))) in index.entries.iter().zip(&gt).enumerate() {
+                    assert_eq!(
+                        data_start + u64::from(entry.offset),
+                        *abs,
+                        "{afa} entry {i} offset"
+                    );
+                    assert_eq!(u64::from(entry.size), *size, "{afa} entry {i} size");
+                }
+            }
+        }
     }
 
     /// Corpus gate (not run by the default suite): point
