@@ -630,7 +630,38 @@ fn read_aux(cursor: &mut RegionCursor) -> Result<Option<AuxIndex>, FathomError> 
     }))
 }
 
+/// Parse an index region under the exact-consumption
+/// rule: the modelled fields must land exactly on the
+/// region's end. This is the parse for every path that
+/// has not established hash trust in the region's exact
+/// bytes (and for the hash-covers-ciphertext convention,
+/// whose plaintext is itself unverified).
 fn parse_index(bytes: &[u8]) -> Result<Index, FathomError> {
+    parse_index_impl(bytes, false)
+}
+
+/// Parse an index region whose SHA-1 has ALREADY verified
+/// against the hash its container states for it (the
+/// footer's, for the primary index), tolerating trailing
+/// bytes past the last modelled field. UE's writer leaves
+/// such a remainder in hash-verified regions — AES block
+/// padding, or an echo of the region's own head — and
+/// UE's own reader does not require exact consumption
+/// (FATHOM-PAK-TAIL-REFUSAL: Sitri's primary index ends
+/// 6 bytes short of its declared 316,528; #140's patch
+/// primary 9 short, its FDI 11). The tolerance is
+/// reachable ONLY through this entry point, whose sole
+/// caller is the keyed path in [`load_index`] after the
+/// candidate's SHA-1 matched the footer's: the hash is
+/// the trust boundary, not the remainder's length, so no
+/// bound is placed on the remainder's size. Every other
+/// check — counts, lengths, field overruns, truncation —
+/// is exactly as strict as [`parse_index`].
+fn parse_index_verified(bytes: &[u8]) -> Result<Index, FathomError> {
+    parse_index_impl(bytes, true)
+}
+
+fn parse_index_impl(bytes: &[u8], tolerate_trailing: bool) -> Result<Index, FathomError> {
     let mut cursor = RegionCursor::new(bytes, "index");
     let mount_point = cursor.read_fstring()?;
     let file_count_raw = cursor.read_i32()?;
@@ -661,7 +692,7 @@ fn parse_index(bytes: &[u8]) -> Result<Index, FathomError> {
         )?
         .to_vec();
     let legacy_file_count = cursor.read_i32()?;
-    if cursor.position != bytes.len() {
+    if cursor.position != bytes.len() && !tolerate_trailing {
         return Err(mismatch(format!(
             "pak index parse ends at byte {} of {} declared — the hash-verified region is structurally lying",
             cursor.position,
@@ -834,7 +865,10 @@ fn parse_index_legacy(bytes: &[u8], v9: bool) -> Result<Index, FathomError> {
 /// 2. With a key: ECB-decrypt the region and accept a
 ///    prefix (the plaintext may carry up to 15 trailing
 ///    zero padding bytes) whose SHA-1 matches the footer
-///    and which parses.
+///    and which parses. A hash-verified prefix may also
+///    carry trailing bytes past the last modelled field
+///    (see [`parse_index_verified`]); no other path
+///    tolerates a remainder.
 /// 3. With a key, when the footer hash covers the stored
 ///    ciphertext instead: accept a decrypted prefix that
 ///    parses.
@@ -884,7 +918,7 @@ fn load_index(
             }
             let candidate = &decrypted[..decrypted.len() - trim];
             if hex_bytes(&Sha1::digest(candidate)) == hex_bytes(&footer.index_sha1) {
-                return parse_index(candidate).map(|index| (index, true));
+                return parse_index_verified(candidate).map(|index| (index, true));
             }
             if stored_hash_ok && let Ok(index) = parse_index(candidate) {
                 return Ok((index, true));
@@ -949,6 +983,63 @@ fn load_index_v9(reader: &mut RegionReader, footer: &Footer) -> Result<(Index, b
     parse_index_legacy(&stored, true).map(|index| (index, false))
 }
 
+/// Establish trust in one auxiliary index region
+/// (path-hash or full-directory), returning the bytes
+/// the index's stated SHA-1 covers, or None when no
+/// trusted form exists. The stored bytes are trusted
+/// when their SHA-1 matches the stated hash — the only
+/// path a plain pak takes, byte-identical to the reader
+/// before this helper. When the primary index was
+/// itself decrypted (`index_encrypted`) and a key is in
+/// hand, the region may be stored encrypted the same
+/// way — UE encrypts the aux regions with the index,
+/// and both Sitri and #140 store them so, their
+/// decrypted SHA-1s matching the stated hashes — so
+/// accept a decryption whose SHA-1, over the full
+/// region or a zero-padding-trimmed prefix of it,
+/// matches the stated hash. The accepted bytes may
+/// carry trailing bytes past the last modelled field
+/// (the FDI signature of record); `parse_fdi` does not
+/// require exact consumption, and the path-hash region
+/// is never structurally parsed. On None the caller
+/// refuses with its region-specific mismatch message,
+/// exactly as before this path existed.
+fn verified_aux_region(
+    reader: &mut RegionReader,
+    aux: &AuxIndex,
+    key: Option<&[u8; 32]>,
+    index_encrypted: bool,
+) -> Result<Option<Vec<u8>>, FathomError> {
+    let stored = reader.read_range(aux.offset, aux.size)?;
+    if hex_bytes(&Sha1::digest(&stored)) == hex_bytes(&aux.sha1) {
+        return Ok(Some(stored));
+    }
+    if index_encrypted
+        && !stored.is_empty()
+        && stored.len() % 16 == 0
+        && let Some(key) = key
+    {
+        let decrypted = aes::ecb_decrypt(key, &stored)?;
+        for trim in 0..=15_usize {
+            if trim > decrypted.len() {
+                break;
+            }
+            if trim > 0
+                && decrypted[decrypted.len() - trim..]
+                    .iter()
+                    .any(|byte| *byte != 0)
+            {
+                continue;
+            }
+            let candidate = &decrypted[..decrypted.len() - trim];
+            if hex_bytes(&Sha1::digest(candidate)) == hex_bytes(&aux.sha1) {
+                return Ok(Some(candidate.to_vec()));
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// Whether `key` demonstrably decrypts the pak at
 /// `path`: an encrypted index whose decrypted plaintext
 /// verifies (hash or parse, per [`load_index`]'s keyed
@@ -990,7 +1081,7 @@ pub(crate) fn key_decrypts_pak(path: &Path, key: &[u8; 32]) -> bool {
     if hex_bytes(&Sha1::digest(&fdi_bytes)) != hex_bytes(&fdi.sha1) {
         return false;
     }
-    let Ok((files, _)) = parse_fdi(&fdi_bytes, &index) else {
+    let Ok((files, _, _)) = parse_fdi(&fdi_bytes, &index) else {
         return false;
     };
     let mut boundaries: Vec<u32> = files.iter().map(|(_, offset)| *offset).collect();
@@ -1104,7 +1195,23 @@ fn sha1_of_decrypted(
 
 /// The full directory index, decoded: (path, blob offset)
 /// pairs in FDI order, plus the directory count.
-fn parse_fdi(bytes: &[u8], index: &Index) -> Result<(Vec<(String, u32)>, u32), FathomError> {
+/// Walk the full directory index: directories, then
+/// each directory's files with their encoded-blob
+/// offsets. A file offset of `i32::MIN` is UE's
+/// deleted-entry marker — a patch pak records a file
+/// it deletes from its base pak with that offset
+/// (#140's patch pak carries two, a .uasset/.uexp
+/// pair) — so such entries are carried separately as
+/// deleted paths, not refused and not decoded. The
+/// walk carries no exact-consumption rule: a
+/// hash-verified FDI may carry trailing bytes past
+/// the last directory (the signature of record).
+/// The FDI walk's yield: the live files with their
+/// encoded-blob offsets, the directory count, and
+/// the paths the pak marks deleted.
+type FdiWalk = (Vec<(String, u32)>, u32, Vec<String>);
+
+fn parse_fdi(bytes: &[u8], index: &Index) -> Result<FdiWalk, FathomError> {
     let mut cursor = RegionCursor::new(bytes, "full directory index");
     let directory_count_raw = cursor.read_i32()?;
     if directory_count_raw < 0 || directory_count_raw as usize > PAK_ENTRIES_MAX {
@@ -1112,6 +1219,7 @@ fn parse_fdi(bytes: &[u8], index: &Index) -> Result<(Vec<(String, u32)>, u32), F
     }
     let directory_count = directory_count_raw as u32;
     let mut files: Vec<(String, u32)> = Vec::new();
+    let mut deleted_paths: Vec<String> = Vec::new();
     for _ in 0..directory_count {
         let directory = cursor.read_fstring()?;
         let count_raw = cursor.read_i32()?;
@@ -1121,6 +1229,10 @@ fn parse_fdi(bytes: &[u8], index: &Index) -> Result<(Vec<(String, u32)>, u32), F
         for _ in 0..count_raw {
             let name = cursor.read_fstring()?;
             let offset = cursor.read_i32()?;
+            if offset == i32::MIN {
+                deleted_paths.push(format!("{directory}{name}"));
+                continue;
+            }
             if offset < 0 || offset as usize >= index.encoded_entries.len().max(1) {
                 return Err(truncated(format!(
                     "pak FDI file offset {offset} overruns the encoded-entries blob ({} bytes)",
@@ -1130,14 +1242,14 @@ fn parse_fdi(bytes: &[u8], index: &Index) -> Result<(Vec<(String, u32)>, u32), F
             files.push((format!("{directory}{name}"), offset as u32));
         }
     }
-    if files.len() as u32 != index.file_count {
+    let carried = files.len() + deleted_paths.len();
+    if carried as u32 != index.file_count {
         return Err(mismatch(format!(
             "pak FDI carries {} files but the index declares {}",
-            files.len(),
-            index.file_count
+            carried, index.file_count
         )));
     }
-    Ok((files, directory_count))
+    Ok((files, directory_count, deleted_paths))
 }
 
 /// The index-side facts of one legacy entry: the SHA-1,
@@ -1623,8 +1735,7 @@ pub fn inspect_unreal_pak(
     let (index, index_encrypted) = load_index(&mut reader, &footer, key.as_ref())?;
     let mut phi_facts = (false, None, None, None, false);
     if let Some(phi) = &index.phi {
-        let region = reader.read_range(phi.offset, phi.size)?;
-        if hex_bytes(&Sha1::digest(&region)) != hex_bytes(&phi.sha1) {
+        if verified_aux_region(&mut reader, phi, key.as_ref(), index_encrypted)?.is_none() {
             return Err(mismatch(
                 "pak path-hash index SHA-1 does not match the index; nothing is claimed from it",
             ));
@@ -1642,26 +1753,26 @@ pub fn inspect_unreal_pak(
     // 204-byte path (paths FDI-authoritative), the legacy
     // records themselves on the 45-byte path (paths
     // index-authoritative — the legacy index has no FDI).
-    let (entries, directory_count, fdi_facts) = if index.legacy_layout {
+    let (entries, directory_count, fdi_facts, deleted_paths) = if index.legacy_layout {
         let entries = index
             .legacy_entries
             .iter()
             .map(|entry| (entry.path.clone(), decode_legacy_entry(entry)))
             .collect::<Vec<_>>();
-        (entries, 0_u32, None)
+        (entries, 0_u32, None, Vec::new())
     } else {
         let Some(fdi) = &index.fdi else {
             return Err(unsupported(
                 "pak carries no full directory index; entry paths cannot be established",
             ));
         };
-        let fdi_bytes = reader.read_range(fdi.offset, fdi.size)?;
-        if hex_bytes(&Sha1::digest(&fdi_bytes)) != hex_bytes(&fdi.sha1) {
+        let Some(fdi_bytes) = verified_aux_region(&mut reader, fdi, key.as_ref(), index_encrypted)?
+        else {
             return Err(mismatch(
                 "pak full directory index SHA-1 does not match the index; paths are FDI-authoritative, so nothing is claimed",
             ));
-        }
-        let (files, directory_count) = parse_fdi(&fdi_bytes, &index)?;
+        };
+        let (files, directory_count, deleted_paths) = parse_fdi(&fdi_bytes, &index)?;
         // Segment boundaries: the sorted distinct FDI offsets.
         let mut boundaries: Vec<u32> = files.iter().map(|(_, offset)| *offset).collect();
         boundaries.sort_unstable();
@@ -1682,10 +1793,11 @@ pub fn inspect_unreal_pak(
             entries,
             directory_count,
             Some((fdi.offset, fdi.size, hex_bytes(&fdi.sha1))),
+            deleted_paths,
         )
     };
-    let total = entries.len() as u64;
-    let mut rows: Vec<Value> = Vec::with_capacity(entries.len());
+    let total = (entries.len() + deleted_paths.len()) as u64;
+    let mut rows: Vec<Value> = Vec::with_capacity(total as usize);
     let mut examined: u64 = 0;
     let mut decrypted_count: u64 = 0;
     let mut encrypted_count: u64 = 0;
@@ -1876,6 +1988,32 @@ pub fn inspect_unreal_pak(
         }
         rows.push(row);
     }
+    // Deleted-entry markers are census rows in their
+    // own right: fully accounted, with no payload facts
+    // to verify.
+    for deleted_path in &deleted_paths {
+        examined += 1;
+        rows.push(json!({
+            "block_size": Value::Null,
+            "block_sizes": Vec::<u32>::new(),
+            "blocks": 0,
+            "compressed_size": 0,
+            "content_verified": Value::Null,
+            "decrypted": false,
+            "encrypted": false,
+            "header_offset": Value::Null,
+            "layout": Value::Null,
+            "method": Value::Null,
+            "method_index": Value::Null,
+            "offset": Value::Null,
+            "path": deleted_path,
+            "sha1": Value::Null,
+            "sha1_verified": Value::Null,
+            "status": "deleted",
+            "stored_sha1_verified": Value::Null,
+            "uncompressed_size": 0,
+        }));
+    }
     let method_table: Vec<Value> = if index.legacy_layout && !footer.footer9 {
         // The 45-byte footer declares no method table;
         // the recorded table is the methods the archive
@@ -1891,6 +2029,7 @@ pub fn inspect_unreal_pak(
     };
     let record = json!({
         "declared_entries": index.file_count,
+        "deleted_entries": deleted_paths.len(),
         "decrypted_entries": decrypted_count,
         "encoded_blob_bytes": index.encoded_entries.len(),
         "encoded_single_block_entries": layout_p_count,
@@ -2291,12 +2430,13 @@ pub fn extract_unreal_pak(
         len: subject.size_bytes,
     };
     let footer = load_footer(&mut reader)?;
-    let (index, _index_encrypted) = load_index(&mut reader, &footer, key.as_ref())?;
+    let (index, index_encrypted) = load_index(&mut reader, &footer, key.as_ref())?;
     // The decoded entry list, as in the census: FDI +
     // encoded blob on the 204-byte path, the legacy
     // records themselves on the 45-byte path. A decode
     // failure stays a per-entry result here — extraction
     // records it as an index-inconsistent row.
+    let mut deleted_paths: Vec<String> = Vec::new();
     let entries: Vec<(String, Result<DecodedEntry, FathomError>)> = if index.legacy_layout {
         index
             .legacy_entries
@@ -2309,13 +2449,14 @@ pub fn extract_unreal_pak(
                 "pak carries no full directory index; entry paths cannot be established",
             ));
         };
-        let fdi_bytes = reader.read_range(fdi.offset, fdi.size)?;
-        if hex_bytes(&Sha1::digest(&fdi_bytes)) != hex_bytes(&fdi.sha1) {
+        let Some(fdi_bytes) = verified_aux_region(&mut reader, fdi, key.as_ref(), index_encrypted)?
+        else {
             return Err(mismatch(
                 "pak full directory index SHA-1 does not match the index; paths are FDI-authoritative, so nothing is claimed",
             ));
-        }
-        let (files, _directory_count) = parse_fdi(&fdi_bytes, &index)?;
+        };
+        let (files, _directory_count, fdi_deleted) = parse_fdi(&fdi_bytes, &index)?;
+        deleted_paths = fdi_deleted;
         let mut boundaries: Vec<u32> = files.iter().map(|(_, offset)| *offset).collect();
         boundaries.sort_unstable();
         boundaries.dedup();
@@ -2343,11 +2484,27 @@ pub fn extract_unreal_pak(
     let ooz_decoder = config.ooz_decoder.as_deref();
     let oodle_scratch =
         std::env::temp_dir().join(format!("pak-oodle-scratch-{}", std::process::id()));
-    let entries_total = entries.len();
+    let entries_total = entries.len() + deleted_paths.len();
     let mut rows: Vec<Value> = Vec::with_capacity(entries_total);
     let mut counts: std::collections::BTreeMap<&str, u64> = Default::default();
     let mut decrypted_entries: u64 = 0;
     let mut spent: u64 = 0;
+    // Deleted-entry markers are manifest rows: the
+    // patch deletes the file, so there is no payload
+    // to write — recorded, never written.
+    for deleted_path in &deleted_paths {
+        *counts.entry("deleted").or_default() += 1;
+        rows.push(json!({
+            "bytes": 0,
+            "decrypted": false,
+            "method": Value::Null,
+            "path": deleted_path,
+            "sha256": Value::Null,
+            "status": "deleted",
+            "stored_bytes": 0,
+            "uncompressed_size": 0,
+        }));
+    }
     for (path_entry, prepared) in entries {
         let mut row = json!({
             "bytes": 0,
@@ -2506,6 +2663,7 @@ pub fn extract_unreal_pak(
     }
     let totals = json!({
         "content_mismatch": counts.get("content_mismatch").copied().unwrap_or(0),
+        "deleted": counts.get("deleted").copied().unwrap_or(0),
         "encrypted": counts.get("encrypted").copied().unwrap_or(0),
         "extracted": counts.get("extracted").copied().unwrap_or(0),
         "header_mismatch": counts.get("header_mismatch").copied().unwrap_or(0),
@@ -2605,6 +2763,23 @@ mod tests {
         out.extend_from_slice(&((text.len() + 1) as i32).to_le_bytes());
         out.extend_from_slice(text.as_bytes());
         out.push(0);
+        out
+    }
+
+    /// A minimal modern index region: mount point, zero
+    /// files, no aux indexes, an empty encoded-entries
+    /// blob, and a zero legacy count — plus any trailing
+    /// bytes the caller appends.
+    fn minimal_index(trailing: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&fstring("../../../"));
+        out.extend_from_slice(&0_i32.to_le_bytes());
+        out.extend_from_slice(&0x8d05_6e12_u64.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&0_i32.to_le_bytes());
+        out.extend_from_slice(&0_i32.to_le_bytes());
+        out.extend_from_slice(trailing);
         out
     }
 
@@ -2830,9 +3005,23 @@ mod tests {
             }
         }
         // PHI region (opaque bytes; hash-verified only).
+        // With an encrypted index the aux regions are
+        // stored encrypted too, as UE writes them; the
+        // index still states the plaintext hash, and the
+        // aux size is the stored (padded) length.
         let phi_bytes: Vec<u8> = b"path-hash-stand-in".to_vec();
+        let phi_stored: Vec<u8> = if options.encrypt_index {
+            let key = options
+                .encryption_key
+                .expect("encrypt_index requires an encryption_key");
+            let mut padded = phi_bytes.clone();
+            padded.resize(encrypted_span(padded.len() as u64) as usize, 0);
+            crate::aes::ecb_encrypt(&key, &padded).unwrap()
+        } else {
+            phi_bytes.clone()
+        };
         let phi_at = out.len() as u64;
-        out.extend_from_slice(&phi_bytes);
+        out.extend_from_slice(&phi_stored);
         // FDI region.
         let fdi_at = out.len() as u64;
         let mut fdi: Vec<u8> = Vec::new();
@@ -2858,7 +3047,17 @@ mod tests {
             }
         }
         let fdi_sha1 = Sha1::digest(&fdi);
-        out.extend_from_slice(&fdi);
+        let fdi_stored: Vec<u8> = if options.encrypt_index {
+            let key = options
+                .encryption_key
+                .expect("encrypt_index requires an encryption_key");
+            let mut padded = fdi.clone();
+            padded.resize(encrypted_span(padded.len() as u64) as usize, 0);
+            crate::aes::ecb_encrypt(&key, &padded).unwrap()
+        } else {
+            fdi.clone()
+        };
+        out.extend_from_slice(&fdi_stored);
         // Index region.
         let index_at = out.len();
         let mut index: Vec<u8> = Vec::new();
@@ -2873,7 +3072,7 @@ mod tests {
         if options.phi_present {
             index.extend_from_slice(&1_u32.to_le_bytes());
             index.extend_from_slice(&(phi_at as i64).to_le_bytes());
-            index.extend_from_slice(&(phi_bytes.len() as i64).to_le_bytes());
+            index.extend_from_slice(&(phi_stored.len() as i64).to_le_bytes());
             index.extend_from_slice(&Sha1::digest(&phi_bytes));
         } else {
             index.extend_from_slice(&0_u32.to_le_bytes());
@@ -2881,7 +3080,7 @@ mod tests {
         if options.fdi_present {
             index.extend_from_slice(&1_u32.to_le_bytes());
             index.extend_from_slice(&(fdi_at as i64).to_le_bytes());
-            index.extend_from_slice(&(fdi.len() as i64).to_le_bytes());
+            index.extend_from_slice(&(fdi_stored.len() as i64).to_le_bytes());
             index.extend_from_slice(&fdi_sha1);
         } else {
             index.extend_from_slice(&0_u32.to_le_bytes());
@@ -3124,6 +3323,159 @@ mod tests {
         let (root, error) = run_err("pak-trailing", &built.bytes);
         assert_eq!(error.code, ErrorCode::ArtifactIntegrityMismatch);
         fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn verified_index_parse_tolerates_a_remainder_the_strict_parse_refuses() {
+        // The #140 patch pak's shape: nine trailing bytes
+        // past the last modelled field, an echo of the
+        // region's own head (the mount-point length and
+        // its first bytes).
+        let bytes = minimal_index(&[10, 0, 0, 0, b'.', b'.', b'.', b'/', b'.']);
+        let error = parse_index(&bytes).err().expect("strict parse refuses");
+        assert_eq!(error.code, ErrorCode::ArtifactIntegrityMismatch);
+        assert!(
+            error.message.contains("structurally lying"),
+            "{}",
+            error.message
+        );
+        let index = parse_index_verified(&bytes).unwrap();
+        assert_eq!(index.file_count, 0);
+        assert_eq!(index.mount_point, "../../../");
+    }
+
+    #[test]
+    fn verified_index_parse_truncation_and_overrun_still_refuse() {
+        let full = minimal_index(&[]);
+        // Truncated inside the final legacy count: the
+        // tolerance covers a remainder, never a shortfall.
+        let truncated = &full[..full.len() - 2];
+        assert!(parse_index_verified(truncated).is_err());
+        // The encoded-entries length declares bytes the
+        // region does not carry: a field overrun, refused
+        // on the verified path exactly as on the strict
+        // one.
+        let mut overrun = minimal_index(&[]);
+        let blob_len_at = overrun.len() - 8;
+        overrun[blob_len_at..blob_len_at + 4].copy_from_slice(&64_i32.to_le_bytes());
+        assert!(parse_index_verified(&overrun).is_err());
+    }
+
+    #[test]
+    fn decryption_index_with_trailing_bytes_verifies_with_key() {
+        // FATHOM-PAK-TAIL-REFUSAL, end to end: an
+        // encrypted index whose footer SHA-1 covers the
+        // plaintext in full, trailing byte included
+        // (Sitri / #140 shape). With the key, the
+        // hash-verified region parses and the census
+        // verifies.
+        let specs = vec![spec("Game/", "a.bin", b"hello", 0)];
+        let built = build(
+            &specs,
+            &Options {
+                encrypt_index: true,
+                encryption_key: Some(TEST_KEY),
+                trailing_index_byte: true,
+                ..Options::default()
+            },
+        );
+        let (root, value) =
+            run_inspect_with("pak-dec-trailing", &built.bytes, Some(&test_key_hex()));
+        assert_eq!(value["status"], "complete");
+        let facts = pak_facts(&value);
+        assert_eq!(facts["declared_entries"], 1);
+        assert_eq!(facts["index_encrypted"], true);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_encrypted_index_trailing_bytes_corrupt_ciphertext_refuses() {
+        // The tolerance lives behind the SHA-1 gate: flip
+        // a byte of the stored ciphertext and no
+        // decryption verifies, trailing bytes or not.
+        let specs = vec![spec("Game/", "a.bin", b"hello", 0)];
+        let mut built = build(
+            &specs,
+            &Options {
+                encrypt_index: true,
+                encryption_key: Some(TEST_KEY),
+                trailing_index_byte: true,
+                ..Options::default()
+            },
+        );
+        built.bytes[built.index_at + 2] ^= 0xFF;
+        let (root, error) = run_err_with(
+            "pak-dec-trailing-corrupt",
+            &built.bytes,
+            Some(&test_key_hex()),
+        );
+        assert_eq!(error.code, ErrorCode::ArtifactIntegrityMismatch);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_encrypted_fdi_corrupt_stored_bytes_refuse() {
+        // The aux decryption path is hash-gated too: flip
+        // the last stored FDI byte (the byte just before
+        // the index region) and no decryption of the
+        // region verifies against the stated hash.
+        let specs = vec![spec("Game/", "a.bin", b"hello", 0)];
+        let mut built = build(
+            &specs,
+            &Options {
+                encrypt_index: true,
+                encryption_key: Some(TEST_KEY),
+                ..Options::default()
+            },
+        );
+        built.bytes[built.index_at - 1] ^= 0xFF;
+        let (root, error) =
+            run_err_with("pak-dec-fdi-corrupt", &built.bytes, Some(&test_key_hex()));
+        assert_eq!(error.code, ErrorCode::ArtifactIntegrityMismatch);
+        assert!(
+            error.message.contains("full directory index SHA-1"),
+            "{}",
+            error.message
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn fdi_deleted_entry_marker_is_carried_not_refused() {
+        // UE patch paks mark a deleted file in the FDI
+        // with offset i32::MIN (#140's patch pak carries
+        // two, a .uasset/.uexp pair). The marker is a
+        // census fact, not a blob offset.
+        let mut fdi = Vec::new();
+        fdi.extend_from_slice(&1_i32.to_le_bytes());
+        fdi.extend_from_slice(&fstring("Game/"));
+        fdi.extend_from_slice(&2_i32.to_le_bytes());
+        fdi.extend_from_slice(&fstring("a.bin"));
+        fdi.extend_from_slice(&0_i32.to_le_bytes());
+        fdi.extend_from_slice(&fstring("gone.bin"));
+        fdi.extend_from_slice(&i32::MIN.to_le_bytes());
+        let index = Index {
+            encoded_entries: vec![0_u8; 64],
+            fdi: None,
+            file_count: 2,
+            legacy_entries: Vec::new(),
+            legacy_file_count: 0,
+            legacy_layout: false,
+            mount_point: String::new(),
+            path_hash_seed: 0,
+            phi: None,
+            v9_records: false,
+        };
+        let (files, directory_count, deleted) = parse_fdi(&fdi, &index).unwrap();
+        assert_eq!(directory_count, 1);
+        assert_eq!(files, vec![("Game/a.bin".to_string(), 0_u32)]);
+        assert_eq!(deleted, vec!["Game/gone.bin".to_string()]);
+        // A merely negative offset is not the marker:
+        // it still refuses as an overrun.
+        let mut bad = fdi.clone();
+        let at = bad.len() - 4;
+        bad[at..].copy_from_slice(&(-5_i32).to_le_bytes());
+        assert!(parse_fdi(&bad, &index).is_err());
     }
 
     #[test]
