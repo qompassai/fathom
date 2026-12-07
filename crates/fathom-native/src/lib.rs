@@ -2195,12 +2195,16 @@ pub fn register(registry: &mut Registry) {
             "inspect_system4_ex",
             ToolClass::Read,
             "system4",
-            "Census one AliceSoft System4 .ex data-table file: the \
+            "Census one AliceSoft System4 EX data-table file: the \
              HEAD/DATA chunk walk must tile the file; HEAD declares \
-             the EXTF field family and field-definition count, DATA \
-             payloads are profiled (entropy, distinct bytes, \
-             plaintext string count) and reported scrambled-not-\
-             decoded when their distribution says so",
+             the EXTF field family and field count, and DATA \
+             payloads are decoded (popcount-rotation descramble, \
+             bounded inflate to the declared size) and walked \
+             under the six-type table grammar — counts and \
+             structural validation only, decoded content is \
+             never emitted. An AFA v3 container target is carved \
+             for its EX HEAD/DATA pairs and each pair is decoded \
+             the same way",
             target_schema(),
         ),
         Arc::new(system4::inspect_system4_ex),

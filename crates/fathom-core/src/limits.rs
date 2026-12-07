@@ -183,6 +183,19 @@ pub const SYSTEM4_AFA_INDEX_MAX: u64 = 67_108_864;
 /// read into memory.
 pub const SYSTEM4_EX_BYTES_MAX: u64 = 268_435_456;
 
+/// Largest inflated EX table the System4 census will
+/// materialise from one DATA payload.
+pub const SYSTEM4_EX_INFLATED_MAX: u64 = 536_870_912;
+
+/// Largest value count the System4 EX grammar walk will
+/// follow in one table.
+pub const SYSTEM4_EX_VALUES_MAX: usize = 100_000_000;
+
+/// Deepest nesting the System4 EX grammar walk will
+/// follow (type-4 tables, type-5 lists, and type-6
+/// sub-table groups).
+pub const SYSTEM4_EX_DEPTH_MAX: usize = 256;
+
 /// Largest MSG string count the System4 AIN walk will
 /// follow.
 pub const SYSTEM4_MSG_STRINGS_MAX: usize = 10_000_000;

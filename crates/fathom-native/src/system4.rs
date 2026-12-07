@@ -18,9 +18,11 @@
 //! single integer, seat-held by the operator. This rung
 //! therefore decodes the MSG layer when the operator
 //! provides that key file at runtime (never embedded,
-//! never emitted), and still reports the AFA and EX
-//! layers as measured-but-not-decoded instead of
-//! guessing:
+//! never emitted). The EX DATA layer has since been
+//! recovered in full by static analysis — see the EX
+//! bullet below; no key material exists for it. The
+//! AFA index alone still stands as
+//! measured-but-not-decoded instead of guessed:
 //!
 //! * AIN: the `AI2\0` header and the zlib stream at
 //!   offset 16 inflate exactly; VERS and CODE walk by
@@ -47,9 +49,24 @@
 //!   reported beside the EOS count; EX HEAD/EXTF pairs).
 //!   Entry extraction needs the index and is not offered.
 //! * EX: the chunk walk (HEAD/DATA) must tile the file;
-//!   HEAD declares the EXTF field family, DATA payloads
-//!   are measured and reported as scrambled-not-decoded
-//!   when their distribution says so.
+//!   HEAD declares the EXTF field family and the field
+//!   count. The DATA layer's scramble is a fixed,
+//!   parameter-free transform of the format — recovered
+//!   by the System4 EX spike from the engine's own
+//!   decoder, no key material exists — so DATA payloads
+//!   are decoded (per-byte popcount-rotation descramble,
+//!   then a streaming inflate bounded to the cleartext
+//!   size header) and the inflated table is walked under
+//!   the six-type grammar the engine's readers define:
+//!   field-counted named entries whose size words must
+//!   match the walk, type-4 sub-tables with field
+//!   definitions and dense self-typed cell rows, type-5
+//!   lists whose element size words must match, and
+//!   type-6 named sub-table groups. The walk must land
+//!   exactly on the inflated size. An AFA v3 target is
+//!   carved for its EX HEAD/DATA pairs and each pair is
+//!   decoded the same way. Decoded content is never
+//!   emitted: counts and structural validation only.
 //!
 //! Proving artefacts (programme record, item #58):
 //! `dohnadohna.ain` (VERS 14; 37,737 FUNC / 263 GLOB /
@@ -69,7 +86,8 @@ use fathom_core::error::{ErrorCode, FathomError};
 use fathom_core::evidence::{Confidence, Evidence, Finding, subject_for_file_with_bound};
 use fathom_core::limits::{
     PAK_TARGET_BYTES_MAX, SYSTEM4_AFA_INDEX_MAX, SYSTEM4_AIN_BYTES_MAX, SYSTEM4_AIN_INFLATED_MAX,
-    SYSTEM4_EX_BYTES_MAX, SYSTEM4_MSG_STRINGS_MAX, SYSTEM4_SECTIONS_MAX,
+    SYSTEM4_EX_BYTES_MAX, SYSTEM4_EX_DEPTH_MAX, SYSTEM4_EX_INFLATED_MAX, SYSTEM4_EX_VALUES_MAX,
+    SYSTEM4_MSG_STRINGS_MAX, SYSTEM4_SECTIONS_MAX,
 };
 use fathom_core::paths;
 use fathom_core::proof;
@@ -1118,17 +1136,75 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
 
 /// One EX chunk: its tag and payload size, the HEAD
 /// declaration when it is one, and the DATA byte
-/// profile when it is one.
+/// profile plus decoded-table census when it is one.
 struct ExChunk {
     tag: String,
     size: u32,
     head: Option<(String, u32, u32)>,
     data_profile: Option<(f64, usize, u64)>,
+    data_census: Option<ExTableCensus>,
 }
 
 struct ExParsed {
     chunks: Vec<ExChunk>,
     trailing_bytes: usize,
+}
+
+/// Structural census of one decoded EX table: the
+/// grammar walk's counts. No decoded content is ever
+/// retained — names, strings, and values are consumed
+/// by the walk and only their shapes are counted.
+#[derive(Debug, Default)]
+struct ExWalk {
+    /// Values walked, by type code (index 1..=6):
+    /// 1 int32, 2 float32, 3 string, 4 sub-table,
+    /// 5 list, 6 named sub-table group.
+    by_type: [u64; 7],
+    /// Field definitions across all type-4 sub-tables.
+    field_defs: u64,
+    /// Field definitions carrying a default value.
+    field_defaults: u64,
+    /// Rows across all type-4 sub-tables.
+    rows: u64,
+    /// Cells across all type-4 rows.
+    cells: u64,
+    /// Elements across all type-5 lists.
+    list_elements: u64,
+    /// Type-6 group nodes walked.
+    groups: u64,
+    /// Named values: top-level entries plus group
+    /// single-value nodes.
+    named_values: u64,
+    /// Deepest value nesting reached.
+    max_depth: usize,
+    /// Total values walked (the walk bound's counter).
+    values: u64,
+}
+
+impl ExWalk {
+    fn absorb(&mut self, other: &ExWalk) {
+        for index in 0..self.by_type.len() {
+            self.by_type[index] += other.by_type[index];
+        }
+        self.field_defs += other.field_defs;
+        self.field_defaults += other.field_defaults;
+        self.rows += other.rows;
+        self.cells += other.cells;
+        self.list_elements += other.list_elements;
+        self.groups += other.groups;
+        self.named_values += other.named_values;
+        self.max_depth = self.max_depth.max(other.max_depth);
+        self.values += other.values;
+    }
+}
+
+/// One decoded DATA payload: its declared (and, by
+/// the bounded inflate's construction, actual)
+/// uncompressed size and the grammar walk's census.
+#[derive(Debug)]
+struct ExTableCensus {
+    declared_bytes: u32,
+    walk: ExWalk,
 }
 
 /// Walk the EX chunk series `[tag][u32 size][payload]`;
@@ -1142,6 +1218,7 @@ fn parse_ex(bytes: &[u8]) -> Result<ExParsed> {
         ));
     }
     let mut chunks = Vec::new();
+    let mut current_head: Option<(String, u32, u32)> = None;
     let mut pos = 0usize;
     while pos + 8 <= bytes.len() {
         let tag = String::from_utf8_lossy(&bytes[pos..pos + 4]).into_owned();
@@ -1165,6 +1242,9 @@ fn parse_ex(bytes: &[u8]) -> Result<ExParsed> {
         } else {
             None
         };
+        if head_info.is_some() {
+            current_head = head_info.clone();
+        }
         let data_profile = if tag == "DATA" {
             let (entropy, distinct) = byte_profile(payload);
             // Count printable runs of length >= 4
@@ -1187,11 +1267,27 @@ fn parse_ex(bytes: &[u8]) -> Result<ExParsed> {
         } else {
             None
         };
+        let data_census = if tag == "DATA" {
+            let Some((family, version, fields)) = &current_head else {
+                return Err(mismatch(
+                    "ex DATA chunk precedes any HEAD declaration".into(),
+                ));
+            };
+            if family != "EXTF" || *version != 1 {
+                return Err(mismatch(format!(
+                    "ex DATA chunk follows an unsupported HEAD declaration ({family} version {version})"
+                )));
+            }
+            Some(ex_decode_payload(payload, *fields)?)
+        } else {
+            None
+        };
         chunks.push(ExChunk {
             tag,
             size: size as u32,
             head: head_info,
             data_profile,
+            data_census,
         });
         pos = end;
     }
@@ -1199,6 +1295,375 @@ fn parse_ex(bytes: &[u8]) -> Result<ExParsed> {
         chunks,
         trailing_bytes: bytes.len() - pos,
     })
+}
+
+/// The EX DATA descramble's shift for one byte
+/// (engine routine 0x47d100): the byte's popcount,
+/// or its complement to 8 when the popcount is odd.
+/// Popcount is invariant under rotation, so the same
+/// shift is computable from the stored byte.
+fn ex_shift(byte: u8) -> u32 {
+    let popcount = byte.count_ones();
+    if popcount.is_multiple_of(2) {
+        popcount
+    } else {
+        8 - popcount
+    }
+}
+
+/// Decode-direction byte table: stored bytes are
+/// rol(plain, shift), so plain is ror(stored, shift).
+fn ex_decode_table() -> [u8; 256] {
+    let mut table = [0u8; 256];
+    for (index, slot) in table.iter_mut().enumerate() {
+        let byte = index as u8;
+        *slot = byte.rotate_right(ex_shift(byte) & 7);
+    }
+    table
+}
+
+fn ex_apply_table(bytes: &[u8], table: &[u8; 256]) -> Vec<u8> {
+    bytes.iter().map(|byte| table[*byte as usize]).collect()
+}
+
+/// Streaming-inflate a descrambled EX DATA body to
+/// exactly `declared` bytes — the engine's bounded
+/// inflate (0x72e4f0). The deflate stream is stored
+/// unterminated (no final block, no checksum), so
+/// success is reaching the declared size: a stream
+/// that yields more is refused as oversized, one
+/// that yields fewer as truncated.
+fn ex_inflate_bounded(body: &[u8], declared: usize) -> Result<Vec<u8>> {
+    if body.len() < 2
+        || body[0] != 0x78
+        || (u16::from(body[0]) * 256 + u16::from(body[1])) % 31 != 0
+    {
+        return Err(mismatch(
+            "ex data body fails the zlib header check after descramble".into(),
+        ));
+    }
+    if declared as u64 > SYSTEM4_EX_INFLATED_MAX {
+        return Err(mismatch(format!(
+            "ex declared uncompressed size {declared} exceeds the census bound"
+        )));
+    }
+    use std::io::Read as _;
+    let mut decoder = flate2::read::ZlibDecoder::new(body).take(declared as u64 + 1);
+    let mut plain = Vec::with_capacity(declared.min(1 << 26));
+    let mut chunk = [0u8; 1 << 16];
+    loop {
+        if plain.len() == declared {
+            return Ok(plain);
+        }
+        match decoder.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                plain.extend_from_slice(&chunk[..read]);
+                if plain.len() > declared {
+                    return Err(mismatch(format!(
+                        "ex data stream produces more than its declared {declared} bytes"
+                    )));
+                }
+            }
+            Err(error) => {
+                if plain.len() == declared {
+                    return Ok(plain);
+                }
+                return Err(mismatch(format!(
+                    "ex data stream does not inflate to its declared size: {error}"
+                )));
+            }
+        }
+    }
+    if plain.len() == declared {
+        Ok(plain)
+    } else {
+        Err(mismatch(format!(
+            "ex data stream ends at {} of its declared {declared} bytes",
+            plain.len()
+        )))
+    }
+}
+
+/// Bounds-checked cursor over one inflated EX table.
+struct ExCursor<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl ExCursor<'_> {
+    fn u32(&mut self) -> Result<u32> {
+        let value = u32_at(self.bytes, self.pos).ok_or_else(|| {
+            mismatch(format!(
+                "ex table walk overruns the inflated table at {}",
+                self.pos
+            ))
+        })?;
+        self.pos += 4;
+        Ok(value)
+    }
+
+    fn take(&mut self, count: usize) -> Result<()> {
+        let end = self
+            .pos
+            .checked_add(count)
+            .filter(|end| *end <= self.bytes.len())
+            .ok_or_else(|| {
+                mismatch(format!(
+                    "ex table walk overruns the inflated table at {}",
+                    self.pos
+                ))
+            })?;
+        self.pos = end;
+        Ok(())
+    }
+}
+
+/// Walk one value of the given type code (engine
+/// dispatch 0x47d180): 1 int32, 2 float32, 3 string,
+/// 4 sub-table, 5 list, 6 named sub-table group.
+/// Any other code is refused by name.
+fn ex_walk_value(cursor: &mut ExCursor, walk: &mut ExWalk, kind: u32, depth: usize) -> Result<()> {
+    if !(1..=6).contains(&kind) {
+        return Err(mismatch(format!(
+            "ex value type {kind} at {} is not one of the six reader types",
+            cursor.pos
+        )));
+    }
+    if depth > SYSTEM4_EX_DEPTH_MAX {
+        return Err(mismatch("ex grammar walk exceeds the nesting bound".into()));
+    }
+    walk.values += 1;
+    if walk.values as usize > SYSTEM4_EX_VALUES_MAX {
+        return Err(mismatch("ex grammar walk exceeds the value bound".into()));
+    }
+    walk.by_type[kind as usize] += 1;
+    walk.max_depth = walk.max_depth.max(depth);
+    match kind {
+        1 | 2 => cursor.take(4)?,
+        3 => {
+            let len = cursor.u32()? as usize;
+            cursor.take(len)?;
+        }
+        4 => {
+            let field_count = cursor.u32()?;
+            for _ in 0..field_count {
+                walk.field_defs += 1;
+                let field_type = cursor.u32()?;
+                let name_len = cursor.u32()? as usize;
+                cursor.take(name_len)?;
+                let has_default = cursor.u32()?;
+                cursor.u32()?; // flag word, carried uninterpreted
+                if has_default == 1 {
+                    walk.field_defaults += 1;
+                    ex_walk_default(cursor, field_type)?;
+                }
+            }
+            let rows = cursor.u32()?;
+            let cols = cursor.u32()?;
+            walk.rows += u64::from(rows);
+            for _ in 0..u64::from(rows) * u64::from(cols) {
+                walk.cells += 1;
+                let cell_type = cursor.u32()?;
+                ex_walk_value(cursor, walk, cell_type, depth + 1)?;
+            }
+        }
+        5 => {
+            let count = cursor.u32()?;
+            for _ in 0..count {
+                walk.list_elements += 1;
+                let element_type = cursor.u32()?;
+                let size_word = cursor.u32()?;
+                let start = cursor.pos;
+                ex_walk_value(cursor, walk, element_type, depth + 1)?;
+                if cursor.pos - start != size_word as usize {
+                    return Err(mismatch(format!(
+                        "ex list element size word {size_word} disagrees with the walked value at {start}"
+                    )));
+                }
+            }
+        }
+        6 => {
+            let name_len = cursor.u32()? as usize;
+            cursor.take(name_len)?;
+            ex_walk_group(cursor, walk, depth + 1)?;
+        }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
+
+/// Walk a field definition's default value (engine
+/// reader family 0x47d220): only the int, float, and
+/// string types carry defaults.
+fn ex_walk_default(cursor: &mut ExCursor, kind: u32) -> Result<()> {
+    match kind {
+        1 | 2 => cursor.take(4)?,
+        3 => {
+            let len = cursor.u32()? as usize;
+            cursor.take(len)?;
+        }
+        _ => {
+            return Err(mismatch(format!(
+                "ex field default of type {kind} has no default-value reader"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Walk one type-6 group node (engine 0x47d950): a
+/// leading word of 1 prefixes a single named value,
+/// and a counted series of named child groups always
+/// follows — the engine's single-value path falls
+/// through into the child loop.
+fn ex_walk_group(cursor: &mut ExCursor, walk: &mut ExWalk, depth: usize) -> Result<()> {
+    if depth > SYSTEM4_EX_DEPTH_MAX {
+        return Err(mismatch("ex grammar walk exceeds the nesting bound".into()));
+    }
+    walk.groups += 1;
+    walk.max_depth = walk.max_depth.max(depth);
+    let lead = cursor.u32()?;
+    if lead == 1 {
+        let kind = cursor.u32()?;
+        let size_word = cursor.u32()?;
+        let start = cursor.pos;
+        let name_len = cursor.u32()? as usize;
+        cursor.take(name_len)?;
+        walk.named_values += 1;
+        ex_walk_value(cursor, walk, kind, depth)?;
+        if cursor.pos - start != size_word as usize {
+            return Err(mismatch(format!(
+                "ex group value size word {size_word} disagrees with the walked value at {start}"
+            )));
+        }
+    }
+    let children = cursor.u32()?;
+    for _ in 0..children {
+        let name_len = cursor.u32()? as usize;
+        cursor.take(name_len)?;
+        ex_walk_group(cursor, walk, depth + 1)?;
+    }
+    Ok(())
+}
+
+/// Walk one inflated EX table: `field_count` named
+/// entries (engine DATA parser 0x47cc40), each
+/// [type][size word][name length][name][value] whose
+/// size word must equal the walked body size. The
+/// walk must land exactly on the inflated size.
+fn ex_walk_table(bytes: &[u8], field_count: u32) -> Result<ExWalk> {
+    let mut cursor = ExCursor { bytes, pos: 0 };
+    let mut walk = ExWalk::default();
+    for _ in 0..field_count {
+        let kind = cursor.u32()?;
+        let size_word = cursor.u32()?;
+        let start = cursor.pos;
+        let name_len = cursor.u32()? as usize;
+        cursor.take(name_len)?;
+        walk.named_values += 1;
+        ex_walk_value(&mut cursor, &mut walk, kind, 0)?;
+        if cursor.pos - start != size_word as usize {
+            return Err(mismatch(format!(
+                "ex entry size word {size_word} disagrees with the walked entry at {start}"
+            )));
+        }
+    }
+    if cursor.pos != bytes.len() {
+        return Err(mismatch(format!(
+            "ex table walk ends {} bytes short of the inflated table",
+            bytes.len() - cursor.pos
+        )));
+    }
+    Ok(walk)
+}
+
+/// Decode one EX DATA payload: the cleartext u32
+/// size header, the popcount-rotation descramble,
+/// the bounded inflate, and the grammar walk under
+/// the HEAD declaration's field count.
+fn ex_decode_payload(payload: &[u8], field_count: u32) -> Result<ExTableCensus> {
+    if payload.len() < 4 {
+        return Err(mismatch(
+            "ex data payload is shorter than its size header".into(),
+        ));
+    }
+    let declared = u32_at(payload, 0).unwrap_or(0);
+    let body = ex_apply_table(&payload[4..], &ex_decode_table());
+    let plain = ex_inflate_bounded(&body, declared as usize)?;
+    let walk = ex_walk_table(&plain, field_count)?;
+    Ok(ExTableCensus {
+        declared_bytes: declared,
+        walk,
+    })
+}
+
+/// The census JSON for one decoded table (or an
+/// absorbed aggregate of several).
+fn ex_census_json(declared_bytes: u64, walk: &ExWalk) -> Value {
+    json!({
+        "cells": walk.cells,
+        "declared_uncompressed_bytes": declared_bytes,
+        "field_defaults": walk.field_defaults,
+        "field_definitions": walk.field_defs,
+        "groups": walk.groups,
+        "list_elements": walk.list_elements,
+        "max_depth": walk.max_depth,
+        "named_values": walk.named_values,
+        "rows": walk.rows,
+        "values_by_type": {
+            "float": walk.by_type[2],
+            "int": walk.by_type[1],
+            "list": walk.by_type[5],
+            "ref": walk.by_type[6],
+            "string": walk.by_type[3],
+            "table": walk.by_type[4],
+        },
+    })
+}
+
+/// Carve EX HEAD/DATA pairs out of an AFA container's
+/// plain file data (the pairs lie contiguously; the
+/// encrypted index is not consulted). A candidate is
+/// structural only: a HEAD chunk whose payload opens
+/// with the EXTF v1 declaration, immediately followed
+/// by a DATA chunk whose declared size fits the file.
+/// Returns (field count, DATA payload) pairs.
+fn carve_ex_pairs(bytes: &[u8]) -> Vec<(u32, &[u8])> {
+    let mut pairs = Vec::new();
+    let mut pos = 0usize;
+    while pos + 4 <= bytes.len() {
+        let Some(found) = bytes[pos..].windows(4).position(|window| window == b"HEAD") else {
+            break;
+        };
+        let at = pos + found;
+        pos = at + 1;
+        if at + 20 > bytes.len() {
+            break;
+        }
+        let head_size = u32_at(bytes, at + 4).unwrap_or(0) as usize;
+        if head_size < 12 || &bytes[at + 8..at + 12] != b"EXTF" {
+            continue;
+        }
+        if u32_at(bytes, at + 12).unwrap_or(0) != 1 {
+            continue;
+        }
+        let fields = u32_at(bytes, at + 16).unwrap_or(0);
+        let data_at = at + 8 + head_size;
+        if data_at + 8 > bytes.len() || &bytes[data_at..data_at + 4] != b"DATA" {
+            continue;
+        }
+        let data_size = u32_at(bytes, data_at + 4).unwrap_or(0) as usize;
+        let Some(end) = (data_at + 8)
+            .checked_add(data_size)
+            .filter(|end| *end <= bytes.len())
+        else {
+            continue;
+        };
+        pairs.push((fields, &bytes[data_at + 8..end]));
+        pos = end;
+    }
+    pairs
 }
 
 pub fn inspect_system4_ex(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
@@ -1209,6 +1674,9 @@ pub fn inspect_system4_ex(_registry: &Registry, config: &Config, args: &Value) -
     evidence.subject = Some(subject);
     let bytes =
         std::fs::read(&path).map_err(|error| mismatch(format!("cannot read ex file: {error}")))?;
+    if bytes.starts_with(b"AFAH") {
+        return inspect_system4_ex_container(config, &mut evidence, &bytes, &sha256);
+    }
     let parsed = parse_ex(&bytes)?;
     let rows: Vec<Value> = parsed
         .chunks
@@ -1224,11 +1692,10 @@ pub fn inspect_system4_ex(_registry: &Registry, config: &Config, args: &Value) -
                 row["distinct_bytes"] = json!(distinct);
                 row["entropy_bits_per_byte"] = json!(rounded(*entropy));
                 row["printable_runs_ge4"] = json!(strings);
-                row["status"] = json!(if *entropy > 7.5 {
-                    "scrambled_not_decoded"
-                } else {
-                    "plain_profile"
-                });
+            }
+            if let Some(census) = &chunk.data_census {
+                row["decode"] = ex_census_json(u64::from(census.declared_bytes), &census.walk);
+                row["status"] = json!("decoded");
             }
             row
         })
@@ -1259,16 +1726,97 @@ pub fn inspect_system4_ex(_registry: &Registry, config: &Config, args: &Value) -
         Confidence::Observed,
         json!({"chunks": rows, "returned": rows.len(), "total": rows.len()}),
     ));
-    if parsed
-        .chunks
-        .iter()
-        .any(|chunk| chunk.tag == "DATA" && chunk.data_profile.is_some_and(|(e, _, _)| e > 7.5))
-    {
+    if let Some(note) = retention_note {
         evidence.add_unknown(
-            "ex data tables",
-            "the EX DATA payload is scrambled to a uniform distribution; its key material \
-             is not present in the holding (harvest record #58), so the census reports \
-             the chunk structure and distribution only",
+            "retention",
+            format!(
+                "census retention failed ({note}); the census facts stand, but no proof can bind this run"
+            ),
+        );
+    }
+    Ok(evidence.to_value())
+}
+
+/// The AFA-container path of `inspect_system4_ex`:
+/// the archive's EX HEAD/DATA pairs are carved from
+/// its plain file data and each pair is decoded and
+/// walked exactly as a standalone table. A pair that
+/// fails to decode is counted and named, never
+/// silently absorbed; the encrypted AFA index is not
+/// consulted and remains an unknown of this census.
+fn inspect_system4_ex_container(
+    config: &Config,
+    evidence: &mut Evidence,
+    bytes: &[u8],
+    sha256: &str,
+) -> Result<Value> {
+    let header = parse_afa_header(bytes)?;
+    let pairs = carve_ex_pairs(bytes);
+    let mut aggregate = ExWalk::default();
+    let mut declared_total = 0u64;
+    let mut decoded = 0usize;
+    let mut first_failure: Option<String> = None;
+    for (fields, payload) in &pairs {
+        match ex_decode_payload(payload, *fields) {
+            Ok(census) => {
+                decoded += 1;
+                declared_total += u64::from(census.declared_bytes);
+                aggregate.absorb(&census.walk);
+            }
+            Err(error) => {
+                if first_failure.is_none() {
+                    first_failure = Some(error.message.clone());
+                }
+            }
+        }
+    }
+    let failed = pairs.len() - decoded;
+    let mut census = ex_census_json(declared_total, &aggregate);
+    census["status"] = json!(if failed == 0 && decoded > 0 {
+        "decoded"
+    } else {
+        "partial"
+    });
+    let document = json!({
+        "census": census,
+        "container": "afa_v3",
+        "format": "AliceSoft System4 EX",
+        "pairs": {"carved": pairs.len(), "decoded": decoded, "failed": failed},
+    });
+    let (digest, retention_note) =
+        match proof::retain_export(config, sha256, "system4_ex_census", &document) {
+            Ok(digest) => (Some(digest), None),
+            Err(error) => (None, Some(error.message)),
+        };
+    evidence.add_finding(Finding::new(
+        "ex_tables",
+        Confidence::Observed,
+        json!({
+            "container": "afa_v3",
+            "container_version": header.version,
+            "decoded": decoded,
+            "export_digest": digest,
+            "failed": failed,
+            "format": "AliceSoft System4 EX",
+            "pairs_carved": pairs.len(),
+            "target_sha256": sha256,
+        }),
+    ));
+    evidence.add_finding(Finding::new(
+        "ex_table_census",
+        Confidence::Observed,
+        census,
+    ));
+    evidence.add_unknown(
+        "afa index",
+        "the AFA v3 index is encrypted and not decoded; EX tables are reached by \
+         carving their HEAD/DATA pairs from the plain file data, so a table the \
+         carve cannot see structurally is not censused here",
+    );
+    if let Some(failure) = first_failure {
+        evidence.add_unknown(
+            "ex table decode",
+            format!("{failed} carved EX table(s) failed to decode; first failure: {failure}"),
         );
     }
     if let Some(note) = retention_note {
@@ -1349,16 +1897,165 @@ mod tests {
         out
     }
 
+    // -- EX fixture builders ------------------------------------
+
+    /// Encode-direction byte table for fixtures:
+    /// stored = rol(plain, shift), the production
+    /// descramble's inverse.
+    fn fixture_ex_encode_table() -> [u8; 256] {
+        let mut table = [0u8; 256];
+        for (index, slot) in table.iter_mut().enumerate() {
+            let byte = index as u8;
+            *slot = byte.rotate_left(ex_shift(byte) & 7);
+        }
+        table
+    }
+
+    /// A genuinely unterminated zlib stream — header
+    /// plus one non-final stored deflate block, no
+    /// final block and no checksum — the engine's
+    /// storage form for EX DATA bodies.
+    fn fixture_unterminated_zlib(data: &[u8]) -> Vec<u8> {
+        assert!(data.len() <= u16::MAX as usize);
+        let mut out = vec![0x78, 0x9c, 0x00];
+        out.extend_from_slice(&(data.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(!(data.len() as u16)).to_le_bytes());
+        out.extend_from_slice(data);
+        out
+    }
+
+    fn push_u32(out: &mut Vec<u8>, value: u32) {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+
+    /// One named entry: [type][size word][name
+    /// length][name][value], the size word covering
+    /// the [length][name][value] body.
+    fn push_ex_entry(out: &mut Vec<u8>, kind: u32, name: &[u8], value: &[u8]) {
+        push_u32(out, kind);
+        push_u32(out, (4 + name.len() + value.len()) as u32);
+        push_u32(out, name.len() as u32);
+        out.extend_from_slice(name);
+        out.extend_from_slice(value);
+    }
+
+    fn ex_string_value(text: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        push_u32(&mut out, text.len() as u32);
+        out.extend_from_slice(text);
+        out
+    }
+
+    /// The six-type grammar fixture table: one entry
+    /// per type — a type-4 sub-table (three field
+    /// definitions, two of them defaulted; a 2x2 row
+    /// of int / float / string / list cells), a
+    /// two-element list, and a type-6 group holding
+    /// one named string value and one child group.
+    fn build_ex_table_fixture() -> Vec<u8> {
+        let mut table = Vec::new();
+        // Type 1: int.
+        push_ex_entry(&mut table, 1, b"a", &7u32.to_le_bytes());
+        // Type 2: float.
+        push_ex_entry(&mut table, 2, b"b", &1.5f32.to_bits().to_le_bytes());
+        // Type 3: string.
+        push_ex_entry(&mut table, 3, b"c", &ex_string_value(b"xyz"));
+        // Type 4: sub-table.
+        let mut sub = Vec::new();
+        push_u32(&mut sub, 3); // field definitions
+        // def 1: int field "f1", defaulted to 9.
+        push_u32(&mut sub, 1);
+        push_u32(&mut sub, 2);
+        sub.extend_from_slice(b"f1");
+        push_u32(&mut sub, 1); // has default
+        push_u32(&mut sub, 0); // flag
+        sub.extend_from_slice(&9u32.to_le_bytes());
+        // def 2: string field "f2", no default.
+        push_u32(&mut sub, 3);
+        push_u32(&mut sub, 2);
+        sub.extend_from_slice(b"f2");
+        push_u32(&mut sub, 0);
+        push_u32(&mut sub, 1);
+        // def 3: string field "f3", defaulted to "dflt".
+        push_u32(&mut sub, 3);
+        push_u32(&mut sub, 2);
+        sub.extend_from_slice(b"f3");
+        push_u32(&mut sub, 1); // has default
+        push_u32(&mut sub, 0); // flag
+        sub.extend_from_slice(&ex_string_value(b"dflt"));
+        push_u32(&mut sub, 2); // rows
+        push_u32(&mut sub, 2); // cols
+        // cells: int, float, string, list-of-one-int.
+        push_u32(&mut sub, 1);
+        sub.extend_from_slice(&3u32.to_le_bytes());
+        push_u32(&mut sub, 2);
+        sub.extend_from_slice(&2.5f32.to_bits().to_le_bytes());
+        push_u32(&mut sub, 3);
+        sub.extend_from_slice(&ex_string_value(b"hi"));
+        push_u32(&mut sub, 5);
+        push_u32(&mut sub, 1); // list count
+        push_u32(&mut sub, 1); // element type int
+        push_u32(&mut sub, 4); // element size word
+        sub.extend_from_slice(&11u32.to_le_bytes());
+        push_ex_entry(&mut table, 4, b"d", &sub);
+        // Type 5: list of float + string.
+        let mut list = Vec::new();
+        push_u32(&mut list, 2);
+        push_u32(&mut list, 2);
+        push_u32(&mut list, 4);
+        list.extend_from_slice(&0.5f32.to_bits().to_le_bytes());
+        push_u32(&mut list, 3);
+        let string = ex_string_value(b"z");
+        push_u32(&mut list, string.len() as u32);
+        list.extend_from_slice(&string);
+        push_ex_entry(&mut table, 5, b"e", &list);
+        // Type 6: named sub-table group.
+        let mut group = Vec::new();
+        push_u32(&mut group, 3); // reference name length
+        group.extend_from_slice(b"tbl");
+        push_u32(&mut group, 1); // lead: one named value
+        push_u32(&mut group, 3); // value type string
+        let named = ex_string_value(b"hi");
+        push_u32(&mut group, (4 + 2 + named.len()) as u32); // size word
+        push_u32(&mut group, 2);
+        group.extend_from_slice(b"nv");
+        group.extend_from_slice(&named);
+        push_u32(&mut group, 1); // one child group
+        push_u32(&mut group, 3);
+        group.extend_from_slice(b"kid");
+        push_u32(&mut group, 0); // child lead: no value
+        push_u32(&mut group, 0); // child has no children
+        push_ex_entry(&mut table, 6, b"f", &group);
+        table
+    }
+
+    /// Wrap table bytes as a DATA payload: cleartext
+    /// size header plus the rotated unterminated
+    /// zlib stream.
+    fn build_ex_payload(table: &[u8]) -> Vec<u8> {
+        build_ex_payload_with(table, &fixture_ex_encode_table(), table.len() as u32)
+    }
+
+    fn build_ex_payload_with(table: &[u8], encode: &[u8; 256], declared: u32) -> Vec<u8> {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&declared.to_le_bytes());
+        let body = fixture_unterminated_zlib(table);
+        payload.extend_from_slice(&ex_apply_table(&body, encode));
+        payload
+    }
+
     fn build_ex_fixture() -> Vec<u8> {
+        let table = build_ex_table_fixture();
+        let payload = build_ex_payload(&table);
         let mut out = Vec::new();
         out.extend_from_slice(b"HEAD");
         out.extend_from_slice(&12u32.to_le_bytes());
         out.extend_from_slice(b"EXTF");
         out.extend_from_slice(&1u32.to_le_bytes());
-        out.extend_from_slice(&126u32.to_le_bytes());
+        out.extend_from_slice(&6u32.to_le_bytes());
         out.extend_from_slice(b"DATA");
-        out.extend_from_slice(&5u32.to_le_bytes());
-        out.extend_from_slice(&[7, 8, 9, 10, 11]);
+        out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        out.extend_from_slice(&payload);
         out
     }
 
@@ -1423,7 +2120,77 @@ mod tests {
         let (family, version, fields) = parsed.chunks[0].head.clone().expect("head info");
         assert_eq!(family, "EXTF");
         assert_eq!(version, 1);
-        assert_eq!(fields, 126);
+        assert_eq!(fields, 6);
+        let census = parsed.chunks[1].data_census.as_ref().expect("data census");
+        assert_eq!(
+            census.declared_bytes as usize,
+            build_ex_table_fixture().len()
+        );
+        assert_eq!(census.walk.named_values, 7);
+    }
+
+    #[test]
+    fn validation_ex_decode_walks_six_type_grammar() {
+        let table = build_ex_table_fixture();
+        let census = ex_decode_payload(&build_ex_payload(&table), 6).expect("decode");
+        assert_eq!(census.declared_bytes as usize, table.len());
+        let walk = &census.walk;
+        assert_eq!(walk.by_type[1], 3);
+        assert_eq!(walk.by_type[2], 3);
+        assert_eq!(walk.by_type[3], 4);
+        assert_eq!(walk.by_type[4], 1);
+        assert_eq!(walk.by_type[5], 2);
+        assert_eq!(walk.by_type[6], 1);
+        assert_eq!(walk.field_defs, 3);
+        assert_eq!(walk.field_defaults, 2);
+        assert_eq!(walk.rows, 2);
+        assert_eq!(walk.cells, 4);
+        assert_eq!(walk.list_elements, 3);
+        assert_eq!(walk.groups, 2);
+        assert_eq!(walk.named_values, 7);
+        assert_eq!(walk.max_depth, 2);
+    }
+
+    #[test]
+    fn validation_ex_bounded_inflate_recovers_unterminated_stream() {
+        let data: Vec<u8> = (0..5000u32).map(|index| (index % 251) as u8).collect();
+        let body = fixture_unterminated_zlib(&data);
+        let plain = ex_inflate_bounded(&body, data.len()).expect("inflate");
+        assert_eq!(plain, data);
+    }
+
+    #[test]
+    fn validation_ex_empty_table_decodes() {
+        let census = ex_decode_payload(&build_ex_payload(&[]), 0).expect("decode");
+        assert_eq!(census.declared_bytes, 0);
+        assert_eq!(census.walk.named_values, 0);
+        assert_eq!(census.walk.values, 0);
+    }
+
+    #[test]
+    fn validation_ex_carve_finds_pairs_in_afa_container() {
+        let table = build_ex_table_fixture();
+        let payload = build_ex_payload(&table);
+        let mut container = Vec::new();
+        container.extend_from_slice(b"AFAH");
+        container.extend_from_slice(&16u32.to_le_bytes());
+        container.extend_from_slice(&3u32.to_le_bytes());
+        container.extend_from_slice(&0u32.to_le_bytes());
+        container.extend_from_slice(&[0xa5; 16]); // index region filler
+        container.extend_from_slice(b"HEAD");
+        container.extend_from_slice(&12u32.to_le_bytes());
+        container.extend_from_slice(b"EXTF");
+        container.extend_from_slice(&1u32.to_le_bytes());
+        container.extend_from_slice(&6u32.to_le_bytes());
+        container.extend_from_slice(b"DATA");
+        container.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        container.extend_from_slice(&payload);
+        container.extend_from_slice(&[0x77; 9]); // trailing file data
+        let pairs = carve_ex_pairs(&container);
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].0, 6);
+        let census = ex_decode_payload(pairs[0].1, pairs[0].0).expect("decode carved pair");
+        assert_eq!(census.walk.named_values, 7);
     }
 
     #[test]
@@ -1684,5 +2451,123 @@ mod tests {
         assert!(!sjis_decodable(&[0x82, 0xfd])); // trail above range
         assert!(!sjis_decodable(&[0x80])); // unmapped single
         assert!(!sjis_decodable(&[0xff])); // unmapped single
+    }
+
+    #[test]
+    fn adversarial_ex_wrong_direction_rotation_is_refused() {
+        // Planted control (the EX spike's shape): the
+        // payload encoded by rotating the wrong way.
+        // The header check cannot discriminate this on
+        // its own — the first stored bytes have
+        // popcount 4, where the directions agree — so
+        // the refusal must come from the full
+        // inflate-to-declared-size gate.
+        let mut wrong = [0u8; 256];
+        for (index, slot) in wrong.iter_mut().enumerate() {
+            let byte = index as u8;
+            *slot = byte.rotate_right(ex_shift(byte) & 7);
+        }
+        let table = build_ex_table_fixture();
+        let payload = build_ex_payload_with(&table, &wrong, table.len() as u32);
+        assert!(ex_decode_payload(&payload, 6).is_err());
+    }
+
+    #[test]
+    fn adversarial_ex_inverted_parity_rotation_is_refused() {
+        // Planted control: the payload encoded with
+        // the parity rule inverted (odd popcount keeps
+        // the popcount, even takes the complement).
+        let mut inverted = [0u8; 256];
+        for (index, slot) in inverted.iter_mut().enumerate() {
+            let byte = index as u8;
+            let popcount = byte.count_ones();
+            let shift = if popcount.is_multiple_of(2) {
+                8 - popcount
+            } else {
+                popcount
+            };
+            *slot = byte.rotate_left(shift & 7);
+        }
+        let table = build_ex_table_fixture();
+        let payload = build_ex_payload_with(&table, &inverted, table.len() as u32);
+        assert!(ex_decode_payload(&payload, 6).is_err());
+    }
+
+    #[test]
+    fn adversarial_ex_unrotated_body_is_refused() {
+        // Planted control: the plain zlib stream
+        // stored with no rotation at all — after the
+        // descramble, the zlib header check fails.
+        let table = build_ex_table_fixture();
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&(table.len() as u32).to_le_bytes());
+        payload.extend_from_slice(&fixture_unterminated_zlib(&table));
+        let error = ex_decode_payload(&payload, 6).expect_err("must refuse");
+        assert!(
+            error.message.contains("zlib header check"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn adversarial_ex_declared_size_too_large_is_refused() {
+        // The declared size overstates the stream:
+        // the bounded inflate ends short and the
+        // payload is refused as truncated.
+        let table = build_ex_table_fixture();
+        let payload =
+            build_ex_payload_with(&table, &fixture_ex_encode_table(), table.len() as u32 + 16);
+        let error = ex_decode_payload(&payload, 6).expect_err("must refuse");
+        assert!(error.message.contains("declared"), "{}", error.message);
+    }
+
+    #[test]
+    fn adversarial_ex_declared_size_too_small_is_refused() {
+        // The declared size understates the stream:
+        // the bounded inflate produces more than the
+        // declared size and the payload is refused.
+        let table = build_ex_table_fixture();
+        let payload =
+            build_ex_payload_with(&table, &fixture_ex_encode_table(), table.len() as u32 - 4);
+        assert!(ex_decode_payload(&payload, 6).is_err());
+    }
+
+    #[test]
+    fn adversarial_ex_unknown_value_type_is_refused() {
+        let mut table = Vec::new();
+        push_ex_entry(&mut table, 9, b"a", &7u32.to_le_bytes());
+        let payload = build_ex_payload(&table);
+        let error = ex_decode_payload(&payload, 1).expect_err("must refuse");
+        assert!(error.message.contains("type 9"), "{}", error.message);
+    }
+
+    #[test]
+    fn adversarial_ex_lying_entry_size_word_is_refused() {
+        let mut table = Vec::new();
+        // The entry's size word overstates its body
+        // by 4; the walk must catch the disagreement.
+        push_u32(&mut table, 1);
+        push_u32(&mut table, 4 + 1 + 4 + 4);
+        push_u32(&mut table, 1);
+        table.extend_from_slice(b"a");
+        table.extend_from_slice(&7u32.to_le_bytes());
+        let payload = build_ex_payload(&table);
+        let error = ex_decode_payload(&payload, 1).expect_err("must refuse");
+        assert!(error.message.contains("size word"), "{}", error.message);
+    }
+
+    #[test]
+    fn adversarial_ex_lying_list_size_word_is_refused() {
+        let mut table = Vec::new();
+        let mut list = Vec::new();
+        push_u32(&mut list, 1); // one element
+        push_u32(&mut list, 1); // element type int
+        push_u32(&mut list, 8); // size word lies: the value is 4 bytes
+        list.extend_from_slice(&7u32.to_le_bytes());
+        push_ex_entry(&mut table, 5, b"e", &list);
+        let payload = build_ex_payload(&table);
+        let error = ex_decode_payload(&payload, 1).expect_err("must refuse");
+        assert!(error.message.contains("size word"), "{}", error.message);
     }
 }

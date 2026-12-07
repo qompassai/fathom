@@ -641,7 +641,7 @@ fn reader_support_note(kind: &str) -> Option<&'static str> {
             "census only: the MSG string table is encrypted; the reader reports the section table, counts, and distribution, never string content",
         ),
         "ex" => Some(
-            "census only: EX DATA payloads are scrambled; the reader reports the chunk structure and distribution",
+            "census only: EX DATA payloads are decoded (descramble plus bounded inflate) and their tables walked under the six-type grammar; the reader reports counts and structural validation, never decoded content",
         ),
         _ => None,
     }
