@@ -2900,7 +2900,7 @@ pub(crate) fn with_field_expander<R>(
 ) -> (R, Vec<String>) {
     let (schemas, notes) = load_managed_schemas(data_dir);
     let index = TypeIndex::new(schemas);
-    let builder = LayoutBuilder::new(&index);
+    let builder = LayoutBuilder::new(&index, None);
     let mut expander = FieldExpander {
         builder: &builder,
         classes: BTreeMap::new(),
