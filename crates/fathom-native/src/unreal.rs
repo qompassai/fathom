@@ -1,5 +1,7 @@
-//! Unreal Engine pak reader (versions 11 and 12;
-//! readers SPEC §4). Version 12's footer and index are
+//! Unreal Engine pak reader (versions 11 and 12 in
+//! the 204-byte footer, 5 in the 45-byte footer, and
+//! 9 in the 222-byte footer; readers SPEC §4).
+//! Version 12's footer and index are
 //! layout-identical to version 11's — proven against
 //! the corpus's 7.9 GB version 12 title, whose index
 //! SHA-1 verifies and whose index parse lands exactly —
@@ -41,6 +43,29 @@
 //! is never claimed. An encrypted legacy index refuses
 //! by name: no fixture establishes its hash convention.
 //!
+//! The reader also carries the version 9 footer
+//! shape (the pak9 fold-in): a 222-byte footer — a
+//! 16-byte encryption GUID and the encrypted-index
+//! flag ahead of the magic, then the 204-byte layout
+//! plus one extra byte between the index SHA-1 and
+//! the five compression-method name slots — located
+//! by scanning the file tail for the magic, because
+//! the fixed 204-byte window lands one byte short of
+//! this build's magic. Proven against the corpus's
+//! Project_Ark title (UE 4.25), whose index SHA-1
+//! verifies and whose 65,895 entries hash-verify in
+//! full. A version 9 index is the legacy record
+//! layout with two writer quirks: the per-entry
+//! record carries the compression block size BEFORE
+//! the encrypted flag (the version 5 record carries
+//! them the other way round), and the block-size
+//! field is stored shifted left by 8 — the raw field
+//! is not the block size; the reader shifts it back
+//! in both the index record and its data-area twin,
+//! which stores the same shifted value. An encrypted
+//! version 9 index refuses by name, on the legacy
+//! rule: no fixture establishes its hash convention.
+//!
 //! Honesty contract: decryption happens only with a
 //! caller-supplied pak encryption key. With a key, an
 //! encrypted index is trusted only after the decrypted
@@ -56,8 +81,9 @@
 //! decoded — paths come from the full directory index,
 //! which is exactly the level the estate's oracle
 //! established. Versions other than 11 and 12 in the
-//! 204-byte footer — and other than 5 in the 45-byte
-//! footer — refuse by name (readers SPEC §4.8).
+//! 204-byte footer, other than 5 in the 45-byte
+//! footer, and other than 9 in the 222-byte footer
+//! refuse by name (readers SPEC §4.8).
 
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
@@ -86,6 +112,16 @@ const FOOTER45_BYTES: u64 = 45;
 /// TOOLING-GAP-fathom-pak-footer45), on the same terms
 /// on which version 12 joined the 204-byte path.
 const PAK_VERSION_FOOTER45: u32 = 5;
+/// The pak version the 222-byte footer carries in
+/// scope: version 9, which joined with a fixture (the
+/// Project_Ark corpus pak, the pak9 fold-in), on the
+/// same terms on which version 12 joined the 204-byte
+/// path and version 5 the 45-byte path.
+const PAK_VERSION_V9: u32 = 9;
+/// The 222-byte footer is located by scanning this
+/// many tail bytes for the footer magic (the pak9
+/// reader's proven window).
+const FOOTER9_SCAN_BYTES: u64 = 1 << 20;
 /// Streaming chunk for stored-byte hashing.
 const HASH_CHUNK_BYTES: usize = 65_536;
 /// Footer magic `E1 12 6F 5A`.
@@ -325,6 +361,11 @@ struct Footer {
     /// method indices resolve against the legacy table,
     /// not `method_slots`.
     footer45: bool,
+    /// True when the footer is the 222-byte version 9
+    /// shape: its index is the legacy record layout in
+    /// the version 9 record order, and its method
+    /// indices resolve through `method_slots`.
+    footer9: bool,
     index_offset: u64,
     version: u32,
     index_sha1: [u8; 20],
@@ -406,6 +447,7 @@ fn parse_footer(bytes: &[u8]) -> Result<Footer, FathomError> {
     }
     Ok(Footer {
         footer45: false,
+        footer9: false,
         index_encrypted: false,
         index_offset: index_offset as u64,
         index_sha1,
@@ -447,6 +489,7 @@ fn parse_footer45(bytes: &[u8]) -> Result<Footer, FathomError> {
     index_sha1.copy_from_slice(&footer[25..45]);
     Ok(Footer {
         footer45: true,
+        footer9: false,
         index_encrypted: footer[0] != 0,
         index_offset: index_offset as u64,
         index_sha1,
@@ -456,12 +499,57 @@ fn parse_footer45(bytes: &[u8]) -> Result<Footer, FathomError> {
     })
 }
 
-/// Read and parse the pak footer in either layout. The
+/// Parse the 222-byte version 9 footer whose magic
+/// sits at `magic_pos`: the encrypted-index flag 17
+/// bytes ahead of the magic (after the 16-byte
+/// encryption GUID), then version, index offset/size,
+/// index SHA-1, one extra byte, and the five
+/// compression-method name slots.
+fn parse_footer9(reader: &mut RegionReader, magic_pos: u64) -> Result<Footer, FathomError> {
+    let pre = reader.read_range(magic_pos - 17, 17)?;
+    let fixed = reader.read_range(magic_pos, 205)?;
+    let version = u32::from_le_bytes(fixed[4..8].try_into().unwrap());
+    if version != PAK_VERSION_V9 {
+        return Err(unsupported(format!(
+            "pak version {version} in a 222-byte footer is not implemented (supported: 9)"
+        )));
+    }
+    let index_offset = i64::from_le_bytes(fixed[8..16].try_into().unwrap());
+    let index_size = i64::from_le_bytes(fixed[16..24].try_into().unwrap());
+    if index_offset < 0 || index_size < 0 {
+        return Err(truncated(
+            "pak footer declares a negative index offset/size",
+        ));
+    }
+    let mut index_sha1 = [0_u8; 20];
+    index_sha1.copy_from_slice(&fixed[24..44]);
+    let mut method_slots = Vec::with_capacity(5);
+    for slot in 0..5 {
+        let raw = &fixed[45 + slot * 32..45 + (slot + 1) * 32];
+        let end = raw.iter().position(|byte| *byte == 0).unwrap_or(raw.len());
+        method_slots.push(String::from_utf8_lossy(&raw[..end]).into_owned());
+    }
+    Ok(Footer {
+        footer45: false,
+        footer9: true,
+        index_encrypted: pre[16] != 0,
+        index_offset: index_offset as u64,
+        index_sha1,
+        index_size: index_size as u64,
+        method_slots,
+        version,
+    })
+}
+
+/// Read and parse the pak footer in any layout. The
 /// 204-byte layout is tried first whenever the file can
-/// carry it and its magic is present; the 45-byte layout
-/// is tried when it cannot or does not. A file matching
-/// neither refuses with the missing-magic error, exactly
-/// as the single-layout reader did.
+/// carry it and its magic is present; the 222-byte
+/// version 9 layout is tried next, located by a tail
+/// scan for the magic (a candidate counts only when
+/// the footer's 205 post-magic bytes land exactly on
+/// EOF); the 45-byte layout is tried last. A file
+/// matching none refuses with the missing-magic error,
+/// exactly as the single-layout reader did.
 fn load_footer(reader: &mut RegionReader) -> Result<Footer, FathomError> {
     if reader.len < FOOTER45_BYTES {
         return Err(unsupported("file too small to carry a pak footer"));
@@ -470,6 +558,21 @@ fn load_footer(reader: &mut RegionReader) -> Result<Footer, FathomError> {
         let tail = reader.read_range(reader.len - FOOTER_BYTES, FOOTER_BYTES)?;
         if tail[..4] == PAK_MAGIC {
             return parse_footer(&tail);
+        }
+    }
+    let window = reader.len.min(FOOTER9_SCAN_BYTES);
+    let tail = reader.read_range(reader.len - window, window)?;
+    if let Some(rel) = tail.windows(4).rposition(|w| w == PAK_MAGIC) {
+        let magic_pos = reader.len - window + rel as u64;
+        if magic_pos >= 17 && magic_pos + 205 == reader.len {
+            let version_bytes = reader.read_range(magic_pos + 4, 4)?;
+            let version = u32::from_le_bytes(version_bytes.try_into().unwrap());
+            if version == PAK_VERSION_V9 {
+                return parse_footer9(reader, magic_pos);
+            }
+            return Err(unsupported(format!(
+                "pak version {version} is not implemented (supported: 11, 12, 9, 5)"
+            )));
         }
     }
     let tail = reader.read_range(reader.len - FOOTER45_BYTES, FOOTER45_BYTES)?;
@@ -500,6 +603,10 @@ struct Index {
     mount_point: String,
     path_hash_seed: u64,
     phi: Option<AuxIndex>,
+    /// True when the legacy records are the version 9
+    /// record order (block size before the encrypted
+    /// flag, block size stored shifted left by 8).
+    v9_records: bool,
 }
 
 fn read_aux(cursor: &mut RegionCursor) -> Result<Option<AuxIndex>, FathomError> {
@@ -571,6 +678,7 @@ fn parse_index(bytes: &[u8]) -> Result<Index, FathomError> {
         mount_point,
         path_hash_seed,
         phi,
+        v9_records: false,
     })
 }
 
@@ -591,12 +699,21 @@ struct LegacyEntry {
     path: String,
     sha1: [u8; 20],
     uncompressed_size: u64,
+    /// True when this record is the version 9 order
+    /// (block size before the encrypted flag) with the
+    /// block size stored shifted left by 8; `block_size`
+    /// holds the raw field as read either way.
+    v9: bool,
 }
 
 /// Read one legacy entry record (the path is the
 /// caller's read; this reads everything after it) from
 /// a cursor over the hash-verified index.
-fn read_legacy_entry(cursor: &mut RegionCursor, path: String) -> Result<LegacyEntry, FathomError> {
+fn read_legacy_entry(
+    cursor: &mut RegionCursor,
+    path: String,
+    v9: bool,
+) -> Result<LegacyEntry, FathomError> {
     let offset = cursor.read_i64()?;
     let compressed_size = cursor.read_i64()?;
     let uncompressed_size = cursor.read_i64()?;
@@ -633,8 +750,18 @@ fn read_legacy_entry(cursor: &mut RegionCursor, path: String) -> Result<LegacyEn
             blocks.push((start as u64, end as u64));
         }
     }
-    let encrypted = cursor.read_bytes(1)?[0] != 0;
-    let block_size = u64::from(cursor.read_u32()?);
+    // The two record orders: version 5 carries the
+    // encrypted flag before the block size; version 9
+    // carries the block size first. The block size is
+    // stored raw here; the version 9 shift is applied
+    // where the value is used (see `effective_block_size`).
+    let (encrypted, block_size) = if v9 {
+        let block_size = u64::from(cursor.read_u32()?);
+        (cursor.read_bytes(1)?[0] != 0, block_size)
+    } else {
+        let encrypted = cursor.read_bytes(1)?[0] != 0;
+        (encrypted, u64::from(cursor.read_u32()?))
+    };
     Ok(LegacyEntry {
         block_size,
         blocks,
@@ -645,15 +772,17 @@ fn read_legacy_entry(cursor: &mut RegionCursor, path: String) -> Result<LegacyEn
         path,
         sha1,
         uncompressed_size: uncompressed_size as u64,
+        v9,
     })
 }
 
-/// Parse a legacy (45-byte footer) index region: mount
+/// Parse a legacy index region (the 45-byte footer's,
+/// or the 222-byte version 9 footer's when `v9`): mount
 /// point, file count, then one path + record per entry,
 /// landing exactly on the region's end — the same
 /// structural-exactness rule the encoded index is held
 /// to, since the region's SHA-1 has already verified.
-fn parse_index_legacy(bytes: &[u8]) -> Result<Index, FathomError> {
+fn parse_index_legacy(bytes: &[u8], v9: bool) -> Result<Index, FathomError> {
     let mut cursor = RegionCursor::new(bytes, "index");
     let mount_point = cursor.read_fstring()?;
     let file_count_raw = cursor.read_i32()?;
@@ -671,7 +800,7 @@ fn parse_index_legacy(bytes: &[u8]) -> Result<Index, FathomError> {
     let mut legacy_entries = Vec::with_capacity(file_count as usize);
     for _ in 0..file_count {
         let path = cursor.read_fstring()?;
-        legacy_entries.push(read_legacy_entry(&mut cursor, path)?);
+        legacy_entries.push(read_legacy_entry(&mut cursor, path, v9)?);
     }
     if cursor.position != bytes.len() {
         return Err(mismatch(format!(
@@ -690,6 +819,7 @@ fn parse_index_legacy(bytes: &[u8]) -> Result<Index, FathomError> {
         mount_point,
         path_hash_seed: 0,
         phi: None,
+        v9_records: v9,
     })
 }
 
@@ -713,7 +843,8 @@ fn parse_index_legacy(bytes: &[u8]) -> Result<Index, FathomError> {
 /// hash mismatch with no working decryption, or the
 /// structural mismatch of a hash-verified region that
 /// does not parse. The 45-byte footer dispatches to
-/// `load_index_legacy`, whose rule is the plain one.
+/// `load_index_legacy` and the 222-byte footer to
+/// `load_index_v9`, whose rules are the plain one.
 fn load_index(
     reader: &mut RegionReader,
     footer: &Footer,
@@ -721,6 +852,9 @@ fn load_index(
 ) -> Result<(Index, bool), FathomError> {
     if footer.footer45 {
         return load_index_legacy(reader, footer);
+    }
+    if footer.footer9 {
+        return load_index_v9(reader, footer);
     }
     let stored = reader.read_range(footer.index_offset, footer.index_size)?;
     let stored_hash_ok = hex_bytes(&Sha1::digest(&stored)) == hex_bytes(&footer.index_sha1);
@@ -790,7 +924,29 @@ fn load_index_legacy(
             "pak index SHA-1 does not match the footer; nothing is claimed from the index",
         ));
     }
-    parse_index_legacy(&stored).map(|index| (index, false))
+    parse_index_legacy(&stored, false).map(|index| (index, false))
+}
+
+/// The version 9 index's trust rule is the plain one,
+/// on the legacy terms: the stored bytes' SHA-1 must
+/// match the footer, and then they must parse exactly.
+/// An encrypted version 9 index refuses by name — no
+/// fixture establishes whether its footer hash covers
+/// the plaintext or the ciphertext, so no keyed path
+/// is offered.
+fn load_index_v9(reader: &mut RegionReader, footer: &Footer) -> Result<(Index, bool), FathomError> {
+    if footer.index_encrypted {
+        return Err(unsupported(
+            "pak index is flagged encrypted in a version 9 footer; version 9 index decryption is not implemented",
+        ));
+    }
+    let stored = reader.read_range(footer.index_offset, footer.index_size)?;
+    if hex_bytes(&Sha1::digest(&stored)) != hex_bytes(&footer.index_sha1) {
+        return Err(mismatch(
+            "pak index SHA-1 does not match the footer; nothing is claimed from the index",
+        ));
+    }
+    parse_index_legacy(&stored, true).map(|index| (index, false))
 }
 
 /// Whether `key` demonstrably decrypts the pak at
@@ -993,6 +1149,11 @@ struct LegacyIndexFacts {
     blocks: Vec<(u64, u64)>,
     encrypted: bool,
     sha1: String,
+    /// True when the record is the version 9 order
+    /// with the block size stored shifted left by 8;
+    /// `block_size` here is the effective (shifted
+    /// back) value the header twin must also produce.
+    v9: bool,
 }
 
 /// One decoded encoded entry, before the data-area
@@ -1215,6 +1376,22 @@ fn parse_data_header(
 /// not sum to the stored size is index-inconsistent, the
 /// same verdict the encoded path gives its own lying
 /// segments.
+/// The block size a legacy record means: the version
+/// 9 writer stores the field shifted left by 8 (the
+/// pak9 finding, proven on the Project_Ark pak: the
+/// raw field shifted back equals the entry's
+/// uncompressed size for single-block entries and
+/// 65,536 for every multi-block entry, whose blocks
+/// inflate to exactly that many bytes). The version 5
+/// record stores the value plainly.
+fn effective_block_size(entry: &LegacyEntry) -> u64 {
+    if entry.v9 {
+        entry.block_size >> 8
+    } else {
+        entry.block_size
+    }
+}
+
 fn decode_legacy_entry(entry: &LegacyEntry) -> DecodedEntry {
     let block_sizes: Vec<u64> = entry
         .blocks
@@ -1226,7 +1403,7 @@ fn decode_legacy_entry(entry: &LegacyEntry) -> DecodedEntry {
         block_size: if entry.method_index == 0 {
             None
         } else {
-            Some(entry.block_size)
+            Some(effective_block_size(entry))
         },
         block_sizes,
         blocks: if entry.method_index == 0 {
@@ -1239,10 +1416,11 @@ fn decode_legacy_entry(entry: &LegacyEntry) -> DecodedEntry {
         inconsistent: entry.method_index != 0 && sum != entry.compressed_size,
         layout: "legacy_index",
         legacy: Some(LegacyIndexFacts {
-            block_size: entry.block_size,
+            block_size: effective_block_size(entry),
             blocks: entry.blocks.clone(),
             encrypted: entry.encrypted,
             sha1: hex_bytes(&entry.sha1),
+            v9: entry.v9,
         }),
         method_index: entry.method_index,
         offset: entry.offset,
@@ -1317,8 +1495,21 @@ fn parse_legacy_header(
         }
     }
     let tail = reader.read_range(position, 5)?;
-    let encrypted = tail[0] != 0;
-    let block_size = u64::from(u32::from_le_bytes(tail[1..5].try_into().unwrap()));
+    // The header twin carries the index record's
+    // order: version 5 flag-then-size, version 9
+    // size-then-flag, the version 9 size stored under
+    // the same left-by-8 shift as the index's.
+    let (encrypted, block_size) = if facts.v9 {
+        (
+            tail[4] != 0,
+            u64::from(u32::from_le_bytes(tail[0..4].try_into().unwrap())) >> 8,
+        )
+    } else {
+        (
+            tail[0] != 0,
+            u64::from(u32::from_le_bytes(tail[1..5].try_into().unwrap())),
+        )
+    };
     let header_size = position - entry_offset + 5;
     if sha1 != facts.sha1
         || blocks != facts.blocks
@@ -1685,7 +1876,7 @@ pub fn inspect_unreal_pak(
         }
         rows.push(row);
     }
-    let method_table: Vec<Value> = if index.legacy_layout {
+    let method_table: Vec<Value> = if index.legacy_layout && !footer.footer9 {
         // The 45-byte footer declares no method table;
         // the recorded table is the methods the archive
         // itself uses, in name order.
@@ -1727,7 +1918,13 @@ pub fn inspect_unreal_pak(
         "header_mismatch_entries": header_mismatch_count,
         "index_inconsistent_entries": inconsistent_count,
         "index_encrypted": index_encrypted,
-        "index_layout": if index.legacy_layout { "legacy" } else { "encoded" },
+        "index_layout": if index.v9_records {
+            "legacy_v9"
+        } else if index.legacy_layout {
+            "legacy"
+        } else {
+            "encoded"
+        },
         "index_offset": footer.index_offset,
         "index_sha1": hex_bytes(&footer.index_sha1),
         "index_sha1_verified": true,
@@ -3592,6 +3789,403 @@ mod tests {
         assert_eq!(rows[0]["status"], "header_mismatch");
         assert_eq!(rows[0]["sha1_verified"], Value::Null);
         assert_eq!(pak_facts(&value)["header_mismatch_entries"], 1);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    struct V9Options {
+        index_encrypted: bool,
+        trailing_index_byte: bool,
+        version: u32,
+    }
+
+    impl Default for V9Options {
+        fn default() -> Self {
+            V9Options {
+                index_encrypted: false,
+                trailing_index_byte: false,
+                version: 9,
+            }
+        }
+    }
+
+    /// The serialized version 9 entry record — the
+    /// index copy and the data-area header are the same
+    /// bytes: offset, stored size, uncompressed size,
+    /// method, stored-bytes SHA-1, the block table when
+    /// the method is not None, the block size stored
+    /// shifted left by 8, and the encrypted flag (the
+    /// version 9 order: size before flag). Block spans
+    /// are relative to the entry offset, the first span
+    /// at the header's own size.
+    fn v9_record(
+        offset: u64,
+        stored: &[u8],
+        uncompressed_size: u64,
+        method: u32,
+        block_stored_sizes: &[u64],
+        encrypted: bool,
+        block_size: u32,
+    ) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&(offset as i64).to_le_bytes());
+        out.extend_from_slice(&(stored.len() as i64).to_le_bytes());
+        out.extend_from_slice(&(uncompressed_size as i64).to_le_bytes());
+        out.extend_from_slice(&method.to_le_bytes());
+        out.extend_from_slice(&Sha1::digest(stored));
+        if method != 0 {
+            out.extend_from_slice(&(block_stored_sizes.len() as i32).to_le_bytes());
+            let header_size = 48 + 4 + 16 * block_stored_sizes.len() + 4 + 1;
+            let mut at = header_size as u64;
+            for size in block_stored_sizes {
+                out.extend_from_slice(&at.to_le_bytes());
+                out.extend_from_slice(&(at + size).to_le_bytes());
+                at += size;
+            }
+        }
+        out.extend_from_slice(&(block_size << 8).to_le_bytes());
+        out.push(u8::from(encrypted));
+        out
+    }
+
+    /// Build a version 9 pak from specs, in the corpus
+    /// pak's shape: data area first (header record +
+    /// stored bytes per entry), then the index (mount
+    /// point, count, path + record per entry), then the
+    /// 222-byte footer: 16-byte encryption GUID,
+    /// encrypted-index flag, magic, version, index
+    /// offset/size, index SHA-1, one extra byte, and
+    /// five method name slots with Zlib in slot 1.
+    /// Header Offset fields are written zero —
+    /// writer-omitted, as in the corpus pak but for its
+    /// genuine offset-0 first entry.
+    fn build_v9(specs: &[Spec], options: &V9Options) -> Built {
+        let mut out: Vec<u8> = Vec::new();
+        let mut header_at = Vec::new();
+        let mut records: Vec<(String, Vec<u8>)> = Vec::new();
+        for entry in specs {
+            let stored = if entry.method == 1 && !entry.encrypted {
+                match &entry.blocks {
+                    Some(blocks) => {
+                        let mut all = Vec::new();
+                        let mut at = 0;
+                        for size in blocks {
+                            all.extend_from_slice(&zlib_compress(&entry.content[at..at + size]));
+                            at += size;
+                        }
+                        all
+                    }
+                    None => zlib_compress(&entry.content),
+                }
+            } else {
+                entry.content.clone()
+            };
+            let block_stored_sizes: Vec<u64> = if entry.method == 0 {
+                Vec::new()
+            } else if !entry.encrypted {
+                match &entry.blocks {
+                    Some(blocks) => (0..blocks.len())
+                        .map(|i| {
+                            zlib_compress(
+                                &entry.content[blocks[..i].iter().sum::<usize>()
+                                    ..blocks[..=i].iter().sum::<usize>()],
+                            )
+                            .len() as u64
+                        })
+                        .collect(),
+                    None => vec![stored.len() as u64],
+                }
+            } else {
+                vec![stored.len() as u64]
+            };
+            let block_size = if entry.method == 0 { 0 } else { 65_536 };
+            let offset = out.len() as u64;
+            header_at.push(out.len());
+            out.extend_from_slice(&v9_record(
+                0,
+                &stored,
+                entry.content.len() as u64,
+                entry.method,
+                &block_stored_sizes,
+                entry.encrypted,
+                block_size,
+            ));
+            out.extend_from_slice(&stored);
+            records.push((
+                format!("{}{}", entry.dir, entry.name),
+                v9_record(
+                    offset,
+                    &stored,
+                    entry.content.len() as u64,
+                    entry.method,
+                    &block_stored_sizes,
+                    entry.encrypted,
+                    block_size,
+                ),
+            ));
+        }
+        let index_at = out.len();
+        let mut index: Vec<u8> = Vec::new();
+        index.extend_from_slice(&fstring("../../../"));
+        index.extend_from_slice(&(specs.len() as i32).to_le_bytes());
+        for (path, record) in &records {
+            index.extend_from_slice(&fstring(path));
+            index.extend_from_slice(record);
+        }
+        if options.trailing_index_byte {
+            index.push(0);
+        }
+        let index_sha1 = Sha1::digest(&index);
+        let index_len = index.len();
+        out.extend_from_slice(&index);
+        // The 222-byte footer.
+        out.extend_from_slice(&[0_u8; 16]);
+        out.push(u8::from(options.index_encrypted));
+        out.extend_from_slice(&PAK_MAGIC);
+        out.extend_from_slice(&options.version.to_le_bytes());
+        out.extend_from_slice(&(index_at as i64).to_le_bytes());
+        out.extend_from_slice(&(index_len as i64).to_le_bytes());
+        out.extend_from_slice(&index_sha1);
+        out.push(0);
+        let mut slot = [0_u8; 32];
+        slot[..4].copy_from_slice(b"Zlib");
+        out.extend_from_slice(&slot);
+        out.extend_from_slice(&[0_u8; 128]);
+        Built {
+            bytes: out,
+            index_at,
+            header_at,
+        }
+    }
+
+    #[test]
+    fn validation_v9_mixed_archive_verifies() {
+        let content_a: Vec<u8> = (0..5000_u32).map(|i| (i % 251) as u8).collect();
+        let content_b: Vec<u8> = b"plain stored bytes for a method-none entry".to_vec();
+        let specs = vec![
+            spec("Game/Content/", "a.uasset", &content_a, 1),
+            spec("Game/Content/", "b.txt", &content_b, 0),
+        ];
+        let built = build_v9(&specs, &V9Options::default());
+        let (root, value) = run_inspect("pak-v9-mixed", &built.bytes);
+        let facts = pak_facts(&value);
+        assert_eq!(facts["version"], 9);
+        assert_eq!(facts["index_layout"], "legacy_v9");
+        assert_eq!(facts["declared_entries"], 2);
+        assert_eq!(facts["legacy_file_count"], 2);
+        assert_eq!(
+            facts["index_size"],
+            (built.bytes.len() - built.index_at - 222) as u64
+        );
+        assert_eq!(facts["index_sha1_verified"], true);
+        assert_eq!(facts["fdi_present"], false);
+        assert_eq!(facts["mount_point"], "../../../");
+        assert_eq!(facts["method_table"], json!(["Zlib"]));
+        assert_eq!(facts["method_counts"]["Zlib"], 1);
+        assert_eq!(facts["method_counts"]["None"], 1);
+        let rows = entry_rows(&value);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["path"], "Game/Content/a.uasset");
+        assert_eq!(rows[0]["layout"], "legacy_index");
+        assert_eq!(rows[0]["status"], "verified");
+        assert_eq!(rows[0]["content_verified"], true);
+        assert_eq!(rows[0]["sha1_verified"], true);
+        // The builder stored the block size shifted left
+        // by 8 (65,536 << 8); the reader must report the
+        // cured value, not the raw field.
+        assert_eq!(rows[0]["block_size"], 65_536);
+        assert_eq!(rows[0]["header_offset"], 0);
+        assert_eq!(rows[1]["status"], "verified");
+        assert_eq!(rows[1]["block_size"], Value::Null);
+        assert_eq!(rows[1]["blocks"], 0);
+        assert_eq!(value["coverage"]["examined"], 2);
+        assert_eq!(value["coverage"]["exhaustive"], true);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn validation_v9_multiblock_zlib_entry() {
+        let content: Vec<u8> = (0..9000_u32).map(|i| (i % 31) as u8).collect();
+        let mut entry = spec("Game/", "multi.bin", &content, 1);
+        entry.blocks = Some(vec![4000, 5000]);
+        let built = build_v9(&[entry], &V9Options::default());
+        let (root, value) = run_inspect("pak-v9-multiblock", &built.bytes);
+        let rows = entry_rows(&value);
+        assert_eq!(rows[0]["blocks"], 2);
+        assert_eq!(rows[0]["block_sizes"].as_array().unwrap().len(), 2);
+        assert_eq!(rows[0]["status"], "verified");
+        assert_eq!(rows[0]["content_verified"], true);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn validation_v9_extract_writes_payloads() {
+        let stored_content = b"plain stored payload".to_vec();
+        let zlib_content = vec![b'z'; 5000];
+        let built = build_v9(
+            &[
+                spec("../../../Game/Content/", "plain.txt", &stored_content, 0),
+                spec("../../../Game/Content/", "packed.txt", &zlib_content, 1),
+            ],
+            &V9Options::default(),
+        );
+        let (root, out, result) = run_extract("extract-v9", &built.bytes);
+        let value = result.unwrap();
+        let rows = extract_rows(&value).clone();
+        assert!(rows.iter().all(|row| row["status"] == "extracted"));
+        assert_eq!(
+            fs::read(out.join("Game/Content/plain.txt")).unwrap(),
+            stored_content
+        );
+        assert_eq!(
+            fs::read(out.join("Game/Content/packed.txt")).unwrap(),
+            zlib_content
+        );
+        assert!(out.join("manifest.json").exists());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_v9_version_8_is_refused_by_name() {
+        let specs = vec![spec("Game/", "a.bin", b"x", 0)];
+        let built = build_v9(
+            &specs,
+            &V9Options {
+                version: 8,
+                ..V9Options::default()
+            },
+        );
+        let (root, error) = run_err("pak-v9-v8", &built.bytes);
+        assert_eq!(error.code, ErrorCode::UnsupportedTarget);
+        assert!(error.message.contains("version 8"), "{}", error.message);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_v9_missing_magic_refuses() {
+        let specs = vec![spec("Game/", "a.bin", b"x", 0)];
+        let mut built = build_v9(&specs, &V9Options::default());
+        // The version 9 magic starts 205 bytes before EOF.
+        let at = built.bytes.len() - 205;
+        built.bytes[at] ^= 0xFF;
+        let (root, error) = run_err("pak-v9-bad-magic", &built.bytes);
+        assert_eq!(error.code, ErrorCode::UnsupportedTarget);
+        assert!(
+            error.message.contains("missing pak footer magic"),
+            "{}",
+            error.message
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_v9_index_sha1_mismatch_refuses_everything() {
+        let specs = vec![spec("Game/", "a.bin", b"hello", 0)];
+        let mut built = build_v9(&specs, &V9Options::default());
+        built.bytes[built.index_at + 2] ^= 0xFF;
+        let (root, error) = run_err("pak-v9-bad-index-sha", &built.bytes);
+        assert_eq!(error.code, ErrorCode::ArtifactIntegrityMismatch);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_v9_trailing_index_byte_is_a_structural_lie() {
+        let specs = vec![spec("Game/", "a.bin", b"hello", 0)];
+        let built = build_v9(
+            &specs,
+            &V9Options {
+                trailing_index_byte: true,
+                ..V9Options::default()
+            },
+        );
+        let (root, error) = run_err("pak-v9-trailing", &built.bytes);
+        assert_eq!(error.code, ErrorCode::ArtifactIntegrityMismatch);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_v9_encrypted_index_flag_refuses() {
+        let specs = vec![spec("Game/", "a.bin", b"hello", 0)];
+        let built = build_v9(
+            &specs,
+            &V9Options {
+                index_encrypted: true,
+                ..V9Options::default()
+            },
+        );
+        let (root, error) = run_err("pak-v9-encrypted-index", &built.bytes);
+        assert_eq!(error.code, ErrorCode::UnsupportedTarget);
+        assert!(error.message.contains("encrypted"), "{}", error.message);
+        assert!(error.message.contains("version 9"), "{}", error.message);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_v9_header_disagreement_is_header_mismatch() {
+        let specs = vec![spec("Game/", "a.bin", b"header-lies-about-size", 0)];
+        let mut built = build_v9(&specs, &V9Options::default());
+        // Rewrite the header's uncompressed-size field;
+        // the index record still states the truth.
+        let at = built.header_at[0] + 16;
+        built.bytes[at..at + 8].copy_from_slice(&999_i64.to_le_bytes());
+        let (root, value) = run_inspect("pak-v9-header-lie", &built.bytes);
+        let rows = entry_rows(&value);
+        assert_eq!(rows[0]["status"], "header_mismatch");
+        assert_eq!(rows[0]["sha1_verified"], Value::Null);
+        assert_eq!(pak_facts(&value)["header_mismatch_entries"], 1);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    /// Corpus gate (not run in the default suite): the
+    /// Project_Ark pak through the landed reader must
+    /// reproduce the pak9 seat record exactly — 65,895
+    /// entries, packed 5,929,454,955 / unpacked
+    /// 19,866,664,923 bytes, method 0 x901 / method 1
+    /// (Zlib) x64,994, every entry verified.
+    #[test]
+    #[ignore = "corpus gate: set FATHOM_PAK9_CORPUS to the Project_Ark pak path"]
+    fn corpus_v9_project_ark_census_matches_pak9_record() {
+        let pak_path = PathBuf::from(
+            std::env::var("FATHOM_PAK9_CORPUS")
+                .expect("FATHOM_PAK9_CORPUS must name the Project_Ark pak"),
+        );
+        let root = std::env::temp_dir().join(format!(
+            "fathom-native-test-{}-pak9-corpus",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let config = Config::from_toml_str(&format!(
+            "state_dir = {:?}\ntarget_roots = [{:?}]\n",
+            root.join("state"),
+            pak_path.parent().unwrap(),
+        ))
+        .unwrap();
+        let args = json!({"target": pak_path.display().to_string()});
+        let value = inspect_unreal_pak(&Registry::new(), &config, &args).unwrap();
+        let facts = pak_facts(&value);
+        assert_eq!(facts["version"], 9);
+        assert_eq!(facts["index_layout"], "legacy_v9");
+        assert_eq!(facts["declared_entries"], 65_895);
+        assert_eq!(facts["stored_bytes_total"], 5_929_454_955_u64);
+        assert_eq!(facts["uncompressed_bytes_total"], 19_866_664_923_u64);
+        assert_eq!(facts["method_counts"]["None"], 901);
+        assert_eq!(facts["method_counts"]["Zlib"], 64_994);
+        assert_eq!(facts["sha1_mismatch_entries"], 0);
+        assert_eq!(facts["header_mismatch_entries"], 0);
+        assert_eq!(facts["index_inconsistent_entries"], 0);
+        let rows = entry_rows(&value);
+        assert_eq!(rows.len(), 65_895);
+        assert!(rows.iter().all(|row| row["status"] == "verified"));
+        assert_eq!(value["coverage"]["examined"], 65_895);
+        // Coverage is not "exhaustive" for this corpus,
+        // by an estate-wide property, not a reader
+        // defect: the 65,895-row census document exceeds
+        // ARCHIVE_EXPORT_BYTES_MAX canonical bytes, so
+        // retention is refused and that refusal is the
+        // run's only unknown. Every entry still verified.
+        let unknowns = value["unknowns"].as_array().unwrap();
+        assert_eq!(unknowns.len(), 1);
+        assert_eq!(unknowns[0]["aspect"], "retention");
+        assert_eq!(value["coverage"]["exhaustive"], false);
         fs::remove_dir_all(&root).ok();
     }
 
