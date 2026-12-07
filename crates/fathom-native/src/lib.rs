@@ -1411,15 +1411,18 @@ pub fn register(registry: &mut Registry) {
             ToolClass::Observe,
             "unity",
             "Decode Texture2D objects (BC1/BC3, BC7, BC6H, the rung 2 uncompressed \
-             family, and the Crunched DXT1/DXT5 wrappers) from the loose \
-             SerializedFiles under a target directory (or a single .assets \
+             family, and the Crunched DXT1/DXT5 wrappers) from the SerializedFiles \
+             under a target directory (or a single SerializedFile / UnityFS bundle \
              target) into per-mip-level .rgba files under an output directory, \
              with a JSON manifest (name, format, dimensions, per-level SHA-256). \
-             Layouts are pinned per Unity generator version (D-1654 census era \
-             map) and validated by mip-chain size arithmetic; streamed textures \
-             resolve only against a sibling .resS resource file; other formats, \
-             bundle targets, and archive:/ stream paths are recorded as \
-             unsupported, never guessed",
+             The descent mirrors the media census: loose SerializedFiles under \
+             every census name (*.assets, level<N>, globalgamemanagers, ...) plus \
+             the serialized nodes of UnityFS bundles. Layouts are pinned per Unity \
+             generator version (D-1654 census era map) and validated by mip-chain \
+             size arithmetic; streamed textures resolve only against their own \
+             container's .resS resource (a bundle node, or a sibling .resS file); \
+             other formats and unresolvable streams are recorded as unsupported, \
+             never guessed",
             target_and(
                 json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
                 &["output_dir"],

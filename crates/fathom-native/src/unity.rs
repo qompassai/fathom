@@ -1426,6 +1426,29 @@ pub(crate) fn walk_mb_candidates(root: &Path) -> (Vec<PathBuf>, bool, usize) {
 /// `inspect_unity_bundle`: undecodable blocks info and
 /// data blocks are named errors, never worked around.
 pub(crate) fn bundle_serialized_nodes(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+    Ok(bundle_nodes(path, true)?
+        .into_iter()
+        .map(|(node_path, bytes, _is_serialized)| (node_path, bytes))
+        .collect())
+}
+
+/// Decode every node of one UnityFS bundle to
+/// (node path, bytes, is-serialized) triples: the
+/// serialized nodes (`bundle_serialized_nodes`' surface)
+/// plus the non-serialized nodes — the `.resS` resource
+/// streams streamed Texture2D image data lives in, which
+/// the serialized-only descent drops. Same honesty
+/// contract as `bundle_serialized_nodes`.
+pub(crate) fn bundle_all_nodes(
+    path: &Path,
+) -> Result<Vec<(String, Vec<u8>, bool)>, String> {
+    bundle_nodes(path, false)
+}
+
+fn bundle_nodes(
+    path: &Path,
+    serialized_only: bool,
+) -> Result<Vec<(String, Vec<u8>, bool)>, String> {
     let file_len = std::fs::metadata(path)
         .map_err(|error| format!("cannot stat bundle: {error}"))?
         .len();
@@ -1505,11 +1528,12 @@ pub(crate) fn bundle_serialized_nodes(path: &Path) -> Result<Vec<(String, Vec<u8
     };
     let mut out = Vec::new();
     for node in &info.nodes {
-        if node.flags & 4 == 0 {
+        let is_serialized = node.flags & 4 != 0;
+        if serialized_only && !is_serialized {
             continue;
         }
         let bytes = node_bytes(&mut reader, blocks_file_start, &info, node)?;
-        out.push((node.path.clone(), bytes));
+        out.push((node.path.clone(), bytes, is_serialized));
     }
     Ok(out)
 }

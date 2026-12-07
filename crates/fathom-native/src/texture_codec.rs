@@ -125,8 +125,11 @@
 //! caller supplying the resource (.resS) bytes — this module
 //! never touches the filesystem for image data; the
 //! `decode_unity_textures` tool resolves streamed data only
-//! against a resource file that is a sibling of the
-//! SerializedFile: a plain sibling name, or a bundle
+//! against a resource that belongs to the SerializedFile's
+//! own container: a `.resS` node of the same UnityFS bundle
+//! when the SerializedFile is bundle-resident, or a resource
+//! file that is a sibling of the SerializedFile (or of its
+//! bundle): a plain sibling name, or a bundle
 //! `archive:/<cab>/<name>.resS` path whose final component
 //! names that sibling. The recorded path is never followed
 //! beyond the SerializedFile's own directory.
@@ -191,10 +194,11 @@ pub const IMAGE_DATA_BYTES_MAX: usize = 536_870_912;
 /// Trailing zero padding tolerated after the StreamingInfo
 /// path (measured maximum on held titles: 28 bytes).
 const TRAILING_PAD_BYTES_MAX: usize = 64;
-/// SerializedFiles the decode tool visits in one run.
+/// SerializedFiles the decode tool visits in one run
+/// (loose files plus bundle-resident SerializedFiles;
+/// the directory walk itself is the census walk's,
+/// bounded by its own file and depth caps).
 const TOOL_FILES_MAX: usize = 512;
-/// Directory depth the decode tool walks below its target.
-const TOOL_WALK_DEPTH_MAX: usize = 8;
 
 /// A typed codec failure. Expected bad input lands here,
 /// never in a panic.
@@ -478,8 +482,15 @@ pub enum TextureLayout {
     Legacy,
     /// Unity 2017.4 - 2019.x: 8 prefix bytes, no mips-stripped.
     Legacy8,
-    /// Unity 2020.x - 2022.x: 8 prefix bytes + mips-stripped.
+    /// Unity 2020.x - 2021.x: 8 prefix bytes + mips-stripped.
     Modern,
+    /// Unity 2022.x: 8 prefix bytes + mips-stripped, and a
+    /// tail that carries the mipmap-limit group string
+    /// (absent in the 2021 form), so the tail is walked
+    /// structurally, never as a fixed word count — the
+    /// group string and the platform blob are
+    /// variable-length fields.
+    Modern22,
     /// Unity 6000.x: 4 prefix bytes + mips-stripped.
     Unity6,
 }
@@ -500,7 +511,8 @@ impl TextureLayout {
         match (major, minor) {
             (5, _) | (2017, 0..=1) => Some(TextureLayout::Legacy),
             (2017, _) | (2018, _) | (2019, _) => Some(TextureLayout::Legacy8),
-            (2020, _) | (2021, _) | (2022, _) => Some(TextureLayout::Modern),
+            (2020, _) | (2021, _) => Some(TextureLayout::Modern),
+            (2022, _) => Some(TextureLayout::Modern22),
             (6000, _) => Some(TextureLayout::Unity6),
             _ => None,
         }
@@ -512,6 +524,7 @@ impl TextureLayout {
             TextureLayout::Legacy => "legacy",
             TextureLayout::Legacy8 => "legacy8",
             TextureLayout::Modern => "modern",
+            TextureLayout::Modern22 => "modern22",
             TextureLayout::Unity6 => "unity6",
         }
     }
@@ -520,7 +533,7 @@ impl TextureLayout {
     fn prefix_skip_bytes(self) -> usize {
         match self {
             TextureLayout::Legacy => 0,
-            TextureLayout::Legacy8 | TextureLayout::Modern => 8,
+            TextureLayout::Legacy8 | TextureLayout::Modern | TextureLayout::Modern22 => 8,
             TextureLayout::Unity6 => 4,
         }
     }
@@ -528,26 +541,91 @@ impl TextureLayout {
     /// Whether an m_MipsStripped field sits between the
     /// complete image size and the format code.
     fn has_mips_stripped(self) -> bool {
-        matches!(self, TextureLayout::Modern | TextureLayout::Unity6)
+        matches!(
+            self,
+            TextureLayout::Modern | TextureLayout::Modern22 | TextureLayout::Unity6
+        )
     }
 
     /// I32 words between the mip count and the image-data
     /// length (texture settings + state fields; measured per
     /// era from held titles' object bytes, rung record).
+    /// Only the fixed-tail layouts use this; the structural
+    /// layouts walk their tail field by field instead (see
+    /// `skip_tail`), and for them this is the all-empty
+    /// tail's word count, which the synthetic fixture
+    /// builder writes.
     fn tail_settings_words(self) -> usize {
         match self {
             TextureLayout::Legacy => 9,
             TextureLayout::Legacy8 => 12,
             TextureLayout::Modern => 13,
+            TextureLayout::Modern22 => 15,
             TextureLayout::Unity6 => 15,
         }
+    }
+
+    /// Whether the era's tail carries the mipmap-limit
+    /// group string after the flag bools (the 2022+ form;
+    /// the media census's tail walk tries it as its first
+    /// variant and closes exact-consumption on it).
+    fn has_mip_limit_group(self) -> bool {
+        matches!(self, TextureLayout::Modern22 | TextureLayout::Unity6)
+    }
+
+    /// Whether the tail is walked structurally (flag
+    /// bools, the optional group string, streaming fields,
+    /// texture settings, platform blob, in the media
+    /// census's order) rather than skipped as a fixed word
+    /// count. The structural walk is exact for the
+    /// fixed-tail eras it replaces when their variable
+    /// fields are empty, and stays exact when the group
+    /// string or platform blob carry bytes — the case the
+    /// fixed count misparses (measured on 2022-era bundle
+    /// textures, gap-1 record).
+    fn has_structural_tail(self) -> bool {
+        matches!(
+            self,
+            TextureLayout::Modern | TextureLayout::Modern22 | TextureLayout::Unity6
+        )
+    }
+
+    /// Advance `cursor` past the tail between the mip
+    /// count and the image-data length, under this layout.
+    fn skip_tail(self, cursor: &mut Cursor<'_>) -> Result<(), TextureError> {
+        if !self.has_structural_tail() {
+            return cursor.skip(self.tail_settings_words() * 4, "texture settings tail");
+        }
+        cursor.skip(3, "texture flag bools")?;
+        if self.has_mip_limit_group() {
+            cursor.align();
+            let _group = cursor.read_string("mip limit group")?;
+        }
+        cursor.skip(1, "streaming mipmaps bool")?;
+        cursor.skip(12, "streaming priority / image count / dimension")?;
+        cursor.skip(24, "GL texture settings")?;
+        cursor.skip(4, "lightmap format")?;
+        cursor.skip(4, "color space")?;
+        cursor.align();
+        let blob_len = cursor.read_i32("platform blob length")?;
+        if blob_len < 0 {
+            return Err(TextureError::Truncated {
+                context: "platform blob length",
+            });
+        }
+        let blob_len = usize::try_from(blob_len).map_err(|_| TextureError::LimitExceeded {
+            context: "platform blob length",
+        })?;
+        cursor.skip(blob_len, "platform blob")?;
+        cursor.align();
+        Ok(())
     }
 
     /// Byte width of the StreamingInfo offset field.
     fn stream_offset_bytes(self) -> usize {
         match self {
             TextureLayout::Legacy | TextureLayout::Legacy8 => 4,
-            TextureLayout::Modern | TextureLayout::Unity6 => 8,
+            TextureLayout::Modern | TextureLayout::Modern22 | TextureLayout::Unity6 => 8,
         }
     }
 }
@@ -632,6 +710,13 @@ impl<'a> Cursor<'a> {
 
     fn read_u32(&mut self, context: &'static str) -> Result<u32, TextureError> {
         Ok(self.read_i32(context)? as u32)
+    }
+
+    /// Advance to the next 4-byte boundary (the
+    /// SerializedFile alignment rule for array/string
+    /// fields, the same rule the census walk applies).
+    fn align(&mut self) {
+        self.position = self.position.div_ceil(4) * 4;
     }
 
     fn skip(&mut self, count: usize, context: &'static str) -> Result<(), TextureError> {
@@ -803,7 +888,7 @@ pub fn parse_texture2d_object(
             }
         }
     }
-    cursor.skip(layout.tail_settings_words() * 4, "texture settings tail")?;
+    layout.skip_tail(&mut cursor)?;
     let image_length = cursor.read_i32("image data length")?;
     let placement = if image_length == complete_image_size && image_length > 0 {
         let count = usize::try_from(image_length).map_err(|_| TextureError::LimitExceeded {
@@ -3323,14 +3408,20 @@ const BC7_ANCHORS_3_THIRD: [u8; 64] = [
     15, 15, 15, 15, 15, 15, 15, 3, 15, 15, 8,
 ];
 
-/// Decode every supported-format Texture2D in the loose
+/// Decode every supported-format Texture2D in the
 /// SerializedFiles under a target directory (or a single
-/// .assets target) into per-level `.rgba` files plus a JSON
-/// manifest. Observe-class: default-deny, named in
-/// allow_tools. Streamed textures resolve only against a
-/// sibling resource file; `archive:/` stream paths resolve
-/// by their final component against that same sibling rule,
-/// never by following the recorded path itself.
+/// SerializedFile / UnityFS bundle target) into per-level
+/// `.rgba` files plus a JSON manifest. The descent mirrors
+/// the media census's source walk: loose SerializedFiles
+/// under every name the census admits (`*.assets`,
+/// `level<N>`, `globalgamemanagers`, …) plus the serialized
+/// nodes of every UnityFS bundle. Observe-class:
+/// default-deny, named in allow_tools. Streamed textures
+/// resolve only against their own container's resources:
+/// a `.resS` node of the same bundle for bundle-resident
+/// files, else a sibling resource file; `archive:/` stream
+/// paths resolve by their final component against that
+/// same rule, never by following the recorded path itself.
 pub fn decode_unity_textures(
     _: &Registry,
     config: &Config,
@@ -3344,43 +3435,32 @@ pub fn decode_unity_textures(
             format!("cannot create output dir: {error}"),
         )
     })?;
-    let mut files: Vec<PathBuf> = Vec::new();
-    if target.is_file() {
-        files.push(target.clone());
-    } else {
-        collect_assets_files(&target, 0, &mut files)?;
-    }
-    files.sort();
+    let sources = collect_decode_sources(&target)?;
     let mut entries: Vec<Value> = Vec::new();
     let mut written_bytes: u64 = 0;
     let mut decoded: u64 = 0;
     let mut unsupported: u64 = 0;
-    for file in &files {
-        let bytes = std::fs::read(file).map_err(|error| {
-            FathomError::new(
-                ErrorCode::TargetUnavailable,
-                format!("cannot read {}: {error}", file.display()),
-            )
-        })?;
-        let summary = match parse_serialized_file_capped(&bytes, UNITY_OBJECTS_MAX) {
+    for source in &sources {
+        let bytes = &source.bytes;
+        let summary = match parse_serialized_file_capped(bytes, UNITY_OBJECTS_MAX) {
             Ok(summary) => summary,
             Err(_) => continue,
         };
         let version = summary.unity_version.clone().unwrap_or_default();
         let layout = TextureLayout::pinned_for_generator_version(&version);
-        // Resource bytes are loaded lazily, once per file,
-        // only if a streamed texture names a sibling.
+        // Resource bytes are loaded lazily, once per source,
+        // only if a streamed texture names a resource.
         let mut resource_cache: Vec<(String, Vec<u8>)> = Vec::new();
         for payload in &summary.payloads {
             if payload.class_id != CLASS_TEXTURE_2D {
                 continue;
             }
-            let Some(slice) = object_slice(&summary, &bytes, payload.byte_start, payload.byte_size)
+            let Some(slice) = object_slice(&summary, bytes, payload.byte_start, payload.byte_size)
             else {
                 continue;
             };
             let mut entry = json!({
-                "file": file.display().to_string(),
+                "file": source.display.clone(),
                 "path_id": payload.path_id,
                 "unity_version": version,
             });
@@ -3398,7 +3478,12 @@ pub fn decode_unity_textures(
                     entry["width"] = json!(object.width);
                     entry["height"] = json!(object.height);
                     entry["mip_count"] = json!(object.mip_count);
-                    let resource = match resolve_resource(&object, file, &mut resource_cache) {
+                    let resource = match resolve_resource(
+                        &object,
+                        &source.sibling_anchor,
+                        &source.bundle_resources,
+                        &mut resource_cache,
+                    ) {
                         Ok(resource) => resource,
                         Err(note) => {
                             entry["status"] = json!("resource_unavailable");
@@ -3463,7 +3548,7 @@ pub fn decode_unity_textures(
     }
     Ok(json!({
         "target": target.display().to_string(),
-        "files": files.len(),
+        "files": sources.len(),
         "textures_decoded": decoded,
         "textures_unsupported": unsupported,
         "bytes_written": written_bytes,
@@ -3484,36 +3569,104 @@ fn object_slice<'a>(
     bytes.get(start..end)
 }
 
-/// Collect `.assets` files below a directory, bounded.
-fn collect_assets_files(
-    dir: &Path,
-    depth: usize,
-    out: &mut Vec<PathBuf>,
-) -> Result<(), FathomError> {
-    if depth > TOOL_WALK_DEPTH_MAX || out.len() >= TOOL_FILES_MAX {
-        return Ok(());
+/// One SerializedFile the decode tool descends into: a
+/// loose file, or one serialized node of a UnityFS bundle.
+struct DecodeSource {
+    /// Human-facing source name: the loose file's path, or
+    /// `bundle!node` for a bundle member (the census's
+    /// display convention).
+    display: String,
+    /// The SerializedFile's bytes.
+    bytes: Vec<u8>,
+    /// A path in the directory sibling resources resolve
+    /// against: the loose file itself, or its bundle.
+    sibling_anchor: PathBuf,
+    /// The non-serialized nodes of the source's bundle
+    /// (final component, bytes) — the `.resS` streams a
+    /// bundle-resident SerializedFile's textures resolve
+    /// against. Empty for loose sources.
+    bundle_resources: Vec<(String, Vec<u8>)>,
+}
+
+/// Whether a file opens with the UnityFS bundle signature.
+fn is_unityfs_file(path: &Path) -> bool {
+    std::fs::File::open(path)
+        .and_then(|mut file| {
+            use std::io::Read;
+            let mut sig = [0_u8; 8];
+            file.read_exact(&mut sig).map(|()| sig)
+        })
+        .map(|sig| &sig == b"UnityFS\0")
+        .unwrap_or(false)
+}
+
+/// Expand a decode target into its SerializedFile sources,
+/// mirroring the media census's source walk
+/// (`walk_mb_candidates` + bundle node descent): a single
+/// target file is taken as-is (a bundle expands to its
+/// serialized nodes), and a directory contributes every
+/// candidate the census admits. A bundle that does not
+/// decode contributes no sources — its failure is the
+/// census's surface to name; the decode records nothing
+/// for it, exactly as an unparseable loose file records
+/// nothing. Bounded by TOOL_FILES_MAX sources.
+fn collect_decode_sources(target: &Path) -> Result<Vec<DecodeSource>, FathomError> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if target.is_file() {
+        candidates.push(target.to_path_buf());
+    } else {
+        let (walked, _capped, _unreadable) = crate::unity::walk_mb_candidates(target);
+        candidates = walked;
     }
-    let read = std::fs::read_dir(dir).map_err(|error| {
-        FathomError::new(
-            ErrorCode::TargetUnavailable,
-            format!("cannot list {}: {error}", dir.display()),
-        )
-    })?;
-    let mut children: Vec<PathBuf> = read.flatten().map(|entry| entry.path()).collect();
-    children.sort();
-    for child in children {
-        if child.is_dir() {
-            collect_assets_files(&child, depth + 1, out)?;
-        } else if child
-            .extension()
-            .map(|ext| ext.eq_ignore_ascii_case("assets"))
-            .unwrap_or(false)
-            && out.len() < TOOL_FILES_MAX
-        {
-            out.push(child);
+    candidates.sort();
+    let mut sources: Vec<DecodeSource> = Vec::new();
+    for candidate in &candidates {
+        if sources.len() >= TOOL_FILES_MAX {
+            break;
+        }
+        if is_unityfs_file(candidate) {
+            let Ok(nodes) = crate::unity::bundle_all_nodes(candidate) else {
+                continue;
+            };
+            let bundle_resources: Vec<(String, Vec<u8>)> = nodes
+                .iter()
+                .filter(|(_, _, is_serialized)| !is_serialized)
+                .map(|(node_path, bytes, _)| {
+                    let base = node_path
+                        .rsplit(['/', '\\'])
+                        .next()
+                        .unwrap_or(node_path)
+                        .to_string();
+                    (base, bytes.clone())
+                })
+                .collect();
+            for (node_path, bytes, is_serialized) in nodes {
+                if !is_serialized || sources.len() >= TOOL_FILES_MAX {
+                    continue;
+                }
+                sources.push(DecodeSource {
+                    display: format!("{}!{node_path}", candidate.display()),
+                    bytes,
+                    sibling_anchor: candidate.clone(),
+                    bundle_resources: bundle_resources.clone(),
+                });
+            }
+        } else {
+            let bytes = std::fs::read(candidate).map_err(|error| {
+                FathomError::new(
+                    ErrorCode::TargetUnavailable,
+                    format!("cannot read {}: {error}", candidate.display()),
+                )
+            })?;
+            sources.push(DecodeSource {
+                display: candidate.display().to_string(),
+                bytes,
+                sibling_anchor: candidate.clone(),
+                bundle_resources: Vec::new(),
+            });
         }
     }
-    Ok(())
+    Ok(sources)
 }
 
 /// Reduce a recorded stream path to the plain file name of
@@ -3570,13 +3723,18 @@ fn sibling_resource_name(path: &str) -> Result<&str, String> {
     Ok(name)
 }
 
-/// Resolve a streamed texture's resource bytes from the
-/// sibling file next to its SerializedFile. Inline textures
-/// need nothing. The recorded stream path is reduced by
-/// `sibling_resource_name`; it is never followed itself.
+/// Resolve a streamed texture's resource bytes: from a
+/// `.resS` node of the SerializedFile's own bundle when it
+/// is bundle-resident, else from the sibling file next to
+/// its SerializedFile (or next to its bundle). Inline
+/// textures need nothing. The recorded stream path is
+/// reduced by `sibling_resource_name`; it is never
+/// followed itself, and a bundle node is matched only by
+/// that same reduced final component.
 fn resolve_resource(
     object: &Texture2dObject,
     sf_file: &Path,
+    bundle_resources: &[(String, Vec<u8>)],
     cache: &mut Vec<(String, Vec<u8>)>,
 ) -> Result<Option<Vec<u8>>, String> {
     let ImagePlacement::Streamed { path, .. } = &object.placement else {
@@ -3584,6 +3742,10 @@ fn resolve_resource(
     };
     let base = sibling_resource_name(path)?;
     if let Some((_, bytes)) = cache.iter().find(|(name, _)| name == base) {
+        return Ok(Some(bytes.clone()));
+    }
+    if let Some((_, bytes)) = bundle_resources.iter().find(|(name, _)| name == base) {
+        cache.push((base.to_string(), bytes.clone()));
         return Ok(Some(bytes.clone()));
     }
     let resource_path = sf_file.with_file_name(base);
@@ -3954,7 +4116,7 @@ mod tests {
         std::fs::write(root.join("CAB-abc.resS"), vec![7_u8; 32]).unwrap();
         let object = streamed_object("archive:/CAB-abc/CAB-abc.resS");
         let mut cache: Vec<(String, Vec<u8>)> = Vec::new();
-        let bytes = resolve_resource(&object, &sf_file, &mut cache)
+        let bytes = resolve_resource(&object, &sf_file, &[], &mut cache)
             .unwrap()
             .unwrap();
         assert_eq!(bytes, vec![7_u8; 32]);
@@ -4008,11 +4170,332 @@ mod tests {
         ] {
             let object = streamed_object(path);
             assert!(
-                resolve_resource(&object, &sf_file, &mut cache).is_err(),
+                resolve_resource(&object, &sf_file, &[], &mut cache).is_err(),
                 "escaping path {path} must be refused"
             );
         }
         assert!(cache.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // ---- validation + adversarial: .resS descent ----
+    // (gap-1, 2026-12-06: the decode tool's source walk
+    // stopped at `.assets` files, so SerializedFiles named
+    // `level<N>` / `globalgamemanagers` and every
+    // bundle-resident SerializedFile — with its textures'
+    // `.resS` streams held as bundle nodes — were never
+    // descended into. The builders below are the minimal
+    // SerializedFile v22 and uncompressed UnityFS shapes
+    // those descents consume.)
+
+    /// Build a SerializedFile version 22 (little-endian)
+    /// holding one Texture2D type and one object whose
+    /// payload is `payload`.
+    fn build_sf22_with_texture(payload: &[u8]) -> Vec<u8> {
+        let mut body: Vec<u8> = Vec::new();
+        body.extend_from_slice(b"2022.3.1f1\0");
+        body.extend_from_slice(&0_u32.to_le_bytes());
+        body.push(1); // enableTypeTree
+        body.extend_from_slice(&1_u32.to_le_bytes()); // type count
+        body.extend_from_slice(&28_i32.to_le_bytes()); // Texture2D
+        body.push(0); // is_stripped
+        body.extend_from_slice(&(-1_i16).to_le_bytes()); // script index
+        body.extend_from_slice(&[0x55; 16]); // type hash
+        body.extend_from_slice(&0_u32.to_le_bytes()); // tree nodes: 0
+        body.extend_from_slice(&0_u32.to_le_bytes()); // tree blob: 0
+        body.extend_from_slice(&0_i32.to_le_bytes()); // type dependencies
+        body.extend_from_slice(&1_u32.to_le_bytes()); // object count
+        while !body.len().is_multiple_of(4) {
+            body.push(0);
+        }
+        body.extend_from_slice(&1_i64.to_le_bytes()); // path_id
+        body.extend_from_slice(&0_u64.to_le_bytes()); // byte_start
+        body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        body.extend_from_slice(&0_i32.to_le_bytes()); // type_index
+        let data_offset = 48 + body.len();
+        let total = data_offset + payload.len();
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(&22_u32.to_be_bytes());
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.push(0); // little-endian
+        out.extend_from_slice(&[0; 3]);
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        out.extend_from_slice(&(total as i64).to_be_bytes());
+        out.extend_from_slice(&(data_offset as i64).to_be_bytes());
+        out.extend_from_slice(&0_i64.to_be_bytes());
+        out.extend_from_slice(&body);
+        out.extend_from_slice(payload);
+        assert_eq!(out.len(), total);
+        out
+    }
+
+    /// Build an uncompressed UnityFS bundle (format 8,
+    /// blocks-info compression 0, one uncompressed data
+    /// block) holding `nodes` as (path, flags, bytes).
+    fn build_bundle_uncompressed(nodes: &[(&str, u32, &[u8])]) -> Vec<u8> {
+        let mut plain_data: Vec<u8> = Vec::new();
+        let mut offsets: Vec<i64> = Vec::new();
+        for (_, _, bytes) in nodes {
+            offsets.push(plain_data.len() as i64);
+            plain_data.extend_from_slice(bytes);
+        }
+        let mut info: Vec<u8> = Vec::new();
+        info.extend_from_slice(&[0xAB; 16]); // data hash
+        info.extend_from_slice(&1_u32.to_be_bytes()); // block count
+        info.extend_from_slice(&(plain_data.len() as u32).to_be_bytes());
+        info.extend_from_slice(&(plain_data.len() as u32).to_be_bytes());
+        info.extend_from_slice(&0_u16.to_be_bytes()); // compression: none
+        info.extend_from_slice(&(nodes.len() as u32).to_be_bytes());
+        for (index, (path, flags, bytes)) in nodes.iter().enumerate() {
+            info.extend_from_slice(&offsets[index].to_be_bytes());
+            info.extend_from_slice(&(bytes.len() as i64).to_be_bytes());
+            info.extend_from_slice(&flags.to_be_bytes());
+            info.extend_from_slice(path.as_bytes());
+            info.push(0);
+        }
+        let mut header: Vec<u8> = Vec::new();
+        header.extend_from_slice(b"UnityFS\0");
+        header.extend_from_slice(&8_u32.to_be_bytes());
+        header.extend_from_slice(b"5.x.x\0");
+        header.extend_from_slice(b"2022.3.1f1\0");
+        let header_len = header.len() + 8 + 4 + 4 + 4;
+        let data_start = header_len.div_ceil(16) * 16;
+        let total = data_start + info.len() + plain_data.len();
+        header.extend_from_slice(&(total as i64).to_be_bytes());
+        header.extend_from_slice(&(info.len() as u32).to_be_bytes());
+        header.extend_from_slice(&(info.len() as u32).to_be_bytes());
+        header.extend_from_slice(&0x40_u32.to_be_bytes()); // blocks+info combined
+        header.resize(data_start, 0);
+        let mut out = header;
+        out.extend_from_slice(&info);
+        out.extend_from_slice(&plain_data);
+        out
+    }
+
+    /// Run the decode tool over `target`, with `root` as
+    /// the configured target root (the target and the
+    /// output directory both live under it).
+    fn run_decode_tool(root: &Path, target: &Path) -> Value {
+        let out_dir = root.join("out");
+        let config = Config::from_toml_str(&format!(
+            "state_dir = {:?}\ntarget_roots = [{:?}]\n",
+            root.join("state"),
+            root,
+        ))
+        .unwrap();
+        let args = json!({
+            "output_dir": out_dir.display().to_string(),
+            "target": target.display().to_string(),
+        });
+        decode_unity_textures(&Registry::new(), &config, &args).unwrap()
+    }
+
+    /// A streamed DXT1 texture object (8x8, 1 mip, image
+    /// data at offset 64 of `resources.assets.resS`) under
+    /// the modern layout, plus its resource bytes.
+    fn streamed_fixture() -> (Vec<u8>, Vec<u8>) {
+        let image = vec![0_u8; 32];
+        let payload =
+            synthetic_object(TextureLayout::Modern22, 10, 8, 8, 1, &[], true);
+        let mut resource = vec![0_u8; 64];
+        resource.extend_from_slice(&image);
+        (payload, resource)
+    }
+
+    #[test]
+    fn validation_modern22_nonempty_mip_limit_group() {
+        // The variable-length case the fixed word-count
+        // tail cannot express: a Modern22 object whose
+        // mipmap-limit group string is "abc" (4 stored
+        // bytes with its alignment pad). The structural
+        // tail walk must land on the same stream fields.
+        let (payload, _resource) = streamed_fixture();
+        // Tail starts after name(12) + prefix(8) + the six
+        // field words(24) = 44; the group length sits
+        // after the 3 flag bools and their alignment pad,
+        // at 48.
+        let mut grouped = payload.clone();
+        grouped[48..52].copy_from_slice(&3_i32.to_le_bytes());
+        grouped.splice(52..52, b"abc\0".iter().copied());
+        let object =
+            parse_texture2d_object(&grouped, true, TextureLayout::Modern22).unwrap();
+        match &object.placement {
+            ImagePlacement::Streamed { offset, size, path } => {
+                assert_eq!(*offset, 64);
+                assert_eq!(*size, 32);
+                assert_eq!(path, "resources.assets.resS");
+            }
+            other => panic!("expected streamed placement, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn adversarial_modern_layout_rejects_grouped_tail() {
+        // Positive control for era pinning: the same
+        // grouped-tail bytes offered under the 2021 Modern
+        // layout (whose tail has no group string) must NOT
+        // parse — layouts are pinned per era, never raced
+        // until one fits.
+        let (payload, _resource) = streamed_fixture();
+        let mut grouped = payload.clone();
+        grouped[48..52].copy_from_slice(&3_i32.to_le_bytes());
+        grouped.splice(52..52, b"abc\0".iter().copied());
+        assert!(parse_texture2d_object(&grouped, true, TextureLayout::Modern).is_err());
+    }
+
+    #[test]
+    fn validation_decode_descends_bundle_and_resolves_ress_node() {
+        // Positive control for the whole descent: the
+        // SerializedFile and its .resS stream exist ONLY
+        // as nodes of this bundle — there is no sibling
+        // .resS file on disk to fall back to — so a decode
+        // can only succeed by descending the bundle and
+        // resolving the stream against its .resS node.
+        let (payload, resource) = streamed_fixture();
+        let sf = build_sf22_with_texture(&payload);
+        let bundle = build_bundle_uncompressed(&[
+            ("CAB-test", 4, &sf),
+            ("resources.assets.resS", 0, &resource),
+        ]);
+        let root = std::env::temp_dir().join(format!(
+            "fathom-texture-descent-{}-bundle-src",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let target = root.join("textures.bundle");
+        std::fs::write(&target, &bundle).unwrap();
+        let value = run_decode_tool(&root, &target);
+        assert_eq!(value["files"], 1);
+        assert_eq!(value["textures_decoded"], 1);
+        assert_eq!(value["entries"][0]["status"], "decoded");
+        assert!(
+            value["entries"][0]["file"]
+                .as_str()
+                .unwrap()
+                .ends_with("textures.bundle!CAB-test")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn validation_decode_visits_level_and_globalgamemanagers_files() {
+        // Loose SerializedFiles the census admits but the
+        // old `.assets`-only walk skipped: an inline
+        // texture under each name must decode.
+        let image = vec![0_u8; 32];
+        let payload =
+            synthetic_object(TextureLayout::Modern22, 10, 8, 8, 1, &image, false);
+        let sf = build_sf22_with_texture(&payload);
+        let root = std::env::temp_dir().join(format!(
+            "fathom-texture-descent-{}-level-src",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("level0"), &sf).unwrap();
+        std::fs::write(root.join("globalgamemanagers"), &sf).unwrap();
+        let target = root.clone();
+        let value = run_decode_tool(&root, &target);
+        assert_eq!(value["files"], 2);
+        assert_eq!(value["textures_decoded"], 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn validation_decode_bundle_texture_resolves_sibling_ress_fallback() {
+        // A bundle-resident texture whose stream names a
+        // .resS that is NOT a bundle node still resolves
+        // against the sibling file next to the bundle.
+        let (payload, resource) = streamed_fixture();
+        let sf = build_sf22_with_texture(&payload);
+        let bundle = build_bundle_uncompressed(&[("CAB-test", 4, &sf)]);
+        let root = std::env::temp_dir().join(format!(
+            "fathom-texture-descent-{}-sibling-src",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("textures.bundle"), &bundle).unwrap();
+        std::fs::write(root.join("resources.assets.resS"), &resource).unwrap();
+        let target = root.join("textures.bundle");
+        let value = run_decode_tool(&root, &target);
+        assert_eq!(value["textures_decoded"], 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adversarial_decode_bundle_without_ress_node_is_unavailable() {
+        // The same bundle as the validation control but
+        // with the .resS node removed and no sibling file:
+        // the texture must land as resource_unavailable,
+        // never decoded from invented bytes.
+        let (payload, _resource) = streamed_fixture();
+        let sf = build_sf22_with_texture(&payload);
+        let bundle = build_bundle_uncompressed(&[("CAB-test", 4, &sf)]);
+        let root = std::env::temp_dir().join(format!(
+            "fathom-texture-descent-{}-noress-src",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let target = root.join("textures.bundle");
+        std::fs::write(&target, &bundle).unwrap();
+        let value = run_decode_tool(&root, &target);
+        assert_eq!(value["textures_decoded"], 0);
+        assert_eq!(value["entries"][0]["status"], "resource_unavailable");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adversarial_decode_bundle_truncated_ress_node_never_decodes() {
+        // A .resS node too short for the recorded stream
+        // range (offset 64, size 32): the decode must fail
+        // closed, not read past the node or panic.
+        let (payload, _resource) = streamed_fixture();
+        let sf = build_sf22_with_texture(&payload);
+        let bundle = build_bundle_uncompressed(&[
+            ("CAB-test", 4, &sf),
+            ("resources.assets.resS", 0, &[9_u8; 10]),
+        ]);
+        let root = std::env::temp_dir().join(format!(
+            "fathom-texture-descent-{}-trunc-src",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let target = root.join("textures.bundle");
+        std::fs::write(&target, &bundle).unwrap();
+        let value = run_decode_tool(&root, &target);
+        assert_eq!(value["textures_decoded"], 0);
+        assert_eq!(value["entries"][0]["status"], "unsupported_format");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adversarial_decode_ignores_nonserialized_bundle_nodes() {
+        // A non-serialized node carrying SerializedFile-
+        // shaped bytes is a resource stream, not a source:
+        // it must not be parsed as a SerializedFile.
+        let image = vec![0_u8; 32];
+        let payload =
+            synthetic_object(TextureLayout::Modern22, 10, 8, 8, 1, &image, false);
+        let sf = build_sf22_with_texture(&payload);
+        let bundle = build_bundle_uncompressed(&[("CAB-test", 0, &sf)]);
+        let root = std::env::temp_dir().join(format!(
+            "fathom-texture-descent-{}-nonser-src",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let target = root.join("textures.bundle");
+        std::fs::write(&target, &bundle).unwrap();
+        let value = run_decode_tool(&root, &target);
+        assert_eq!(value["files"], 0);
+        assert_eq!(value["textures_decoded"], 0);
+        assert!(value["entries"].as_array().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 
