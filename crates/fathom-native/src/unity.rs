@@ -1500,15 +1500,14 @@ pub(crate) fn bundle_serialized_nodes(path: &Path) -> Result<Vec<(String, Vec<u8
 /// streams streamed Texture2D image data lives in, which
 /// the serialized-only descent drops. Same honesty
 /// contract as `bundle_serialized_nodes`.
-pub(crate) fn bundle_all_nodes(
-    path: &Path,
-) -> Result<Vec<(String, Vec<u8>, bool)>, String> {
+pub(crate) fn bundle_all_nodes(path: &Path) -> Result<Vec<(String, Vec<u8>, bool)>, String> {
     bundle_nodes(path, false)
 }
 
 fn bundle_nodes(
     path: &Path,
-    serialized_only: bool,) -> Result<Vec<(String, Vec<u8>, bool)>, String> {
+    serialized_only: bool,
+) -> Result<Vec<(String, Vec<u8>, bool)>, String> {
     let file_len = std::fs::metadata(path)
         .map_err(|error| format!("cannot stat bundle: {error}"))?
         .len();
@@ -1593,7 +1592,8 @@ fn bundle_nodes(
             continue;
         }
         let bytes = node_bytes(&mut reader, blocks_file_start, &info, node)?;
-        out.push((node.path.clone(), bytes, is_serialized));    }
+        out.push((node.path.clone(), bytes, is_serialized));
+    }
     Ok(out)
 }
 

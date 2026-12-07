@@ -31,8 +31,7 @@ use fathom_core::limits::{
 };
 
 use crate::unity::{
-    CLASS_MONO_BEHAVIOUR, CLASS_MONO_SCRIPT, MbHeader, ScriptIdentity, SfSummary,
-    bundle_all_nodes,
+    CLASS_MONO_BEHAVIOUR, CLASS_MONO_SCRIPT, MbHeader, ScriptIdentity, SfSummary, bundle_all_nodes,
     parse_mb_header, parse_mono_script, parse_serialized_file_capped, parse_sf_externals,
     payload_slice, walk_mb_candidates,
 };

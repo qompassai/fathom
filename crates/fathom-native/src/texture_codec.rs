@@ -506,7 +506,8 @@ pub enum TextureLayout {
     /// The exact-version pin in `pinned_for_generator_version`
     /// keeps this measured fixed-tail form for that version
     /// alongside the structural 2022.2+ walk (Modern22).
-    ModernExtended,    /// Unity 6000.x: 4 prefix bytes + mips-stripped.
+    ModernExtended,
+    /// Unity 6000.x: 4 prefix bytes + mips-stripped.
     Unity6,
 }
 
@@ -545,7 +546,8 @@ impl TextureLayout {
             TextureLayout::Modern => "modern",
             TextureLayout::Modern21 => "modern21",
             TextureLayout::Modern22 => "modern22",
-            TextureLayout::ModernExtended => "modern_extended",            TextureLayout::Unity6 => "unity6",
+            TextureLayout::ModernExtended => "modern_extended",
+            TextureLayout::Unity6 => "unity6",
         }
     }
 
@@ -557,7 +559,8 @@ impl TextureLayout {
             | TextureLayout::Modern
             | TextureLayout::Modern21
             | TextureLayout::Modern22
-            | TextureLayout::ModernExtended => 8,            TextureLayout::Unity6 => 4,
+            | TextureLayout::ModernExtended => 8,
+            TextureLayout::Unity6 => 4,
         }
     }
 
@@ -570,7 +573,8 @@ impl TextureLayout {
                 | TextureLayout::Modern21
                 | TextureLayout::Modern22
                 | TextureLayout::ModernExtended
-                | TextureLayout::Unity6        )
+                | TextureLayout::Unity6
+        )
     }
 
     /// I32 words between the mip count and the image-data
@@ -589,7 +593,8 @@ impl TextureLayout {
             TextureLayout::Modern21 => 13,
             TextureLayout::Modern22 => 15,
             TextureLayout::ModernExtended => 15,
-            TextureLayout::Unity6 => 15,        }
+            TextureLayout::Unity6 => 15,
+        }
     }
 
     /// Whether the era's tail carries the mipmap-limit
@@ -659,7 +664,8 @@ impl TextureLayout {
             | TextureLayout::Modern21
             | TextureLayout::Modern22
             | TextureLayout::ModernExtended
-            | TextureLayout::Unity6 => 8,        }
+            | TextureLayout::Unity6 => 8,
+        }
     }
 }
 
