@@ -448,9 +448,70 @@ fn skip_type_tree(cursor: &mut SfCursor, version: u32) -> Result<(), FathomError
         // wrong and derailed every tree-carrying file —
         // invisible while the corpus's loose files all ship
         // with trees disabled.)
+        let node_bytes = if version >= 19 { 32 } else { 24 };
+        // Version-23 chunked variant (measured 2026-12-06 on
+        // the Unity 6000.6.4f1 Addressables CABs of game #258;
+        // both this reader and UnityPy 1.25.2 failed on them
+        // before this fill): with type trees enabled, a v23
+        // type carries a second 16-byte type-tree hash, then a
+        // self-describing chunk — u32 chunk size, the 4-byte
+        // tag `mhtt`, u32 format version (the file version),
+        // then the classic blob below. The chunk size counts
+        // from the tag through the end of the string buffer:
+        // 4 (tag) + 4 (version) + 8 (blob header) + node
+        // bytes + buffer bytes. Detection is by peek, exact:
+        // the tag and the version must both match, and the
+        // size equation must then hold or the type refuses by
+        // name — a half-matching variant is corruption, not a
+        // classic tree. Anything else reads as the classic
+        // layout, unchanged. (Loose v23 files in the #258
+        // holding ship with trees disabled, so the v23 census
+        // fill never saw this layout; it is the bundle-CAB
+        // form.)
+        if version >= 23 {
+            let start = cursor.position;
+            let rest = &cursor.bytes[start..];
+            let u32_at = |at: usize| -> Option<u32> {
+                let raw: [u8; 4] = rest.get(at..at + 4)?.try_into().ok()?;
+                Some(if cursor.little {
+                    u32::from_le_bytes(raw)
+                } else {
+                    u32::from_be_bytes(raw)
+                })
+            };
+            if rest.len() >= 28
+                && rest.get(20..24) == Some(b"mhtt".as_slice())
+                && u32_at(24) == Some(version)
+            {
+                let chunk_size = u32_at(16).unwrap_or(0);
+                let (node_count, buffer_size) = match (u32_at(28), u32_at(32)) {
+                    (Some(nodes), Some(buffer)) => (nodes, buffer),
+                    _ => {
+                        return Err(truncated(
+                            "version-23 type-tree chunk ends before its blob header",
+                        ));
+                    }
+                };
+                let nodes_bytes = (node_count as usize)
+                    .checked_mul(node_bytes)
+                    .ok_or_else(|| resource("type tree node table overflows"))?;
+                let expected = 16usize
+                    .checked_add(nodes_bytes)
+                    .and_then(|n| n.checked_add(buffer_size as usize))
+                    .ok_or_else(|| resource("type tree chunk size overflows"))?;
+                if expected != chunk_size as usize {
+                    return Err(mismatch(format!(
+                        "version-23 type-tree chunk declares {chunk_size} bytes but its blob accounts for {expected}"
+                    )));
+                }
+                cursor.position = start + 36;
+                cursor.read_bytes(nodes_bytes)?;
+                cursor.read_bytes(buffer_size as usize)?;
+                return Ok(());
+            }
+        }
         let node_count = cursor.read_u32()?;
         let buffer_size = cursor.read_u32()?;
-        let node_bytes = if version >= 19 { 32 } else { 24 };
         let nodes_bytes = (node_count as usize)
             .checked_mul(node_bytes)
             .ok_or_else(|| resource("type tree node table overflows"))?;
@@ -4984,6 +5045,162 @@ mod tests {
         assert_eq!(bundle_facts(&value)["bundle_size_declared"], 123_456);
         assert_eq!(node_rows(&value)[0]["status"], "censused");
         fs::remove_dir_all(&root).ok();
+    }
+
+    /// Build a SerializedFile version 23 (little-endian,
+    /// 48-byte header, Unity 6000.6.4f1) with two types and
+    /// three objects. `chunked` selects the version-23
+    /// chunked type-tree variant measured on the #258
+    /// Addressables CABs; otherwise the classic blob layout
+    /// is written. One external row follows the objects so
+    /// the externals walk can be exercised too.
+    fn build_sf23(chunked: bool) -> Vec<u8> {
+        let mut body: Vec<u8> = Vec::new();
+        body.extend_from_slice(b"6000.6.4f1\0");
+        body.extend_from_slice(&0_u32.to_le_bytes()); // script compat
+        body.push(1); // enableTypeTree
+        body.extend_from_slice(&2_u32.to_le_bytes()); // type count
+        for (class_id, script_index) in [(142_i32, -1_i16), (114, 0)] {
+            body.extend_from_slice(&class_id.to_le_bytes());
+            body.push(0); // is_stripped
+            body.extend_from_slice(&script_index.to_le_bytes());
+            if class_id == 114 {
+                body.extend_from_slice(&[0x11; 16]); // script id
+            }
+            body.extend_from_slice(&[0x22; 16]); // type hash
+            // Blob: one node, an 18-byte string buffer.
+            let blob = b"AssetBundle\0m_Name\0";
+            let mut nodes: Vec<u8> = Vec::new();
+            nodes.extend_from_slice(&1_u16.to_le_bytes()); // node version
+            nodes.push(0); // level
+            nodes.push(0); // type flags
+            nodes.extend_from_slice(&0_u32.to_le_bytes()); // type offset
+            nodes.extend_from_slice(&12_u32.to_le_bytes()); // name offset
+            nodes.extend_from_slice(&(-1_i32).to_le_bytes()); // byte size
+            nodes.extend_from_slice(&0_i32.to_le_bytes()); // index
+            nodes.extend_from_slice(&0_i32.to_le_bytes()); // meta flag
+            nodes.extend_from_slice(&0_u64.to_le_bytes()); // ref hash
+            if chunked {
+                body.extend_from_slice(&[0x33; 16]); // type-tree hash
+                let chunk_size = (4 + 4 + 8 + nodes.len() + blob.len()) as u32;
+                body.extend_from_slice(&chunk_size.to_le_bytes());
+                body.extend_from_slice(b"mhtt"); // chunk tag
+                body.extend_from_slice(&23_u32.to_le_bytes()); // format version
+            }
+            body.extend_from_slice(&1_u32.to_le_bytes()); // node count
+            body.extend_from_slice(&(blob.len() as u32).to_le_bytes());
+            body.extend_from_slice(&nodes);
+            body.extend_from_slice(blob);
+            body.extend_from_slice(&0_i32.to_le_bytes()); // type dependencies
+        }
+        body.extend_from_slice(&3_u32.to_le_bytes()); // object count
+        while !body.len().is_multiple_of(4) {
+            body.push(0);
+        }
+        for (i, type_index) in [0_i32, 1, 1].iter().enumerate() {
+            body.extend_from_slice(&(3000 + i as i64).to_le_bytes()); // path_id
+            body.extend_from_slice(&(i as u64 * 16).to_le_bytes()); // byte_start
+            body.extend_from_slice(&16_u32.to_le_bytes()); // byte_size
+            body.extend_from_slice(&type_index.to_le_bytes());
+        }
+        body.extend_from_slice(&0_i32.to_le_bytes()); // script-type count
+        body.extend_from_slice(&1_i32.to_le_bytes()); // external count
+        body.push(0); // temp_empty cstring
+        body.extend_from_slice(&[0x44; 16]); // guid
+        body.extend_from_slice(&2_i32.to_le_bytes()); // type
+        body.extend_from_slice(b"archive:/CAB-x/CAB-x\0");
+        let total = 48 + body.len();
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&0_u32.to_be_bytes()); // legacy metadata size
+        out.extend_from_slice(&0_u32.to_be_bytes()); // legacy file size
+        out.extend_from_slice(&23_u32.to_be_bytes()); // version
+        out.extend_from_slice(&0_u32.to_be_bytes()); // legacy data offset
+        out.push(0); // little-endian
+        out.extend_from_slice(&[0; 3]); // reserved
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes()); // metadata size
+        out.extend_from_slice(&(total as i64).to_be_bytes()); // file size
+        out.extend_from_slice(&(total as i64).to_be_bytes()); // data offset
+        out.extend_from_slice(&0_i64.to_be_bytes()); // unknown
+        out.extend_from_slice(&body);
+        assert_eq!(out.len(), total);
+        out
+    }
+
+    #[test]
+    fn validation_sf23_chunked_typetree_variant_census() {
+        let summary = parse_serialized_file(&build_sf23(true)).unwrap();
+        assert_eq!(summary.version, 23);
+        assert_eq!(summary.type_count, 2);
+        assert_eq!(summary.object_count, 3);
+        assert_eq!(summary.objects_by_class["142"], 1);
+        assert_eq!(summary.objects_by_class["114"], 2);
+    }
+
+    #[test]
+    fn validation_sf23_chunked_variant_externals_walk() {
+        let names = parse_sf_externals(&build_sf23(true)).unwrap();
+        assert_eq!(names, vec!["CAB-x".to_string()]);
+    }
+
+    #[test]
+    fn validation_sf23_chunked_variant_bundle_node_censused() {
+        let bundle = build_bundle(&build_sf23(true), b"data", &BundleOptions::default());
+        let (root, result) = run("unity-sf23-chunked", &bundle);
+        let value = result.unwrap();
+        assert_eq!(node_rows(&value)[0]["status"], "censused");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn validation_sf23_classic_typetree_still_census() {
+        // Planted control: a v23 file carrying the classic
+        // blob layout (no chunk) must parse exactly as
+        // before — the variant peek must not consume it.
+        let summary = parse_serialized_file(&build_sf23(false)).unwrap();
+        assert_eq!(summary.type_count, 2);
+        assert_eq!(summary.object_count, 3);
+    }
+
+    #[test]
+    fn adversarial_sf23_chunk_size_lie_refuses() {
+        let mut sf = build_sf23(true);
+        // Corrupt the first type's chunk size (+4): the tag
+        // and version still match, so the reader must refuse
+        // by name instead of resynchronising.
+        let at = sf
+            .windows(4)
+            .position(|w| w == b"mhtt")
+            .unwrap()
+            - 4;
+        let size = u32::from_le_bytes(sf[at..at + 4].try_into().unwrap());
+        sf[at..at + 4].copy_from_slice(&(size + 4).to_le_bytes());
+        let error = parse_serialized_file(&sf).err().unwrap();
+        assert!(error.message.contains("chunk"), "{}", error.message);
+    }
+
+    #[test]
+    fn adversarial_sf23_chunk_wrong_version_field_refuses() {
+        let mut sf = build_sf23(true);
+        let at = sf.windows(4).position(|w| w == b"mhtt").unwrap() + 4;
+        sf[at..at + 4].copy_from_slice(&24_u32.to_le_bytes());
+        assert!(parse_serialized_file(&sf).is_err());
+    }
+
+    #[test]
+    fn adversarial_sf23_chunk_truncated_refuses() {
+        let sf = build_sf23(true);
+        let cut = sf.len() / 2;
+        assert!(parse_serialized_file(&sf[..cut]).is_err());
+    }
+
+    #[test]
+    fn adversarial_sf23_chunk_in_v22_file_refuses() {
+        // The chunked layout is gated on version 23: the
+        // same bytes under a version-22 header must not be
+        // silently consumed as a variant.
+        let mut sf = build_sf23(true);
+        sf[8..12].copy_from_slice(&22_u32.to_be_bytes());
+        assert!(parse_serialized_file(&sf).is_err());
     }
 
     #[test]
