@@ -84,7 +84,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{Read, Seek};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use crate::cp932::cp932_to_string;
@@ -95,7 +95,8 @@ use fathom_core::evidence::{Confidence, Evidence, Finding, subject_for_file_with
 use fathom_core::limits::{
     PAK_TARGET_BYTES_MAX, SYSTEM4_AFA_INDEX_MAX, SYSTEM4_AFA_INFLATED_MAX, SYSTEM4_AIN_BYTES_MAX,
     SYSTEM4_AIN_INFLATED_MAX, SYSTEM4_EX_BYTES_MAX, SYSTEM4_EX_DEPTH_MAX, SYSTEM4_EX_INFLATED_MAX,
-    SYSTEM4_EX_VALUES_MAX, SYSTEM4_MSG_STRINGS_MAX, SYSTEM4_SECTIONS_MAX,
+    SYSTEM4_EX_PAYLOAD_BYTES_MAX, SYSTEM4_EX_VALUES_MAX, SYSTEM4_MSG_STRINGS_MAX,
+    SYSTEM4_SECTIONS_MAX,
 };
 use fathom_core::paths;
 use fathom_core::proof;
@@ -2095,6 +2096,11 @@ fn ex_census_json(declared_bytes: u64, walk: &ExWalk) -> Value {
 /// with the EXTF v1 declaration, immediately followed
 /// by a DATA chunk whose declared size fits the file.
 /// Returns (field count, DATA payload) pairs.
+///
+/// Retained as the test oracle for the streaming
+/// carve (`carve_ex_pairs_streaming` is the production
+/// path); the two must accept exactly the same pairs.
+#[cfg(test)]
 fn carve_ex_pairs(bytes: &[u8]) -> Vec<(u32, &[u8])> {
     let mut pairs = Vec::new();
     let mut pos = 0usize;
@@ -2132,17 +2138,210 @@ fn carve_ex_pairs(bytes: &[u8]) -> Vec<(u32, &[u8])> {
     pairs
 }
 
+/// Chunk size of the streaming EX carve's sequential
+/// scan. The scan window never exceeds one chunk plus
+/// the three carry bytes a HEAD magic can straddle.
+const EX_CARVE_CHUNK_BYTES: usize = 1_048_576;
+
+/// Sequential HEAD-magic scanner over a file: yields
+/// candidate offsets in increasing order, reading the
+/// file in bounded chunks with a three-byte carry so a
+/// magic straddling a chunk boundary is still found.
+/// The streaming twin of `carve_ex_pairs`' whole-buffer
+/// search — same candidates, same order.
+struct HeadScanner {
+    chunk: usize,
+    cursor: u64,
+    eof: bool,
+    file: File,
+    window: Vec<u8>,
+    window_start: u64,
+}
+
+impl HeadScanner {
+    fn with_chunk(path: &Path, chunk: usize) -> Result<Self> {
+        let file = File::open(path)
+            .map_err(|error| mismatch(format!("cannot open ex container: {error}")))?;
+        Ok(Self {
+            chunk: chunk.max(4),
+            cursor: 0,
+            eof: false,
+            file,
+            window: Vec::new(),
+            window_start: 0,
+        })
+    }
+
+    /// The next HEAD candidate at or after the cursor,
+    /// or None at end of file. The cursor advances one
+    /// byte past a returned candidate, exactly as the
+    /// whole-buffer carve advances past a candidate it
+    /// has examined.
+    fn next_candidate(&mut self) -> Result<Option<u64>> {
+        loop {
+            let from = (self.cursor - self.window_start) as usize;
+            if self.window.len() - from >= 4 {
+                match self.window[from..]
+                    .windows(4)
+                    .position(|window| window == b"HEAD")
+                {
+                    Some(found) => {
+                        let at = self.cursor + found as u64;
+                        self.cursor = at + 1;
+                        return Ok(Some(at));
+                    }
+                    None => {
+                        // Only the window's last three
+                        // bytes can still open a HEAD.
+                        self.cursor = self.window_start + self.window.len() as u64 - 3;
+                    }
+                }
+            }
+            if self.eof {
+                return Ok(None);
+            }
+            self.refill()?;
+        }
+    }
+
+    /// Resume scanning at `at`, discarding everything
+    /// before it (a consumed pair's end).
+    fn skip_to(&mut self, at: u64) {
+        if at >= self.window_start && at <= self.window_start + self.window.len() as u64 {
+            self.cursor = at;
+        } else {
+            self.window.clear();
+            self.window_start = at;
+            self.cursor = at;
+            self.eof = false;
+        }
+    }
+
+    fn refill(&mut self) -> Result<()> {
+        let drop = (self.cursor - self.window_start) as usize;
+        self.window.drain(..drop);
+        self.window_start = self.cursor;
+        let at = self.window_start + self.window.len() as u64;
+        self.file
+            .seek(SeekFrom::Start(at))
+            .map_err(|error| mismatch(format!("cannot seek ex container: {error}")))?;
+        let mut chunk = vec![0_u8; self.chunk];
+        let read = self
+            .file
+            .read(&mut chunk)
+            .map_err(|error| mismatch(format!("cannot read ex container: {error}")))?;
+        if read == 0 {
+            self.eof = true;
+        } else {
+            self.window.extend_from_slice(&chunk[..read]);
+        }
+        Ok(())
+    }
+}
+
+/// Seek-read exactly `len` bytes at `at` from a
+/// container's validation handle.
+fn read_exact_at(file: &mut File, at: u64, len: usize) -> Result<Vec<u8>> {
+    file.seek(SeekFrom::Start(at))
+        .map_err(|error| mismatch(format!("cannot seek ex container: {error}")))?;
+    let mut out = vec![0_u8; len];
+    file.read_exact(&mut out)
+        .map_err(|error| mismatch(format!("cannot read ex container: {error}")))?;
+    Ok(out)
+}
+
+/// One carved pair as the streaming container path
+/// found it: the HEAD declaration's field count and
+/// the DATA payload's file extent. The payload bytes
+/// are read only when the pair is decoded, and only
+/// under `SYSTEM4_EX_PAYLOAD_BYTES_MAX`.
+struct CarvedPair {
+    data_at: u64,
+    data_size: u64,
+    fields: u32,
+}
+
+/// Stream-carve the EX HEAD/DATA pairs of an AFA
+/// container: the structural twin of `carve_ex_pairs`
+/// with identical acceptance — a HEAD chunk whose
+/// payload opens with the EXTF v1 declaration,
+/// immediately followed by a DATA chunk whose declared
+/// size fits the file. Memory is bounded by the scan
+/// chunk and one pair's validation reads, never by
+/// the container's size.
+fn carve_ex_pairs_streaming(path: &Path, file_len: u64, chunk: usize) -> Result<Vec<CarvedPair>> {
+    let mut scanner = HeadScanner::with_chunk(path, chunk)?;
+    let mut probe =
+        File::open(path).map_err(|error| mismatch(format!("cannot open ex container: {error}")))?;
+    let mut pairs = Vec::new();
+    while let Some(at) = scanner.next_candidate()? {
+        if at + 20 > file_len {
+            break;
+        }
+        let head = read_exact_at(&mut probe, at, 20)?;
+        let head_size = u64::from(u32_at(&head, 4).unwrap_or(0));
+        if head_size < 12 || &head[8..12] != b"EXTF" {
+            continue;
+        }
+        if u32_at(&head, 12).unwrap_or(0) != 1 {
+            continue;
+        }
+        let fields = u32_at(&head, 16).unwrap_or(0);
+        let data_at = at + 8 + head_size;
+        if data_at + 8 > file_len {
+            continue;
+        }
+        let data_head = read_exact_at(&mut probe, data_at, 8)?;
+        if &data_head[..4] != b"DATA" {
+            continue;
+        }
+        let data_size = u64::from(u32_at(&data_head, 4).unwrap_or(0));
+        let Some(end) = (data_at + 8)
+            .checked_add(data_size)
+            .filter(|end| *end <= file_len)
+        else {
+            continue;
+        };
+        pairs.push(CarvedPair {
+            data_at,
+            data_size,
+            fields,
+        });
+        scanner.skip_to(end);
+    }
+    Ok(pairs)
+}
+
 pub fn inspect_system4_ex(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    // The container leg is decided by the magic alone:
+    // an AFA container's pairs are carved by streaming
+    // under the archive bound, so its EX tables are
+    // reachable at any container size (Voice.afa's
+    // table sat behind the standalone whole-file bound
+    // before this path existed). A standalone EX file
+    // keeps the whole-file bound it always had.
+    let is_container = {
+        let mut probe = [0_u8; 4];
+        match File::open(&path).and_then(|mut file| file.read(&mut probe)) {
+            Ok(_) => &probe == b"AFAH",
+            Err(_) => false,
+        }
+    };
+    if is_container {
+        let subject = subject_for_file_with_bound(&path, PAK_TARGET_BYTES_MAX)?;
+        let sha256 = subject.sha256.clone();
+        let file_len = subject.size_bytes;
+        let mut evidence = Evidence::new("inspect_system4_ex", "system4");
+        evidence.subject = Some(subject);
+        return inspect_system4_ex_container(config, &mut evidence, &path, file_len, &sha256);
+    }
     let subject = subject_for_file_with_bound(&path, SYSTEM4_EX_BYTES_MAX)?;
     let sha256 = subject.sha256.clone();
     let mut evidence = Evidence::new("inspect_system4_ex", "system4");
     evidence.subject = Some(subject);
     let bytes =
         std::fs::read(&path).map_err(|error| mismatch(format!("cannot read ex file: {error}")))?;
-    if bytes.starts_with(b"AFAH") {
-        return inspect_system4_ex_container(config, &mut evidence, &bytes, &sha256);
-    }
     let parsed = parse_ex(&bytes)?;
     let rows: Vec<Value> = parsed
         .chunks
@@ -2205,25 +2404,52 @@ pub fn inspect_system4_ex(_registry: &Registry, config: &Config, args: &Value) -
 
 /// The AFA-container path of `inspect_system4_ex`:
 /// the archive's EX HEAD/DATA pairs are carved from
-/// its plain file data and each pair is decoded and
-/// walked exactly as a standalone table. A pair that
-/// fails to decode is counted and named, never
-/// silently absorbed; the encrypted AFA index is not
-/// consulted and remains an unknown of this census.
+/// its plain file data by the streaming carve and each
+/// pair is decoded and walked exactly as a standalone
+/// table. A pair that fails to decode is counted and
+/// named, never silently absorbed; a pair whose
+/// declared payload overruns
+/// `SYSTEM4_EX_PAYLOAD_BYTES_MAX` is counted failed
+/// with the bound named, its bytes never read. The
+/// encrypted AFA index is not consulted and remains an
+/// unknown of this census.
 fn inspect_system4_ex_container(
     config: &Config,
     evidence: &mut Evidence,
-    bytes: &[u8],
+    path: &Path,
+    file_len: u64,
     sha256: &str,
 ) -> Result<Value> {
-    let header = parse_afa_header(bytes)?;
-    let pairs = carve_ex_pairs(bytes);
+    let header_bytes = {
+        let mut file = File::open(path)
+            .map_err(|error| mismatch(format!("cannot open ex container: {error}")))?;
+        let mut buf = vec![0_u8; 16];
+        let read = file
+            .read(&mut buf)
+            .map_err(|error| mismatch(format!("cannot read ex container: {error}")))?;
+        buf.truncate(read);
+        buf
+    };
+    let header = parse_afa_header(&header_bytes)?;
+    let pairs = carve_ex_pairs_streaming(path, file_len, EX_CARVE_CHUNK_BYTES)?;
+    let mut probe =
+        File::open(path).map_err(|error| mismatch(format!("cannot open ex container: {error}")))?;
     let mut aggregate = ExWalk::default();
     let mut declared_total = 0u64;
     let mut decoded = 0usize;
     let mut first_failure: Option<String> = None;
-    for (fields, payload) in &pairs {
-        match ex_decode_payload(payload, *fields) {
+    for pair in &pairs {
+        if pair.data_size > SYSTEM4_EX_PAYLOAD_BYTES_MAX as u64 {
+            if first_failure.is_none() {
+                first_failure = Some(format!(
+                    "ex data payload declares {} bytes, over SYSTEM4_EX_PAYLOAD_BYTES_MAX ({SYSTEM4_EX_PAYLOAD_BYTES_MAX})",
+                    pair.data_size
+                ));
+            }
+            continue;
+        }
+        let payload = read_exact_at(&mut probe, pair.data_at + 8, pair.data_size as usize)?;
+        match ex_decode_payload(&payload, pair.fields) {
             Ok(census) => {
                 decoded += 1;
                 declared_total += u64::from(census.declared_bytes);
@@ -2657,6 +2883,75 @@ mod tests {
         assert_eq!(pairs[0].0, 6);
         let census = ex_decode_payload(pairs[0].1, pairs[0].0).expect("decode carved pair");
         assert_eq!(census.walk.named_values, 7);
+    }
+
+    /// Build the AFA container fixture the carve tests
+    /// share: one EX HEAD/DATA pair behind an index
+    /// region, with `declared_size` standing in for the
+    /// payload's real length when it overstates it.
+    fn build_ex_container(payload: &[u8], declared_size: u32, trailing: &[u8]) -> Vec<u8> {
+        let mut container = Vec::new();
+        container.extend_from_slice(b"AFAH");
+        container.extend_from_slice(&16u32.to_le_bytes());
+        container.extend_from_slice(&3u32.to_le_bytes());
+        container.extend_from_slice(&0u32.to_le_bytes());
+        container.extend_from_slice(&[0xa5; 16]); // index region filler
+        container.extend_from_slice(b"HEAD");
+        container.extend_from_slice(&12u32.to_le_bytes());
+        container.extend_from_slice(b"EXTF");
+        container.extend_from_slice(&1u32.to_le_bytes());
+        container.extend_from_slice(&6u32.to_le_bytes());
+        container.extend_from_slice(b"DATA");
+        container.extend_from_slice(&declared_size.to_le_bytes());
+        container.extend_from_slice(payload);
+        container.extend_from_slice(trailing);
+        container
+    }
+
+    fn write_temp_container(test_name: &str, bytes: &[u8]) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "fathom-ex-stream-{test_name}-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("container.afa");
+        std::fs::write(&path, bytes).unwrap();
+        (dir, path)
+    }
+
+    #[test]
+    fn validation_ex_streaming_carve_matches_whole_buffer() {
+        // The streaming carve must accept exactly the
+        // pairs the whole-buffer carve accepts, HEAD
+        // magics straddling scan-chunk boundaries
+        // included (the scan chunk here is seven bytes).
+        let payload = build_ex_payload(&build_ex_table_fixture());
+        let container = build_ex_container(&payload, payload.len() as u32, &[0x77; 9]);
+        let expected = carve_ex_pairs(&container);
+        assert_eq!(expected.len(), 1);
+        let (dir, path) = write_temp_container("match", &container);
+        let carved = carve_ex_pairs_streaming(&path, container.len() as u64, 7).unwrap();
+        assert_eq!(carved.len(), expected.len());
+        assert_eq!(carved[0].fields, expected[0].0);
+        let start = (carved[0].data_at + 8) as usize;
+        let end = start + carved[0].data_size as usize;
+        assert_eq!(&container[start..end], expected[0].1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn adversarial_ex_streaming_carve_overrun_payload_not_carved() {
+        // A DATA chunk whose declared size runs past the
+        // container's end is not carved — the same
+        // fail-closed acceptance as the whole-buffer
+        // carve.
+        let payload = build_ex_payload(&build_ex_table_fixture());
+        let container = build_ex_container(&payload, (payload.len() + 4096) as u32, &[]);
+        assert!(carve_ex_pairs(&container).is_empty());
+        let (dir, path) = write_temp_container("overrun", &container);
+        let carved = carve_ex_pairs_streaming(&path, container.len() as u64, 7).unwrap();
+        assert!(carved.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

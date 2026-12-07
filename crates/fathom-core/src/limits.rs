@@ -248,6 +248,12 @@ pub const SYSTEM4_EX_BYTES_MAX: u64 = 268_435_456;
 /// materialise from one DATA payload.
 pub const SYSTEM4_EX_INFLATED_MAX: u64 = 536_870_912;
 
+/// Largest stored (still-scrambled) EX DATA payload the
+/// streaming AFA container path holds in memory at once;
+/// a carved pair declaring more is counted failed by name
+/// (streaming bundle lane, 2026-12-07).
+pub const SYSTEM4_EX_PAYLOAD_BYTES_MAX: usize = 268_435_456;
+
 /// Largest value count the System4 EX grammar walk will
 /// follow in one table.
 pub const SYSTEM4_EX_VALUES_MAX: usize = 100_000_000;
@@ -527,9 +533,24 @@ pub const TARGET_BYTES_MAX: u64 = 536_870_912;
 /// accepts from a payload prefix (game-extract lane).
 pub const TEXTURE_DIMENSION_MAX: i32 = 65_536;
 
+/// Uncompressed bytes of one UnityFS data block the
+/// streaming bundle reader decodes into memory at a time
+/// (streaming bundle lane, 2026-12-07); a block declaring
+/// more is refused by name. Writer blocks in the corpus
+/// run to 128 KiB; the bound is headroom, not a target.
+pub const UNITY_BLOCK_BYTES_MAX: u32 = 268_435_456;
+
 /// Decompressed bytes of one UnityFS blocks-info blob
 /// (readers SPEC §2.3).
 pub const UNITY_BLOCKS_INFO_BYTES_MAX: usize = 16_777_216;
+
+/// Bytes in one UnityFS bundle target for the seek-based
+/// bundle readers (streaming bundle lane, 2026-12-07):
+/// the subject hash streams in fixed chunks and the parse
+/// seeks, so the bound follows the PAK seek-reader
+/// precedent instead of the whole-file archive bound that
+/// refused every bundle over 4 GiB.
+pub const UNITY_BUNDLE_TARGET_BYTES_MAX: u64 = 68_719_476_736;
 
 /// Total payload bytes one `extract_unity_bundle` call writes
 /// (game-extract lane); entries past the bound are recorded as
@@ -568,6 +589,19 @@ pub const UNITY_MEDIA_OBJECTS_MAX: usize = 100_000;
 /// Directory depth one `census_unity_monobehaviours` call
 /// descends under its target directory (BQ-2).
 pub const UNITY_MB_WALK_DEPTH_MAX: usize = 6;
+
+/// Bytes of one SerializedFile metadata prefix (the header
+/// through the externals table — everything before the
+/// data offset) the streaming parse holds in memory
+/// (streaming bundle lane, 2026-12-07); a file whose data
+/// offset lies past the bound is refused by name.
+pub const UNITY_METADATA_BYTES_MAX: u64 = 536_870_912;
+
+/// Bytes of one bundle node the census paths materialise
+/// whole (streaming bundle lane, 2026-12-07); a larger
+/// node is served by range reads over the streaming
+/// reader and only its metadata prefix is held.
+pub const UNITY_NODE_BYTES_MAX: u64 = 268_435_456;
 
 /// Directory nodes in one UnityFS bundle (readers SPEC §2.3).
 pub const UNITY_NODES_MAX: usize = 100_000;

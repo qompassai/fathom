@@ -23,12 +23,27 @@
 //! reader's acceptance is synthetic-fixture only, and the
 //! first real bundle to enter the estate gets its census
 //! re-run and filed (retroactive-fixture closure).
+//!
+//! Streaming path (2026-12-07): the census readers no
+//! longer hold a bundle — or a node of one — whole. The
+//! subject bound for bundle targets is
+//! `UNITY_BUNDLE_TARGET_BYTES_MAX` (the hash streams in
+//! fixed chunks), blocks decode one at a time under
+//! `UNITY_BLOCK_BYTES_MAX`, a node past
+//! `UNITY_NODE_BYTES_MAX` is served by range reads, and
+//! its SerializedFile parse holds only the metadata
+//! prefix under `UNITY_METADATA_BYTES_MAX`. The first
+//! real bundles over the old 4 GiB whole-file bound (the
+//! originals studies #389/#393/#404) were censused
+//! through this path; their records carry the counts.
 
 use serde_json::{Value, json};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
@@ -36,10 +51,11 @@ use fathom_core::evidence::{
     Confidence, Evidence, Finding, sha256_hex, subject_for_file_with_bound,
 };
 use fathom_core::limits::{
-    ARCHIVE_TARGET_BYTES_MAX, TEXTURE_DIMENSION_MAX, UNITY_BLOCKS_INFO_BYTES_MAX,
-    UNITY_EXTERNALS_MAX, UNITY_EXTRACT_BYTES_MAX, UNITY_EXTRACT_CARVES_MAX, UNITY_MB_FILES_MAX,
-    UNITY_MB_OBJECTS_MAX, UNITY_MB_WALK_DEPTH_MAX, UNITY_MEDIA_OBJECTS_MAX, UNITY_NODES_MAX,
-    UNITY_OBJECTS_MAX, UNITY_TYPES_MAX,
+    ARCHIVE_TARGET_BYTES_MAX, TEXTURE_DIMENSION_MAX, UNITY_BLOCK_BYTES_MAX,
+    UNITY_BLOCKS_INFO_BYTES_MAX, UNITY_BUNDLE_TARGET_BYTES_MAX, UNITY_EXTERNALS_MAX,
+    UNITY_EXTRACT_BYTES_MAX, UNITY_EXTRACT_CARVES_MAX, UNITY_MB_FILES_MAX, UNITY_MB_OBJECTS_MAX,
+    UNITY_MB_WALK_DEPTH_MAX, UNITY_MEDIA_OBJECTS_MAX, UNITY_METADATA_BYTES_MAX,
+    UNITY_NODE_BYTES_MAX, UNITY_NODES_MAX, UNITY_OBJECTS_MAX, UNITY_TYPES_MAX,
 };
 use fathom_core::paths;
 use fathom_core::proof;
@@ -232,6 +248,7 @@ fn parse_bundle_header(prefix: &[u8]) -> Result<BundleHeader, FathomError> {
 }
 
 /// One blocks-info block-table row.
+#[derive(Clone, Copy)]
 struct Block {
     compressed_size: u32,
     compression: u32,
@@ -239,6 +256,7 @@ struct Block {
 }
 
 /// One blocks-info node (file) row.
+#[derive(Clone)]
 struct Node {
     flags: u32,
     offset: i64,
@@ -811,6 +829,12 @@ fn node_bytes(
         let block_end = block_start + u64::from(block.uncompressed_size);
         let overlaps = block_end > want_start && block_start < want_end;
         if overlaps {
+            if block.uncompressed_size > UNITY_BLOCK_BYTES_MAX {
+                return Err(format!(
+                    "block declares {} uncompressed bytes, over UNITY_BLOCK_BYTES_MAX ({UNITY_BLOCK_BYTES_MAX})",
+                    block.uncompressed_size
+                ));
+            }
             let stored = reader
                 .read_range(file_at, u64::from(block.compressed_size))
                 .map_err(|error| error.message.clone())?;
@@ -839,6 +863,480 @@ fn node_bytes(
     Ok(out)
 }
 
+// ---------------------------------------------------------------------
+// Streaming bundle access (2026-12-07): seek + per-block
+// decode, so a census never holds a bundle — or one of
+// its nodes — whole in memory. Live buffers are one data
+// block (UNITY_BLOCK_BYTES_MAX), one SerializedFile
+// metadata prefix (UNITY_METADATA_BYTES_MAX), and the
+// ranges a caller explicitly asks for.
+// ---------------------------------------------------------------------
+
+/// One open UnityFS bundle served by seeks: the header
+/// and blocks info are decoded once; data blocks decode
+/// one at a time, on demand, with the last decoded block
+/// retained for the near-sequential small reads the
+/// censuses make.
+struct BundleReader {
+    reader: RegionReader,
+    info: BlocksInfo,
+    /// Uncompressed start offset of each block.
+    block_starts: Vec<u64>,
+    /// File offset of each block's stored bytes.
+    block_file_starts: Vec<u64>,
+    /// Total uncompressed bytes across all blocks.
+    uncompressed_total: u64,
+    /// (block index, decoded bytes) of the last block
+    /// decoded.
+    cache: Option<(usize, Vec<u8>)>,
+}
+
+impl BundleReader {
+    /// Open a bundle file and decode its header and
+    /// blocks info. Callers check the target size against
+    /// their own bound before opening.
+    fn open(path: &Path) -> Result<(BundleHeader, Self), FathomError> {
+        let file_len = std::fs::metadata(path)
+            .map_err(|error| {
+                FathomError::new(
+                    ErrorCode::TargetUnavailable,
+                    format!("cannot stat bundle: {error}"),
+                )
+            })?
+            .len();
+        let file = File::open(path).map_err(|error| {
+            FathomError::new(
+                ErrorCode::TargetUnavailable,
+                format!("cannot open bundle: {error}"),
+            )
+        })?;
+        let mut reader = RegionReader {
+            file,
+            len: file_len,
+        };
+        let prefix = reader.read_range(0, file_len.min(HEADER_PREFIX_BYTES))?;
+        if !prefix.starts_with(b"UnityFS\0") {
+            return Err(unsupported("file has no UnityFS signature"));
+        }
+        let header = parse_bundle_header(&prefix)?;
+        let (info, blocks_file_start) = load_blocks_info(&mut reader, &header, file_len)?;
+        if info.nodes.len() > UNITY_NODES_MAX {
+            return Err(resource(format!(
+                "bundle declares {} nodes, over UNITY_NODES_MAX ({UNITY_NODES_MAX})",
+                info.nodes.len()
+            )));
+        }
+        let mut block_starts = Vec::with_capacity(info.blocks.len());
+        let mut block_file_starts = Vec::with_capacity(info.blocks.len());
+        let mut uncompressed_at = 0_u64;
+        let mut file_at = blocks_file_start;
+        for block in &info.blocks {
+            block_starts.push(uncompressed_at);
+            block_file_starts.push(file_at);
+            uncompressed_at += u64::from(block.uncompressed_size);
+            file_at += u64::from(block.compressed_size);
+        }
+        Ok((
+            header,
+            Self {
+                reader,
+                info,
+                block_starts,
+                block_file_starts,
+                uncompressed_total: uncompressed_at,
+                cache: None,
+            },
+        ))
+    }
+
+    /// Decode one data block, serving the retained block
+    /// when the index matches. A block declaring more
+    /// than `UNITY_BLOCK_BYTES_MAX` uncompressed bytes is
+    /// refused by name; an unsupported compression code
+    /// is refused by name.
+    fn block(&mut self, index: usize) -> Result<&[u8], String> {
+        if self.cache.as_ref().is_some_and(|(at, _)| *at == index) {
+            return Ok(&self.cache.as_ref().unwrap().1);
+        }
+        let (compressed_size, compression, uncompressed_size) = {
+            let block = &self.info.blocks[index];
+            (
+                block.compressed_size,
+                block.compression,
+                block.uncompressed_size,
+            )
+        };
+        if uncompressed_size > UNITY_BLOCK_BYTES_MAX {
+            return Err(format!(
+                "block declares {uncompressed_size} uncompressed bytes, over UNITY_BLOCK_BYTES_MAX ({UNITY_BLOCK_BYTES_MAX})"
+            ));
+        }
+        let stored = self
+            .reader
+            .read_range(self.block_file_starts[index], u64::from(compressed_size))
+            .map_err(|error| error.message.clone())?;
+        let plain = match compression {
+            0 => stored,
+            1 => crate::lzma1::decode_unity_block(&stored, uncompressed_size as usize)
+                .map_err(|error| format!("lzma block does not decode: {error}"))?,
+            2 | 3 => lz4_flex::block::decompress(&stored, uncompressed_size as usize)
+                .map_err(|error| format!("lz4 block does not decompress: {error}"))?,
+            other => {
+                return Err(format!("block uses compression code {other} (not decoded)"));
+            }
+        };
+        if plain.len() != uncompressed_size as usize {
+            return Err(
+                "block decompressed size disagrees with the blocks-info declaration".to_string(),
+            );
+        }
+        self.cache = Some((index, plain));
+        Ok(&self.cache.as_ref().unwrap().1)
+    }
+
+    /// Read `count` uncompressed bytes at `offset` in the
+    /// bundle's concatenated block stream, decoding only
+    /// the blocks the range overlaps.
+    fn read_uncompressed(&mut self, offset: u64, count: u64) -> Result<Vec<u8>, String> {
+        let end = offset
+            .checked_add(count)
+            .filter(|end| *end <= self.uncompressed_total)
+            .ok_or_else(|| "read overruns the bundle's uncompressed data".to_string())?;
+        let mut out = Vec::with_capacity(usize::try_from(count).unwrap_or(usize::MAX));
+        let mut at = offset;
+        while at < end {
+            let index = self.block_starts.partition_point(|start| *start <= at) - 1;
+            let block_start = self.block_starts[index];
+            let plain = self.block(index)?;
+            let slice_start = usize::try_from(at - block_start).unwrap_or(usize::MAX);
+            let slice_end = usize::try_from(end - block_start)
+                .unwrap_or(usize::MAX)
+                .min(plain.len());
+            out.extend_from_slice(&plain[slice_start..slice_end]);
+            at = block_start + slice_end as u64;
+        }
+        Ok(out)
+    }
+
+    /// Read `count` bytes at `offset` within one node's
+    /// uncompressed extent. A node reaching past the last
+    /// data block fails with the census's historical
+    /// message.
+    fn read_node_range(&mut self, node: &Node, offset: u64, count: u64) -> Result<Vec<u8>, String> {
+        if node.offset < 0 || node.size < 0 {
+            return Err("node declares negative offset/size".to_string());
+        }
+        let node_end = (node.offset as u64).saturating_add(node.size as u64);
+        if node_end > self.uncompressed_total {
+            return Err("node extends past the last data block".to_string());
+        }
+        let end = offset
+            .checked_add(count)
+            .filter(|end| *end <= node.size as u64)
+            .ok_or_else(|| "node read overruns the node".to_string())?;
+        let _ = end;
+        self.read_uncompressed(node.offset as u64 + offset, count)
+    }
+
+    /// Decode one node's full uncompressed bytes through
+    /// the streaming reader, block by block. The caller
+    /// decides whether holding them is within its bound.
+    fn node_bytes(&mut self, node: &Node) -> Result<Vec<u8>, String> {
+        if node.offset < 0 || node.size < 0 {
+            return Err("node declares negative offset/size".to_string());
+        }
+        self.read_node_range(node, 0, node.size as u64)
+    }
+}
+
+/// One serialized node of a bundle, served by range
+/// reads over the shared streaming reader. The node is
+/// materialised whole only when it fits
+/// `UNITY_NODE_BYTES_MAX`; a larger node answers parses
+/// from its metadata prefix and payload reads from the
+/// blocks they overlap.
+pub(crate) struct BundleNodeSource {
+    reader: Rc<RefCell<BundleReader>>,
+    node: Node,
+    materialized: RefCell<Option<Rc<Vec<u8>>>>,
+}
+
+impl BundleNodeSource {
+    fn len(&self) -> u64 {
+        self.node.size.max(0) as u64
+    }
+
+    fn materialize(&self) -> Result<Rc<Vec<u8>>, String> {
+        if let Some(bytes) = &*self.materialized.borrow() {
+            return Ok(bytes.clone());
+        }
+        let bytes = Rc::new(self.reader.borrow_mut().node_bytes(&self.node)?);
+        *self.materialized.borrow_mut() = Some(bytes.clone());
+        Ok(bytes)
+    }
+
+    /// Drop the materialised node bytes, if any. The
+    /// census passes call this between sources so a
+    /// run's retained bytes stay bounded by one node,
+    /// not by every node it has visited; the next read
+    /// re-decodes the node's blocks on demand.
+    fn release(&self) {
+        *self.materialized.borrow_mut() = None;
+    }
+
+    /// Read `count` bytes at `offset` within the node.
+    fn read_range(&self, offset: u64, count: u64) -> Result<Vec<u8>, String> {
+        if self.len() <= UNITY_NODE_BYTES_MAX {
+            let bytes = self.materialize()?;
+            let end = offset
+                .checked_add(count)
+                .filter(|end| *end <= bytes.len() as u64)
+                .ok_or_else(|| "node read overruns the node".to_string())?;
+            return Ok(bytes[offset as usize..end as usize].to_vec());
+        }
+        self.reader
+            .borrow_mut()
+            .read_node_range(&self.node, offset, count)
+    }
+
+    /// The node's metadata prefix: bytes [0, data
+    /// offset). Everything the SerializedFile census
+    /// reads — header, type table, object table,
+    /// externals — lives in the prefix.
+    fn metadata_prefix(&self) -> Result<Vec<u8>, FathomError> {
+        let head = self.read_range(0, self.len().min(48)).map_err(mismatch)?;
+        let data_offset = sf_data_offset(&head)?;
+        if data_offset > UNITY_METADATA_BYTES_MAX {
+            return Err(resource(format!(
+                "serialized file declares its data at offset {data_offset}, over UNITY_METADATA_BYTES_MAX ({UNITY_METADATA_BYTES_MAX})"
+            )));
+        }
+        if data_offset > self.len() {
+            return Err(truncated("serialized file data offset lies past the node"));
+        }
+        self.read_range(0, data_offset).map_err(mismatch)
+    }
+
+    fn parse_capped(&self, cap: usize) -> Result<SfSummary, FathomError> {
+        if self.len() <= UNITY_NODE_BYTES_MAX {
+            let bytes = self.materialize().map_err(mismatch)?;
+            parse_serialized_file_capped(&bytes, cap)
+        } else {
+            let prefix = self.metadata_prefix()?;
+            parse_serialized_file_capped(&prefix, cap)
+        }
+    }
+
+    fn externals(&self) -> Result<Vec<String>, FathomError> {
+        if self.len() <= UNITY_NODE_BYTES_MAX {
+            let bytes = self.materialize().map_err(mismatch)?;
+            parse_sf_externals(&bytes)
+        } else {
+            let prefix = self.metadata_prefix()?;
+            parse_sf_externals(&prefix)
+        }
+    }
+}
+
+/// The data offset a SerializedFile header declares —
+/// the end of its metadata — read from the header's
+/// first 48 bytes. The version and offset fields are the
+/// ones `parse_serialized_file_capped` validates in
+/// full when it parses the prefix this locates.
+fn sf_data_offset(head: &[u8]) -> Result<u64, FathomError> {
+    if head.len() < 20 {
+        return Err(truncated("serialized file is shorter than its header"));
+    }
+    let version = u32::from_be_bytes(head[8..12].try_into().unwrap());
+    if !(SF_VERSION_MIN..=SF_VERSION_MAX).contains(&version) {
+        return Err(unsupported(format!(
+            "serialized file version {version} is not implemented (supported: {SF_VERSION_MIN}..={SF_VERSION_MAX})"
+        )));
+    }
+    if version >= 22 {
+        if head.len() < 48 {
+            return Err(truncated(
+                "serialized file is shorter than its version-22 header",
+            ));
+        }
+        let data_offset = i64::from_be_bytes(head[32..40].try_into().unwrap());
+        if data_offset < 0 {
+            return Err(mismatch("version-22 data offset is negative"));
+        }
+        Ok(data_offset as u64)
+    } else {
+        Ok(u64::from(u32::from_be_bytes(
+            head[12..16].try_into().unwrap(),
+        )))
+    }
+}
+
+/// Parse a standalone SerializedFile through range reads
+/// over its file, holding only the metadata prefix.
+fn parse_serialized_file_streaming(
+    reader: &mut RegionReader,
+    cap: usize,
+) -> Result<SfSummary, FathomError> {
+    let head = reader.read_range(0, reader.len.min(48))?;
+    let data_offset = sf_data_offset(&head)?;
+    if data_offset > UNITY_METADATA_BYTES_MAX {
+        return Err(resource(format!(
+            "serialized file declares its data at offset {data_offset}, over UNITY_METADATA_BYTES_MAX ({UNITY_METADATA_BYTES_MAX})"
+        )));
+    }
+    if data_offset > reader.len {
+        return Err(truncated("serialized file data offset lies past the file"));
+    }
+    let prefix = reader.read_range(0, data_offset)?;
+    parse_serialized_file_capped(&prefix, cap)
+}
+
+/// The SerializedFile bytes a census pass works over: a
+/// materialised buffer, or one bundle node served by the
+/// streaming reader.
+pub(crate) enum SfSource {
+    Memory(Rc<Vec<u8>>),
+    BundleNode(Rc<BundleNodeSource>),
+}
+
+impl SfSource {
+    pub(crate) fn len(&self) -> u64 {
+        match self {
+            SfSource::Memory(bytes) => bytes.len() as u64,
+            SfSource::BundleNode(node) => node.len(),
+        }
+    }
+
+    pub(crate) fn parse_capped(&self, cap: usize) -> Result<SfSummary, FathomError> {
+        match self {
+            SfSource::Memory(bytes) => parse_serialized_file_capped(bytes, cap),
+            SfSource::BundleNode(node) => node.parse_capped(cap),
+        }
+    }
+
+    /// Release any retained node bytes (see
+    /// `BundleNodeSource::release`); a no-op for an
+    /// in-memory source, whose buffer is the caller's.
+    pub(crate) fn release(&self) {
+        if let SfSource::BundleNode(node) = self {
+            node.release();
+        }
+    }
+
+    pub(crate) fn externals(&self) -> Result<Vec<String>, FathomError> {
+        match self {
+            SfSource::Memory(bytes) => parse_sf_externals(bytes),
+            SfSource::BundleNode(node) => node.externals(),
+        }
+    }
+
+    /// The payload bytes of one object row: `Ok(None)`
+    /// when the row's range lies outside the source (the
+    /// censuses' anomaly case), `Err` when the source
+    /// itself refuses — an oversized payload on a
+    /// streaming source, or a block that does not decode.
+    pub(crate) fn payload(
+        &self,
+        summary: &SfSummary,
+        payload: &SfPayload,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let start = summary
+            .data_offset
+            .checked_add(payload.byte_start)
+            .ok_or_else(|| "payload range overflows".to_string())?;
+        let size = u64::from(payload.byte_size);
+        let end = start
+            .checked_add(size)
+            .ok_or_else(|| "payload range overflows".to_string())?;
+        if end > self.len() {
+            return Ok(None);
+        }
+        match self {
+            SfSource::Memory(bytes) => Ok(Some(bytes[start as usize..end as usize].to_vec())),
+            SfSource::BundleNode(node) => {
+                if size > UNITY_NODE_BYTES_MAX {
+                    return Err(format!(
+                        "payload declares {size} bytes, over UNITY_NODE_BYTES_MAX ({UNITY_NODE_BYTES_MAX})"
+                    ));
+                }
+                node.read_range(start, size).map(Some)
+            }
+        }
+    }
+}
+
+/// Open a bundle and build one streaming source per
+/// serialized node, in directory order.
+pub(crate) fn bundle_serialized_sources(
+    path: &Path,
+) -> Result<Vec<(String, Rc<BundleNodeSource>)>, String> {
+    let file_len = std::fs::metadata(path)
+        .map_err(|error| format!("cannot stat bundle: {error}"))?
+        .len();
+    if file_len > UNITY_BUNDLE_TARGET_BYTES_MAX {
+        return Err(format!(
+            "bundle declares {file_len} bytes, over UNITY_BUNDLE_TARGET_BYTES_MAX ({UNITY_BUNDLE_TARGET_BYTES_MAX})"
+        ));
+    }
+    let (_header, reader) = BundleReader::open(path).map_err(|error| error.message)?;
+    let reader = Rc::new(RefCell::new(reader));
+    let nodes: Vec<Node> = reader.borrow().info.nodes.clone();
+    let mut out = Vec::new();
+    for node in nodes {
+        if node.flags & 4 == 0 {
+            continue;
+        }
+        out.push((
+            node.path.clone(),
+            Rc::new(BundleNodeSource {
+                reader: reader.clone(),
+                node,
+                materialized: RefCell::new(None),
+            }),
+        ));
+    }
+    Ok(out)
+}
+
+/// Decode every node of one UnityFS bundle to
+/// (node path, bytes, is-serialized) triples — the
+/// materialising surface `decode_unity_textures` builds
+/// on. The streaming censuses use
+/// `bundle_serialized_sources` instead; this surface
+/// keeps its own guard: a bundle whose nodes total more
+/// than `ARCHIVE_TARGET_BYTES_MAX` uncompressed bytes is
+/// refused by name rather than held whole.
+pub(crate) fn bundle_all_nodes(path: &Path) -> Result<Vec<(String, Vec<u8>, bool)>, String> {
+    let file_len = std::fs::metadata(path)
+        .map_err(|error| format!("cannot stat bundle: {error}"))?
+        .len();
+    if file_len > UNITY_BUNDLE_TARGET_BYTES_MAX {
+        return Err(format!(
+            "bundle declares {file_len} bytes, over UNITY_BUNDLE_TARGET_BYTES_MAX ({UNITY_BUNDLE_TARGET_BYTES_MAX})"
+        ));
+    }
+    let (_header, mut reader) = BundleReader::open(path).map_err(|error| error.message)?;
+    let total: u64 = reader
+        .info
+        .nodes
+        .iter()
+        .map(|node| node.size.max(0) as u64)
+        .sum();
+    if total > ARCHIVE_TARGET_BYTES_MAX {
+        return Err(format!(
+            "bundle nodes total {total} uncompressed bytes, over the materialising bound ARCHIVE_TARGET_BYTES_MAX ({ARCHIVE_TARGET_BYTES_MAX})"
+        ));
+    }
+    let nodes: Vec<Node> = reader.info.nodes.clone();
+    let mut out = Vec::with_capacity(nodes.len());
+    for node in &nodes {
+        let is_serialized = node.flags & 4 != 0;
+        let bytes = reader.node_bytes(node)?;
+        out.push((node.path.clone(), bytes, is_serialized));
+    }
+    Ok(out)
+}
+
 #[allow(clippy::too_many_lines)]
 pub fn inspect_unity_bundle(
     _: &Registry,
@@ -846,7 +1344,7 @@ pub fn inspect_unity_bundle(
     args: &Value,
 ) -> Result<Value, FathomError> {
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
-    let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
+    let subject = subject_for_file_with_bound(&path, UNITY_BUNDLE_TARGET_BYTES_MAX)?;
     let subject_sha256 = subject.sha256.clone();
     let file_len = subject.size_bytes;
     let file = File::open(&path).map_err(|error| {
@@ -863,8 +1361,12 @@ pub fn inspect_unity_bundle(
     // Standalone SerializedFile targets: the header probe is
     // the whole detection — stated in the container record.
     if !prefix.starts_with(b"UnityFS\0") {
-        let bytes = reader.read_range(0, file_len)?;
-        let summary = parse_serialized_file(&bytes)?;
+        let summary = if file_len <= UNITY_NODE_BYTES_MAX {
+            let bytes = reader.read_range(0, file_len)?;
+            parse_serialized_file(&bytes)?
+        } else {
+            parse_serialized_file_streaming(&mut reader, UNITY_OBJECTS_MAX)?
+        };
         let record = json!({
             "container": "serialized_file",
             "detection": "heuristic — header probe (no UnityFS signature)",
@@ -911,7 +1413,20 @@ pub fn inspect_unity_bundle(
         evidence.coverage.exhaustive = evidence.unknowns.is_empty();
         return Ok(evidence.to_value());
     }
-    let header = parse_bundle_header(&prefix)?;
+    // The bundle leg runs on the streaming reader: header
+    // and blocks info decoded once, node parses served by
+    // range reads (the blocks-info compression and size
+    // refusals live in `load_blocks_info`, by name).
+    let (header, bundle) = BundleReader::open(&path)?;
+    let bundle = Rc::new(RefCell::new(bundle));
+    let (info_blocks, info_data_hash, info_nodes) = {
+        let bundle = bundle.borrow();
+        (
+            bundle.info.blocks.clone(),
+            bundle.info.data_hash.clone(),
+            bundle.info.nodes.clone(),
+        )
+    };
     let compression = header.flags & 0x3F;
     let mut record = json!({
         "blocks_info_at_end": header.blocks_info_at_end,
@@ -929,61 +1444,8 @@ pub fn inspect_unity_bundle(
     });
     let mut evidence = Evidence::new("inspect_unity_bundle", "unity");
     evidence.subject = Some(subject);
-    if !matches!(compression, 0..=3) {
-        return Err(unsupported(format!(
-            "blocks-info compression code {compression} is not implemented (supported: 0 none, 1 LZMA, 2 LZ4, 3 LZ4HC)"
-        )));
-    }
-    if header.uncompressed_blocks_info_size as usize > UNITY_BLOCKS_INFO_BYTES_MAX {
-        return Err(resource(format!(
-            "blocks info declares {} uncompressed bytes, over UNITY_BLOCKS_INFO_BYTES_MAX ({UNITY_BLOCKS_INFO_BYTES_MAX})",
-            header.uncompressed_blocks_info_size
-        )));
-    }
-    let blocks_info_offset = if header.blocks_info_at_end {
-        // The region sits at the physical end of the file;
-        // the declared bundle size is a recorded fact that
-        // may disagree (SPEC §6.4) and never positions reads.
-        if file_len < u64::from(header.compressed_blocks_info_size) {
-            return Err(truncated(
-                "file is smaller than the blocks-info region at its end",
-            ));
-        }
-        file_len - u64::from(header.compressed_blocks_info_size)
-    } else {
-        header.data_start
-    };
-    let stored_info = reader.read_range(
-        blocks_info_offset,
-        u64::from(header.compressed_blocks_info_size),
-    )?;
-    let info_bytes = match compression {
-        0 => stored_info,
-        1 => crate::lzma1::decode_unity_block(
-            &stored_info,
-            header.uncompressed_blocks_info_size as usize,
-        )
-        .map_err(|error| mismatch(format!("blocks info LZMA does not decode: {error}")))?,
-        _ => {
-            lz4_flex::block::decompress(&stored_info, header.uncompressed_blocks_info_size as usize)
-                .map_err(|error| mismatch(format!("blocks info does not decompress: {error}")))?
-        }
-    };
-    if info_bytes.len() != header.uncompressed_blocks_info_size as usize {
-        return Err(mismatch(
-            "blocks info decompressed size disagrees with the header declaration",
-        ));
-    }
-    let info = parse_blocks_info(&info_bytes)?;
-    let blocks_file_start = if header.blocks_info_at_end {
-        header.data_start
-    } else if header.blocks_need_padding {
-        (blocks_info_offset + u64::from(header.compressed_blocks_info_size)).div_ceil(16) * 16
-    } else {
-        blocks_info_offset + u64::from(header.compressed_blocks_info_size)
-    };
     record["blocks"] = json!(
-        info.blocks
+        info_blocks
             .iter()
             .map(|block| json!({
                 "compressed_size": block.compressed_size,
@@ -993,10 +1455,10 @@ pub fn inspect_unity_bundle(
             .collect::<Vec<_>>()
     );
     record["blocks_info_decoded"] = json!(true);
-    record["data_hash"] = json!(info.data_hash);
+    record["data_hash"] = json!(info_data_hash);
     record["data_hash_verification"] =
         json!("recorded_unverified — no public algorithm specification found");
-    let mut rows: Vec<Value> = Vec::with_capacity(info.nodes.len());
+    let mut rows: Vec<Value> = Vec::with_capacity(info_nodes.len());
     let mut examined: u64 = 0;
     let mut serialized_count: u64 = 0;
     let mut serialized_records: Vec<Value> = Vec::new();
@@ -1004,7 +1466,7 @@ pub fn inspect_unity_bundle(
     let mut serialized_object_total: u64 = 0;
     let mut serialized_objects_truncated = false;
     let mut unreadable_notes: Vec<String> = Vec::new();
-    for node in &info.nodes {
+    for node in &info_nodes {
         let is_serialized = node.flags & 4 != 0;
         let mut row = json!({
             "deleted": node.flags & 2 != 0,
@@ -1019,26 +1481,25 @@ pub fn inspect_unity_bundle(
         });
         if is_serialized {
             serialized_count += 1;
-            match node_bytes(&mut reader, blocks_file_start, &info, node) {
-                Ok(bytes) => match parse_serialized_file(&bytes) {
-                    Ok(summary) => {
-                        row["serialized"] = sf_summary_json(&summary);
-                        row["status"] = json!("censused");
-                        examined += 1;
-                        serialized_object_total += u64::from(summary.object_count);
-                        serialized_objects_truncated |= summary.objects_truncated;
-                        let (record, object_rows) = serialized_doc_records(&summary, &node.path);
-                        serialized_records.push(record);
-                        serialized_object_rows.extend(object_rows);
-                    }
-                    Err(error) => {
-                        row["status"] = json!("unreadable");
-                        unreadable_notes.push(format!("{}: {}", node.path, error.message));
-                    }
-                },
-                Err(note) => {
+            let source = SfSource::BundleNode(Rc::new(BundleNodeSource {
+                reader: bundle.clone(),
+                node: node.clone(),
+                materialized: RefCell::new(None),
+            }));
+            match source.parse_capped(UNITY_OBJECTS_MAX) {
+                Ok(summary) => {
+                    row["serialized"] = sf_summary_json(&summary);
+                    row["status"] = json!("censused");
+                    examined += 1;
+                    serialized_object_total += u64::from(summary.object_count);
+                    serialized_objects_truncated |= summary.objects_truncated;
+                    let (record, object_rows) = serialized_doc_records(&summary, &node.path);
+                    serialized_records.push(record);
+                    serialized_object_rows.extend(object_rows);
+                }
+                Err(error) => {
                     row["status"] = json!("unreadable");
-                    unreadable_notes.push(format!("{}: {note}", node.path));
+                    unreadable_notes.push(format!("{}: {}", node.path, error.message));
                 }
             }
         } else {
@@ -1046,9 +1507,9 @@ pub fn inspect_unity_bundle(
         }
         rows.push(row);
     }
-    record["node_count"] = json!(info.nodes.len());
+    record["node_count"] = json!(info_nodes.len());
     record["serialized_file_count"] = json!(serialized_count);
-    let total = info.nodes.len() as u64;
+    let total = info_nodes.len() as u64;
     let doc_rows: Vec<Value> = rows
         .iter()
         .map(|row| {
@@ -1226,18 +1687,6 @@ pub(crate) fn parse_mb_header(slice: &[u8], little: bool) -> Result<MbHeader, St
         script_file,
         script_path,
     })
-}
-
-/// The payload bytes of one object row, bounds-checked
-/// against the file's data area.
-pub(crate) fn payload_slice<'a>(
-    bytes: &'a [u8],
-    summary: &SfSummary,
-    payload: &SfPayload,
-) -> Option<&'a [u8]> {
-    let start = summary.data_offset.checked_add(payload.byte_start)?;
-    let end = start.checked_add(u64::from(payload.byte_size))?;
-    bytes.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
 }
 
 /// Second-pass walk of one SerializedFile's metadata to its
@@ -1419,9 +1868,32 @@ pub(crate) struct MbSource {
 
 pub(crate) enum MbSourceLoad {
     Loose(PathBuf),
-    /// Bundle members are identified by the source's
-    /// display name in the run's decoded-node cache.
-    BundleNode,
+    /// Bundle members ride the streaming node source;
+    /// the census never holds a bundle's nodes whole.
+    BundleNode(Rc<BundleNodeSource>),
+}
+
+/// Build the census byte source for one source: a loose
+/// file is read whole under the archive bound (its
+/// historical refusal), a bundle member rides its
+/// streaming node handle.
+pub(crate) fn mb_source_sf(load: &MbSourceLoad) -> Result<SfSource, String> {
+    match load {
+        MbSourceLoad::Loose(path) => {
+            let size = std::fs::metadata(path)
+                .map_err(|error| format!("cannot stat file: {error}"))?
+                .len();
+            if size > ARCHIVE_TARGET_BYTES_MAX {
+                return Err(format!(
+                    "file declares {size} bytes, over ARCHIVE_TARGET_BYTES_MAX ({ARCHIVE_TARGET_BYTES_MAX})"
+                ));
+            }
+            let bytes =
+                std::fs::read(path).map_err(|error| format!("cannot read file: {error}"))?;
+            Ok(SfSource::Memory(Rc::new(bytes)))
+        }
+        MbSourceLoad::BundleNode(node) => Ok(SfSource::BundleNode(node.clone())),
+    }
 }
 
 /// Walk a data directory (bounded) and collect candidate
@@ -1482,121 +1954,6 @@ pub(crate) fn walk_mb_candidates(root: &Path) -> (Vec<PathBuf>, bool, usize) {
     (candidates, capped, unreadable)
 }
 
-/// Decode one UnityFS bundle's serialized nodes to
-/// (node path, bytes) pairs, mirroring the census path in
-/// `inspect_unity_bundle`: undecodable blocks info and
-/// data blocks are named errors, never worked around.
-pub(crate) fn bundle_serialized_nodes(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
-    Ok(bundle_nodes(path, true)?
-        .into_iter()
-        .map(|(node_path, bytes, _is_serialized)| (node_path, bytes))
-        .collect())
-}
-
-/// Decode every node of one UnityFS bundle to
-/// (node path, bytes, is-serialized) triples: the
-/// serialized nodes (`bundle_serialized_nodes`' surface)
-/// plus the non-serialized nodes — the `.resS` resource
-/// streams streamed Texture2D image data lives in, which
-/// the serialized-only descent drops. Same honesty
-/// contract as `bundle_serialized_nodes`.
-pub(crate) fn bundle_all_nodes(path: &Path) -> Result<Vec<(String, Vec<u8>, bool)>, String> {
-    bundle_nodes(path, false)
-}
-
-fn bundle_nodes(
-    path: &Path,
-    serialized_only: bool,
-) -> Result<Vec<(String, Vec<u8>, bool)>, String> {
-    let file_len = std::fs::metadata(path)
-        .map_err(|error| format!("cannot stat bundle: {error}"))?
-        .len();
-    if file_len > ARCHIVE_TARGET_BYTES_MAX {
-        return Err(format!(
-            "bundle declares {file_len} bytes, over ARCHIVE_TARGET_BYTES_MAX ({ARCHIVE_TARGET_BYTES_MAX})"
-        ));
-    }
-    let file = File::open(path).map_err(|error| format!("cannot open bundle: {error}"))?;
-    let mut reader = RegionReader {
-        file,
-        len: file_len,
-    };
-    let prefix = reader
-        .read_range(0, file_len.min(HEADER_PREFIX_BYTES))
-        .map_err(|error| error.message)?;
-    if !prefix.starts_with(b"UnityFS\0") {
-        return Err("file has no UnityFS signature".to_string());
-    }
-    let header = parse_bundle_header(&prefix).map_err(|error| error.message)?;
-    let compression = header.flags & 0x3F;
-    if !matches!(compression, 0..=3) {
-        return Err(format!(
-            "blocks-info compression code {compression} is not implemented"
-        ));
-    }
-    if header.uncompressed_blocks_info_size as usize > UNITY_BLOCKS_INFO_BYTES_MAX {
-        return Err(format!(
-            "blocks info declares {} uncompressed bytes, over UNITY_BLOCKS_INFO_BYTES_MAX ({UNITY_BLOCKS_INFO_BYTES_MAX})",
-            header.uncompressed_blocks_info_size
-        ));
-    }
-    let blocks_info_offset = if header.blocks_info_at_end {
-        if file_len < u64::from(header.compressed_blocks_info_size) {
-            return Err("file is smaller than the blocks-info region at its end".to_string());
-        }
-        file_len - u64::from(header.compressed_blocks_info_size)
-    } else {
-        header.data_start
-    };
-    let stored_info = reader
-        .read_range(
-            blocks_info_offset,
-            u64::from(header.compressed_blocks_info_size),
-        )
-        .map_err(|error| error.message)?;
-    let info_bytes = match compression {
-        0 => stored_info,
-        1 => crate::lzma1::decode_unity_block(
-            &stored_info,
-            header.uncompressed_blocks_info_size as usize,
-        )
-        .map_err(|error| format!("blocks info LZMA does not decode: {error}"))?,
-        _ => {
-            lz4_flex::block::decompress(&stored_info, header.uncompressed_blocks_info_size as usize)
-                .map_err(|error| format!("blocks info does not decompress: {error}"))?
-        }
-    };
-    if info_bytes.len() != header.uncompressed_blocks_info_size as usize {
-        return Err(
-            "blocks info decompressed size disagrees with the header declaration".to_string(),
-        );
-    }
-    let info = parse_blocks_info(&info_bytes).map_err(|error| error.message)?;
-    if info.nodes.len() > UNITY_NODES_MAX {
-        return Err(format!(
-            "bundle declares {} nodes, over UNITY_NODES_MAX ({UNITY_NODES_MAX})",
-            info.nodes.len()
-        ));
-    }
-    let blocks_file_start = if header.blocks_info_at_end {
-        header.data_start
-    } else if header.blocks_need_padding {
-        (blocks_info_offset + u64::from(header.compressed_blocks_info_size)).div_ceil(16) * 16
-    } else {
-        blocks_info_offset + u64::from(header.compressed_blocks_info_size)
-    };
-    let mut out = Vec::new();
-    for node in &info.nodes {
-        let is_serialized = node.flags & 4 != 0;
-        if serialized_only && !is_serialized {
-            continue;
-        }
-        let bytes = node_bytes(&mut reader, blocks_file_start, &info, node)?;
-        out.push((node.path.clone(), bytes, is_serialized));
-    }
-    Ok(out)
-}
-
 /// Per-source parse retained between the census's two
 /// passes (script registry first, behaviours second), so a
 /// MonoBehaviour can resolve a script declared in a file
@@ -1606,9 +1963,10 @@ struct MbParsed {
     key: String,
     container: &'static str,
     externals: Vec<String>,
-    /// Loose-file path for a standalone SerializedFile;
-    /// bundle members re-read from the run's node cache.
-    loose_path: Option<PathBuf>,
+    /// The byte source pass 2 reads payloads from: a
+    /// materialised buffer for a loose file, the
+    /// streaming node handle for a bundle member.
+    source: SfSource,
     summary: SfSummary,
 }
 
@@ -1673,10 +2031,10 @@ pub fn census_unity_monobehaviours(
         .unwrap_or_default();
     let (candidates, walk_capped, walk_unreadable) = walk_mb_candidates(&target);
     // Expand candidates into sources (loose files + bundle
-    // nodes). Bundle bytes are decoded once and kept: the
-    // census walks its sources twice.
+    // nodes). Bundle members ride streaming node sources:
+    // the census walks its sources twice without ever
+    // holding a bundle's nodes whole.
     let mut sources: Vec<MbSource> = Vec::new();
-    let mut bundle_cache: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut failed: Vec<Value> = Vec::new();
     for candidate in &candidates {
         let rel = candidate
@@ -1696,21 +2054,20 @@ pub fn census_unity_monobehaviours(
             .map(|sig| &sig == b"UnityFS\0")
             .unwrap_or(false);
         if is_bundle {
-            match bundle_serialized_nodes(candidate) {
+            match bundle_serialized_sources(candidate) {
                 Ok(nodes) => {
-                    for (node_path, bytes) in nodes {
+                    for (node_path, node) in nodes {
                         let display = format!("{rel}!{node_path}");
                         let key = node_path
                             .rsplit(['/', '\\'])
                             .next()
                             .unwrap_or(&node_path)
                             .to_string();
-                        bundle_cache.insert(display.clone(), bytes);
                         sources.push(MbSource {
                             key,
                             display,
                             container: "bundle_node",
-                            load: MbSourceLoad::BundleNode,
+                            load: MbSourceLoad::BundleNode(node),
                         });
                     }
                 }
@@ -1736,27 +2093,6 @@ pub fn census_unity_monobehaviours(
             ),
         ));
     }
-    let load_bytes = |source: &MbSource,
-                      bundle_cache: &BTreeMap<String, Vec<u8>>|
-     -> Result<Vec<u8>, String> {
-        match &source.load {
-            MbSourceLoad::Loose(path) => {
-                let size = std::fs::metadata(path)
-                    .map_err(|error| format!("cannot stat file: {error}"))?
-                    .len();
-                if size > ARCHIVE_TARGET_BYTES_MAX {
-                    return Err(format!(
-                        "file declares {size} bytes, over ARCHIVE_TARGET_BYTES_MAX ({ARCHIVE_TARGET_BYTES_MAX})"
-                    ));
-                }
-                std::fs::read(path).map_err(|error| format!("cannot read file: {error}"))
-            }
-            MbSourceLoad::BundleNode => bundle_cache
-                .get(&source.display)
-                .cloned()
-                .ok_or_else(|| "bundle node bytes were not retained".to_string()),
-        }
-    };
     // Pass 1: parse every source and build the script
     // registry — (file base name, path id) -> identity.
     let mut accum = MbAccum::default();
@@ -1764,21 +2100,21 @@ pub fn census_unity_monobehaviours(
     let mut registry: BTreeMap<(String, i64), ScriptIdentity> = BTreeMap::new();
     let mut monoscripts_total: u64 = 0;
     for source in &sources {
-        let bytes = match load_bytes(source, &bundle_cache) {
-            Ok(bytes) => bytes,
+        let sf = match mb_source_sf(&source.load) {
+            Ok(sf) => sf,
             Err(reason) => {
                 failed.push(json!({"error": reason, "source": source.display}));
                 continue;
             }
         };
-        let summary = match parse_serialized_file_capped(&bytes, UNITY_MB_OBJECTS_MAX) {
+        let summary = match sf.parse_capped(UNITY_MB_OBJECTS_MAX) {
             Ok(summary) => summary,
             Err(error) => {
                 failed.push(json!({"error": error.message, "source": source.display}));
                 continue;
             }
         };
-        let externals = match parse_sf_externals(&bytes) {
+        let externals = match sf.externals() {
             Ok(externals) => externals,
             Err(error) => {
                 failed.push(json!({"error": error.message, "source": source.display}));
@@ -1790,14 +2126,24 @@ pub fn census_unity_monobehaviours(
                 continue;
             }
             monoscripts_total += 1;
-            let Some(slice) = payload_slice(&bytes, &summary, payload) else {
-                accum.script_anomaly(format!(
-                    "{}: MonoScript {} payload lies outside the file bytes",
-                    source.display, payload.path_id
-                ));
-                continue;
+            let slice = match sf.payload(&summary, payload) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => {
+                    accum.script_anomaly(format!(
+                        "{}: MonoScript {} payload lies outside the file bytes",
+                        source.display, payload.path_id
+                    ));
+                    continue;
+                }
+                Err(reason) => {
+                    accum.script_anomaly(format!(
+                        "{}: MonoScript {} payload does not read ({reason})",
+                        source.display, payload.path_id
+                    ));
+                    continue;
+                }
             };
-            match parse_mono_script(slice, summary.little) {
+            match parse_mono_script(&slice, summary.little) {
                 Ok(identity) => {
                     let reg_key = (source.key.clone(), payload.path_id);
                     if let Some(existing) = registry.get(&reg_key) {
@@ -1817,15 +2163,17 @@ pub fn census_unity_monobehaviours(
                 )),
             }
         }
+        // Pass 1 is done with this source's bytes; the
+        // retained parse stands on its own. Releasing
+        // here keeps the run's node bytes bounded by
+        // one node across both passes.
+        sf.release();
         parsed.push(MbParsed {
             display: source.display.clone(),
             key: source.key.clone(),
             container: source.container,
             externals,
-            loose_path: match &source.load {
-                MbSourceLoad::Loose(path) => Some(path.clone()),
-                MbSourceLoad::BundleNode => None,
-            },
+            source: sf,
             summary,
         });
     }
@@ -1836,16 +2184,6 @@ pub fn census_unity_monobehaviours(
     let mut payload_bytes_total: u64 = 0;
     let mut truncated_files: Vec<String> = Vec::new();
     for source in &parsed {
-        let bytes = match &source.loose_path {
-            Some(path) => match std::fs::read(path) {
-                Ok(bytes) => bytes,
-                Err(_) => continue,
-            },
-            None => match bundle_cache.get(&source.display) {
-                Some(bytes) => bytes.clone(),
-                None => continue,
-            },
-        };
         let mut file_behaviours: u64 = 0;
         let mut file_payload_bytes: u64 = 0;
         for payload in &source.summary.payloads {
@@ -1853,14 +2191,24 @@ pub fn census_unity_monobehaviours(
                 continue;
             }
             file_behaviours += 1;
-            let Some(slice) = payload_slice(&bytes, &source.summary, payload) else {
-                accum.anomaly(format!(
-                    "{}: MonoBehaviour {} payload lies outside the file bytes",
-                    source.display, payload.path_id
-                ));
-                continue;
+            let slice = match source.source.payload(&source.summary, payload) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => {
+                    accum.anomaly(format!(
+                        "{}: MonoBehaviour {} payload lies outside the file bytes",
+                        source.display, payload.path_id
+                    ));
+                    continue;
+                }
+                Err(reason) => {
+                    accum.anomaly(format!(
+                        "{}: MonoBehaviour {} payload does not read ({reason})",
+                        source.display, payload.path_id
+                    ));
+                    continue;
+                }
             };
-            let header = match parse_mb_header(slice, source.summary.little) {
+            let header = match parse_mb_header(&slice, source.summary.little) {
                 Ok(header) => header,
                 Err(reason) => {
                     accum.anomaly(format!(
@@ -1910,6 +2258,7 @@ pub fn census_unity_monobehaviours(
                 }
             }
         }
+        source.source.release();
         monobehaviours_total += file_behaviours;
         payload_bytes_total += file_payload_bytes;
         if source.summary.objects_truncated {
@@ -2882,7 +3231,7 @@ pub fn extract_unity_bundle(
 ) -> Result<Value, FathomError> {
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
     let out_dir = paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
-    let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
+    let subject = subject_for_file_with_bound(&path, UNITY_BUNDLE_TARGET_BYTES_MAX)?;
     let subject_sha256 = subject.sha256.clone();
     let file_len = subject.size_bytes;
     let file = File::open(&path).map_err(|error| {
@@ -2913,6 +3262,15 @@ pub fn extract_unity_bundle(
             &mut facts,
         )?;
     } else {
+        // The standalone leg reads its file whole (the
+        // extraction walk slices payloads from the
+        // buffer), so it keeps the whole-file bound the
+        // bundle leg outgrew — refused by name past it.
+        if file_len > ARCHIVE_TARGET_BYTES_MAX {
+            return Err(resource(format!(
+                "standalone serialized file declares {file_len} bytes, over ARCHIVE_TARGET_BYTES_MAX ({ARCHIVE_TARGET_BYTES_MAX})"
+            )));
+        }
         let bytes = reader.read_range(0, file_len)?;
         facts["container"] = json!("serialized_file");
         extract_serialized("standalone", &bytes, &out_dir, &mut state)?;
@@ -3835,7 +4193,7 @@ struct MediaObject {
 /// the directory its stream locators resolve against.
 struct MediaSource {
     base_dir: PathBuf,
-    bytes: Vec<u8>,
+    source: SfSource,
     display: String,
 }
 
@@ -3861,12 +4219,12 @@ fn media_sources(target: &Path) -> Result<(Vec<MediaSource>, Vec<Value>), Fathom
             .map(|sig| &sig == b"UnityFS\0")
             .unwrap_or(false);
         if is_bundle {
-            match bundle_serialized_nodes(candidate) {
+            match bundle_serialized_sources(candidate) {
                 Ok(nodes) => {
-                    for (node_path, bytes) in nodes {
+                    for (node_path, node) in nodes {
                         sources.push(MediaSource {
                             base_dir: base_dir.clone(),
-                            bytes,
+                            source: SfSource::BundleNode(node),
                             display: format!("{rel}!{node_path}"),
                         });
                     }
@@ -3892,7 +4250,7 @@ fn media_sources(target: &Path) -> Result<(Vec<MediaSource>, Vec<Value>), Fathom
             match std::fs::read(candidate) {
                 Ok(bytes) => sources.push(MediaSource {
                     base_dir,
-                    bytes,
+                    source: SfSource::Memory(Rc::new(bytes)),
                     display: rel,
                 }),
                 Err(error) => failed.push(json!({
@@ -3972,7 +4330,7 @@ pub fn census_unity_media_objects(
     let mut totals: BTreeMap<String, u64> = BTreeMap::new();
     let mut unparsed: Vec<Value> = Vec::new();
     for source in &sources {
-        let summary = match parse_serialized_file_capped(&source.bytes, UNITY_MB_OBJECTS_MAX) {
+        let summary = match source.source.parse_capped(UNITY_MB_OBJECTS_MAX) {
             Ok(summary) => summary,
             Err(error) => {
                 failed.push(json!({"error": error.message, "source": source.display}));
@@ -3986,16 +4344,18 @@ pub fn census_unity_media_objects(
             };
             *totals.entry(class_name.to_string()).or_insert(0) += 1;
             *file_counts.entry(class_name.to_string()).or_insert(0) += 1;
-            let parsed = payload_slice(&source.bytes, &summary, payload).and_then(|slice| {
-                match payload.class_id {
-                    CLASS_AUDIO_CLIP => parse_audio_clip(slice, summary.little),
-                    CLASS_VIDEO_CLIP => parse_video_clip(slice, summary.little),
-                    CLASS_ANIMATION_CLIP => {
-                        parse_animation_clip(slice, summary.little, false).map(|(record, _)| record)
-                    }
-                    _ => parse_texture_media(slice, summary.little),
-                }
-            });
+            let parsed = source
+                .source
+                .payload(&summary, payload)
+                .ok()
+                .flatten()
+                .and_then(|slice| match payload.class_id {
+                    CLASS_AUDIO_CLIP => parse_audio_clip(&slice, summary.little),
+                    CLASS_VIDEO_CLIP => parse_video_clip(&slice, summary.little),
+                    CLASS_ANIMATION_CLIP => parse_animation_clip(&slice, summary.little, false)
+                        .map(|(record, _)| record),
+                    _ => parse_texture_media(&slice, summary.little),
+                });
             if parsed.is_none() {
                 unparsed.push(json!({
                     "class": class_name,
@@ -4014,6 +4374,7 @@ pub fn census_unity_media_objects(
                 });
             }
         }
+        source.source.release();
         per_file.push(json!({
             "file": source.display,
             "media_counts": file_counts,
@@ -4226,7 +4587,7 @@ pub fn extract_unity_media_objects(
         ));
     }
     for source in &sources {
-        let summary = match parse_serialized_file_capped(&source.bytes, UNITY_MB_OBJECTS_MAX) {
+        let summary = match source.source.parse_capped(UNITY_MB_OBJECTS_MAX) {
             Ok(summary) => summary,
             Err(error) => {
                 state
@@ -4256,14 +4617,22 @@ pub fn extract_unity_media_objects(
                 "path_id": payload.path_id,
                 "status": "not_extracted",
             });
-            let Some(slice) = payload_slice(&source.bytes, &summary, payload) else {
-                entry["reason"] = json!("payload range lies outside the serialized file");
-                state.entries.push(entry);
-                continue;
+            let slice = match source.source.payload(&summary, payload) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => {
+                    entry["reason"] = json!("payload range lies outside the serialized file");
+                    state.entries.push(entry);
+                    continue;
+                }
+                Err(reason) => {
+                    entry["reason"] = json!(format!("payload does not read: {reason}"));
+                    state.entries.push(entry);
+                    continue;
+                }
             };
             match payload.class_id {
                 CLASS_AUDIO_CLIP => {
-                    let Some(clip) = parse_audio_clip(slice, summary.little) else {
+                    let Some(clip) = parse_audio_clip(&slice, summary.little) else {
                         entry["reason"] =
                             json!("AudioClip payload did not parse under the serialized layout");
                         state.entries.push(entry);
@@ -4318,7 +4687,7 @@ pub fn extract_unity_media_objects(
                     state.entries.push(entry);
                 }
                 CLASS_ANIMATION_CLIP => {
-                    let Some((record, curves)) = parse_animation_clip(slice, summary.little, true)
+                    let Some((record, curves)) = parse_animation_clip(&slice, summary.little, true)
                     else {
                         entry["reason"] = json!(
                             "AnimationClip payload did not parse under the serialized layout"
@@ -4365,7 +4734,7 @@ pub fn extract_unity_media_objects(
                             safe_file_name(clip_name, "clip"),
                             payload.path_id
                         );
-                        match write_budgeted(&mut state, &dir, &raw_name, slice)? {
+                        match write_budgeted(&mut state, &dir, &raw_name, &slice)? {
                             Some(digest) => {
                                 entry["raw_bytes_written"] = json!(slice.len());
                                 entry["raw_file"] =
@@ -4380,10 +4749,9 @@ pub fn extract_unity_media_objects(
                     state.entries.push(entry);
                 }
                 CLASS_VIDEO_CLIP => {
-                    let Some(clip) = parse_video_clip(slice, summary.little) else {
-                        entry["reason"] = json!(
-                            "VideoClip payload did not parse under the serialized layout"
-                        );
+                    let Some(clip) = parse_video_clip(&slice, summary.little) else {
+                        entry["reason"] =
+                            json!("VideoClip payload did not parse under the serialized layout");
                         state.entries.push(entry);
                         continue;
                     };
@@ -4395,7 +4763,7 @@ pub fn extract_unity_media_objects(
                 }
                 _ => {
                     entry["media"] =
-                        parse_texture_media(slice, summary.little).unwrap_or(Value::Null);
+                        parse_texture_media(&slice, summary.little).unwrap_or(Value::Null);
                     entry["reason"] = json!(
                         "Texture2D payloads are census-only in this rung; pixel extraction is decode_unity_textures' surface"
                     );
@@ -4403,6 +4771,7 @@ pub fn extract_unity_media_objects(
                 }
             }
         }
+        source.source.release();
     }
     let extracted = state
         .entries
@@ -4804,6 +5173,196 @@ mod tests {
         let rows = node_rows(&value);
         assert_eq!(rows[0]["status"], "censused");
         assert_eq!(rows[0]["serialized"]["object_count"], 3);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    /// Write bytes to a fresh temp bundle path and
+    /// return (root, target).
+    fn write_temp_bundle(test_name: &str, bytes: &[u8]) -> (PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "fathom-native-test-{}-{test_name}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let target = root.join("game.bundle");
+        fs::write(&target, bytes).unwrap();
+        (root, target)
+    }
+
+    #[test]
+    fn validation_streaming_node_source_matches_memory() {
+        // The streaming node source must summarise a
+        // serialized node exactly as the in-memory parse
+        // of the same bytes does — parse, externals, and
+        // payload reads alike, over both an LZ4 block and
+        // a stored block.
+        let sf = build_sf(true);
+        for options in [
+            BundleOptions::default(),
+            BundleOptions {
+                blocks_info_compression: 0,
+                data_block_compression: 0,
+                ..BundleOptions::default()
+            },
+        ] {
+            let bundle = build_bundle(&sf, b"plain text node", &options);
+            let (root, target) = write_temp_bundle("unity-stream-equiv", &bundle);
+            let nodes = bundle_serialized_sources(&target).unwrap();
+            assert_eq!(nodes.len(), 1);
+            assert_eq!(nodes[0].0, "level0");
+            let streamed = SfSource::BundleNode(nodes[0].1.clone());
+            let memory = SfSource::Memory(Rc::new(sf.clone()));
+            let streamed_summary = streamed.parse_capped(UNITY_OBJECTS_MAX).unwrap();
+            let memory_summary = memory.parse_capped(UNITY_OBJECTS_MAX).unwrap();
+            assert_eq!(streamed_summary.object_count, memory_summary.object_count);
+            assert_eq!(streamed_summary.data_offset, memory_summary.data_offset);
+            assert_eq!(
+                streamed_summary.payloads.len(),
+                memory_summary.payloads.len()
+            );
+            for (a, b) in streamed_summary
+                .payloads
+                .iter()
+                .zip(&memory_summary.payloads)
+            {
+                assert_eq!(a.path_id, b.path_id);
+                assert_eq!(
+                    streamed.payload(&streamed_summary, a).unwrap(),
+                    memory.payload(&memory_summary, b).unwrap()
+                );
+            }
+            // Externals agree too — this fixture carries
+            // no externals table, so both paths refuse it
+            // with the same message; the equivalence is
+            // the claim, not the outcome.
+            assert_eq!(
+                streamed.externals().map_err(|error| error.message),
+                memory.externals().map_err(|error| error.message)
+            );
+            // The metadata prefix the streaming parse
+            // reads is exactly the bytes before the data.
+            let prefix = nodes[0].1.metadata_prefix().unwrap();
+            assert_eq!(prefix.len() as u64, memory_summary.data_offset);
+            assert_eq!(prefix, sf[..prefix.len()]);
+            fs::remove_dir_all(&root).ok();
+        }
+    }
+
+    #[test]
+    fn validation_streaming_sf_parse_matches_memory() {
+        // The standalone streaming parse (metadata prefix
+        // over range reads) summarises exactly as the
+        // whole-buffer parse does.
+        let sf = build_sf22();
+        let (root, target) = write_temp_bundle("unity-sf-stream", &sf);
+        let file = File::open(&target).unwrap();
+        let mut reader = RegionReader {
+            file,
+            len: sf.len() as u64,
+        };
+        let streamed = parse_serialized_file_streaming(&mut reader, UNITY_OBJECTS_MAX).unwrap();
+        let memory = parse_serialized_file(&sf).unwrap();
+        assert_eq!(streamed.object_count, memory.object_count);
+        assert_eq!(streamed.payloads.len(), memory.payloads.len());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_streaming_truncated_bundle_fails_closed() {
+        // A bundle cut short inside its data block: the
+        // streaming read refuses with the region overrun,
+        // never a partial node.
+        let sf = build_sf(true);
+        let mut bundle = build_bundle(&sf, b"plain text node", &BundleOptions::default());
+        bundle.truncate(bundle.len() - 8);
+        let (root, target) = write_temp_bundle("unity-stream-truncated", &bundle);
+        let (_header, mut reader) = BundleReader::open(&target).unwrap();
+        let node = reader.info.nodes[0].clone();
+        let error = reader.node_bytes(&node).unwrap_err();
+        assert!(
+            error.contains("overruns the file"),
+            "unexpected refusal: {error}"
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_streaming_node_size_overrun_refused() {
+        // A node declaring more bytes than the blocks
+        // hold is refused by name, never partially read.
+        let sf = build_sf(true);
+        let plain = b"plain text node";
+        let mut bundle = build_bundle(
+            &sf,
+            plain,
+            &BundleOptions {
+                blocks_info_compression: 0,
+                data_block_compression: 0,
+                ..BundleOptions::default()
+            },
+        );
+        let name_at = bundle.windows(7).position(|w| w == b"level0\0").unwrap();
+        let oversized = (sf.len() + plain.len() + 4096) as i64;
+        bundle[name_at - 12..name_at - 4].copy_from_slice(&oversized.to_be_bytes());
+        let (root, target) = write_temp_bundle("unity-stream-node-overrun", &bundle);
+        let (_header, mut reader) = BundleReader::open(&target).unwrap();
+        let node = reader.info.nodes[0].clone();
+        let error = reader.node_bytes(&node).unwrap_err();
+        assert_eq!(error, "node extends past the last data block");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_streaming_oversized_block_refused_by_name() {
+        // A block declaring more uncompressed bytes than
+        // UNITY_BLOCK_BYTES_MAX is refused by name before
+        // any decode is attempted.
+        let sf = build_sf(true);
+        let mut bundle = build_bundle(
+            &sf,
+            b"plain text node",
+            &BundleOptions {
+                blocks_info_compression: 0,
+                data_block_compression: 0,
+                ..BundleOptions::default()
+            },
+        );
+        let info_at = bundle.windows(16).position(|w| w == [0xAB; 16]).unwrap();
+        let oversized = UNITY_BLOCK_BYTES_MAX + 1;
+        bundle[info_at + 20..info_at + 24].copy_from_slice(&oversized.to_be_bytes());
+        let (root, target) = write_temp_bundle("unity-stream-block-overrun", &bundle);
+        let (_header, mut reader) = BundleReader::open(&target).unwrap();
+        let node = reader.info.nodes[0].clone();
+        let error = reader.node_bytes(&node).unwrap_err();
+        assert!(
+            error.contains("UNITY_BLOCK_BYTES_MAX"),
+            "unexpected refusal: {error}"
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_streaming_sf_data_offset_past_eof() {
+        // A standalone SerializedFile whose header puts
+        // its data past the file's end is refused as
+        // truncated, by name.
+        let sf = build_sf22();
+        let cut = &sf[..sf.len() / 2];
+        let (root, target) = write_temp_bundle("unity-sf-offset", cut);
+        let file = File::open(&target).unwrap();
+        let mut reader = RegionReader {
+            file,
+            len: cut.len() as u64,
+        };
+        let error = match parse_serialized_file_streaming(&mut reader, UNITY_OBJECTS_MAX) {
+            Ok(_) => panic!("streaming parse unexpectedly succeeded"),
+            Err(error) => error,
+        };
+        assert!(
+            error.message.contains("data offset"),
+            "unexpected refusal: {}",
+            error.message
+        );
         fs::remove_dir_all(&root).ok();
     }
 

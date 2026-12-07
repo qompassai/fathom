@@ -121,7 +121,7 @@ use std::rc::Rc;
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
 use fathom_core::evidence::{Confidence, Evidence, Finding, sha256_hex};
-use fathom_core::limits::{ARCHIVE_TARGET_BYTES_MAX, UNITY_MB_FILES_MAX, UNITY_MB_OBJECTS_MAX};
+use fathom_core::limits::{UNITY_MB_FILES_MAX, UNITY_MB_OBJECTS_MAX};
 use fathom_core::paths;
 use fathom_core::proof;
 use fathom_core::registry::{Registry, require_str};
@@ -130,9 +130,9 @@ use fathom_managed::schema::{
 };
 
 use crate::unity::{
-    CLASS_MONO_BEHAVIOUR, CLASS_MONO_SCRIPT, MbSource, MbSourceLoad, ScriptIdentity,
-    bundle_serialized_nodes, parse_mb_header, parse_mono_script, parse_serialized_file_capped,
-    parse_sf_externals, payload_slice, walk_mb_candidates,
+    CLASS_MONO_BEHAVIOUR, CLASS_MONO_SCRIPT, MbSource, MbSourceLoad, ScriptIdentity, SfSource,
+    bundle_serialized_sources, mb_source_sf, parse_mb_header, parse_mono_script,
+    walk_mb_candidates,
 };
 
 /// Decoded objects whose full values are retained in the
@@ -2680,7 +2680,10 @@ struct ExpandParsed {
     display: String,
     externals: Vec<String>,
     key: String,
-    loose_path: Option<PathBuf>,
+    /// The byte source pass 2 reads payloads from: a
+    /// materialised buffer for a loose file, the
+    /// streaming node handle for a bundle member.
+    source: SfSource,
     summary: crate::unity::SfSummary,
 }
 
@@ -2970,10 +2973,10 @@ pub fn expand_unity_monobehaviours(
 
     let (candidates, walk_capped, walk_unreadable) = walk_mb_candidates(&target);
     // Expand candidates into sources (loose files + bundle
-    // nodes). Bundle bytes are decoded once and kept: the
-    // expansion walks its sources twice.
+    // nodes). Bundle members ride streaming node sources:
+    // the expansion walks its sources twice without ever
+    // holding a bundle's nodes whole.
     let mut sources: Vec<MbSource> = Vec::new();
-    let mut bundle_cache: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut failed: Vec<Value> = Vec::new();
     for candidate in &candidates {
         let rel = candidate
@@ -2994,21 +2997,20 @@ pub fn expand_unity_monobehaviours(
             .map(|sig| &sig == b"UnityFS\0")
             .unwrap_or(false);
         if is_bundle {
-            match bundle_serialized_nodes(candidate) {
+            match bundle_serialized_sources(candidate) {
                 Ok(nodes) => {
-                    for (node_path, bytes) in nodes {
+                    for (node_path, node) in nodes {
                         let display = format!("{rel}!{node_path}");
                         let key = node_path
                             .rsplit(['/', '\\'])
                             .next()
                             .unwrap_or(&node_path)
                             .to_string();
-                        bundle_cache.insert(display.clone(), bytes);
                         sources.push(MbSource {
                             key,
                             display,
                             container: "bundle_node",
-                            load: MbSourceLoad::BundleNode,
+                            load: MbSourceLoad::BundleNode(node),
                         });
                     }
                 }
@@ -3034,27 +3036,6 @@ pub fn expand_unity_monobehaviours(
             ),
         ));
     }
-    let load_bytes = |source: &MbSource,
-                      bundle_cache: &BTreeMap<String, Vec<u8>>|
-     -> Result<Vec<u8>, String> {
-        match &source.load {
-            MbSourceLoad::Loose(path) => {
-                let size = std::fs::metadata(path)
-                    .map_err(|error| format!("cannot stat file: {error}"))?
-                    .len();
-                if size > ARCHIVE_TARGET_BYTES_MAX {
-                    return Err(format!(
-                        "file declares {size} bytes, over ARCHIVE_TARGET_BYTES_MAX ({ARCHIVE_TARGET_BYTES_MAX})"
-                    ));
-                }
-                std::fs::read(path).map_err(|error| format!("cannot read file: {error}"))
-            }
-            MbSourceLoad::BundleNode => bundle_cache
-                .get(&source.display)
-                .cloned()
-                .ok_or_else(|| "bundle node bytes were not retained".to_string()),
-        }
-    };
     // Pass 1: parse every source and build the script
     // registry — (file base name, path id) -> identity.
     let mut parsed: Vec<ExpandParsed> = Vec::new();
@@ -3062,21 +3043,21 @@ pub fn expand_unity_monobehaviours(
     let mut script_anomalies: Vec<String> = Vec::new();
     let mut script_anomaly_count: u64 = 0;
     for source in &sources {
-        let bytes = match load_bytes(source, &bundle_cache) {
-            Ok(bytes) => bytes,
+        let sf = match mb_source_sf(&source.load) {
+            Ok(sf) => sf,
             Err(reason) => {
                 failed.push(json!({"error": reason, "source": source.display}));
                 continue;
             }
         };
-        let summary = match parse_serialized_file_capped(&bytes, UNITY_MB_OBJECTS_MAX) {
+        let summary = match sf.parse_capped(UNITY_MB_OBJECTS_MAX) {
             Ok(summary) => summary,
             Err(error) => {
                 failed.push(json!({"error": error.message, "source": source.display}));
                 continue;
             }
         };
-        let externals = match parse_sf_externals(&bytes) {
+        let externals = match sf.externals() {
             Ok(externals) => externals,
             Err(error) => {
                 failed.push(json!({"error": error.message, "source": source.display}));
@@ -3087,17 +3068,30 @@ pub fn expand_unity_monobehaviours(
             if payload.class_id != CLASS_MONO_SCRIPT {
                 continue;
             }
-            let Some(slice) = payload_slice(&bytes, &summary, payload) else {
-                script_anomaly_count += 1;
-                if script_anomalies.len() < 100 {
-                    script_anomalies.push(format!(
-                        "{}: MonoScript {} payload lies outside the file bytes",
-                        source.display, payload.path_id
-                    ));
+            let slice = match sf.payload(&summary, payload) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => {
+                    script_anomaly_count += 1;
+                    if script_anomalies.len() < 100 {
+                        script_anomalies.push(format!(
+                            "{}: MonoScript {} payload lies outside the file bytes",
+                            source.display, payload.path_id
+                        ));
+                    }
+                    continue;
                 }
-                continue;
+                Err(reason) => {
+                    script_anomaly_count += 1;
+                    if script_anomalies.len() < 100 {
+                        script_anomalies.push(format!(
+                            "{}: MonoScript {} payload does not read ({reason})",
+                            source.display, payload.path_id
+                        ));
+                    }
+                    continue;
+                }
             };
-            match parse_mono_script(slice, summary.little) {
+            match parse_mono_script(&slice, summary.little) {
                 Ok(identity) => {
                     let reg_key = (source.key.clone(), payload.path_id);
                     if let Some(existing) = registry.get(&reg_key) {
@@ -3125,15 +3119,16 @@ pub fn expand_unity_monobehaviours(
                 }
             }
         }
+        // Pass 1 is done with this source's bytes;
+        // releasing keeps the run's node bytes bounded
+        // by one node across both passes.
+        sf.release();
         parsed.push(ExpandParsed {
             container: source.container,
             display: source.display.clone(),
             externals,
             key: source.key.clone(),
-            loose_path: match &source.load {
-                MbSourceLoad::Loose(path) => Some(path.clone()),
-                MbSourceLoad::BundleNode => None,
-            },
+            source: sf,
             summary,
         });
     }
@@ -3159,16 +3154,6 @@ pub fn expand_unity_monobehaviours(
         }
     }
     for source in &parsed {
-        let bytes = match &source.loose_path {
-            Some(path) => match std::fs::read(path) {
-                Ok(bytes) => bytes,
-                Err(_) => continue,
-            },
-            None => match bundle_cache.get(&source.display) {
-                Some(bytes) => bytes.clone(),
-                None => continue,
-            },
-        };
         let version = parse_unity_version(source.summary.unity_version.as_deref());
         let kit = kits
             .entry(layout_era(version))
@@ -3206,19 +3191,34 @@ pub fn expand_unity_monobehaviours(
                 *file_refused += 1;
                 *refused += 1;
             };
-            let Some(slice) = payload_slice(&bytes, &source.summary, payload) else {
-                refuse(
-                    &mut record,
-                    &mut refusal_counts,
-                    &mut file_refused,
-                    &mut refused,
-                    "payload lies outside the file bytes".to_string(),
-                    None,
-                );
-                retain_object_row(&mut objects, Value::Object(record));
-                continue;
+            let slice = match source.source.payload(&source.summary, payload) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => {
+                    refuse(
+                        &mut record,
+                        &mut refusal_counts,
+                        &mut file_refused,
+                        &mut refused,
+                        "payload lies outside the file bytes".to_string(),
+                        None,
+                    );
+                    retain_object_row(&mut objects, Value::Object(record));
+                    continue;
+                }
+                Err(reason) => {
+                    refuse(
+                        &mut record,
+                        &mut refusal_counts,
+                        &mut file_refused,
+                        &mut refused,
+                        "payload does not read".to_string(),
+                        Some(truncate_chars(&reason, 80)),
+                    );
+                    retain_object_row(&mut objects, Value::Object(record));
+                    continue;
+                }
             };
-            let header = match parse_mb_header(slice, source.summary.little) {
+            let header = match parse_mb_header(&slice, source.summary.little) {
                 Ok(header) => header,
                 Err(reason) => {
                     refuse(
@@ -3332,6 +3332,7 @@ pub fn expand_unity_monobehaviours(
             }
             retain_object_row(&mut objects, Value::Object(record));
         }
+        source.source.release();
         file_rows.push(json!({
             "container": source.container,
             "decoded": file_decoded,
