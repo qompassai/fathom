@@ -19,6 +19,7 @@ pub mod asset_tree;
 pub mod audio;
 pub mod audio_re;
 pub mod beam;
+pub mod bink;
 pub mod blend;
 pub mod blob_decrypt;
 pub mod blutter;
@@ -387,6 +388,27 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(audio::census_audio_tree),
+    );
+    registry.register(
+        descriptor(
+            "census_bink_audio",
+            ToolClass::Read,
+            "audio",
+            "Census Unreal Engine Bink Audio bulk data (a .ubulk file, a \
+             standalone .binka/.ueba, IoStore type-2 chunks, or a tree of \
+             them): segment (SEEK) headers, frame-size tables and frame \
+             headers give segments, frames, channels, frame sizes and a \
+             duration range in samples — in seconds at a caller-supplied \
+             sample_rate_hz, since the bulk header carries no sample rate. \
+             Nothing is decoded or played",
+            target_and(
+                json!({
+                    "sample_rate_hz": {"type": "integer", "minimum": 1, "description": "Optional sample rate used only to express the header-derived duration range in seconds"}
+                }),
+                &[],
+            ),
+        ),
+        Arc::new(bink::census_bink_audio),
     );
     registry.register(
         descriptor(

@@ -292,6 +292,12 @@ mod tests {
         // as 246). The landed count here is re-measured
         // mechanically at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 247);
+        // 248 in the gap-batch composition, 2026-12-06: +1 for
+        // census_bink_audio (the TOOLING-GAP-253-1 Bink audio
+        // census rung; on the branch's own count line from its
+        // 3a31611 base this was recorded as 244). The landed
+        // count here is re-measured mechanically at this landing,
+        // not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 248);
     }
 }
