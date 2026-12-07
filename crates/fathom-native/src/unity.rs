@@ -57,7 +57,7 @@ const CLASS_TEXTURE_2D: i64 = 28;
 /// this prefix.
 const HEADER_PREFIX_BYTES: u64 = 65_536;
 /// SerializedFile versions implemented (SPEC §7.8).
-const SF_VERSION_MAX: u32 = 22;
+const SF_VERSION_MAX: u32 = 23;
 const SF_VERSION_MIN: u32 = 9;
 
 fn mismatch(message: impl Into<String>) -> FathomError {
@@ -4987,10 +4987,10 @@ mod tests {
     }
 
     #[test]
-    fn adversarial_sf_version_23_standalone_refuses() {
+    fn adversarial_sf_version_24_standalone_refuses() {
         let mut sf = build_sf(true);
-        sf[8..12].copy_from_slice(&23_u32.to_be_bytes());
-        let (root, result) = run("unity-sf23", &sf);
+        sf[8..12].copy_from_slice(&24_u32.to_be_bytes());
+        let (root, result) = run("unity-sf24", &sf);
         let error = result.unwrap_err();
         assert_eq!(error.code, ErrorCode::UnsupportedTarget);
         fs::remove_dir_all(&root).ok();
