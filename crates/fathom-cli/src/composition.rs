@@ -325,6 +325,14 @@ mod tests {
         // recorded as 250). The landed count here is
         // re-measured mechanically at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 254);
+        // 256 at the RAR container+stored landing,
+        // 2026-12-07: +2 for inspect_rar_archive and
+        // extract_rar_archive (the TOOLING-GAP-MSD-1 RAR
+        // container+stored fill; on the branch's own count
+        // line from its archive-reader base this was
+        // recorded as 254). The landed count here is
+        // re-measured mechanically at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 256);
     }
 }

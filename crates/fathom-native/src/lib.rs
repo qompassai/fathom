@@ -1608,6 +1608,19 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "extract_rar_archive",
+            ToolClass::Observe,
+            "archive",
+            "Extract the stored files of a RAR archive (RAR4 and RAR5) into an output directory under a target root, with a manifest: stored entries are verified against their header size and CRC-32 before landing; compressed entries are refused per entry as rar_codec_unsupported (the placeholder for the clean-room RAR codec programme), and encrypted and volume-split entries are refused per entry, by name, in the manifest; entry paths are confined to the output directory",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(archive::extract_rar_archive),
+    );
+    registry.register(
+        descriptor(
             "find_anti_analysis_techniques",
             ToolClass::Read,
             "ghidra",
@@ -2060,7 +2073,7 @@ pub fn register(registry: &mut Registry) {
             "inspect_archive_container",
             ToolClass::Read,
             "archive",
-            "Archive container census by signature: a ZIP archive is censused in full (see inspect_zip_archive); 7z and RAR archives are refused by name with the reason and the cure scope — neither has a decoder in the estate, and a partial census of either would be fabrication",
+            "Archive container census by signature: a ZIP archive is censused in full (see inspect_zip_archive), and a RAR archive's container is censused in full (see inspect_rar_archive; its compressed entries are refused at extraction as rar_codec_unsupported) — a RAR signature past an SFX stub routes to the RAR census too; 7z archives are refused by name with the reason and the cure scope — no decoder for that stack exists in the estate, and a partial census of it would be fabrication",
             target_schema(),
         ),
         Arc::new(archive::inspect_archive_container),
@@ -2300,6 +2313,16 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(kirikiri::inspect_xp3_archive),
+    );
+    registry.register(
+        descriptor(
+            "inspect_rar_archive",
+            ToolClass::Read,
+            "archive",
+            "RAR archive census (RAR4 and RAR5, from RARLAB's published container notes): the header walk per entry — name, compression method and dictionary, split/solid/encryption flags, CRC-32, packed and declared sizes — with every header CRC verified. The reader is seek-based, so multi-gigabyte wrappers census without being materialised. Stored entries are verified against the declared CRC-32 at extraction (extract_rar_archive); compressed entries are refused there as rar_codec_unsupported, and archives with encrypted headers are refused by name",
+            target_schema(),
+        ),
+        Arc::new(archive::inspect_rar_archive),
     );
     registry.register(
         descriptor(

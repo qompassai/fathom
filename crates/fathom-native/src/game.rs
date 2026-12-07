@@ -27,9 +27,11 @@
 //! Chromium `.pak` files (NW.js/Electron locales and
 //! resource packs) are explicitly not Unreal evidence.
 //! A bare `.zip`/`.apk` target is fingerprinted from its
-//! central-directory names without extraction; `.rar`
-//! and `.7z` listings are not read (no reader), so those
-//! targets record the container and an unknown engine.
+//! central-directory names without extraction; a bare
+//! `.rar` target's listing is not read inline by this
+//! census (inspect_rar_archive is its reader), and `.7z`
+//! listings are not read (no reader), so those targets
+//! record the container and an unknown engine.
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -586,6 +588,7 @@ fn container_tool(kind: &str) -> Option<&'static str> {
         "pak" => Some("inspect_unreal_pak"),
         "pck" => Some("inspect_godot_pck"),
         "pscn" => Some("inspect_protected_bundle"),
+        "rar" => Some("inspect_rar_archive"),
         "rgss3a" => Some("inspect_rgss_archive"),
         "rpa" => Some("inspect_renpy_archive"),
         "utoc" => Some("inspect_iostore_container"),
@@ -604,6 +607,7 @@ fn container_extract_tool(kind: &str) -> Option<&'static str> {
     match kind {
         "data_win" => Some("extract_gamemaker_audio"),
         "pak" => Some("extract_unreal_pak"),
+        "rar" => Some("extract_rar_archive"),
         "rgss3a" => Some("extract_rgss_archive"),
         "rpa" => Some("extract_renpy_archive"),
         "xp3" => Some("extract_xp3_archive"),
@@ -623,7 +627,7 @@ fn reader_support_note(kind: &str) -> Option<&'static str> {
             Some("no fathom reader; the archive is inventoried as a file only")
         }
         "rar" => Some(
-            "no fathom reader: inspect_archive_container refuses rar by name — RAR compression is proprietary and no clean-room decoder exists in the estate (TOOLING-GAP-MSD-1)",
+            "container and stored entries are censused and stored entries extracted with CRC-32 verification (inspect_rar_archive / extract_rar_archive); compressed entries are refused as rar_codec_unsupported — the codec is a separate clean-room programme (TOOLING-GAP-MSD-1, MSD-RAR-SPIKE)",
         ),
         "apk" => {
             Some("the game census lists the central directory inline; no standalone reader tool")
@@ -1084,7 +1088,12 @@ pub fn census_game_tree(
                     "the zip central directory could not be read; the engine verdict rests on the file alone".to_string(),
                 )),
             }
-            } else if kind == "rar" || kind == "7z" {
+            } else if kind == "rar" {
+                unknowns.push((
+                "archive listing".to_string(),
+                "the game census does not list rar contents inline; inspect_rar_archive censuses the container (the engine verdict rests on the file alone)".to_string(),
+            ));
+            } else if kind == "7z" {
                 unknowns.push((
                 "archive listing".to_string(),
                 format!(
@@ -1818,7 +1827,8 @@ mod tests {
         assert_eq!(row("rgss3a")["extract_tool"], "extract_rgss_archive");
         assert_eq!(row("zip")["census_tool"], "inspect_zip_archive");
         assert_eq!(row("zip")["extract_tool"], "extract_zip_archive");
-        assert_eq!(row("rar")["census_tool"], Value::Null);
+        assert_eq!(row("rar")["census_tool"], "inspect_rar_archive");
+        assert_eq!(row("rar")["extract_tool"], "extract_rar_archive");
         assert_eq!(row("data_win")["census_tool"], "inspect_gamemaker_datawin");
         assert_eq!(row("pab")["census_tool"], "inspect_protected_bundle");
         assert_eq!(row("pscn")["census_tool"], "inspect_protected_bundle");

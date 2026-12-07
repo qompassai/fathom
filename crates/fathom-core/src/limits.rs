@@ -750,3 +750,15 @@ pub const ZIP_ENTRIES_MAX: usize = 100_000;
 /// shipped wrappers: the microSD corpus's largest zip is
 /// 21.8 GiB, past the shared archive bound.
 pub const ZIP_TARGET_BYTES_MAX: u64 = 68_719_476_736;
+
+/// Entries retained from one RAR archive listing (archive
+/// reader rung, TOOLING-GAP-MSD-1 RAR container+stored
+/// fill, 2026-12-07).
+pub const RAR_ENTRIES_MAX: usize = 100_000;
+
+/// Largest RAR target the archive reader will open. The
+/// reader is seek-based and streams stored entry data (it
+/// never materialises the target), so the bound matches
+/// the ZIP rung's: a refusal bound for real shipped
+/// wrappers, not a memory bound.
+pub const RAR_TARGET_BYTES_MAX: u64 = 68_719_476_736;
