@@ -1005,6 +1005,12 @@ struct DecodedEntry {
     /// Set when the decode itself is inconsistent (block
     /// sizes not summing to the compressed size).
     inconsistent: bool,
+    /// The encoded bitfield's encrypted flag (bit 22),
+    /// carried for the extraction path. The data-area
+    /// header remains the authoritative encrypted source
+    /// for the census row.
+    #[allow(dead_code)]
+    encrypted: bool,
     layout: &'static str,
     /// The legacy index facts to cross-check the
     /// data-area header against; `None` on the encoded
@@ -1059,22 +1065,45 @@ fn decode_entry(segment: &[u8]) -> Result<DecodedEntry, FathomError> {
     };
     let bitfield = cursor.read_u32()?;
     let method_index = (bitfield >> 23) & 0x3F;
-    let low = bitfield & 0x7F_FFFF;
-    let blocks = u64::from(low >> 6);
-    let block_size_code = low & 0x3F;
+    // The encoded bitfield (UE `FPakFile::DecodePakEntry`):
+    // bits 0–5 the block-size code, bits 6–21 the block
+    // count (16 bits), bit 22 the encrypted flag, bits
+    // 23–28 the compression method index, bits 29/30/31
+    // the compressed / uncompressed / offset u32-fit
+    // flags. The count never includes bit 22.
+    let blocks = u64::from((bitfield >> 6) & 0xFFFF);
+    let encrypted = bitfield & (1 << 22) != 0;
+    let block_size_code = bitfield & 0x3F;
+    // The 0x3F escape: a full u32 block size follows the
+    // bitfield immediately, before every other field,
+    // whatever the block count; otherwise the block size
+    // is the code shifted up.
+    let escaped_block_size = if block_size_code == 0x3F {
+        Some(u64::from(cursor.read_u32()?))
+    } else {
+        None
+    };
+    let coded_block_size = escaped_block_size.unwrap_or(u64::from(block_size_code) << 11);
     // Layout P — single-block escaped (readers SPEC §4.3):
     // entered only when all four conditions hold; segment
-    // length is the disambiguator.
+    // length is the disambiguator. The escape is already
+    // consumed, so the fields that follow are the offset,
+    // the uncompressed size, and the compressed size, all
+    // u32 (a 20-byte segment holds nothing wider). On the
+    // estate specimen the escaped value equals the
+    // uncompressed size, which the inconsistency check
+    // below states.
     if method_index != 0 && block_size_code == 63 && blocks == 1 && segment.len() == 20 {
-        let uncompressed_size = u64::from(cursor.read_u32()?);
         let offset = u64::from(cursor.read_u32()?);
-        let block_size = u64::from(cursor.read_u32()?);
+        let uncompressed_size = u64::from(cursor.read_u32()?);
         let compressed_size = u64::from(cursor.read_u32()?);
+        let block_size = coded_block_size;
         return Ok(DecodedEntry {
             block_size: Some(block_size),
             block_sizes: vec![compressed_size],
             blocks,
             compressed_size,
+            encrypted,
             inconsistent: block_size != uncompressed_size,
             layout: "encoded_single_block",
             legacy: None,
@@ -1093,29 +1122,32 @@ fn decode_entry(segment: &[u8]) -> Result<DecodedEntry, FathomError> {
     };
     let (block_size, block_sizes, inconsistent) = if method_index == 0 {
         (None, Vec::new(), false)
-    } else if blocks > 1 {
+    } else if blocks > 1 || encrypted {
+        // The block-size list is stored when the block
+        // count is greater than one OR the entry is
+        // encrypted — an encrypted single-block entry
+        // stores its one block size, which the decryption
+        // path's per-block spans derive from.
         let mut sizes = Vec::with_capacity(usize::try_from(blocks).unwrap_or(0));
         for _ in 0..blocks {
             sizes.push(u64::from(cursor.read_u32()?));
         }
         let sum: u64 = sizes.iter().sum();
-        (
-            Some(u64::from(block_size_code) << 11),
-            sizes,
-            sum != compressed_size,
-        )
+        (Some(coded_block_size), sizes, sum != compressed_size)
     } else {
-        // blocks <= 1: no block sizes are stored in the
-        // segment, so the recorded list is empty; the single
-        // block's size is the compressed size (SPEC §4.3) and
-        // is derived again at verification time.
-        (Some(u64::from(block_size_code) << 11), Vec::new(), false)
+        // blocks <= 1 and not encrypted: no block sizes
+        // are stored in the segment, so the recorded list
+        // is empty; the single block's size is the
+        // compressed size (SPEC §4.3) and is derived
+        // again at verification time.
+        (Some(coded_block_size), Vec::new(), false)
     };
     Ok(DecodedEntry {
         block_size,
         block_sizes,
         blocks: if method_index == 0 { 0 } else { blocks },
         compressed_size,
+        encrypted,
         inconsistent,
         layout: "encoded_standard",
         legacy: None,
@@ -1203,6 +1235,7 @@ fn decode_legacy_entry(entry: &LegacyEntry) -> DecodedEntry {
             entry.blocks.len() as u64
         },
         compressed_size: entry.compressed_size,
+        encrypted: entry.encrypted,
         inconsistent: entry.method_index != 0 && sum != entry.compressed_size,
         layout: "legacy_index",
         legacy: Some(LegacyIndexFacts {
@@ -2548,8 +2581,16 @@ mod tests {
             blob_offsets.push(blob.len() as i32);
             let (offset, comp, uncomp, method, _, _) = &entries[index];
             if entry.layout_p {
-                let bitfield = (1_u32 << 23) | (1 << 6) | 63 | (1 << 31) | (1 << 30) | (1 << 29);
+                let mut bitfield =
+                    (1_u32 << 23) | (1 << 6) | 63 | (1 << 31) | (1 << 30) | (1 << 29);
+                if entry.encrypted {
+                    bitfield |= 1 << 22;
+                }
                 blob.extend_from_slice(&bitfield.to_le_bytes());
+                // Real field order: the escaped block size
+                // (for this layout the content length),
+                // the offset, the uncompressed size, the
+                // compressed size.
                 blob.extend_from_slice(&(*uncomp as u32).to_le_bytes());
                 blob.extend_from_slice(&(*offset as u32).to_le_bytes());
                 blob.extend_from_slice(&(*uncomp as u32).to_le_bytes());
@@ -2564,6 +2605,9 @@ mod tests {
                     }
                 };
                 let mut bitfield = (*method << 23) | (blocks_field << 6) | code;
+                if entry.encrypted {
+                    bitfield |= 1 << 22;
+                }
                 bitfield |= (1 << 31) | (1 << 30);
                 if *method != 0 {
                     bitfield |= 1 << 29;
@@ -2580,6 +2624,10 @@ mod tests {
                             blob.extend_from_slice(&(block_stored as u32).to_le_bytes());
                             at += size;
                         }
+                    } else if entry.encrypted {
+                        // An encrypted single-block entry
+                        // stores its one block size.
+                        blob.extend_from_slice(&(*comp as u32).to_le_bytes());
                     }
                 }
             }
@@ -3007,12 +3055,152 @@ mod tests {
         fs::remove_dir_all(&root).ok();
     }
 
+    /// Build one encoded-entry segment by hand, in the
+    /// real format's field order (UE
+    /// `FPakFile::DecodePakEntry`): bitfield, the 0x3F
+    /// escape u32 when the code is 63, offset,
+    /// uncompressed size, compressed size when the
+    /// method is not None, then the stored block-size
+    /// list. All fields u32 (bits 29/30/31 set).
+    fn encoded_segment(
+        method: u32,
+        blocks: u32,
+        code: u32,
+        encrypted: bool,
+        fields: &[u32],
+    ) -> Vec<u8> {
+        let mut bitfield = (method << 23) | (blocks << 6) | code;
+        if encrypted {
+            bitfield |= 1 << 22;
+        }
+        bitfield |= (1 << 31) | (1 << 30) | (1 << 29);
+        let mut segment = Vec::new();
+        segment.extend_from_slice(&bitfield.to_le_bytes());
+        for field in fields {
+            segment.extend_from_slice(&field.to_le_bytes());
+        }
+        segment
+    }
+
     #[test]
-    fn adversarial_twenty_byte_segment_without_blocks_one_is_standard() {
-        // A 20-byte segment whose bitfield has blocks != 1
-        // must NOT take the layout-P branch even with code
-        // 63 set (readers SPEC §4.10): length alone does not
-        // trigger the escaped layout.
+    fn validation_encrypted_multiblock_segment_decodes_stored_block_list() {
+        // Derived fixture (GAP-3): an encrypted two-block
+        // segment. Bit 22 is the encrypted flag, not part
+        // of the 16-bit block count — the count is 2, and
+        // the two stored block sizes follow the sizes.
+        let segment = encoded_segment(1, 2, 32, true, &[4096, 9000, 100, 60, 40]);
+        let decoded = decode_entry(&segment).unwrap();
+        assert_eq!(decoded.layout, "encoded_standard");
+        assert_eq!(decoded.blocks, 2);
+        assert!(decoded.encrypted);
+        assert_eq!(decoded.offset, 4096);
+        assert_eq!(decoded.uncompressed_size, 9000);
+        assert_eq!(decoded.compressed_size, 100);
+        assert_eq!(decoded.block_size, Some(65_536));
+        assert_eq!(decoded.block_sizes, vec![60, 40]);
+        assert!(!decoded.inconsistent);
+    }
+
+    #[test]
+    fn validation_code63_multiblock_segment_reads_escape_first() {
+        // Derived fixture (GAP-3): the 0x3F escape — the
+        // u32 after the bitfield is the block size, before
+        // the offset, for any block count.
+        let segment = encoded_segment(1, 2, 63, false, &[12_345, 8192, 20_000, 90, 50, 40]);
+        let decoded = decode_entry(&segment).unwrap();
+        assert_eq!(decoded.layout, "encoded_standard");
+        assert!(!decoded.encrypted);
+        assert_eq!(decoded.block_size, Some(12_345));
+        assert_eq!(decoded.offset, 8192);
+        assert_eq!(decoded.uncompressed_size, 20_000);
+        assert_eq!(decoded.compressed_size, 90);
+        assert_eq!(decoded.block_sizes, vec![50, 40]);
+        assert!(!decoded.inconsistent);
+    }
+
+    #[test]
+    fn validation_encrypted_single_block_segment_reads_its_block_size() {
+        // Derived fixture (GAP-3): an encrypted
+        // single-block entry stores its one block size
+        // after the compressed size.
+        let segment = encoded_segment(1, 1, 32, true, &[2048, 3000, 77, 77]);
+        let decoded = decode_entry(&segment).unwrap();
+        assert_eq!(decoded.blocks, 1);
+        assert_eq!(decoded.block_sizes, vec![77]);
+        assert!(!decoded.inconsistent);
+    }
+
+    #[test]
+    fn adversarial_encrypted_block_list_not_summing_is_inconsistent() {
+        // Planted control: an encrypted entry whose
+        // stored block sizes do not sum to the compressed
+        // size must decode as inconsistent, not verified.
+        let segment = encoded_segment(1, 2, 32, true, &[4096, 9000, 100, 60, 30]);
+        let decoded = decode_entry(&segment).unwrap();
+        assert!(decoded.inconsistent);
+    }
+
+    #[test]
+    fn adversarial_code63_segment_truncated_before_escape_refuses() {
+        // A code-63 bitfield with no room for the escaped
+        // u32 is a structural overrun, never a guess.
+        let segment = encoded_segment(1, 1, 63, false, &[]);
+        assert!(decode_entry(&segment).is_err());
+    }
+
+    #[test]
+    fn adversarial_encrypted_flag_on_method_zero_entry_keeps_zero_blocks() {
+        // The encrypted flag never inflates a method-0
+        // entry: no compression, no blocks, no list.
+        let segment = encoded_segment(0, 5, 0, true, &[1024, 55]);
+        let decoded = decode_entry(&segment).unwrap();
+        assert!(decoded.encrypted);
+        assert_eq!(decoded.blocks, 0);
+        assert_eq!(decoded.block_size, None);
+        assert!(decoded.block_sizes.is_empty());
+        assert_eq!(decoded.offset, 1024);
+        assert_eq!(decoded.uncompressed_size, 55);
+    }
+
+    #[test]
+    fn validation_built_encrypted_single_block_entry_records_its_block_size() {
+        // End to end through the in-tree builder: a really
+        // encrypted single-block entry's encoded segment
+        // carries bit 22 and its one stored block size,
+        // and the census row records that size.
+        let content: Vec<u8> = (0..4000_u32).map(|i| (i % 241) as u8).collect();
+        let specs = vec![encrypted_spec("Game/", "enc.bin", &content, 1)];
+        let built = build(
+            &specs,
+            &Options {
+                encryption_key: Some(TEST_KEY),
+                ..Options::default()
+            },
+        );
+        let (root, value) =
+            run_inspect_with("pak-enc-single-block", &built.bytes, Some(&test_key_hex()));
+        let rows = entry_rows(&value);
+        assert_eq!(rows[0]["status"], "verified");
+        assert_eq!(rows[0]["blocks"], 1);
+        assert_eq!(rows[0]["block_sizes"].as_array().unwrap().len(), 1);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_twenty_byte_segment_code63_escape_is_not_the_offset() {
+        // RE-VERDICTED 2026-12-06 (GAP-3 cure): this test
+        // previously ran as
+        // `adversarial_twenty_byte_segment_without_blocks_one_is_standard`
+        // and asserted offset == 7 — the u32 right after
+        // the bitfield. That encoded the pre-cure
+        // misreading. Under the confirmed format the 0x3F
+        // escape precedes every other field for any block
+        // count, so 7 is the escaped block size and the
+        // offset is the next u32, 29. The layout half of
+        // the old verdict stands: a 20-byte segment whose
+        // bitfield has blocks != 1 does NOT take the
+        // layout-P branch — length alone does not trigger
+        // the escaped layout.
         let bitfield = 63_u32 | (1 << 31) | (1 << 30);
         let mut segment = [0_u8; 20];
         segment[0..4].copy_from_slice(&bitfield.to_le_bytes());
@@ -3020,8 +3208,8 @@ mod tests {
         segment[8..12].copy_from_slice(&29_u32.to_le_bytes());
         let decoded = decode_entry(&segment).unwrap();
         assert_eq!(decoded.layout, "encoded_standard");
-        assert_eq!(decoded.offset, 7);
-        assert_eq!(decoded.uncompressed_size, 29);
+        assert_eq!(decoded.offset, 29);
+        assert_eq!(decoded.uncompressed_size, 0);
     }
 
     #[test]
