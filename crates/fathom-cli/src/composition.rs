@@ -318,6 +318,13 @@ mod tests {
         // this branch; composed onto the post-train main's
         // 252 — the count here is re-measured mechanically
         // at this landing, not carried forward by arithmetic).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 253);
+        // 254 at the MSD-2 landing, 2026-12-07: +1 for
+        // census_html5_shell (the TOOLING-GAP-MSD-2
+        // NW.js/HTML5 shell census rung; on the branch's
+        // own count line from its a9d7ea8 base this was
+        // recorded as 250). The landed count here is
+        // re-measured mechanically at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 254);
     }
 }

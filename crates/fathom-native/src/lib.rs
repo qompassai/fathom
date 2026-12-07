@@ -51,6 +51,7 @@ pub mod lzma1;
 pub mod mesh;
 pub mod mpab;
 pub mod mvmz;
+pub mod nwjs;
 pub mod pgmmv;
 pub mod python;
 pub mod renpy;
@@ -547,6 +548,35 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(web::census_web_tree),
+    );
+    registry.register(
+        descriptor(
+            "census_html5_shell",
+            ToolClass::Observe,
+            "game",
+            "Census an NW.js / Electron shell or plain HTML5 game tree: the \
+             shell family from runtime name markers (NW.js, Electron, none, \
+             unresolved), the package.json manifest read as data with its \
+             engine claims recorded as claims (a claim the structure \
+             contradicts is reported as a conflict), the payload family by \
+             structure alone (Tyrano, RPG Maker MZ or MV, Unity WebGL, \
+             Construct, Phaser, Twine, plain HTML5, or unidentified — \
+             refused by name, never guessed), the script inventory (size, \
+             SHA-256, bundle shape, source-map presence; node_modules \
+             counted as dependency code, not inventoried), the asset census \
+             in census_game_tree's class taxonomy, RPG Maker encrypted-media \
+             counts and System.json encryption flags (key presence only, \
+             never its value), delegation to extract_rpgmaker_dialogue when \
+             an output directory is supplied with the media extraction legs \
+             named, and the licence/readme plus age-evidence surface for \
+             the study pipeline (locations only, no verdict). Nothing is \
+             executed or rendered",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root; when supplied for an RPG Maker payload, the delegated dialogue extraction writes its dump there"}}),
+                &[],
+            ),
+        ),
+        Arc::new(nwjs::census_html5_shell),
     );
     registry.register(
         descriptor(

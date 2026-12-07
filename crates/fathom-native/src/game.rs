@@ -145,7 +145,7 @@ fn extension_of(name: &str) -> String {
 
 /// The asset class an extension belongs to (the
 /// manifest's per-class counts).
-fn asset_class(ext: &str) -> &'static str {
+pub(crate) fn asset_class(ext: &str) -> &'static str {
     match ext {
         "7z" | "afa" | "apk" | "asar" | "pab" | "pak" | "pck" | "pscn" | "rar" | "rgss3a"
         | "rpa" | "ucas" | "utoc" | "xp3" | "zip" => "archive",
