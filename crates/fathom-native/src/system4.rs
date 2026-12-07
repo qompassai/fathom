@@ -9,12 +9,18 @@
 //! The harvest record's own key-recovery battery (affine
 //! and chained XOR keystreams, reversed strings,
 //! global-position keys, per-string phase brute force)
-//! established that the key material for all three layers
-//! materialises only inside the packed executable at
-//! runtime and is not present as plain data in the
-//! holding. This rung therefore builds everything that
-//! does not need that key, and reports each encrypted
-//! layer as measured-but-not-decoded instead of guessing:
+//! failed on all three, and the rung originally reported
+//! each layer as measured-but-not-decoded. The follow-on
+//! key spike (SYSTEM4-KEY-SPIKE.md) then recovered the
+//! MSG transform statically — the battery had searched
+//! the XOR family only; the true transform is a
+//! per-string additive position ramp whose origin is a
+//! single integer, seat-held by the operator. This rung
+//! therefore decodes the MSG layer when the operator
+//! provides that key file at runtime (never embedded,
+//! never emitted), and still reports the AFA and EX
+//! layers as measured-but-not-decoded instead of
+//! guessing:
 //!
 //! * AIN: the `AI2\0` header and the zlib stream at
 //!   offset 16 inflate exactly; VERS and CODE walk by
@@ -26,8 +32,12 @@
 //!   candidates are accepted only when the whole remaining
 //!   chain tiles — a file whose chain does not tile is
 //!   refused, never partially censused. MSG string content
-//!   is never emitted: counts, lengths, and a byte
-//!   distribution only.
+//!   is never emitted: without a key, counts, lengths, and
+//!   a byte distribution only; with the operator's key,
+//!   decoded-distribution statistics (printability,
+//!   language likelihood, Shift_JIS decodability) gated by
+//!   a fail-closed likelihood validation — a wrong key is
+//!   reported as a failed validation, never as a decode.
 //! * AFA v3: the `AFAH` header is parsed, the index region
 //!   is measured (size, distinct bytes, entropy) and
 //!   reported as encrypted-not-decoded, and the plain,
@@ -52,7 +62,7 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Seek};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
@@ -142,6 +152,10 @@ struct AinParsed {
     msg_walk: Option<(u64, u64, usize)>,
     /// Byte profile of the MSG payload, when present.
     msg_profile: Option<(f64, usize)>,
+    /// Byte span (offset, length) of every MSG record's
+    /// payload inside the inflated stream, when an MSG
+    /// section is present — the decode pass's input.
+    msg_spans: Option<Vec<(usize, usize)>>,
 }
 
 fn ain_tag_matches(raw: &[u8], at: usize, canonical: &str) -> bool {
@@ -172,6 +186,27 @@ fn ain_msg_walk(raw: &[u8], start: usize, count: u64) -> Option<(usize, u64)> {
         string_bytes += length as u64;
     }
     Some((pos, string_bytes))
+}
+
+/// Collect the byte span of every MSG record's
+/// payload, walking exactly as `ain_msg_walk` does.
+/// Returns the spans in record order.
+fn ain_msg_spans(raw: &[u8], start: usize, count: u64) -> Option<Vec<(usize, usize)>> {
+    if count as usize > SYSTEM4_MSG_STRINGS_MAX {
+        return None;
+    }
+    let mut pos = start.checked_add(4)?;
+    let mut spans = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let length = u32_at(raw, pos)? as usize;
+        let body = pos.checked_add(4)?;
+        pos = body.checked_add(length)?;
+        if pos > raw.len() {
+            return None;
+        }
+        spans.push((body, length));
+    }
+    Some(spans)
 }
 
 /// Walk the ENUM name table: `count` NUL-terminated
@@ -361,6 +396,7 @@ fn parse_ain(raw: &[u8]) -> Result<AinParsed> {
     }
     let mut msg_walk = None;
     let mut msg_profile = None;
+    let mut msg_spans = None;
     for section in &chain {
         if section.tag.starts_with("MSG") {
             let payload_start = section.offset + 8;
@@ -372,6 +408,7 @@ fn parse_ain(raw: &[u8]) -> Result<AinParsed> {
                     string_bytes,
                     section.offset + 8 + section.payload_bytes - walk_end,
                 ));
+                msg_spans = ain_msg_spans(raw, payload_start, section.declared);
             }
             let payload = &raw[payload_start..payload_start + section.payload_bytes];
             msg_profile = Some(byte_profile(payload));
@@ -384,6 +421,7 @@ fn parse_ain(raw: &[u8]) -> Result<AinParsed> {
         sections,
         msg_walk,
         msg_profile,
+        msg_spans,
     })
 }
 
@@ -411,6 +449,237 @@ fn inflate_ain(file_bytes: &[u8]) -> Result<Vec<u8>> {
         ));
     }
     Ok(plain)
+}
+
+// ----------------------------------------------------------------
+// MSG decode (key provided by the operator at runtime)
+
+/// Environment variable naming the file that holds the
+/// MSG key parameter: a single integer, the additive
+/// ramp origin, recovered by the System4 key spike
+/// (SYSTEM4-KEY-SPIKE.md) and seat-held by the operator.
+/// The estate's Ghidra/blutter pattern: the key is read
+/// at runtime from that file, never embedded in code or
+/// config, and its value is never logged or emitted.
+/// Absent means the layer is reported key-not-provided,
+/// never faked.
+const MSG_KEY_FILE_ENV: &str = "FATHOM_SYSTEM4_MSG_KEY_FILE";
+
+/// The likelihood bound of the spike's validation gate.
+/// Under the byte model below, genuine decoded text
+/// scores about -1.47 log10-probability per byte and a
+/// wrong origin about -3.74 — while still scoring 0.71
+/// "printable", which is why printability is not the
+/// discriminator and likelihood is.
+const MSG_LOGLIK_MIN: f64 = -1.8;
+
+fn rounded4(value: f64) -> f64 {
+    (value * 10000.0).round() / 10000.0
+}
+
+/// log10 byte probabilities for the key spike's English
+/// model: a floor for unlisted bytes, listed frequencies
+/// for letters and common punctuation, capitals at
+/// 0.12x the lowercase rate. Identical to the spike's
+/// standalone decoder so the rung reproduces its gate.
+fn msg_log_freq() -> [f64; 256] {
+    let mut freq = [1e-5f64; 256];
+    let base: &[(u8, f64)] = &[
+        (b' ', 0.180),
+        (b'e', 0.102),
+        (b't', 0.075),
+        (b'a', 0.065),
+        (b'o', 0.061),
+        (b'i', 0.057),
+        (b'n', 0.057),
+        (b's', 0.053),
+        (b'r', 0.049),
+        (b'h', 0.049),
+        (b'l', 0.033),
+        (b'd', 0.033),
+        (b'c', 0.022),
+        (b'u', 0.022),
+        (b'm', 0.020),
+        (b'w', 0.020),
+        (b'f', 0.018),
+        (b'g', 0.016),
+        (b'y', 0.016),
+        (b'p', 0.015),
+        (b'b', 0.012),
+        (b'v', 0.008),
+        (b'k', 0.006),
+        (b'x', 0.0015),
+        (b'j', 0.0012),
+        (b'q', 0.001),
+        (b'z', 0.0008),
+        (b'.', 0.006),
+        (b',', 0.006),
+        (b'\'', 0.004),
+        (b'!', 0.002),
+        (b'?', 0.002),
+        (b'-', 0.002),
+        (b'"', 0.002),
+    ];
+    for &(byte, probability) in base {
+        freq[byte as usize] = probability;
+        if byte.is_ascii_alphabetic() {
+            freq[byte.to_ascii_uppercase() as usize] = probability * 0.12;
+        }
+    }
+    freq.map(|probability| probability.log10())
+}
+
+/// Structural Shift_JIS decodability: ASCII and
+/// halfwidth katakana are single-byte; the two-byte
+/// ranges must pair a lead byte with a trail byte.
+/// This is a decodability walk, not a glyph mapping —
+/// it classifies bytes and never produces text.
+fn sjis_decodable(bytes: &[u8]) -> bool {
+    let mut pos = 0;
+    while pos < bytes.len() {
+        match bytes[pos] {
+            0x00..=0x7f | 0xa1..=0xdf => pos += 1,
+            0x81..=0x9f | 0xe0..=0xfc => {
+                let Some(trail) = bytes.get(pos + 1) else {
+                    return false;
+                };
+                if !(0x40..=0x7e).contains(trail) && !(0x80..=0xfc).contains(trail) {
+                    return false;
+                }
+                pos += 2;
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Decoded-distribution statistics for one MSG table
+/// under one candidate origin. Aggregates only: no
+/// decoded string is retained or emitted anywhere.
+struct MsgDecodeStats {
+    records: u64,
+    string_bytes: u64,
+    printable_fraction: f64,
+    space_fraction: f64,
+    control_strings: u64,
+    mean_log_likelihood: f64,
+    ascii_strings: u64,
+    sjis_strings: u64,
+    unexplained_strings: u64,
+}
+
+impl MsgDecodeStats {
+    /// The spike's gate, fail-closed: the mean
+    /// log-likelihood must clear the bound, no decoded
+    /// string may carry control bytes, and every string
+    /// must classify (all-ASCII or SJIS-decodable).
+    fn validated(&self) -> bool {
+        self.mean_log_likelihood >= MSG_LOGLIK_MIN
+            && self.control_strings == 0
+            && self.unexplained_strings == 0
+    }
+}
+
+/// Decode every MSG record under `origin` (stored byte
+/// minus origin plus the byte's index within its
+/// string, mod 256) and aggregate the distribution.
+fn msg_decode_stats(raw: &[u8], spans: &[(usize, usize)], origin: u8) -> MsgDecodeStats {
+    let log_freq = msg_log_freq();
+    let mut stats = MsgDecodeStats {
+        records: 0,
+        string_bytes: 0,
+        printable_fraction: 0.0,
+        space_fraction: 0.0,
+        control_strings: 0,
+        mean_log_likelihood: 0.0,
+        ascii_strings: 0,
+        sjis_strings: 0,
+        unexplained_strings: 0,
+    };
+    let mut printable = 0u64;
+    let mut spaces = 0u64;
+    let mut log_likelihood = 0.0f64;
+    let mut decoded: Vec<u8> = Vec::new();
+    for &(offset, length) in spans {
+        let stored = &raw[offset..offset + length];
+        decoded.clear();
+        decoded.extend(
+            stored
+                .iter()
+                .enumerate()
+                .map(|(index, byte)| byte.wrapping_sub(origin.wrapping_add(index as u8))),
+        );
+        stats.records += 1;
+        stats.string_bytes += length as u64;
+        let mut all_ascii = true;
+        let mut control = false;
+        for byte in &decoded {
+            if (0x20..0x7f).contains(byte) {
+                printable += 1;
+            }
+            if *byte == 0x20 {
+                spaces += 1;
+            }
+            if *byte >= 0x80 {
+                all_ascii = false;
+            }
+            if *byte < 0x09 {
+                control = true;
+            }
+            log_likelihood += log_freq[*byte as usize];
+        }
+        if control {
+            stats.control_strings += 1;
+        }
+        if all_ascii {
+            stats.ascii_strings += 1;
+        } else if sjis_decodable(&decoded) {
+            stats.sjis_strings += 1;
+        } else {
+            stats.unexplained_strings += 1;
+        }
+    }
+    if stats.string_bytes > 0 {
+        let total = stats.string_bytes as f64;
+        stats.printable_fraction = printable as f64 / total;
+        stats.space_fraction = spaces as f64 / total;
+        stats.mean_log_likelihood = log_likelihood / total;
+    }
+    stats
+}
+
+/// Where the operator's MSG key file is, when the
+/// environment names one.
+fn msg_key_file() -> Option<PathBuf> {
+    std::env::var(MSG_KEY_FILE_ENV)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Read the ramp origin from the operator's key file,
+/// whose on-disk form is a single integer (the spike's
+/// format). The value itself is never placed in an
+/// error, a log, or a finding; failures name the file
+/// and the failure class only.
+fn read_msg_key(path: &Path) -> Result<u8> {
+    let text = std::fs::read_to_string(path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::UnreadableOutput,
+            format!(
+                "cannot read system4 msg key file {}: {error}",
+                path.display()
+            ),
+        )
+    })?;
+    let value: i64 = text.trim().parse().map_err(|_| {
+        mismatch(format!(
+            "system4 msg key file {} does not hold a single integer",
+            path.display()
+        ))
+    })?;
+    Ok(value.rem_euclid(256) as u8)
 }
 
 pub fn inspect_system4_ain(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
@@ -470,24 +739,73 @@ pub fn inspect_system4_ain(_registry: &Registry, config: &Config, args: &Value) 
     ));
     if let Some((records, string_bytes, trailing)) = parsed.msg_walk {
         let (entropy, distinct) = parsed.msg_profile.unwrap_or((0.0, 0));
+        let mut facts = json!({
+            "distinct_bytes": distinct,
+            "entropy_bits_per_byte": rounded(entropy),
+            "records_walked": records,
+            "string_bytes_total": string_bytes,
+            "trailing_bytes_after_walk": trailing,
+        });
+        match (parsed.msg_spans.as_deref(), msg_key_file()) {
+            (Some(spans), Some(key_path)) => match read_msg_key(&key_path) {
+                Ok(origin) => {
+                    let stats = msg_decode_stats(&raw, spans, origin);
+                    let validated = stats.validated();
+                    facts["decoded"] = json!({
+                        "ascii_strings": stats.ascii_strings,
+                        "control_bearing_strings": stats.control_strings,
+                        "mean_log_likelihood_per_byte": rounded(stats.mean_log_likelihood),
+                        "printable_fraction": rounded4(stats.printable_fraction),
+                        "records_decoded": stats.records,
+                        "sjis_strings": stats.sjis_strings,
+                        "space_fraction": rounded4(stats.space_fraction),
+                        "unexplained_strings": stats.unexplained_strings,
+                        "validation": if validated { "passed" } else { "failed" },
+                        "validation_log_likelihood_min": MSG_LOGLIK_MIN,
+                    });
+                    if validated {
+                        facts["status"] = json!("decoded");
+                    } else {
+                        facts["status"] = json!("key_validation_failed");
+                        evidence.add_unknown(
+                            "msg key validation",
+                            format!(
+                                "the provided MSG key failed the decode validation: mean \
+                                 log-likelihood {} per byte against the {} bound, {} \
+                                 control-bearing strings, {} unexplained strings — the \
+                                 layer is reported as not validated, never as decoded \
+                                 (key spike gate: likelihood is the discriminator, \
+                                 printability is not)",
+                                rounded(stats.mean_log_likelihood),
+                                MSG_LOGLIK_MIN,
+                                stats.control_strings,
+                                stats.unexplained_strings,
+                            ),
+                        );
+                    }
+                }
+                Err(error) => {
+                    facts["status"] = json!("key_unreadable");
+                    evidence.add_unknown("msg key file", error.message.clone());
+                }
+            },
+            _ => {
+                facts["status"] = json!("key_not_provided");
+                evidence.add_unknown(
+                    "msg string table",
+                    "the MSG transform is recovered (per-string additive ramp, key \
+                     spike SYSTEM4-KEY-SPIKE.md) but no key was provided to this run: \
+                     set FATHOM_SYSTEM4_MSG_KEY_FILE to the operator's seat-held key \
+                     file to decode; until then the census reports counts, lengths, \
+                     and distribution only — string content is never emitted",
+                );
+            }
+        }
         evidence.add_finding(Finding::new(
             "msg_string_table",
             Confidence::Observed,
-            json!({
-                "distinct_bytes": distinct,
-                "entropy_bits_per_byte": rounded(entropy),
-                "records_walked": records,
-                "status": "encrypted_not_decoded",
-                "string_bytes_total": string_bytes,
-                "trailing_bytes_after_walk": trailing,
-            }),
+            facts,
         ));
-        evidence.add_unknown(
-            "msg string table",
-            "the MSG string table is encrypted; its key material is not present in the \
-             holding (harvest record #58 key-recovery battery), so the census reports \
-             counts, lengths, and distribution only — string content is never emitted",
-        );
     }
     if parsed
         .sections
@@ -1200,5 +1518,171 @@ mod tests {
             .expect("data");
         fixture[at + 4..at + 8].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(parse_ex(&fixture).is_err());
+    }
+
+    // -- MSG decode ------------------------------------------------
+
+    /// Synthetic ramp origin for the MSG fixtures: a
+    /// test-local constant, not key material.
+    const MSG_TEST_ORIGIN: u8 = 0x5a;
+
+    fn ramp_encrypt(plain: &[u8], origin: u8) -> Vec<u8> {
+        plain
+            .iter()
+            .enumerate()
+            .map(|(index, byte)| byte.wrapping_add(origin.wrapping_add(index as u8)))
+            .collect()
+    }
+
+    /// An AIN fixture in the real artefact's shape whose
+    /// MSG section carries the given (already ramped)
+    /// records, with the artefact's 8 trailing bytes.
+    fn build_ain_fixture_with_msg(cipher_records: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = Vec::new();
+        push_section(&mut out, "VERS", 14, &[]);
+        push_section(&mut out, "CODE", 4, &[0xaa; 4]);
+        push_section(&mut out, "FUNC", 2, &[0x11; 37]);
+        push_section(&mut out, "GLOB", 3, &[0x22; 19]);
+        let mut msg_payload = Vec::new();
+        msg_payload.extend_from_slice(&0u32.to_le_bytes()); // header word
+        for record in cipher_records {
+            msg_payload.extend_from_slice(&(record.len() as u32).to_le_bytes());
+            msg_payload.extend_from_slice(record);
+        }
+        msg_payload.extend_from_slice(&[0u8; 8]); // trailing
+        push_section(&mut out, "MSG1", cipher_records.len() as u32, &msg_payload);
+        push_section(&mut out, "HLL0", 1, &[0x33; 11]);
+        let mut enum_payload = Vec::new();
+        enum_payload.extend_from_slice(b"Alpha\0Beta\0");
+        push_section(&mut out, "ENUM", 2, &enum_payload);
+        out
+    }
+
+    /// Plaintexts for the decode gates: four copies of an
+    /// English paragraph (long enough for the likelihood
+    /// model to be decisive), one SJIS string, and one
+    /// empty record.
+    fn msg_plaintexts() -> Vec<Vec<u8>> {
+        let paragraph = b"The quick brown fox jumps over the lazy dog. \
+            Pack my box with five dozen liquor jugs, and then \
+            how vexingly quick daft zebras jump! The five boxing \
+            wizards jump quickly whenever the bright summer sun \
+            rises over the quiet harbor town, and every sailor \
+            tells the same story about the storm that came in \
+            from the sea long before any of us were born."
+            .to_vec();
+        vec![
+            paragraph.clone(),
+            paragraph.clone(),
+            paragraph.clone(),
+            paragraph,
+            vec![0x82, 0xa0, 0x82, 0xa2, 0x82, 0xa4], // SJIS three-kana string
+            Vec::new(),
+        ]
+    }
+
+    /// The MSG decode fixture: the inflated stream and
+    /// its parse, built once so the spans index the very
+    /// bytes the stats pass reads.
+    fn msg_fixture() -> (Vec<u8>, AinParsed) {
+        let cipher: Vec<Vec<u8>> = msg_plaintexts()
+            .iter()
+            .map(|plain| ramp_encrypt(plain, MSG_TEST_ORIGIN))
+            .collect();
+        let raw = build_ain_fixture_with_msg(&cipher);
+        let parsed = parse_ain(&raw).expect("parse");
+        (raw, parsed)
+    }
+
+    #[test]
+    fn validation_msg_spans_match_the_walk() {
+        let parsed = parse_ain(&build_ain_fixture()).expect("parse");
+        let (_, string_bytes, _) = parsed.msg_walk.expect("msg walk");
+        let spans = parsed.msg_spans.expect("spans");
+        assert_eq!(spans.len(), 3);
+        let spanned: usize = spans.iter().map(|(_, length)| length).sum();
+        assert_eq!(spanned as u64, string_bytes);
+    }
+
+    #[test]
+    fn validation_msg_decode_reproduces_the_planted_profile() {
+        let (raw, parsed) = msg_fixture();
+        let spans = parsed.msg_spans.expect("spans");
+        let stats = msg_decode_stats(&raw, &spans, MSG_TEST_ORIGIN);
+        assert_eq!(stats.records, 6);
+        let planted_bytes: usize = msg_plaintexts().iter().map(Vec::len).sum();
+        assert_eq!(stats.string_bytes, planted_bytes as u64);
+        assert_eq!(stats.ascii_strings, 5);
+        assert_eq!(stats.sjis_strings, 1);
+        assert_eq!(stats.unexplained_strings, 0);
+        assert_eq!(stats.control_strings, 0);
+        assert!(stats.printable_fraction > 0.95 && stats.printable_fraction < 1.0);
+        assert!(stats.space_fraction > 0.10);
+        assert!(stats.validated());
+    }
+
+    #[test]
+    fn validation_msg_key_file_parses_a_single_integer() {
+        let dir = std::env::temp_dir();
+        let plain = dir.join("fathom-system4-msg-key-plain.txt");
+        std::fs::write(&plain, " 1234\n").expect("write");
+        assert_eq!(read_msg_key(&plain).expect("key"), 210); // 1234 mod 256
+        let negative = dir.join("fathom-system4-msg-key-negative.txt");
+        std::fs::write(&negative, "-5").expect("write");
+        assert_eq!(read_msg_key(&negative).expect("key"), 251);
+        std::fs::remove_file(&plain).ok();
+        std::fs::remove_file(&negative).ok();
+    }
+
+    #[test]
+    fn validation_sjis_walk_accepts_paired_forms() {
+        assert!(sjis_decodable(&[]));
+        assert!(sjis_decodable(b"plain ascii"));
+        assert!(sjis_decodable(&[0xa1])); // halfwidth katakana
+        assert!(sjis_decodable(&[0x82, 0xa0])); // paired lead/trail
+        assert!(sjis_decodable(&[0xe0, 0x40])); // trail low bound
+    }
+
+    #[test]
+    fn adversarial_msg_wrong_key_fails_the_likelihood_validation() {
+        // The spike's lesson, planted: a constant-origin
+        // error leaves the decode deceptively printable
+        // while the likelihood collapses. The validation
+        // must fail on likelihood, by name.
+        let (raw, parsed) = msg_fixture();
+        let spans = parsed.msg_spans.expect("spans");
+        let wrong = MSG_TEST_ORIGIN.wrapping_add(37);
+        let stats = msg_decode_stats(&raw, &spans, wrong);
+        assert!(
+            stats.printable_fraction > 0.6,
+            "control premise: wrong key still looks printable ({})",
+            stats.printable_fraction
+        );
+        assert!(
+            stats.mean_log_likelihood < -2.5,
+            "wrong key likelihood {} must collapse below -2.5",
+            stats.mean_log_likelihood
+        );
+        assert!(!stats.validated());
+    }
+
+    #[test]
+    fn adversarial_msg_key_file_garbage_is_refused() {
+        let dir = std::env::temp_dir();
+        let garbage = dir.join("fathom-system4-msg-key-garbage.txt");
+        std::fs::write(&garbage, "not an integer").expect("write");
+        assert!(read_msg_key(&garbage).is_err());
+        std::fs::remove_file(&garbage).ok();
+        let missing = dir.join("fathom-system4-msg-key-absent.txt");
+        assert!(read_msg_key(&missing).is_err());
+    }
+
+    #[test]
+    fn adversarial_sjis_walk_rejects_broken_forms() {
+        assert!(!sjis_decodable(&[0x82])); // lone lead byte
+        assert!(!sjis_decodable(&[0x82, 0x20])); // trail below range
+        assert!(!sjis_decodable(&[0x82, 0xfd])); // trail above range
+        assert!(!sjis_decodable(&[0x80])); // unmapped single
+        assert!(!sjis_decodable(&[0xff])); // unmapped single
     }
 }

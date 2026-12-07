@@ -2180,9 +2180,12 @@ pub fn register(registry: &mut Registry) {
              zlib-inflated section table (VERS/CODE by declared size, \
              MSG by record walk, ENUM by name walk, the remaining \
              count sections located by a chain scan that must tile \
-             exactly or the file is refused). The MSG string table \
-             is encrypted: counts, lengths, and distribution only, \
-             string content is never emitted",
+             exactly or the file is refused). The MSG string table's \
+             transform is recovered: with the operator's seat-held \
+             key file (FATHOM_SYSTEM4_MSG_KEY_FILE) the rung reports \
+             decoded-distribution statistics under a fail-closed \
+             likelihood validation; without one it reports the layer \
+             as key-not-provided. String content is never emitted",
             target_schema(),
         ),
         Arc::new(system4::inspect_system4_ain),
