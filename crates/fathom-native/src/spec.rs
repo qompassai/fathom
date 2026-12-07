@@ -678,10 +678,12 @@ fn build_spec_document(
             "probe": "Texture2D pixel decoding (type-tree expansion) — a future extraction rung.",
         }));
     }
-    unknowns.push(json!({
-        "question": "Drawable draw order is not established by the census (gap G3).",
-        "probe": "Read draw order through lumen's moc3 geometry importer (license-gated) or a trace of the running model.",
-    }));
+    if !moc["draw_order_groups"].is_array() {
+        unknowns.push(json!({
+            "question": "Drawable draw order is not established by the census (gap G3).",
+            "probe": "Read draw order through lumen's moc3 geometry importer (license-gated) or a trace of the running model.",
+        }));
+    }
     if unknowns.len() > SPEC_UNKNOWNS_MAX {
         return Err(resource(format!(
             "spec would exceed {SPEC_UNKNOWNS_MAX} unknowns"

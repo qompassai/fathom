@@ -65,18 +65,46 @@ pub const BYTE_PATTERN_BYTES_MAX: usize = 64;
 /// Patterns in one byte search (mirrors BYTE_PATTERN_MAX).
 pub const BYTE_PATTERN_COUNT_MAX: usize = 32;
 
+/// Art-mesh keyforms censused in one Cubism moc3
+/// (game-extract lane, G3 geometry extension).
+pub const CUBISM_ART_MESH_KEYFORMS_MAX: usize = 1_000_000;
+
 /// Drawables censused in one Cubism moc3 (game-extract lane).
 pub const CUBISM_DRAWABLES_MAX: usize = 100_000;
+
+/// Drawable clipping-mask indices censused in one Cubism
+/// moc3 (game-extract lane, G3 geometry extension).
+pub const CUBISM_DRAWABLE_MASKS_MAX: usize = 33_554_432;
+
+/// Draw-order groups censused in one Cubism moc3
+/// (game-extract lane, G3 draw-order extension).
+pub const CUBISM_DRAW_ORDER_GROUPS_MAX: usize = 100_000;
+
+/// Draw-order group objects censused in one Cubism moc3
+/// (game-extract lane, G3 draw-order extension).
+pub const CUBISM_DRAW_ORDER_GROUP_OBJECTS_MAX: usize = 1_000_000;
 
 /// Bytes per ID slot in a moc3 string table (format fact: IDs
 /// are NUL-padded 64-byte records).
 pub const CUBISM_ID_SLOT_BYTES: usize = 64;
+
+/// Keyform position values (f32) censused in one Cubism
+/// moc3 (game-extract lane, G3 geometry extension).
+pub const CUBISM_KEYFORM_POSITIONS_MAX: usize = 33_554_432;
 
 /// Parameters censused in one Cubism moc3 (game-extract lane).
 pub const CUBISM_PARAMETERS_MAX: usize = 100_000;
 
 /// Parts censused in one Cubism moc3 (game-extract lane).
 pub const CUBISM_PARTS_MAX: usize = 100_000;
+
+/// Position indices censused in one Cubism moc3
+/// (game-extract lane, G3 geometry extension).
+pub const CUBISM_POSITION_INDICES_MAX: usize = 33_554_432;
+
+/// UV values (f32) censused in one Cubism moc3
+/// (game-extract lane, G3 geometry extension).
+pub const CUBISM_UV_VALUES_MAX: usize = 33_554_432;
 
 /// Hops walked from one function in a call-graph neighborhood or
 /// an API call-chain search.

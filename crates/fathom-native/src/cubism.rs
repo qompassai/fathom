@@ -20,9 +20,26 @@
 //! drawable ID table and are reported with the array's file
 //! offset so the attribution is auditable; when no array
 //! validates, parent parts are recorded as unrecorded.
-//! Drawable draw order has no static array in the shipped
-//! format that this reader can attribute, so it is never
-//! reported.
+//! Drawable geometry and draw order (the G3 extension):
+//! per-drawable vertex counts, UVs, position indices,
+//! clipping-mask indices, texture numbers, drawable flags,
+//! parent-deformer indices, and per-keyform vertex
+//! positions / opacities / draw orders are read from the
+//! offset-table entries the estate's lumen importer map
+//! assigns to them (entries 35–48, 68–71, 78–80), and the
+//! draw-order group table from entries 81–87. That section
+//! map is the OpenL2D community layout as implemented and
+//! layout-verified by the estate's lumen moc3 parser
+//! against official sample models; this reader implements
+//! it for version 5 only, like the rest of the reader.
+//! Geometry is reported only when every count identity
+//! reconciles (UV totals, index totals, per-drawable
+//! ranges, keyform position windows, mask ranges); a file
+//! whose geometry sections do not reconcile records
+//! geometry as unrecorded, never partially or by analogy.
+//! The draw-order group table is validated the same way
+//! and recorded separately, so a file can carry geometry
+//! without a validated draw-order table and vice versa.
 //!
 //! Content census (R8): `.exp3.json` parameter values and
 //! blends, `.motion3.json` curve facts, and the
@@ -44,8 +61,10 @@ use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
 use fathom_core::evidence::{Confidence, Evidence, Finding, subject_for_file_with_bound};
 use fathom_core::limits::{
-    CUBISM_DRAWABLES_MAX, CUBISM_ID_SLOT_BYTES, CUBISM_PARAMETERS_MAX, CUBISM_PARTS_MAX,
-    FILE_COUNT_MAX, TARGET_BYTES_MAX,
+    CUBISM_ART_MESH_KEYFORMS_MAX, CUBISM_DRAW_ORDER_GROUP_OBJECTS_MAX,
+    CUBISM_DRAW_ORDER_GROUPS_MAX, CUBISM_DRAWABLE_MASKS_MAX, CUBISM_DRAWABLES_MAX,
+    CUBISM_ID_SLOT_BYTES, CUBISM_KEYFORM_POSITIONS_MAX, CUBISM_PARAMETERS_MAX, CUBISM_PARTS_MAX,
+    CUBISM_POSITION_INDICES_MAX, CUBISM_UV_VALUES_MAX, FILE_COUNT_MAX, TARGET_BYTES_MAX,
 };
 use fathom_core::paths;
 use fathom_core::proof;
@@ -54,12 +73,61 @@ use fathom_core::registry::{Registry, require_str};
 /// Offset-table entry indices in the version-5 moc3 layout.
 const CANVAS_INFO_ENTRY: usize = 1;
 const COUNT_INFO_ENTRY: usize = 0;
+const DRAWABLE_FLAGS_ENTRY: usize = 42;
 const DRAWABLE_IDS_ENTRY: usize = 33;
+const DRAWABLE_MASKS_ENTRY: usize = 80;
+const DRAW_ORDER_GROUP_MAXIMUMS_ENTRY: usize = 84;
+const DRAW_ORDER_GROUP_MINIMUMS_ENTRY: usize = 85;
+const DRAW_ORDER_GROUP_OBJECT_BEGINS_ENTRY: usize = 81;
+const DRAW_ORDER_GROUP_OBJECT_COUNTS_ENTRY: usize = 82;
+const DRAW_ORDER_OBJECT_INDICES_ENTRY: usize = 87;
+const DRAW_ORDER_OBJECT_TYPES_ENTRY: usize = 86;
+const KEYFORM_POSITIONS_ENTRY: usize = 71;
+const MESH_BEGIN_INDICES_ENTRY: usize = 35;
+const MESH_COUNTS_ENTRY: usize = 36;
+const MESH_KEYFORM_DRAW_ORDERS_ENTRY: usize = 69;
+const MESH_KEYFORM_OPACITIES_ENTRY: usize = 68;
+const MESH_KEYFORM_POSITION_BEGINS_ENTRY: usize = 70;
+const MESH_MASK_BEGIN_INDICES_ENTRY: usize = 47;
+const MESH_MASK_COUNTS_ENTRY: usize = 48;
+const MESH_PARENT_DEFORMER_INDICES_ENTRY: usize = 40;
+const MESH_PARENT_PART_INDICES_ENTRY: usize = 39;
+const MESH_POSITION_INDEX_BEGIN_INDICES_ENTRY: usize = 45;
+const MESH_POSITION_INDEX_COUNTS_ENTRY: usize = 46;
+const MESH_TEXTURE_NUMBERS_ENTRY: usize = 41;
+const MESH_UV_BEGIN_INDICES_ENTRY: usize = 44;
+const MESH_VERTEX_COUNTS_ENTRY: usize = 43;
 const PARAMETER_DEFAULTS_ENTRY: usize = 53;
 const PARAMETER_IDS_ENTRY: usize = 50;
 const PARAMETER_MAXIMA_ENTRY: usize = 51;
 const PARAMETER_MINIMA_ENTRY: usize = 52;
 const PART_IDS_ENTRY: usize = 3;
+const POSITION_INDICES_ENTRY: usize = 79;
+const UVS_ENTRY: usize = 78;
+
+/// Count-info field indices past the first eight, in the
+/// version-5 layout (the count info table carries 32 i32
+/// fields; the reader's original eight are fields 0–7).
+const COUNT_ART_MESH_KEYFORMS_FIELD: usize = 9;
+const COUNT_DRAWABLE_MASKS_FIELD: usize = 17;
+const COUNT_DRAW_ORDER_GROUP_OBJECTS_FIELD: usize = 19;
+const COUNT_DRAW_ORDER_GROUPS_FIELD: usize = 18;
+const COUNT_KEYFORM_POSITIONS_FIELD: usize = 10;
+const COUNT_POSITION_INDICES_FIELD: usize = 16;
+const COUNT_UVS_FIELD: usize = 15;
+/// Count-info fields read by this reader, in field order
+/// past the original eight: art-mesh keyforms, keyform
+/// positions, UV values, position indices, drawable masks,
+/// draw-order groups, draw-order group objects.
+const EXTENDED_COUNT_FIELDS: [usize; 7] = [
+    COUNT_ART_MESH_KEYFORMS_FIELD,
+    COUNT_KEYFORM_POSITIONS_FIELD,
+    COUNT_UVS_FIELD,
+    COUNT_POSITION_INDICES_FIELD,
+    COUNT_DRAWABLE_MASKS_FIELD,
+    COUNT_DRAW_ORDER_GROUPS_FIELD,
+    COUNT_DRAW_ORDER_GROUP_OBJECTS_FIELD,
+];
 
 /// The standard Cubism parameter vocabulary (the hand
 /// census's STANDARD_40) plus the three channel names the
@@ -550,6 +618,42 @@ fn read_f32_array(bytes: &[u8], offset: u32, count: u32) -> Result<Vec<f32>, Fat
     Ok(values)
 }
 
+/// Read `count` little-endian i32 values at a file offset
+/// taken from the moc3 offset table.
+fn read_i32_array(bytes: &[u8], offset: u32, count: u32) -> Result<Vec<i32>, FathomError> {
+    let start = offset as usize;
+    let end = start
+        .checked_add((count as usize).saturating_mul(4))
+        .filter(|end| *end <= bytes.len())
+        .ok_or_else(|| truncated("moc3 integer array overruns the file"))?;
+    let slice = &bytes[start..end];
+    let mut values = Vec::with_capacity(count as usize);
+    for index in 0..count as usize {
+        values.push(i32::from_le_bytes(
+            slice[index * 4..index * 4 + 4].try_into().unwrap(),
+        ));
+    }
+    Ok(values)
+}
+
+/// Read `count` little-endian i16 values at a file offset
+/// taken from the moc3 offset table.
+fn read_i16_array(bytes: &[u8], offset: u32, count: u32) -> Result<Vec<i16>, FathomError> {
+    let start = offset as usize;
+    let end = start
+        .checked_add((count as usize).saturating_mul(2))
+        .filter(|end| *end <= bytes.len())
+        .ok_or_else(|| truncated("moc3 short array overruns the file"))?;
+    let slice = &bytes[start..end];
+    let mut values = Vec::with_capacity(count as usize);
+    for index in 0..count as usize {
+        values.push(i16::from_le_bytes(
+            slice[index * 2..index * 2 + 2].try_into().unwrap(),
+        ));
+    }
+    Ok(values)
+}
+
 /// One 64-byte ID slot: printable ASCII up to the first NUL
 /// (or the full slot), never empty.
 fn parse_id_slot(slot: &[u8], table: &str) -> Result<String, FathomError> {
@@ -627,12 +731,359 @@ fn find_parent_indices(
     None
 }
 
+/// One keyform of one drawable: the scalars the moc3
+/// carries for it plus its vertex positions (x, y pairs,
+/// in keyform-position array order).
+struct DrawableKeyform {
+    draw_order: f32,
+    opacity: f32,
+    position_begin: i32,
+    positions: Vec<f32>,
+}
+
+/// The geometry of one drawable (art mesh), as the moc3
+/// carries it: UV pairs and triangle indices in the
+/// format's own arrays, the clipping-mask drawable
+/// indices, and one keyform record per stored keyform.
+struct DrawableGeometry {
+    drawable_flag: u8,
+    indices: Vec<i16>,
+    keyforms: Vec<DrawableKeyform>,
+    masks: Vec<i32>,
+    parent_deformer_index: i32,
+    /// The parent part named by the format's own parent
+    /// table (entry 39), read directly; the census row's
+    /// `parent_part_index` keeps the original scan-based
+    /// attribution, and the two are cross-checked in the
+    /// geometry validation.
+    parent_part_index: i32,
+    texture_number: i32,
+    uvs: Vec<f32>,
+    vertex_count: i32,
+}
+
+/// One draw-order group: its recorded draw-order range
+/// and the objects it orders, as (type, index) pairs
+/// (type 0 = art mesh / drawable, 1 = part).
+struct DrawOrderGroup {
+    maximum: i32,
+    minimum: i32,
+    objects: Vec<(i32, i32)>,
+}
+
+/// A count-info field as a bounded usize: negative or
+/// over-max fields decline the section that needs them.
+fn bounded_count(value: i64, max: usize) -> Option<usize> {
+    if value < 0 || value as usize > max {
+        return None;
+    }
+    Some(value as usize)
+}
+
+/// A stored i32 begin/count pair as a checked range
+/// inside a table of `table_len` rows.
+fn checked_range(begin: i32, count: i32, table_len: usize) -> Option<(usize, usize)> {
+    if begin < 0 || count < 0 {
+        return None;
+    }
+    let begin = begin as usize;
+    let end = begin.checked_add(count as usize)?;
+    if end > table_len {
+        return None;
+    }
+    Some((begin, end))
+}
+
+/// Parse and validate the drawable geometry sections.
+/// Returns None — geometry unrecorded — when any section
+/// is missing, out of bounds, or fails a count identity:
+/// the UV total must equal the sum of per-drawable vertex
+/// counts × 2, the position-index total must equal the
+/// sum of per-drawable index counts, every index must
+/// name a vertex of its own drawable, every mask must
+/// name a drawable, and every keyform position window
+/// must fit the keyform-position array.
+fn parse_geometry(
+    bytes: &[u8],
+    offsets: &[u32],
+    extended_counts: &[i64; 7],
+    drawable_count: u32,
+    deformer_count: u32,
+    part_count: u32,
+) -> Option<Vec<DrawableGeometry>> {
+    if offsets.len() <= UVS_ENTRY {
+        return None;
+    }
+    let drawables = drawable_count as usize;
+    let mesh_keyforms = bounded_count(extended_counts[0], CUBISM_ART_MESH_KEYFORMS_MAX)?;
+    let keyform_positions_total = bounded_count(extended_counts[1], CUBISM_KEYFORM_POSITIONS_MAX)?;
+    let uv_total = bounded_count(extended_counts[2], CUBISM_UV_VALUES_MAX)?;
+    let position_indices_total = bounded_count(extended_counts[3], CUBISM_POSITION_INDICES_MAX)?;
+    let masks_total = bounded_count(extended_counts[4], CUBISM_DRAWABLE_MASKS_MAX)?;
+    let vertex_counts =
+        read_i32_array(bytes, offsets[MESH_VERTEX_COUNTS_ENTRY], drawable_count).ok()?;
+    let uv_begins =
+        read_i32_array(bytes, offsets[MESH_UV_BEGIN_INDICES_ENTRY], drawable_count).ok()?;
+    let index_begins = read_i32_array(
+        bytes,
+        offsets[MESH_POSITION_INDEX_BEGIN_INDICES_ENTRY],
+        drawable_count,
+    )
+    .ok()?;
+    let index_counts = read_i32_array(
+        bytes,
+        offsets[MESH_POSITION_INDEX_COUNTS_ENTRY],
+        drawable_count,
+    )
+    .ok()?;
+    let mask_begins = read_i32_array(
+        bytes,
+        offsets[MESH_MASK_BEGIN_INDICES_ENTRY],
+        drawable_count,
+    )
+    .ok()?;
+    let mask_counts =
+        read_i32_array(bytes, offsets[MESH_MASK_COUNTS_ENTRY], drawable_count).ok()?;
+    let texture_numbers =
+        read_i32_array(bytes, offsets[MESH_TEXTURE_NUMBERS_ENTRY], drawable_count).ok()?;
+    let parent_deformers = read_i32_array(
+        bytes,
+        offsets[MESH_PARENT_DEFORMER_INDICES_ENTRY],
+        drawable_count,
+    )
+    .ok()?;
+    let parent_parts = read_i32_array(
+        bytes,
+        offsets[MESH_PARENT_PART_INDICES_ENTRY],
+        drawable_count,
+    )
+    .ok()?;
+    let keyform_begins =
+        read_i32_array(bytes, offsets[MESH_BEGIN_INDICES_ENTRY], drawable_count).ok()?;
+    let keyform_counts = read_i32_array(bytes, offsets[MESH_COUNTS_ENTRY], drawable_count).ok()?;
+    let flags_start = offsets[DRAWABLE_FLAGS_ENTRY] as usize;
+    let flags = bytes.get(flags_start..flags_start.checked_add(drawables)?)?;
+    let keyform_opacities = read_f32_array(
+        bytes,
+        offsets[MESH_KEYFORM_OPACITIES_ENTRY],
+        u32::try_from(mesh_keyforms).ok()?,
+    )
+    .ok()?;
+    let keyform_draw_orders = read_f32_array(
+        bytes,
+        offsets[MESH_KEYFORM_DRAW_ORDERS_ENTRY],
+        u32::try_from(mesh_keyforms).ok()?,
+    )
+    .ok()?;
+    let keyform_position_begins = read_i32_array(
+        bytes,
+        offsets[MESH_KEYFORM_POSITION_BEGINS_ENTRY],
+        u32::try_from(mesh_keyforms).ok()?,
+    )
+    .ok()?;
+    let keyform_positions = read_f32_array(
+        bytes,
+        offsets[KEYFORM_POSITIONS_ENTRY],
+        u32::try_from(keyform_positions_total).ok()?,
+    )
+    .ok()?;
+    let uvs = read_f32_array(bytes, offsets[UVS_ENTRY], u32::try_from(uv_total).ok()?).ok()?;
+    let position_indices = read_i16_array(
+        bytes,
+        offsets[POSITION_INDICES_ENTRY],
+        u32::try_from(position_indices_total).ok()?,
+    )
+    .ok()?;
+    let all_masks = read_i32_array(
+        bytes,
+        offsets[DRAWABLE_MASKS_ENTRY],
+        u32::try_from(masks_total).ok()?,
+    )
+    .ok()?;
+    if !uvs.iter().all(|value| value.is_finite())
+        || !keyform_positions.iter().all(|value| value.is_finite())
+        || !keyform_opacities.iter().all(|value| value.is_finite())
+        || !keyform_draw_orders.iter().all(|value| value.is_finite())
+    {
+        return None;
+    }
+    // Count identities: the per-drawable tables must
+    // reconcile exactly with the global array totals.
+    let mut uv_sum: usize = 0;
+    let mut index_sum: usize = 0;
+    for index in 0..drawables {
+        if vertex_counts[index] < 0 || index_counts[index] < 0 {
+            return None;
+        }
+        uv_sum = uv_sum.checked_add((vertex_counts[index] as usize).checked_mul(2)?)?;
+        index_sum = index_sum.checked_add(index_counts[index] as usize)?;
+    }
+    if uv_sum != uv_total || index_sum != position_indices_total {
+        return None;
+    }
+    let mut geometry = Vec::with_capacity(drawables);
+    for index in 0..drawables {
+        let vertex_count = vertex_counts[index];
+        let (uv_begin, uv_end) =
+            checked_range(uv_begins[index], vertex_count.checked_mul(2)?, uv_total)?;
+        let (index_begin, index_end) = checked_range(
+            index_begins[index],
+            index_counts[index],
+            position_indices_total,
+        )?;
+        let indices = &position_indices[index_begin..index_end];
+        if indices
+            .iter()
+            .any(|vertex| *vertex < 0 || *vertex as i32 >= vertex_count)
+        {
+            return None;
+        }
+        let (mask_begin, mask_end) =
+            checked_range(mask_begins[index], mask_counts[index], masks_total)?;
+        let masks = &all_masks[mask_begin..mask_end];
+        if masks
+            .iter()
+            .any(|mask| *mask < 0 || *mask as usize >= drawables)
+        {
+            return None;
+        }
+        if texture_numbers[index] < 0
+            || parent_deformers[index] < -1
+            || parent_deformers[index] >= deformer_count as i32
+            || parent_parts[index] < -1
+            || parent_parts[index] >= part_count as i32
+        {
+            return None;
+        }
+        let (keyform_begin, keyform_end) =
+            checked_range(keyform_begins[index], keyform_counts[index], mesh_keyforms)?;
+        if keyform_begin == keyform_end {
+            return None;
+        }
+        let mut keyforms = Vec::with_capacity(keyform_end - keyform_begin);
+        for keyform in keyform_begin..keyform_end {
+            let position_begin = keyform_position_begins[keyform];
+            let (begin, end) = checked_range(
+                position_begin,
+                vertex_count.checked_mul(2)?,
+                keyform_positions_total,
+            )?;
+            keyforms.push(DrawableKeyform {
+                draw_order: keyform_draw_orders[keyform],
+                opacity: keyform_opacities[keyform],
+                position_begin,
+                positions: keyform_positions[begin..end].to_vec(),
+            });
+        }
+        geometry.push(DrawableGeometry {
+            drawable_flag: flags[index],
+            indices: indices.to_vec(),
+            keyforms,
+            masks: masks.to_vec(),
+            parent_deformer_index: parent_deformers[index],
+            parent_part_index: parent_parts[index],
+            texture_number: texture_numbers[index],
+            uvs: uvs[uv_begin..uv_end].to_vec(),
+            vertex_count,
+        });
+    }
+    Some(geometry)
+}
+
+/// Parse and validate the draw-order group table.
+/// Returns None — draw order unrecorded — when the table
+/// is missing, out of bounds, or names an object that
+/// does not exist. A file with zero groups validates as
+/// an empty table.
+fn parse_draw_order(
+    bytes: &[u8],
+    offsets: &[u32],
+    extended_counts: &[i64; 7],
+    drawable_count: u32,
+    part_count: u32,
+) -> Option<Vec<DrawOrderGroup>> {
+    if offsets.len() <= DRAW_ORDER_OBJECT_INDICES_ENTRY {
+        return None;
+    }
+    let groups_total = bounded_count(extended_counts[5], CUBISM_DRAW_ORDER_GROUPS_MAX)?;
+    let objects_total = bounded_count(extended_counts[6], CUBISM_DRAW_ORDER_GROUP_OBJECTS_MAX)?;
+    let begins = read_i32_array(
+        bytes,
+        offsets[DRAW_ORDER_GROUP_OBJECT_BEGINS_ENTRY],
+        u32::try_from(groups_total).ok()?,
+    )
+    .ok()?;
+    let counts = read_i32_array(
+        bytes,
+        offsets[DRAW_ORDER_GROUP_OBJECT_COUNTS_ENTRY],
+        u32::try_from(groups_total).ok()?,
+    )
+    .ok()?;
+    let maximums = read_i32_array(
+        bytes,
+        offsets[DRAW_ORDER_GROUP_MAXIMUMS_ENTRY],
+        u32::try_from(groups_total).ok()?,
+    )
+    .ok()?;
+    let minimums = read_i32_array(
+        bytes,
+        offsets[DRAW_ORDER_GROUP_MINIMUMS_ENTRY],
+        u32::try_from(groups_total).ok()?,
+    )
+    .ok()?;
+    let types = read_i32_array(
+        bytes,
+        offsets[DRAW_ORDER_OBJECT_TYPES_ENTRY],
+        u32::try_from(objects_total).ok()?,
+    )
+    .ok()?;
+    let indices = read_i32_array(
+        bytes,
+        offsets[DRAW_ORDER_OBJECT_INDICES_ENTRY],
+        u32::try_from(objects_total).ok()?,
+    )
+    .ok()?;
+    let mut groups = Vec::with_capacity(groups_total);
+    for group in 0..groups_total {
+        if minimums[group] > maximums[group] {
+            return None;
+        }
+        let (begin, end) = checked_range(begins[group], counts[group], objects_total)?;
+        let mut objects = Vec::with_capacity(end - begin);
+        for at in begin..end {
+            let valid = match types[at] {
+                0 => indices[at] >= 0 && indices[at] < drawable_count as i32,
+                1 => indices[at] >= 0 && indices[at] < part_count as i32,
+                _ => false,
+            };
+            if !valid {
+                return None;
+            }
+            objects.push((types[at], indices[at]));
+        }
+        groups.push(DrawOrderGroup {
+            maximum: maximums[group],
+            minimum: minimums[group],
+            objects,
+        });
+    }
+    Some(groups)
+}
+
 /// The moc3 binary census.
 struct Moc3 {
     canvas: Option<Value>,
     counts: [u32; 8],
     deformer_split_consistent: bool,
+    draw_order_groups: Option<Vec<DrawOrderGroup>>,
     drawables: Vec<String>,
+    /// The extended count-info fields (see
+    /// EXTENDED_COUNT_FIELDS), as signed values so a
+    /// negative field is reported, not wrapped.
+    extended_counts: [i64; 7],
+    /// Per-drawable geometry in drawable order, when the
+    /// geometry sections validate (see parse_geometry).
+    geometry: Option<Vec<DrawableGeometry>>,
     id_table_offsets: [u32; 3],
     /// (min, max, default) per parameter in parameter
     /// order, from the moc3's own range arrays; None when
@@ -687,6 +1138,15 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
     let mut counts = [0_u32; 8];
     for (index, count) in counts.iter_mut().enumerate() {
         *count = read_u32le(bytes, count_info_at + index * 4)?;
+    }
+    // The extended count fields live past the first eight;
+    // a count info table too short to hold them leaves
+    // them at -1, which the geometry readers decline.
+    let mut extended_counts = [-1_i64; 7];
+    for (slot, field) in EXTENDED_COUNT_FIELDS.iter().enumerate() {
+        if count_info_at + (field + 1) * 4 <= bytes.len() {
+            extended_counts[slot] = read_u32le(bytes, count_info_at + field * 4)? as i32 as i64;
+        }
     }
     let (parts, deformers, warp, rotation, drawables, parameters) = (
         counts[0], counts[1], counts[2], counts[3], counts[4], counts[5],
@@ -765,11 +1225,37 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
         None
     };
     let parent_indices = find_parent_indices(bytes, &offsets, drawables, parts);
+    let mut geometry = parse_geometry(
+        bytes,
+        &offsets,
+        &extended_counts,
+        drawables,
+        deformers,
+        parts,
+    );
+    // Cross-check: the geometry reader's direct entry-39
+    // parent table must agree with the scan-attributed
+    // parent table wherever both read; a disagreement
+    // means one attribution is wrong for this file, so
+    // geometry is declined rather than published with a
+    // contradiction inside it.
+    if let (Some((scan, _)), Some(geometry_rows)) = (&parent_indices, &geometry)
+        && geometry_rows
+            .iter()
+            .enumerate()
+            .any(|(index, row)| row.parent_part_index != scan[index])
+    {
+        geometry = None;
+    }
+    let draw_order_groups = parse_draw_order(bytes, &offsets, &extended_counts, drawables, parts);
     Ok(Moc3 {
         canvas,
         counts,
         deformer_split_consistent: deformers == warp + rotation,
+        draw_order_groups,
         drawables: drawable_ids,
+        extended_counts,
+        geometry,
         id_table_offsets: [
             offsets[PART_IDS_ENTRY],
             offsets[DRAWABLE_IDS_ENTRY],
@@ -938,6 +1424,18 @@ pub fn census_cubism_model(
             "no range-validated parent-index array was found after the drawable ID table; drawable parent parts are unrecorded".to_string(),
         ));
     }
+    if moc.geometry.is_none() {
+        unknowns.push((
+            "drawable geometry".to_string(),
+            "the moc3 geometry sections (offset-table entries 35-48, 68-71, 78-80) did not validate against the count table — UV/index totals, per-drawable ranges, or keyform position windows failed to reconcile; drawable geometry is unrecorded".to_string(),
+        ));
+    }
+    if moc.draw_order_groups.is_none() {
+        unknowns.push((
+            "draw order".to_string(),
+            "the moc3 draw-order group table (offset-table entries 81-87) did not validate against the count table; draw order is unrecorded".to_string(),
+        ));
+    }
     let reference_row = |reference: &Option<String>| -> Value {
         match reference {
             Some(reference) => {
@@ -951,12 +1449,45 @@ pub fn census_cubism_model(
             None => Value::Null,
         }
     };
+    let pairs = |values: &[f32]| -> Vec<Value> {
+        values
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| json!([pair[0], pair[1]]))
+            .collect()
+    };
     let drawables: Vec<Value> = moc
         .drawables
         .iter()
         .enumerate()
         .map(|(index, id)| {
             json!({
+                "geometry": moc.geometry.as_ref().map(|geometry| {
+                    let drawable = &geometry[index];
+                    json!({
+                        "drawable_flag": drawable.drawable_flag,
+                        "indices": drawable.indices,
+                        "keyforms": drawable
+                            .keyforms
+                            .iter()
+                            .map(|keyform| {
+                                json!({
+                                    "draw_order": keyform.draw_order,
+                                    "opacity": keyform.opacity,
+                                    "position_begin": keyform.position_begin,
+                                    "positions": pairs(&keyform.positions),
+                                })
+                            })
+                            .collect::<Vec<_>>(),
+                        "masks": drawable.masks,
+                        "parent_deformer_index": drawable.parent_deformer_index,
+                        "parent_part_index": drawable.parent_part_index,
+                        "texture_number": drawable.texture_number,
+                        "uvs": pairs(&drawable.uvs),
+                        "vertex_count": drawable.vertex_count,
+                    })
+                }),
                 "id": id,
                 "parent_part_index": moc
                     .parent_indices
@@ -977,15 +1508,43 @@ pub fn census_cubism_model(
             "bytes": subject.size_bytes,
             "canvas": moc.canvas,
             "counts": {
+                "art_mesh_keyforms": moc.extended_counts[0],
                 "deformers": moc.counts[1],
                 "deformer_split_consistent": moc.deformer_split_consistent,
+                "drawable_masks": moc.extended_counts[4],
                 "drawables": moc.counts[4],
+                "draw_order_group_objects": moc.extended_counts[6],
+                "draw_order_groups": moc.extended_counts[5],
+                "keyform_positions": moc.extended_counts[1],
                 "parameters": moc.counts[5],
                 "parts": moc.counts[0],
+                "position_indices": moc.extended_counts[3],
                 "raw": moc.counts,
                 "rotation_deformers": moc.counts[3],
+                "uvs": moc.extended_counts[2],
                 "warp_deformers": moc.counts[2],
             },
+            "draw_order_groups": moc.draw_order_groups.as_ref().map(|groups| {
+                groups
+                    .iter()
+                    .map(|group| {
+                        json!({
+                            "maximum": group.maximum,
+                            "minimum": group.minimum,
+                            "objects": group
+                                .objects
+                                .iter()
+                                .map(|(kind, index)| {
+                                    json!({
+                                        "index": index,
+                                        "type": if *kind == 0 { "art_mesh" } else { "part" },
+                                    })
+                                })
+                                .collect::<Vec<_>>(),
+                        })
+                    })
+                    .collect::<Vec<_>>()
+            }),
             "drawables": drawables,
             "eye_parameters": eye_parameters(&moc.parameters),
             "file": moc_relative,
@@ -1057,8 +1616,10 @@ pub fn census_cubism_model(
         Confidence::Observed,
         json!({
             "cdi3_present": cdi3.is_some(),
+            "draw_order_present": moc.draw_order_groups.is_some(),
             "drawable_count": moc.counts[4],
             "export_digest": digest,
+            "geometry_present": moc.geometry.is_some(),
             "group_count": model3.as_ref().map_or(0, |model| model.groups.len()),
             "moc3_file": moc_relative,
             "model3_present": model3.is_some(),
@@ -1554,6 +2115,334 @@ mod tests {
         let census = census_of(&value);
         assert_eq!(census["moc3"]["ranges_consistent"], false);
         assert_eq!(census["moc3"]["parameter_ranges"][0]["default"], 7.0);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    /// Build a version-5 moc3 with the full geometry and
+    /// draw-order sections at their format entries (the
+    /// section map the lumen importer layout-verified):
+    /// two drawables — ArtMeshEye (3 vertices, 2 keyforms,
+    /// masked by drawable 1) and ArtMeshBody (4 vertices,
+    /// 1 keyform) — and one draw-order group ordering
+    /// both meshes and part 0.
+    fn build_moc3_with_geometry() -> Vec<u8> {
+        let parts = ["PartBody", "PartEye"];
+        let drawables = ["ArtMeshEye", "ArtMeshBody"];
+        let parameters = [
+            "ParamAngleX",
+            "ParamEyeLOpen",
+            "ParamEyeBallX",
+            "ParamBreath",
+            "BlinkCustom",
+        ];
+        let ranges = [
+            (-30.0, 30.0, 0.0),
+            (0.0, 1.0, 1.0),
+            (-1.0, 1.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 100.0, 50.0),
+        ];
+        let count_info_at = 64 + ENTRY_COUNT * 4;
+        let canvas_at = count_info_at + 256;
+        let parts_at = canvas_at + 720;
+        let drawables_at = parts_at + parts.len() * CUBISM_ID_SLOT_BYTES;
+        let parents_at = drawables_at + drawables.len() * CUBISM_ID_SLOT_BYTES;
+        let mesh_begins_at = parents_at + drawables.len() * 4;
+        let mesh_counts_at = mesh_begins_at + drawables.len() * 4;
+        let parent_deformers_at = mesh_counts_at + drawables.len() * 4;
+        let texture_numbers_at = parent_deformers_at + drawables.len() * 4;
+        let flags_at = texture_numbers_at + drawables.len() * 4;
+        let vertex_counts_at = flags_at + drawables.len();
+        // Align the f32 sections to 4 bytes.
+        let vertex_counts_at = vertex_counts_at + (4 - vertex_counts_at % 4) % 4;
+        let uv_begins_at = vertex_counts_at + drawables.len() * 4;
+        let index_begins_at = uv_begins_at + drawables.len() * 4;
+        let index_counts_at = index_begins_at + drawables.len() * 4;
+        let mask_begins_at = index_counts_at + drawables.len() * 4;
+        let mask_counts_at = mask_begins_at + drawables.len() * 4;
+        let keyform_opacities_at = mask_counts_at + drawables.len() * 4;
+        let keyform_draw_orders_at = keyform_opacities_at + 3 * 4;
+        let keyform_position_begins_at = keyform_draw_orders_at + 3 * 4;
+        let keyform_positions_at = keyform_position_begins_at + 3 * 4;
+        let uvs_at = keyform_positions_at + 20 * 4;
+        let position_indices_at = uvs_at + 14 * 4;
+        let masks_at = position_indices_at + 9 * 2;
+        let masks_at = masks_at + (4 - masks_at % 4) % 4;
+        let group_begins_at = masks_at + 4;
+        let group_counts_at = group_begins_at + 4;
+        let group_maximums_at = group_counts_at + 4;
+        let group_minimums_at = group_maximums_at + 4;
+        let object_types_at = group_minimums_at + 4;
+        let object_indices_at = object_types_at + 3 * 4;
+        let parameters_at = object_indices_at + 3 * 4;
+        let maxima_at = parameters_at + parameters.len() * CUBISM_ID_SLOT_BYTES;
+        let minima_at = maxima_at + parameters.len() * 4;
+        let defaults_at = minima_at + parameters.len() * 4;
+        let total = defaults_at + parameters.len() * 4;
+        let mut out = vec![0_u8; total];
+        out[..4].copy_from_slice(b"MOC3");
+        out[4] = 5;
+        for (entry, offset) in [
+            (COUNT_INFO_ENTRY, count_info_at),
+            (CANVAS_INFO_ENTRY, canvas_at),
+            (PART_IDS_ENTRY, parts_at),
+            (DRAWABLE_IDS_ENTRY, drawables_at),
+            (MESH_BEGIN_INDICES_ENTRY, mesh_begins_at),
+            (MESH_COUNTS_ENTRY, mesh_counts_at),
+            (MESH_PARENT_DEFORMER_INDICES_ENTRY, parent_deformers_at),
+            (MESH_PARENT_PART_INDICES_ENTRY, parents_at),
+            (MESH_TEXTURE_NUMBERS_ENTRY, texture_numbers_at),
+            (DRAWABLE_FLAGS_ENTRY, flags_at),
+            (MESH_VERTEX_COUNTS_ENTRY, vertex_counts_at),
+            (MESH_UV_BEGIN_INDICES_ENTRY, uv_begins_at),
+            (MESH_POSITION_INDEX_BEGIN_INDICES_ENTRY, index_begins_at),
+            (MESH_POSITION_INDEX_COUNTS_ENTRY, index_counts_at),
+            (MESH_MASK_BEGIN_INDICES_ENTRY, mask_begins_at),
+            (MESH_MASK_COUNTS_ENTRY, mask_counts_at),
+            (MESH_KEYFORM_OPACITIES_ENTRY, keyform_opacities_at),
+            (MESH_KEYFORM_DRAW_ORDERS_ENTRY, keyform_draw_orders_at),
+            (
+                MESH_KEYFORM_POSITION_BEGINS_ENTRY,
+                keyform_position_begins_at,
+            ),
+            (KEYFORM_POSITIONS_ENTRY, keyform_positions_at),
+            (UVS_ENTRY, uvs_at),
+            (POSITION_INDICES_ENTRY, position_indices_at),
+            (DRAWABLE_MASKS_ENTRY, masks_at),
+            (DRAW_ORDER_GROUP_OBJECT_BEGINS_ENTRY, group_begins_at),
+            (DRAW_ORDER_GROUP_OBJECT_COUNTS_ENTRY, group_counts_at),
+            (DRAW_ORDER_GROUP_MAXIMUMS_ENTRY, group_maximums_at),
+            (DRAW_ORDER_GROUP_MINIMUMS_ENTRY, group_minimums_at),
+            (DRAW_ORDER_OBJECT_TYPES_ENTRY, object_types_at),
+            (DRAW_ORDER_OBJECT_INDICES_ENTRY, object_indices_at),
+            (PARAMETER_IDS_ENTRY, parameters_at),
+            (PARAMETER_MAXIMA_ENTRY, maxima_at),
+            (PARAMETER_MINIMA_ENTRY, minima_at),
+            (PARAMETER_DEFAULTS_ENTRY, defaults_at),
+        ] {
+            write_u32(&mut out, 64 + entry * 4, offset as u32);
+        }
+        // Count info: the original eight, then the extended
+        // fields (9 = art-mesh keyforms, 10 = keyform
+        // positions, 15 = UV values, 16 = position indices,
+        // 17 = drawable masks, 18 = draw-order groups,
+        // 19 = draw-order group objects).
+        let counts: [u32; 20] = [2, 1, 1, 0, 2, 5, 0, 0, 0, 3, 20, 0, 0, 0, 0, 14, 9, 1, 1, 3];
+        for (index, count) in counts.iter().enumerate() {
+            write_u32(&mut out, count_info_at + index * 4, *count);
+        }
+        for (index, value) in [1000.0_f32, 500.0, 500.0, 1000.0, 1000.0]
+            .iter()
+            .enumerate()
+        {
+            write_f32(&mut out, canvas_at + index * 4, *value);
+        }
+        out[parts_at..parts_at + parts.len() * CUBISM_ID_SLOT_BYTES]
+            .copy_from_slice(&id_table(&parts));
+        out[drawables_at..drawables_at + drawables.len() * CUBISM_ID_SLOT_BYTES]
+            .copy_from_slice(&id_table(&drawables));
+        for (index, parent) in [1_i32, 0].iter().enumerate() {
+            write_u32(&mut out, parents_at + index * 4, *parent as u32);
+        }
+        for (index, value) in [0_i32, 2].iter().enumerate() {
+            write_u32(&mut out, mesh_begins_at + index * 4, *value as u32);
+        }
+        for (index, value) in [2_i32, 1].iter().enumerate() {
+            write_u32(&mut out, mesh_counts_at + index * 4, *value as u32);
+        }
+        for (index, value) in [-1_i32, 0].iter().enumerate() {
+            write_u32(&mut out, parent_deformers_at + index * 4, *value as u32);
+        }
+        for index in 0..2 {
+            write_u32(&mut out, texture_numbers_at + index * 4, 0);
+        }
+        out[flags_at] = 0x20;
+        out[flags_at + 1] = 0x00;
+        for (index, value) in [3_i32, 4].iter().enumerate() {
+            write_u32(&mut out, vertex_counts_at + index * 4, *value as u32);
+        }
+        for (index, value) in [0_i32, 6].iter().enumerate() {
+            write_u32(&mut out, uv_begins_at + index * 4, *value as u32);
+        }
+        for (index, value) in [0_i32, 3].iter().enumerate() {
+            write_u32(&mut out, index_begins_at + index * 4, *value as u32);
+        }
+        for (index, value) in [3_i32, 6].iter().enumerate() {
+            write_u32(&mut out, index_counts_at + index * 4, *value as u32);
+        }
+        for (index, value) in [0_i32, 1].iter().enumerate() {
+            write_u32(&mut out, mask_begins_at + index * 4, *value as u32);
+        }
+        for (index, value) in [1_i32, 0].iter().enumerate() {
+            write_u32(&mut out, mask_counts_at + index * 4, *value as u32);
+        }
+        for (index, value) in [1.0_f32, 0.5, 1.0].iter().enumerate() {
+            write_f32(&mut out, keyform_opacities_at + index * 4, *value);
+        }
+        for (index, value) in [500.0_f32, 510.0, 300.0].iter().enumerate() {
+            write_f32(&mut out, keyform_draw_orders_at + index * 4, *value);
+        }
+        for (index, value) in [0_i32, 6, 12].iter().enumerate() {
+            write_u32(
+                &mut out,
+                keyform_position_begins_at + index * 4,
+                *value as u32,
+            );
+        }
+        let positions: [f32; 20] = [
+            0.0, 0.0, 1.0, 0.0, 0.0, 1.0, // ArtMeshEye keyform 0
+            0.25, 0.0, 1.0, 0.0, 0.0, 1.0, // ArtMeshEye keyform 1
+            -1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0, // ArtMeshBody
+        ];
+        for (index, value) in positions.iter().enumerate() {
+            write_f32(&mut out, keyform_positions_at + index * 4, *value);
+        }
+        let uvs: [f32; 14] = [
+            0.0, 0.0, 1.0, 0.0, 0.0, 1.0, // ArtMeshEye
+            0.25, 0.25, 0.75, 0.25, 0.75, 0.75, 0.25, 0.75, // ArtMeshBody
+        ];
+        for (index, value) in uvs.iter().enumerate() {
+            write_f32(&mut out, uvs_at + index * 4, *value);
+        }
+        for (index, value) in [0_i16, 1, 2, 0, 1, 2, 0, 2, 3].iter().enumerate() {
+            out[position_indices_at + index * 2..position_indices_at + index * 2 + 2]
+                .copy_from_slice(&value.to_le_bytes());
+        }
+        write_u32(&mut out, masks_at, 1);
+        write_u32(&mut out, group_begins_at, 0);
+        write_u32(&mut out, group_counts_at, 3);
+        write_u32(&mut out, group_maximums_at, 510);
+        write_u32(&mut out, group_minimums_at, 300);
+        for (index, value) in [0_i32, 0, 1].iter().enumerate() {
+            write_u32(&mut out, object_types_at + index * 4, *value as u32);
+        }
+        for (index, value) in [0_i32, 1, 0].iter().enumerate() {
+            write_u32(&mut out, object_indices_at + index * 4, *value as u32);
+        }
+        out[parameters_at..parameters_at + parameters.len() * CUBISM_ID_SLOT_BYTES]
+            .copy_from_slice(&id_table(&parameters));
+        for (index, (min, max, default)) in ranges.iter().enumerate() {
+            write_f32(&mut out, maxima_at + index * 4, *max);
+            write_f32(&mut out, minima_at + index * 4, *min);
+            write_f32(&mut out, defaults_at + index * 4, *default);
+        }
+        out
+    }
+
+    #[test]
+    fn validation_geometry_and_draw_order_census() {
+        let (root, result) = run_model("geometry", &[("model.moc3", build_moc3_with_geometry())]);
+        let value = result.expect("census must succeed");
+        let census = census_of(&value);
+        assert_eq!(census["moc3"]["counts"]["art_mesh_keyforms"], 3);
+        assert_eq!(census["moc3"]["counts"]["keyform_positions"], 20);
+        assert_eq!(census["moc3"]["counts"]["uvs"], 14);
+        assert_eq!(census["moc3"]["counts"]["position_indices"], 9);
+        assert_eq!(census["moc3"]["counts"]["draw_order_groups"], 1);
+        let eye = &census["moc3"]["drawables"][0]["geometry"];
+        assert_eq!(eye["vertex_count"], 3);
+        assert_eq!(eye["drawable_flag"], 0x20);
+        assert_eq!(eye["texture_number"], 0);
+        assert_eq!(eye["parent_deformer_index"], -1);
+        assert_eq!(eye["parent_part_index"], 1);
+        assert_eq!(eye["masks"], json!([1]));
+        assert_eq!(eye["indices"], json!([0, 1, 2]));
+        assert_eq!(eye["uvs"], json!([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]));
+        assert_eq!(eye["keyforms"][0]["draw_order"], 500.0);
+        assert_eq!(eye["keyforms"][0]["opacity"], 1.0);
+        assert_eq!(
+            eye["keyforms"][1]["positions"],
+            json!([[0.25, 0.0], [1.0, 0.0], [0.0, 1.0]])
+        );
+        assert_eq!(eye["keyforms"][1]["draw_order"], 510.0);
+        let body = &census["moc3"]["drawables"][1]["geometry"];
+        assert_eq!(body["vertex_count"], 4);
+        assert_eq!(body["indices"], json!([0, 1, 2, 0, 2, 3]));
+        assert_eq!(body["parent_deformer_index"], 0);
+        assert_eq!(body["keyforms"][0]["draw_order"], 300.0);
+        assert_eq!(
+            census["moc3"]["draw_order_groups"],
+            json!([{
+                "maximum": 510,
+                "minimum": 300,
+                "objects": [
+                    {"index": 0, "type": "art_mesh"},
+                    {"index": 1, "type": "art_mesh"},
+                    {"index": 0, "type": "part"},
+                ],
+            }])
+        );
+        let unknowns = value["unknowns"].as_array().unwrap();
+        assert!(
+            !unknowns
+                .iter()
+                .any(|unknown| unknown["aspect"] == "drawable geometry"
+                    || unknown["aspect"] == "draw order"),
+            "geometry and draw order both validated: {unknowns:?}"
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_geometry_index_out_of_range_drops_geometry() {
+        let mut bytes = build_moc3_with_geometry();
+        let indices_at = read_u32le(&bytes, 64 + POSITION_INDICES_ENTRY * 4).unwrap() as usize;
+        bytes[indices_at..indices_at + 2].copy_from_slice(&7_i16.to_le_bytes());
+        let (root, result) = run_model("geometry-bad-index", &[("model.moc3", bytes)]);
+        let value = result.expect("census must succeed");
+        let census = census_of(&value);
+        assert!(census["moc3"]["drawables"][0]["geometry"].is_null());
+        assert!(
+            value["unknowns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|unknown| unknown["aspect"] == "drawable geometry")
+        );
+        // The draw-order table is validated separately and
+        // still stands.
+        assert!(census["moc3"]["draw_order_groups"].is_array());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_geometry_uv_total_mismatch_drops_geometry() {
+        let mut bytes = build_moc3_with_geometry();
+        let count_info_at = 64 + ENTRY_COUNT * 4;
+        write_u32(&mut bytes, count_info_at + COUNT_UVS_FIELD * 4, 12);
+        let (root, result) = run_model("geometry-uv-mismatch", &[("model.moc3", bytes)]);
+        let value = result.expect("census must succeed");
+        let census = census_of(&value);
+        assert!(census["moc3"]["drawables"][0]["geometry"].is_null());
+        assert!(
+            value["unknowns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|unknown| unknown["aspect"] == "drawable geometry")
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_draw_order_object_out_of_range_drops_draw_order() {
+        let mut bytes = build_moc3_with_geometry();
+        let indices_at =
+            read_u32le(&bytes, 64 + DRAW_ORDER_OBJECT_INDICES_ENTRY * 4).unwrap() as usize;
+        write_u32(&mut bytes, indices_at, 99);
+        let (root, result) = run_model("draw-order-bad-object", &[("model.moc3", bytes)]);
+        let value = result.expect("census must succeed");
+        let census = census_of(&value);
+        assert!(census["moc3"]["draw_order_groups"].is_null());
+        assert!(
+            value["unknowns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|unknown| unknown["aspect"] == "draw order")
+        );
+        // Geometry is validated separately and still stands.
+        assert!(census["moc3"]["drawables"][0]["geometry"].is_object());
         fs::remove_dir_all(&root).ok();
     }
 
