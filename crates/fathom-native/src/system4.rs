@@ -85,9 +85,9 @@ use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
 use fathom_core::evidence::{Confidence, Evidence, Finding, subject_for_file_with_bound};
 use fathom_core::limits::{
-    PAK_TARGET_BYTES_MAX, SYSTEM4_AFA_INDEX_MAX, SYSTEM4_AIN_BYTES_MAX, SYSTEM4_AIN_INFLATED_MAX,
-    SYSTEM4_EX_BYTES_MAX, SYSTEM4_EX_DEPTH_MAX, SYSTEM4_EX_INFLATED_MAX, SYSTEM4_EX_VALUES_MAX,
-    SYSTEM4_MSG_STRINGS_MAX, SYSTEM4_SECTIONS_MAX,
+    PAK_TARGET_BYTES_MAX, SYSTEM4_AFA_INDEX_MAX, SYSTEM4_AFA_INFLATED_MAX, SYSTEM4_AIN_BYTES_MAX,
+    SYSTEM4_AIN_INFLATED_MAX, SYSTEM4_EX_BYTES_MAX, SYSTEM4_EX_DEPTH_MAX, SYSTEM4_EX_INFLATED_MAX,
+    SYSTEM4_EX_VALUES_MAX, SYSTEM4_MSG_STRINGS_MAX, SYSTEM4_SECTIONS_MAX,
 };
 use fathom_core::paths;
 use fathom_core::proof;
@@ -881,6 +881,315 @@ fn parse_afa_header(bytes: &[u8]) -> Result<AfaHeader> {
     })
 }
 
+// ----------------------------------------------------------------
+// AFA index decode (SYSTEM4-AFA-FILL)
+//
+// The v3 index is not encrypted and carries no key material
+// (SYSTEM4-AFA-SPIKE): it is a pair of MSB-first bit streams.
+// Stream A (the index region after the version word) holds a
+// one-bit flag, a name-code table, and a zlib stream; the
+// inflated stream B holds the entry directory. In both streams
+// every name is stored as a length word followed by that many
+// symbols in the clear, each symbol preceded by a pseudo-random
+// 1..=4-bit skip. The skip sequence comes from a 521-word
+// linear generator seeded by the symbol count alone, so the
+// "table" of at most 521 entries the engine builds (0x4c6e30)
+// is the generator state, not a probability model: the code is
+// neither Huffman nor arithmetic — it is a generator-paced bit
+// interleave over clear-stored symbols. The generator's seeding
+// constant 0x5D588B65 is in the engine of record (see the fill
+// record for provenance and the binary's hash).
+
+/// Largest name (in symbols) the AFA index decoder will walk;
+/// the proving artefacts peak at 189 table symbols and
+/// 62-symbol entry names.
+const AFA_NAME_SYMBOLS_MAX: u32 = 100_000;
+
+/// Largest entry count the AFA index decoder will walk; the
+/// proving artefacts peak at 22,428 entries.
+const AFA_ENTRIES_MAX: u32 = 1_000_000;
+
+/// MSB-first bit reader over one AFA stream. Every read is
+/// bounds-checked; an overrun is a named mismatch, never a
+/// panic or a silent short read.
+struct AfaBitReader<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> AfaBitReader<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        AfaBitReader { bytes, pos: 0 }
+    }
+
+    fn bits_left(&self) -> usize {
+        self.bytes.len() * 8 - self.pos
+    }
+
+    fn read_bit(&mut self) -> Result<u32> {
+        if self.pos >= self.bytes.len() * 8 {
+            return Err(mismatch("afa bit stream overruns its buffer".into()));
+        }
+        let bit = (self.bytes[self.pos >> 3] >> (7 - (self.pos & 7))) & 1;
+        self.pos += 1;
+        Ok(u32::from(bit))
+    }
+
+    fn skip_bits(&mut self, count: usize) -> Result<()> {
+        if count > self.bits_left() {
+            return Err(mismatch("afa bit stream skip overruns its buffer".into()));
+        }
+        self.pos += count;
+        Ok(())
+    }
+
+    fn read_bits(&mut self, count: usize) -> Result<u32> {
+        let mut value = 0u32;
+        for _ in 0..count {
+            value = (value << 1) | self.read_bit()?;
+        }
+        Ok(value)
+    }
+
+    fn read_byte(&mut self) -> Result<u8> {
+        Ok(self.read_bits(8)? as u8)
+    }
+
+    /// Bit-assembled little-endian u32: four bytes, each read
+    /// MSB-first, composed low byte first.
+    fn read_u32(&mut self) -> Result<u32> {
+        let b0 = u32::from(self.read_byte()?);
+        let b1 = u32::from(self.read_byte()?);
+        let b2 = u32::from(self.read_byte()?);
+        let b3 = u32::from(self.read_byte()?);
+        Ok(b0 | (b1 << 8) | (b2 << 16) | (b3 << 24))
+    }
+}
+
+/// The 521-word linear generator that paces name decoding.
+/// Seeded by a name's symbol count; the engine rebuilds this
+/// state per name (0x4c6e30). Arithmetic is wrapping u32,
+/// exactly as the engine's.
+struct AfaSkipRng {
+    state: [u32; 521],
+    index: i32,
+}
+
+impl AfaSkipRng {
+    fn seeded(seed: u32) -> Self {
+        let mut rng = AfaSkipRng {
+            state: [0; 521],
+            index: -1,
+        };
+        let mut x = seed;
+        for slot in rng.state[..17].iter_mut() {
+            let mut word = 0u32;
+            for _ in 0..32 {
+                x = x.wrapping_mul(0x5D58_8B65);
+                word >>= 1;
+                x = x.wrapping_add(1);
+                word |= x & 0x8000_0000;
+            }
+            *slot = word;
+        }
+        rng.state[16] = (rng.state[16] << 23) ^ (rng.state[0] >> 9) ^ rng.state[15];
+        for j in 0..504 {
+            rng.state[17 + j] = (rng.state[j] << 23) ^ (rng.state[j + 1] >> 9) ^ rng.state[16 + j];
+        }
+        for _ in 0..4 {
+            rng.regen();
+        }
+        rng
+    }
+
+    fn regen(&mut self) {
+        for i in 0..32 {
+            self.state[i] ^= self.state[i + 489];
+        }
+        for i in 32..521 {
+            self.state[i] ^= self.state[i - 32];
+        }
+    }
+
+    fn advance(&mut self) -> u32 {
+        self.index += 1;
+        if self.index >= 521 {
+            self.regen();
+            self.index = 0;
+        }
+        self.state[self.index as usize]
+    }
+}
+
+/// Read one name: a u32 symbol count, then per symbol a
+/// generator-paced skip of 1..=4 bits, a second generator
+/// advance (its word is discarded by the engine's walk), and
+/// the symbol in the clear — one byte in narrow streams, a
+/// bit-assembled u16 in wide ones. Returned as u32 symbols.
+fn afa_read_name(reader: &mut AfaBitReader, wide: bool) -> Result<Vec<u32>> {
+    let count = reader.read_u32()?;
+    if count > AFA_NAME_SYMBOLS_MAX {
+        return Err(mismatch(format!(
+            "afa name symbol count {count} exceeds the decoder bound"
+        )));
+    }
+    let mut rng = AfaSkipRng::seeded(count);
+    let mut symbols = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let pace = rng.advance();
+        reader.skip_bits(((pace & 3) + 1) as usize)?;
+        rng.advance();
+        if wide {
+            let lo = u32::from(reader.read_byte()?);
+            let hi = u32::from(reader.read_byte()?);
+            symbols.push(lo | (hi << 8));
+        } else {
+            symbols.push(u32::from(reader.read_byte()?));
+        }
+    }
+    Ok(symbols)
+}
+
+/// One decoded AFA index entry. The name is carried as its
+/// decoded code units; the rung reports name statistics only
+/// and never emits name content.
+#[derive(Debug)]
+struct AfaEntry {
+    name_codes: Vec<u32>,
+    filetime_lo: u32,
+    filetime_hi: u32,
+    /// Offset relative to the data region (the bytes after
+    /// the index region).
+    offset: u32,
+    size: u32,
+}
+
+/// A fully decoded AFA v3 index.
+#[derive(Debug)]
+struct AfaIndex {
+    /// The stream-A flag bit after the version word.
+    flag: u32,
+    /// The stream-A name-code table (narrow symbols).
+    table: Vec<u32>,
+    entries: Vec<AfaEntry>,
+    /// Bits consumed of stream B, and stream B's total bits.
+    entry_stream_bits: usize,
+    entry_stream_total_bits: usize,
+}
+
+/// Inflate one AFA entry stream to exactly its declared size;
+/// any other outcome is a named mismatch.
+fn afa_inflate_bounded(body: &[u8], declared: usize) -> Result<Vec<u8>> {
+    if body.len() < 2
+        || body[0] != 0x78
+        || (u16::from(body[0]) * 256 + u16::from(body[1])) % 31 != 0
+    {
+        return Err(mismatch(
+            "afa entry body fails the zlib header check".into(),
+        ));
+    }
+    if declared as u64 > SYSTEM4_AFA_INFLATED_MAX {
+        return Err(mismatch(format!(
+            "afa declared uncompressed size {declared} exceeds the census bound"
+        )));
+    }
+    use std::io::Read as _;
+    let mut decoder = flate2::read::ZlibDecoder::new(body).take(declared as u64 + 1);
+    let mut plain = Vec::with_capacity(declared.min(1 << 26));
+    let mut chunk = [0u8; 1 << 16];
+    loop {
+        if plain.len() == declared {
+            return Ok(plain);
+        }
+        match decoder.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                plain.extend_from_slice(&chunk[..read]);
+                if plain.len() > declared {
+                    return Err(mismatch(format!(
+                        "afa entry stream produces more than its declared {declared} bytes"
+                    )));
+                }
+            }
+            Err(error) => {
+                if plain.len() == declared {
+                    return Ok(plain);
+                }
+                return Err(mismatch(format!(
+                    "afa entry stream does not inflate to its declared size: {error}"
+                )));
+            }
+        }
+    }
+    if plain.len() == declared {
+        Ok(plain)
+    } else {
+        Err(mismatch(format!(
+            "afa entry stream ends at {} of its declared {declared} bytes",
+            plain.len()
+        )))
+    }
+}
+
+/// Decode one AFA v3 index region: the bytes
+/// [8, 8 + index_field) of the archive — the version word,
+/// then stream A. Malformed input is refused by name.
+fn parse_afa_index(region: &[u8]) -> Result<AfaIndex> {
+    let mut stream_a = AfaBitReader::new(region);
+    let version = stream_a.read_u32()?;
+    if version != 3 {
+        return Err(FathomError::new(
+            ErrorCode::UnsupportedTarget,
+            format!("afa index version {version} is not the v3 form this rung decodes"),
+        ));
+    }
+    let flag = stream_a.read_bit()?;
+    let table = afa_read_name(&mut stream_a, false)?;
+    let comp_len = stream_a.read_u32()? as usize;
+    let decl_len = stream_a.read_u32()? as usize;
+    if comp_len > stream_a.bits_left() / 8 {
+        return Err(mismatch(format!(
+            "afa entry body of {comp_len} bytes overruns the index stream"
+        )));
+    }
+    let mut body = Vec::with_capacity(comp_len);
+    for _ in 0..comp_len {
+        body.push(stream_a.read_byte()?);
+    }
+    let plain = afa_inflate_bounded(&body, decl_len)?;
+    let mut stream_b = AfaBitReader::new(&plain);
+    stream_b.skip_bits(1)?;
+    let count = stream_b.read_u32()?;
+    if count > AFA_ENTRIES_MAX {
+        return Err(mismatch(format!(
+            "afa entry count {count} exceeds the decoder bound"
+        )));
+    }
+    let mut entries = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        stream_b.skip_bits(2)?;
+        let name_codes = afa_read_name(&mut stream_b, true)?;
+        let filetime_lo = stream_b.read_u32()?;
+        let filetime_hi = stream_b.read_u32()?;
+        let offset = stream_b.read_u32()?;
+        let size = stream_b.read_u32()?;
+        entries.push(AfaEntry {
+            name_codes,
+            filetime_lo,
+            filetime_hi,
+            offset,
+            size,
+        });
+    }
+    Ok(AfaIndex {
+        flag,
+        table,
+        entries,
+        entry_stream_bits: stream_b.pos,
+        entry_stream_total_bits: plain.len() * 8,
+    })
+}
+
 /// Signature-carve tallies over AFA file data.
 #[derive(Default)]
 struct AfaCarve {
@@ -1039,6 +1348,57 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
     file.read_exact(&mut index_bytes)
         .map_err(|error| mismatch(format!("cannot read afa index region: {error}")))?;
     let (index_entropy, index_distinct) = byte_profile(&index_bytes);
+    // Decode the index itself (SYSTEM4-AFA-FILL). The index
+    // region is [8, 8 + index_field): the version word, then
+    // stream A. A v3 index that does not decode fails the
+    // census closed, by name.
+    if u64::from(header.index_field) > SYSTEM4_AFA_INDEX_MAX {
+        return Err(mismatch(format!(
+            "afa index field {} exceeds the census bound",
+            header.index_field
+        )));
+    }
+    let mut region = vec![0u8; header.index_field as usize];
+    file.seek(std::io::SeekFrom::Start(8))
+        .map_err(|error| mismatch(format!("cannot seek to afa index region: {error}")))?;
+    file.read_exact(&mut region)
+        .map_err(|error| mismatch(format!("cannot read afa index region: {error}")))?;
+    let index = parse_afa_index(&region)?;
+    let data_start = 8u64 + u64::from(header.index_field);
+    let entry_count = index.entries.len() as u64;
+    let entries_bytes: u64 = index
+        .entries
+        .iter()
+        .map(|entry| u64::from(entry.size))
+        .sum();
+    let entries_max_size = index
+        .entries
+        .iter()
+        .map(|entry| entry.size)
+        .max()
+        .unwrap_or(0);
+    let entries_end = index
+        .entries
+        .iter()
+        .map(|entry| data_start + u64::from(entry.offset) + u64::from(entry.size))
+        .max()
+        .unwrap_or(0);
+    let entries_with_filetime = index
+        .entries
+        .iter()
+        .filter(|entry| entry.filetime_lo != 0 || entry.filetime_hi != 0)
+        .count() as u64;
+    let (name_codes_max, name_codes_distinct) = {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut max = 0u32;
+        for entry in &index.entries {
+            for &code in &entry.name_codes {
+                seen.insert(code);
+                max = max.max(code);
+            }
+        }
+        (max, seen.len() as u64)
+    };
     // Carve the whole file (header and index included;
     // validated signatures do not occur there in the
     // proving artefacts).
@@ -1068,6 +1428,21 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
             .collect()
     };
     let document = json!({
+        "index": {
+            "data_start": data_start,
+            "entries": entry_count,
+            "entries_bytes": entries_bytes,
+            "entries_end": entries_end,
+            "entries_max_size": entries_max_size,
+            "entries_with_filetime": entries_with_filetime,
+            "entry_stream_bits": index.entry_stream_bits,
+            "entry_stream_total_bits": index.entry_stream_total_bits,
+            "flag": index.flag,
+            "name_codes_distinct": name_codes_distinct,
+            "name_codes_max": name_codes_max,
+            "name_table_symbols": index.table.len(),
+            "status": "decoded",
+        },
         "carve": {
             "ex_head_pairs": carve.ex_head_pairs,
             "ogg_bos": carve.ogg_bos,
@@ -1095,8 +1470,16 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
             "header_word_3": format!("{:#010x}", header.word_3),
             "index_distinct_bytes": index_distinct,
             "index_entropy_bits_per_byte": rounded(index_entropy),
+            "index_entries": entry_count,
+            "index_entries_bytes": entries_bytes,
+            "index_entries_end": entries_end,
+            "index_entries_max_size": entries_max_size,
+            "index_entries_with_filetime": entries_with_filetime,
             "index_field": header.index_field,
-            "index_status": "encrypted_not_decoded",
+            "index_name_codes_distinct": name_codes_distinct,
+            "index_name_codes_max": name_codes_max,
+            "index_name_table_symbols": index.table.len(),
+            "index_status": "decoded",
             "target_sha256": sha256,
             "version": header.version,
         }),
@@ -1115,10 +1498,10 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
         }),
     ));
     evidence.add_unknown(
-        "afa index",
-        "the AFA v3 index is encrypted; its key material is not present in the holding \
-         (harvest record #58), so entries are censused by signature carving of the \
-         plain file data and no entry extraction is offered",
+        "afa index names",
+        "entry names decode to code units over the archive's own in-stream table; \
+         the rung reports name statistics only — the code-to-text mapping is not \
+         validated, so no name content is emitted and no entry extraction is offered",
     );
     if let Some(note) = retention_note {
         evidence.add_unknown(
@@ -2569,5 +2952,287 @@ mod tests {
         let payload = build_ex_payload(&table);
         let error = ex_decode_payload(&payload, 1).expect_err("must refuse");
         assert!(error.message.contains("size word"), "{}", error.message);
+    }
+}
+
+// ----------------------------------------------------------------
+// AFA index decode tests (SYSTEM4-AFA-FILL)
+
+#[cfg(test)]
+mod afa_fill_tests {
+    use super::*;
+    use std::io::Write as _;
+
+    /// Known answers cross-checked against the independent
+    /// Python model of the generator (the lane's sim.py): the
+    /// first four outputs per seed must match exactly, or every
+    /// name walk desynchronises.
+    #[test]
+    fn validation_afa_skip_rng_known_answers() {
+        let cases: [(u32, [u32; 4]); 5] = [
+            (
+                0,
+                [658_119_067, 1_197_358_342, 1_913_192_518, 1_057_561_957],
+            ),
+            (1, [1_108_741_070, 2_997_198_034, 153_029_924, 764_396_051]),
+            (
+                5,
+                [3_092_820_007, 2_886_053_828, 3_959_371_906, 2_138_744_223],
+            ),
+            (
+                62,
+                [3_647_516_951, 4_184_376_611, 3_122_314_315, 4_250_837_974],
+            ),
+            (
+                183,
+                [3_665_513_559, 4_242_908_109, 984_879_604, 3_645_515_277],
+            ),
+        ];
+        for (seed, want) in cases {
+            let mut rng = AfaSkipRng::seeded(seed);
+            for expected in want {
+                assert_eq!(rng.advance(), expected, "seed {seed}");
+            }
+        }
+    }
+
+    /// MSB-first bit writer mirroring AfaBitReader, for
+    /// synthetic index fixtures.
+    struct BitWriter {
+        bytes: Vec<u8>,
+        pos: usize,
+    }
+
+    impl BitWriter {
+        fn new() -> Self {
+            BitWriter {
+                bytes: Vec::new(),
+                pos: 0,
+            }
+        }
+
+        fn write_bit(&mut self, bit: u32) {
+            if self.pos.is_multiple_of(8) {
+                self.bytes.push(0);
+            }
+            if bit & 1 == 1 {
+                let at = self.pos / 8;
+                self.bytes[at] |= 1 << (7 - (self.pos % 8));
+            }
+            self.pos += 1;
+        }
+
+        fn write_bits(&mut self, value: u32, count: usize) {
+            for i in (0..count).rev() {
+                self.write_bit((value >> i) & 1);
+            }
+        }
+
+        fn write_byte(&mut self, byte: u8) {
+            self.write_bits(u32::from(byte), 8);
+        }
+
+        fn write_u32(&mut self, value: u32) {
+            for shift in [0, 8, 16, 24] {
+                self.write_byte((value >> shift) as u8);
+            }
+        }
+
+        fn write_name(&mut self, symbols: &[u32], wide: bool) {
+            self.write_u32(symbols.len() as u32);
+            let mut rng = AfaSkipRng::seeded(symbols.len() as u32);
+            for &symbol in symbols {
+                let pace = rng.advance();
+                self.write_bits(0, ((pace & 3) + 1) as usize);
+                rng.advance();
+                if wide {
+                    self.write_byte(symbol as u8);
+                    self.write_byte((symbol >> 8) as u8);
+                } else {
+                    self.write_byte(symbol as u8);
+                }
+            }
+        }
+
+        fn flip_bit(&mut self, at: usize) {
+            let byte = at / 8;
+            self.bytes[byte] ^= 1 << (7 - (at % 8));
+        }
+    }
+
+    /// (name codes, filetime lo, filetime hi, offset, size)
+    type FixtureEntry = (Vec<u32>, u32, u32, u32, u32);
+
+    fn fixture_entries() -> Vec<FixtureEntry> {
+        vec![
+            (vec![0, 1, 2, 3, 3], 0x1111_2222, 0x3333_4444, 0, 43_067),
+            (vec![0, 4, 4, 1, 2, 3, 3], 0, 0, 43_067, 30_795),
+            (vec![7], 9, 8, 73_862, 42_577),
+        ]
+    }
+
+    /// Build a synthetic index region. When `flip_b_bit` is
+    /// set, that bit of the plain entry stream is flipped
+    /// before compression.
+    fn build_afa_index_fixture(flip_b_bit: Option<usize>) -> Vec<u8> {
+        let entries = fixture_entries();
+        let table: Vec<u32> = (0..100u32).map(|i| (i * 37 + 11) % 256).collect();
+        let mut stream_b = BitWriter::new();
+        stream_b.write_bit(0);
+        stream_b.write_u32(entries.len() as u32);
+        for (codes, lo, hi, off, size) in &entries {
+            stream_b.write_bits(0, 2);
+            stream_b.write_name(codes, true);
+            stream_b.write_u32(*lo);
+            stream_b.write_u32(*hi);
+            stream_b.write_u32(*off);
+            stream_b.write_u32(*size);
+        }
+        if let Some(at) = flip_b_bit {
+            stream_b.flip_bit(at);
+        }
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(&stream_b.bytes).unwrap();
+        let body = encoder.finish().unwrap();
+        let mut stream_a = BitWriter::new();
+        stream_a.write_u32(3);
+        stream_a.write_bit(1);
+        stream_a.write_name(&table, false);
+        stream_a.write_u32(body.len() as u32);
+        stream_a.write_u32(stream_b.bytes.len() as u32);
+        for byte in &body {
+            stream_a.write_byte(*byte);
+        }
+        stream_a.bytes
+    }
+
+    #[test]
+    fn validation_afa_index_round_trip() {
+        let region = build_afa_index_fixture(None);
+        let index = parse_afa_index(&region).expect("synthetic index decodes");
+        assert_eq!(index.flag, 1);
+        assert_eq!(index.table.len(), 100);
+        let want = fixture_entries();
+        assert_eq!(index.entries.len(), want.len());
+        for (got, (codes, lo, hi, off, size)) in index.entries.iter().zip(&want) {
+            assert_eq!(&got.name_codes, codes);
+            assert_eq!(got.filetime_lo, *lo);
+            assert_eq!(got.filetime_hi, *hi);
+            assert_eq!(got.offset, *off);
+            assert_eq!(got.size, *size);
+        }
+        assert!(index.entry_stream_bits <= index.entry_stream_total_bits);
+        assert!(index.entry_stream_total_bits - index.entry_stream_bits < 8);
+    }
+
+    #[test]
+    fn adversarial_afa_index_wrong_version_is_refused() {
+        let mut region = build_afa_index_fixture(None);
+        // The version word is the first 32 stream bits, low
+        // byte first; flipping its low bit turns 3 into 2.
+        region[0] ^= 0x01;
+        let error = parse_afa_index(&region).unwrap_err();
+        assert!(error.message.contains("version"), "{}", error.message);
+    }
+
+    #[test]
+    fn adversarial_afa_index_truncated_stream_is_refused() {
+        let region = build_afa_index_fixture(None);
+        let cut = &region[..region.len() / 2];
+        assert!(parse_afa_index(cut).is_err());
+    }
+
+    #[test]
+    fn adversarial_afa_index_corrupt_table_reference_is_refused() {
+        // Stream A whose table name claims 0xFFFF_FFFF symbols:
+        // refused by the decoder bound, by name.
+        let mut stream_a = BitWriter::new();
+        stream_a.write_u32(3);
+        stream_a.write_bit(0);
+        stream_a.write_u32(0xFFFF_FFFF);
+        let error = parse_afa_index(&stream_a.bytes).unwrap_err();
+        assert!(error.message.contains("bound"), "{}", error.message);
+    }
+
+    #[test]
+    fn adversarial_afa_index_bit_slip_mid_name_is_refused() {
+        // Stream B layout: 1 skip bit, the 32-bit entry count,
+        // 2 skip bits, then the first entry's 32-bit name
+        // length (low byte first, MSB first per byte). Bit 59
+        // is the first bit of the length's high byte; flipping
+        // it explodes the count past the decoder bound and the
+        // parse refuses by name instead of walking off.
+        let region = build_afa_index_fixture(Some(59));
+        let error = parse_afa_index(&region).unwrap_err();
+        assert!(error.message.contains("bound"), "{}", error.message);
+    }
+
+    #[test]
+    fn adversarial_afa_index_corrupt_zlib_is_refused() {
+        let mut region = build_afa_index_fixture(None);
+        // The last stream-A byte sits inside the zlib body;
+        // corrupting it breaks the stream's integrity check.
+        let last = region.len() - 1;
+        region[last] ^= 0xFF;
+        assert!(parse_afa_index(&region).is_err());
+    }
+
+    /// Corpus gate (not run by the default suite): point
+    /// AFA_CORPUS_DIR at a directory holding the four Dohna
+    /// archives of record and the spike's carved ground-truth
+    /// JSON files. Sound is the fit archive; Voice is held out
+    /// (its first 464 carved entries are the engine-captured
+    /// set the spike validated); Pact is carved; CG has no
+    /// ground truth and must simply decode in full.
+    #[test]
+    #[ignore = "corpus gate: set AFA_CORPUS_DIR to the Dohna harvest seat"]
+    fn corpus_afa_index_matches_carved_ground_truth() {
+        use std::io::Read as _;
+        let dir = std::env::var("AFA_CORPUS_DIR").expect("AFA_CORPUS_DIR");
+        let root = Path::new(&dir);
+
+        fn read_region(path: &Path) -> (AfaHeader, Vec<u8>) {
+            let mut file = File::open(path).expect("open archive");
+            let mut head = vec![0u8; 16];
+            file.read_exact(&mut head).expect("read header");
+            let header = parse_afa_header(&head).expect("v3 header");
+            let mut region = vec![0u8; header.index_field as usize];
+            file.seek(std::io::SeekFrom::Start(8)).expect("seek");
+            file.read_exact(&mut region).expect("read index region");
+            (header, region)
+        }
+
+        let cases = [
+            ("dohnadohnaSound.afa", "gt-sound.json", 1_036usize),
+            ("dohnadohnaVoice.afa", "gt-voice.json", 22_428usize),
+            ("dohnadohnaPact.afa", "gt-pact.json", 195usize),
+        ];
+        for (afa, gt_name, want) in cases {
+            let (header, region) = read_region(&root.join(afa));
+            let index = parse_afa_index(&region).expect("index decodes");
+            let gt: Vec<(u64, u64)> =
+                serde_json::from_str(&std::fs::read_to_string(root.join(gt_name)).unwrap())
+                    .unwrap();
+            assert_eq!(index.entries.len(), want, "{afa} entry count");
+            assert_eq!(gt.len(), want, "{afa} ground truth count");
+            let data_start = 8u64 + u64::from(header.index_field);
+            for (i, (entry, (abs, size))) in index.entries.iter().zip(&gt).enumerate() {
+                assert_eq!(
+                    data_start + u64::from(entry.offset),
+                    *abs,
+                    "{afa} entry {i} offset"
+                );
+                assert_eq!(u64::from(entry.size), *size, "{afa} entry {i} size");
+            }
+            assert!(
+                index.entry_stream_total_bits - index.entry_stream_bits < 8,
+                "{afa} entry stream fully consumed"
+            );
+        }
+
+        let (_header, region) = read_region(&root.join("dohnadohnaCG.afa"));
+        let index = parse_afa_index(&region).expect("CG index decodes");
+        assert_eq!(index.entries.len(), 14_353, "CG entry count");
     }
 }

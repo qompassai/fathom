@@ -207,6 +207,10 @@ pub const SYSTEM4_AIN_INFLATED_MAX: u64 = 536_870_912;
 /// profile in memory.
 pub const SYSTEM4_AFA_INDEX_MAX: u64 = 67_108_864;
 
+/// Largest inflated AFA entry stream the System4 census
+/// will materialise from one index.
+pub const SYSTEM4_AFA_INFLATED_MAX: u64 = 536_870_912;
+
 /// Largest EX data-table file the System4 census will
 /// read into memory.
 pub const SYSTEM4_EX_BYTES_MAX: u64 = 268_435_456;
