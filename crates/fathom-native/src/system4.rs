@@ -899,6 +899,18 @@ fn parse_afa_header(bytes: &[u8]) -> Result<AfaHeader> {
 // interleave over clear-stored symbols. The generator's seeding
 // constant 0x5D588B65 is in the engine of record (see the fill
 // record for provenance and the binary's hash).
+//
+// Entry names are code units over the stream-A table; the
+// code-to-text mapping is a single XOR: the text byte for a
+// code is the table symbol XOR 0xA4, and the resulting byte
+// string is CP932 (Shift_JIS) text. The mapping was recovered
+// by known-plaintext alignment inside the holdings and
+// validated held-out over every entry of the four proving
+// archives (SYSTEM4-AFA-NAME-SPIKE): the decoded names are
+// the files' real names (numbered .ogg voice clips, the
+// embedded timemap_*.ex tables, .qnt/.ajp image names,
+// .pactex paths), and each extension class agrees with the
+// content signature at the entry's own offset.
 
 /// Largest name (in symbols) the AFA index decoder will walk;
 /// the proving artefacts peak at 189 table symbols and
@@ -908,6 +920,10 @@ const AFA_NAME_SYMBOLS_MAX: u32 = 100_000;
 /// Largest entry count the AFA index decoder will walk; the
 /// proving artefacts peak at 22,428 entries.
 const AFA_ENTRIES_MAX: u32 = 1_000_000;
+
+/// The XOR applied to a name-code table symbol to recover
+/// the text byte it stands for (SYSTEM4-AFA-NAME-SPIKE).
+const AFA_NAME_XOR: u32 = 0xA4;
 
 /// MSB-first bit reader over one AFA stream. Every read is
 /// bounds-checked; an overrun is a named mismatch, never a
@@ -1050,12 +1066,15 @@ fn afa_read_name(reader: &mut AfaBitReader, wide: bool) -> Result<Vec<u32>> {
     Ok(symbols)
 }
 
-/// One decoded AFA index entry. The name is carried as its
-/// decoded code units; the rung reports name statistics only
-/// and never emits name content.
+/// One decoded AFA index entry. The name is carried both as
+/// its decoded code units and as its decoded text bytes
+/// (CP932, via the validated table-XOR mapping); the rung
+/// reports name statistics and decode counts only and never
+/// emits name content.
 #[derive(Debug)]
 struct AfaEntry {
     name_codes: Vec<u32>,
+    name: Vec<u8>,
     filetime_lo: u32,
     filetime_hi: u32,
     /// Offset relative to the data region (the bytes after
@@ -1173,8 +1192,18 @@ fn parse_afa_index(region: &[u8]) -> Result<AfaIndex> {
         let filetime_hi = stream_b.read_u32()?;
         let offset = stream_b.read_u32()?;
         let size = stream_b.read_u32()?;
+        let mut name = Vec::with_capacity(name_codes.len());
+        for &code in &name_codes {
+            let Some(&symbol) = table.get(code as usize) else {
+                return Err(mismatch(format!(
+                    "afa entry name code {code} has no symbol in the archive's name-code table"
+                )));
+            };
+            name.push((symbol ^ AFA_NAME_XOR) as u8);
+        }
         entries.push(AfaEntry {
             name_codes,
+            name,
             filetime_lo,
             filetime_hi,
             offset,
@@ -1399,6 +1428,11 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
         }
         (max, seen.len() as u64)
     };
+    let name_text_sjis_decodable = index
+        .entries
+        .iter()
+        .filter(|entry| sjis_decodable(&entry.name))
+        .count() as u64;
     // Carve the whole file (header and index included;
     // validated signatures do not occur there in the
     // proving artefacts).
@@ -1441,6 +1475,8 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
             "name_codes_distinct": name_codes_distinct,
             "name_codes_max": name_codes_max,
             "name_table_symbols": index.table.len(),
+            "name_text_decoded": entry_count,
+            "name_text_sjis_decodable": name_text_sjis_decodable,
             "status": "decoded",
         },
         "carve": {
@@ -1479,6 +1515,8 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
             "index_name_codes_distinct": name_codes_distinct,
             "index_name_codes_max": name_codes_max,
             "index_name_table_symbols": index.table.len(),
+            "index_name_text_decoded": entry_count,
+            "index_name_text_sjis_decodable": name_text_sjis_decodable,
             "index_status": "decoded",
             "target_sha256": sha256,
             "version": header.version,
@@ -1497,11 +1535,19 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
             "qnt_top_dims": top_dims,
         }),
     ));
+    evidence.add_finding(Finding::new(
+        "afa_index_names",
+        Confidence::Observed,
+        json!({
+            "decoded": entry_count,
+            "mapping": "name text byte = name-code table symbol XOR 0xa4; the byte string is CP932 (Shift_JIS) text",
+            "sjis_decodable": name_text_sjis_decodable,
+            "validation": "known-plaintext recovery, held-out exact over the four proving archives (SYSTEM4-AFA-NAME-SPIKE)",
+        }),
+    ));
     evidence.add_unknown(
-        "afa index names",
-        "entry names decode to code units over the archive's own in-stream table; \
-         the rung reports name statistics only — the code-to-text mapping is not \
-         validated, so no name content is emitted and no entry extraction is offered",
+        "afa entry extraction",
+        "entry names are decoded under the validated mapping, but no entry extraction is offered by this rung",
     );
     if let Some(note) = retention_note {
         evidence.add_unknown(
@@ -3075,12 +3121,18 @@ mod afa_fill_tests {
     /// set, that bit of the plain entry stream is flipped
     /// before compression.
     fn build_afa_index_fixture(flip_b_bit: Option<usize>) -> Vec<u8> {
-        let entries = fixture_entries();
+        build_afa_index_fixture_for(&fixture_entries(), flip_b_bit)
+    }
+
+    fn build_afa_index_fixture_for(
+        entries: &[FixtureEntry],
+        flip_b_bit: Option<usize>,
+    ) -> Vec<u8> {
         let table: Vec<u32> = (0..100u32).map(|i| (i * 37 + 11) % 256).collect();
         let mut stream_b = BitWriter::new();
         stream_b.write_bit(0);
         stream_b.write_u32(entries.len() as u32);
-        for (codes, lo, hi, off, size) in &entries {
+        for (codes, lo, hi, off, size) in entries {
             stream_b.write_bits(0, 2);
             stream_b.write_name(codes, true);
             stream_b.write_u32(*lo);
@@ -3115,8 +3167,19 @@ mod afa_fill_tests {
         assert_eq!(index.table.len(), 100);
         let want = fixture_entries();
         assert_eq!(index.entries.len(), want.len());
-        for (got, (codes, lo, hi, off, size)) in index.entries.iter().zip(&want) {
+        // Known answers under the mapping: the fixture table
+        // is (i * 37 + 11) % 256, so code 0 stands for byte
+        // 11 ^ 0xA4, code 1 for 48 ^ 0xA4, and so on.
+        let want_names: Vec<Vec<u8>> = vec![
+            vec![0xAF, 0x94, 0xF1, 0xDE, 0xDE],
+            vec![0xAF, 0x3B, 0x3B, 0x94, 0xF1, 0xDE, 0xDE],
+            vec![0xAA],
+        ];
+        for (i, (got, (codes, lo, hi, off, size))) in
+            index.entries.iter().zip(&want).enumerate()
+        {
             assert_eq!(&got.name_codes, codes);
+            assert_eq!(got.name, want_names[i], "entry {i} decoded name");
             assert_eq!(got.filetime_lo, *lo);
             assert_eq!(got.filetime_hi, *hi);
             assert_eq!(got.offset, *off);
@@ -3169,6 +3232,22 @@ mod afa_fill_tests {
     }
 
     #[test]
+    fn adversarial_afa_index_name_code_outside_table_is_refused() {
+        // An entry whose name code has no symbol in the
+        // archive's 100-symbol table cannot be mapped to
+        // text; the parse refuses by name rather than
+        // substituting a placeholder byte.
+        let entries = vec![(vec![150], 0, 0, 0, 1)];
+        let region = build_afa_index_fixture_for(&entries, None);
+        let error = parse_afa_index(&region).unwrap_err();
+        assert!(
+            error.message.contains("name-code table"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
     fn adversarial_afa_index_corrupt_zlib_is_refused() {
         let mut region = build_afa_index_fixture(None);
         // The last stream-A byte sits inside the zlib body;
@@ -3184,7 +3263,12 @@ mod afa_fill_tests {
     /// JSON files. Sound is the fit archive; Voice is held out
     /// (its first 464 carved entries are the engine-captured
     /// set the spike validated); Pact is carved; CG has no
-    /// ground truth and must simply decode in full.
+    /// carved ground truth and must simply decode in full.
+    /// Name ground truth (gt-names-*.json: hex CP932 bytes
+    /// per entry, in stream order) comes from the
+    /// name-mapping spike's validated Python model
+    /// (SYSTEM4-AFA-NAME-SPIKE) for all four archives, CG
+    /// included, and is compared byte for byte.
     #[test]
     #[ignore = "corpus gate: set AFA_CORPUS_DIR to the Dohna harvest seat"]
     fn corpus_afa_index_matches_carved_ground_truth() {
@@ -3203,12 +3287,16 @@ mod afa_fill_tests {
             (header, region)
         }
 
+        fn hex(bytes: &[u8]) -> String {
+            bytes.iter().map(|b| format!("{b:02x}")).collect()
+        }
+
         let cases = [
-            ("dohnadohnaSound.afa", "gt-sound.json", 1_036usize),
-            ("dohnadohnaVoice.afa", "gt-voice.json", 22_428usize),
-            ("dohnadohnaPact.afa", "gt-pact.json", 195usize),
+            ("dohnadohnaSound.afa", "gt-sound.json", "gt-names-sound.json", 1_036usize),
+            ("dohnadohnaVoice.afa", "gt-voice.json", "gt-names-voice.json", 22_428usize),
+            ("dohnadohnaPact.afa", "gt-pact.json", "gt-names-pact.json", 195usize),
         ];
-        for (afa, gt_name, want) in cases {
+        for (afa, gt_name, gt_names_name, want) in cases {
             let (header, region) = read_region(&root.join(afa));
             let index = parse_afa_index(&region).expect("index decodes");
             let gt: Vec<(u64, u64)> =
@@ -3216,6 +3304,11 @@ mod afa_fill_tests {
                     .unwrap();
             assert_eq!(index.entries.len(), want, "{afa} entry count");
             assert_eq!(gt.len(), want, "{afa} ground truth count");
+            let gt_names: Vec<String> = serde_json::from_str(
+                &std::fs::read_to_string(root.join(gt_names_name)).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(gt_names.len(), want, "{afa} name ground truth count");
             let data_start = 8u64 + u64::from(header.index_field);
             for (i, (entry, (abs, size))) in index.entries.iter().zip(&gt).enumerate() {
                 assert_eq!(
@@ -3224,6 +3317,7 @@ mod afa_fill_tests {
                     "{afa} entry {i} offset"
                 );
                 assert_eq!(u64::from(entry.size), *size, "{afa} entry {i} size");
+                assert_eq!(hex(&entry.name), gt_names[i], "{afa} entry {i} name");
             }
             assert!(
                 index.entry_stream_total_bits - index.entry_stream_bits < 8,
@@ -3234,5 +3328,13 @@ mod afa_fill_tests {
         let (_header, region) = read_region(&root.join("dohnadohnaCG.afa"));
         let index = parse_afa_index(&region).expect("CG index decodes");
         assert_eq!(index.entries.len(), 14_353, "CG entry count");
+        let gt_names_cg: Vec<String> = serde_json::from_str(
+            &std::fs::read_to_string(root.join("gt-names-cg.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(gt_names_cg.len(), 14_353, "CG name ground truth count");
+        for (i, entry) in index.entries.iter().enumerate() {
+            assert_eq!(hex(&entry.name), gt_names_cg[i], "CG entry {i} name");
+        }
     }
 }
