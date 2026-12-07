@@ -1667,6 +1667,15 @@ pub(crate) fn mv_decrypt(bytes: &[u8], key: &[u8; 16]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The known first 16 plaintext bytes of an MV-encrypted
+/// PNG: the 8-byte signature, the IHDR chunk length (13),
+/// and the IHDR chunk type. Every byte sits inside the
+/// keyed region, so XORing an encrypted image's first 16
+/// body bytes against this constant derives the key that
+/// encrypted it — the PNG key-derivation route the MV/MZ
+/// multi-key clustering in `mvmz` is built on.
+pub(crate) const MV_PNG_KNOWN_PREFIX: &[u8; 16] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0DIHDR";
+
 /// Decode a 32-hex-character MV encryption key.
 pub(crate) fn mv_key_from_hex(text: &str) -> Option<[u8; 16]> {
     if text.len() != 32 {
@@ -1675,6 +1684,24 @@ pub(crate) fn mv_key_from_hex(text: &str) -> Option<[u8; 16]> {
     let mut key = [0u8; 16];
     for (index, slot) in key.iter_mut().enumerate() {
         *slot = u8::from_str_radix(text.get(index * 2..index * 2 + 2)?, 16).ok()?;
+    }
+    Some(key)
+}
+
+/// Derive the candidate key that encrypted one
+/// MV-encrypted PNG: fake header present, first 16 body
+/// bytes XORed with the known PNG prefix. The result is
+/// a *candidate* — it is a real key only when decrypting
+/// with it verifies (see `mvmz`); a payload that is not
+/// an encrypted PNG yields a garbage candidate that
+/// verification rejects.
+pub(crate) fn mv_png_candidate_key(bytes: &[u8]) -> Option<[u8; 16]> {
+    if bytes.len() < MV_FAKE_HEADER_LEN + 16 || &bytes[0..5] != b"RPGMV" {
+        return None;
+    }
+    let mut key = [0u8; 16];
+    for (index, slot) in key.iter_mut().enumerate() {
+        *slot = bytes[MV_FAKE_HEADER_LEN + index] ^ MV_PNG_KNOWN_PREFIX[index];
     }
     Some(key)
 }

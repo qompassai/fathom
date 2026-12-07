@@ -35,8 +35,24 @@
 //! writes `decrypted_unverified` payloads: image
 //! plaintext that cannot be verified is garbage, not
 //! study material.
+//!
+//! Multi-key clustering (the #290 shape, TOOLING-GAP-
+//! 290-1): a title's media set can be partitioned across
+//! more than one key (base game + a re-encrypted subset),
+//! so the System.json key is only the *primary*
+//! candidate. Every encrypted image also derives a
+//! candidate key from its own first block — a PNG's
+//! first 16 plaintext bytes are known constants — and a
+//! file that fails under the primary key is tried
+//! against every other candidate. Files cluster by the
+//! candidate that verifies them; the manifest reports
+//! the partition as cluster indices and counts, never
+//! key material. A file no candidate verifies stays
+//! `unverified`: fail-closed per file, never an abort
+//! of the whole title.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use fathom_core::config::Config;
@@ -49,7 +65,7 @@ use fathom_core::paths;
 use fathom_core::registry::{Registry, require_str};
 use serde_json::{Value, json};
 
-use crate::audio_re::{mv_decrypt, mv_key_from_hex, write_atomic};
+use crate::audio_re::{mv_decrypt, mv_key_from_hex, mv_png_candidate_key, write_atomic};
 
 type Result<T> = std::result::Result<T, FathomError>;
 
@@ -65,8 +81,28 @@ fn unsupported(message: String) -> FathomError {
     FathomError::new(ErrorCode::UnsupportedTarget, message)
 }
 
+/// Cap on candidate keys per title (the System.json
+/// primary plus keys derived from the title's own
+/// images). Past the cap, further candidates are not
+/// derived and their files stay `unverified` — bounded
+/// work, fail closed.
+const CANDIDATE_KEYS_MAX: usize = 64;
+
+/// Bytes of an encrypted file read to derive its
+/// candidate key: the 16-byte fake header plus the 16
+/// keyed body bytes.
+const CANDIDATE_HEAD_BYTES: usize = 32;
+
 /// The PNG signature every decrypted image must carry.
 const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+
+/// Bytes of an encrypted file decrypted per candidate
+/// during cluster selection: the fake header plus
+/// enough body to run the full PNG verification (the
+/// checked span is 33 plaintext bytes). The winning
+/// candidate is always re-verified over the whole file
+/// before any write.
+const VERIFY_HEAD_BYTES: usize = 64;
 
 /// Locate the game root: the target itself or its `www`
 /// child must carry `data/System.json` (the same search
@@ -160,6 +196,41 @@ fn decrypt_image(
     Ok((plain, dimensions))
 }
 
+/// Collect the candidate keys for one title: the
+/// System.json primary first (cluster 0), then the key
+/// derived from each encrypted image's own first block,
+/// in sorted file order, deduplicated, capped at
+/// CANDIDATE_KEYS_MAX. Deterministic by construction —
+/// the same tree always yields the same candidate list,
+/// so cluster indices are stable across runs. Only file
+/// heads are read here (CANDIDATE_HEAD_BYTES each);
+/// unreadable or headerless files derive nothing.
+fn collect_candidate_keys(files: &[PathBuf], primary: &[u8; 16]) -> Vec<[u8; 16]> {
+    let mut keys: Vec<[u8; 16]> = vec![*primary];
+    for file_path in files {
+        if keys.len() >= CANDIDATE_KEYS_MAX {
+            break;
+        }
+        let Ok(file) = std::fs::File::open(file_path) else {
+            continue;
+        };
+        let mut head: Vec<u8> = Vec::new();
+        if file
+            .take(CANDIDATE_HEAD_BYTES as u64)
+            .read_to_end(&mut head)
+            .is_err()
+        {
+            continue;
+        }
+        if let Some(candidate) = mv_png_candidate_key(&head)
+            && !keys.contains(&candidate)
+        {
+            keys.push(candidate);
+        }
+    }
+    keys
+}
+
 /// Bounded sorted walk of the image tree collecting
 /// `.rpgmvp` files (the audio lane's walk shape).
 fn collect_images(img_root: &Path) -> Result<Vec<PathBuf>> {
@@ -216,6 +287,7 @@ pub fn extract_rpgmaker_mv_images(
     let game_root = locate_game_root(&path)?;
     let (key, has_encrypted_images) = read_system_key(&game_root)?;
     let files = collect_images(&game_root.join("img"))?;
+    let keys = collect_candidate_keys(&files, &key);
     let mut rows: Vec<Value> = Vec::new();
     let mut counts: BTreeMap<&str, u64> = BTreeMap::new();
     let mut spent: u64 = 0;
@@ -224,29 +296,43 @@ pub fn extract_rpgmaker_mv_images(
             file_path,
             &game_root,
             &output_dir,
-            &key,
+            &keys,
             &mut spent,
             &mut rows,
         );
         *counts.entry(status).or_insert(0) += 1;
+    }
+    // The multi-key partition: verified files grouped by
+    // the index of the candidate key that verified them.
+    // Indices and counts only — never key material.
+    let mut key_clusters: BTreeMap<String, u64> = BTreeMap::new();
+    for row in &rows {
+        if row["status"] == json!("verified")
+            && let Some(cluster) = row["key_cluster"].as_u64()
+        {
+            *key_clusters.entry(cluster.to_string()).or_insert(0) += 1;
+        }
     }
     evidence.add_unknown(
         "retention",
         "directory targets carry no single subject hash; the manifest is written to the output directory but not proof-retained",
     );
     let manifest = json!({
+        "candidate_keys": keys.len(),
         "entries": rows,
         "format": "RPG Maker MV/MZ encrypted images (.rpgmvp)",
         "has_encrypted_images": has_encrypted_images,
         "notes": [
-            "decryption drops the 16-byte fake header and XORs the first 16 body bytes with the System.json encryption key; the key itself is never recorded",
-            "status verified means the decrypted payload parses as a PNG (signature and IHDR with non-zero dimensions); payloads that fail verification are recorded, never written",
+            "decryption drops the 16-byte fake header and XORs the first 16 body bytes with the file's encryption key; no key is ever recorded",
+            "candidate keys are the System.json key (cluster 0) plus the key derived from each encrypted image's own first block; a file is tried against every candidate and clusters under the one that verifies it (the #290 multi-key shape)",
+            "status verified means the decrypted payload parses as a PNG (signature and IHDR with non-zero dimensions); payloads that fail verification under every candidate are recorded, never written",
         ],
         "source": game_root.display().to_string(),
         "totals": {
             "bad_header": counts.get("bad_header").copied().unwrap_or(0),
             "entries": files.len(),
             "failed": counts.get("failed").copied().unwrap_or(0),
+            "key_clusters": key_clusters,
             "skipped_budget": counts.get("skipped_budget").copied().unwrap_or(0),
             "unverified": counts.get("unverified").copied().unwrap_or(0),
             "verified": counts.get("verified").copied().unwrap_or(0),
@@ -266,10 +352,12 @@ pub fn extract_rpgmaker_mv_images(
         Confidence::Observed,
         json!({
             "bytes_written": spent,
+            "candidate_keys": keys.len(),
             "entries": files.len(),
             "format": "RPG Maker MV/MZ encrypted images",
             "game_root": game_root.display().to_string(),
             "has_encrypted_images": has_encrypted_images,
+            "key_clusters": manifest["totals"]["key_clusters"],
             "output_dir": output_dir.display().to_string(),
         }),
     ));
@@ -281,14 +369,41 @@ pub fn extract_rpgmaker_mv_images(
     Ok(evidence.to_value())
 }
 
+/// Select the candidate key that verifies one encrypted
+/// image: decrypt only the head (VERIFY_HEAD_BYTES) per
+/// candidate and run the PNG check on it. Returns the
+/// candidate's index, or the refusal the primary key
+/// alone would have produced when no candidate verifies.
+fn select_cluster(bytes: &[u8], keys: &[[u8; 16]]) -> std::result::Result<usize, DecryptRefusal> {
+    assert!(
+        !keys.is_empty(),
+        "candidate list always carries the primary"
+    );
+    let head = &bytes[..bytes.len().min(VERIFY_HEAD_BYTES)];
+    for (index, key) in keys.iter().enumerate() {
+        if let Some(plain_head) = mv_decrypt(head, key)
+            && png_dimensions(&plain_head).is_some()
+        {
+            return Ok(index);
+        }
+    }
+    match mv_decrypt(bytes, &keys[0]) {
+        None => Err(DecryptRefusal::BadHeader),
+        Some(_) => Err(DecryptRefusal::Unverified),
+    }
+}
+
 /// Process one encrypted image: budget-check, read,
-/// decrypt, verify, and write only on verification.
-/// Pushes the manifest row and returns the row's status.
+/// select the candidate key that verifies it, decrypt
+/// and re-verify the whole file under that key, and
+/// write only on verification. Pushes the manifest row
+/// (with its `key_cluster` index on success) and
+/// returns the row's status.
 fn process_image(
     file_path: &Path,
     game_root: &Path,
     output_dir: &Path,
-    key: &[u8; 16],
+    keys: &[[u8; 16]],
     spent: &mut u64,
     rows: &mut Vec<Value>,
 ) -> &'static str {
@@ -308,31 +423,39 @@ fn process_image(
     }
     let status = match std::fs::read(file_path) {
         Err(_) => "failed",
-        Ok(bytes) => match decrypt_image(&bytes, key) {
+        Ok(bytes) => match select_cluster(&bytes, keys) {
             Err(DecryptRefusal::BadHeader) => "bad_header",
             Err(DecryptRefusal::Unverified) => "unverified",
-            Ok((plain, (width, height))) => {
-                let out_relative = relative.with_extension("png");
-                let destination = output_dir.join(&out_relative);
-                if let Some(parent) = destination.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                match write_atomic(&destination, &plain) {
-                    Ok(digest) => {
-                        *spent += plain.len() as u64;
-                        row["artifact"] = json!({
-                            "bytes": plain.len(),
-                            "height": height,
-                            "kind": "png",
-                            "path": out_relative.display().to_string(),
-                            "sha256": digest,
-                            "width": width,
-                        });
-                        "verified"
+            Ok(cluster) => match decrypt_image(&bytes, &keys[cluster]) {
+                // The head check passed, so the full-file
+                // re-verification cannot refuse; the arm
+                // exists to stay fail-closed if it ever did.
+                Err(DecryptRefusal::BadHeader) => "bad_header",
+                Err(DecryptRefusal::Unverified) => "unverified",
+                Ok((plain, (width, height))) => {
+                    let out_relative = relative.with_extension("png");
+                    let destination = output_dir.join(&out_relative);
+                    if let Some(parent) = destination.parent() {
+                        let _ = std::fs::create_dir_all(parent);
                     }
-                    Err(_) => "failed",
+                    match write_atomic(&destination, &plain) {
+                        Ok(digest) => {
+                            *spent += plain.len() as u64;
+                            row["artifact"] = json!({
+                                "bytes": plain.len(),
+                                "height": height,
+                                "kind": "png",
+                                "path": out_relative.display().to_string(),
+                                "sha256": digest,
+                                "width": width,
+                            });
+                            row["key_cluster"] = json!(cluster);
+                            "verified"
+                        }
+                        Err(_) => "failed",
+                    }
                 }
-            }
+            },
         },
     };
     row["status"] = json!(status);
@@ -519,8 +642,106 @@ mod tests {
         fs::remove_dir_all(&dir).ok();
     }
 
+    /// A second synthetic key, distinct from
+    /// `synthetic_key` in every byte — the re-encrypted
+    /// subset's key in the multi-key fixtures.
+    fn synthetic_key_b() -> [u8; 16] {
+        let mut key = [0u8; 16];
+        for (index, slot) in key.iter_mut().enumerate() {
+            *slot = (index as u8).wrapping_mul(53).wrapping_add(7);
+        }
+        key
+    }
+
+    fn run_handler_out(dir: &Path, out_name: &str) -> (PathBuf, Result<Value>) {
+        let out = dir.join(out_name);
+        let result = extract_rpgmaker_mv_images(
+            &Registry::new(),
+            &config_with_root(dir),
+            &json!({"target": dir.display().to_string(), "output_dir": out.display().to_string()}),
+        );
+        (out, result)
+    }
+
+    /// Build the #290 partition shape at fixture scale:
+    /// System.json carries key A; three images are
+    /// encrypted under A and two under key B, which
+    /// appears nowhere in System.json — it is derivable
+    /// only from the B images themselves.
+    fn build_two_key_tree(name: &str) -> (PathBuf, [u8; 16], [u8; 16]) {
+        let key_a = synthetic_key();
+        let key_b = synthetic_key_b();
+        assert_ne!(key_a, key_b);
+        let dir = build_tree(name, false, &key_a);
+        for stem in ["a1", "a2", "a3"] {
+            fs::write(
+                dir.join(format!("www/img/pictures/{stem}.rpgmvp")),
+                mv_encrypt(&png_bytes(64, 32), &key_a),
+            )
+            .unwrap();
+        }
+        for stem in ["b1", "b2"] {
+            fs::write(
+                dir.join(format!("www/img/pictures/{stem}.rpgmvp")),
+                mv_encrypt(&png_bytes(48, 48), &key_b),
+            )
+            .unwrap();
+        }
+        (dir, key_a, key_b)
+    }
+
+    fn cluster_totals(value: &Value) -> Value {
+        value["findings"][0]["facts"]["key_clusters"].clone()
+    }
+
     #[test]
-    fn adversarial_wrong_key_writes_nothing() {
+    fn validation_two_key_partition_clusters_and_reports() {
+        let (dir, key_a, key_b) = build_two_key_tree("two-key");
+        let (out, result) = run_handler(&dir);
+        let value = result.unwrap();
+        let entries = &value["findings"][1]["facts"]["entries"];
+        assert_eq!(entries.as_array().unwrap().len(), 5);
+        for entry in entries.as_array().unwrap() {
+            assert_eq!(entry["status"], "verified");
+        }
+        // The partition of record: cluster 0 is the
+        // System.json key (3 files), cluster 1 the
+        // derived second key (2 files).
+        assert_eq!(cluster_totals(&value), json!({"0": 3, "1": 2}));
+        for entry in entries.as_array().unwrap() {
+            let path = entry["path"].as_str().unwrap();
+            let expected = if path.contains("/a") { 0 } else { 1 };
+            assert_eq!(entry["key_cluster"], json!(expected), "row {path}");
+        }
+        assert_eq!(
+            fs::read(out.join("img/pictures/b1.png")).unwrap(),
+            png_bytes(48, 48)
+        );
+        // The never-record law covers derived keys too:
+        // neither key's hex appears in any artifact.
+        let manifest = fs::read_to_string(out.join("manifest.json")).unwrap();
+        assert!(!manifest.contains(&key_hex(&key_a)));
+        assert!(!manifest.contains(&key_hex(&key_b)));
+        assert!(!format!("{value}").contains(&key_hex(&key_b)));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn validation_twin_run_manifest_is_byte_identical() {
+        let (dir, _key_a, _key_b) = build_two_key_tree("two-key-twin");
+        let (out_one, result_one) = run_handler_out(&dir, "out-one");
+        let (out_two, result_two) = run_handler_out(&dir, "out-two");
+        result_one.unwrap();
+        result_two.unwrap();
+        assert_eq!(
+            fs::read(out_one.join("manifest.json")).unwrap(),
+            fs::read(out_two.join("manifest.json")).unwrap()
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn validation_wrong_system_key_recovers_via_image_derivation() {
         let key = synthetic_key();
         let mut wrong = synthetic_key();
         wrong[0] ^= 0xFF;
@@ -531,16 +752,73 @@ mod tests {
             mv_encrypt(&plain, &key),
         )
         .unwrap();
-        // The decrypt core refuses outright.
+        // The decrypt core still refuses a wrong key
+        // outright — clustering adds candidates, it does
+        // not weaken verification.
         assert_eq!(
             decrypt_image(&mv_encrypt(&plain, &key), &wrong),
             Err(DecryptRefusal::Unverified)
         );
+        // But the handler no longer depends on System.json
+        // alone: the image derives its own key, which
+        // becomes cluster 1 and verifies the file.
         let (out, result) = run_handler(&dir);
         let value = result.unwrap();
-        assert_eq!(first_status(&value), "unverified");
-        assert!(!out.join("img/pictures/title.png").exists());
+        assert_eq!(first_status(&value), "verified");
+        assert_eq!(cluster_totals(&value), json!({"1": 1}));
+        assert_eq!(fs::read(out.join("img/pictures/title.png")).unwrap(), plain);
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn adversarial_unverifiable_file_in_multikey_tree_stays_unwritten() {
+        let (dir, _key_a, _key_b) = build_two_key_tree("two-key-poisoned");
+        // A third key encrypts a payload whose PNG check
+        // can never pass (zero width sits past the keyed
+        // region, so no key — not even its own derived
+        // candidate — verifies it).
+        let key_c = {
+            let mut key = synthetic_key();
+            key[0] ^= 0xA5;
+            key
+        };
+        let bad_plain = png_bytes(0, 32);
+        assert!(png_dimensions(&bad_plain).is_none());
+        fs::write(
+            dir.join("www/img/pictures/c1.rpgmvp"),
+            mv_encrypt(&bad_plain, &key_c),
+        )
+        .unwrap();
+        let (out, result) = run_handler(&dir);
+        let value = result.unwrap();
+        let entries = &value["findings"][1]["facts"]["entries"];
+        let c_row = entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["path"].as_str().unwrap().contains("c1"))
+            .unwrap();
+        assert_eq!(c_row["status"], "unverified");
+        assert!(c_row.get("key_cluster").is_none());
+        assert!(!out.join("img/pictures/c1.png").exists());
+        // The poisoned file creates no phantom cluster
+        // and does not disturb the real partition.
+        assert_eq!(cluster_totals(&value), json!({"0": 3, "1": 2}));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn adversarial_candidate_key_derivation_rejects_short_and_headerless() {
+        let key = synthetic_key();
+        let encrypted = mv_encrypt(&png_bytes(16, 16), &key);
+        // Round-trip: a real encrypted PNG derives its
+        // own key exactly.
+        assert_eq!(mv_png_candidate_key(&encrypted), Some(key));
+        // Shorter than header + keyed block: no candidate.
+        assert_eq!(mv_png_candidate_key(&encrypted[..31]), None);
+        assert_eq!(mv_png_candidate_key(b""), None);
+        // No fake header: no candidate, even at length.
+        assert_eq!(mv_png_candidate_key(&png_bytes(16, 16)), None);
     }
 
     #[test]
