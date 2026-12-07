@@ -298,6 +298,13 @@ mod tests {
         // 3a31611 base this was recorded as 244). The landed
         // count here is re-measured mechanically at this landing,
         // not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 248);
+        // 249 in the gap-batch, 2026-12-06: +1 for
+        // census_web_tree (the TOOLING-GAP-249-HTMLJS
+        // hand-written web census rung; on the branch's
+        // own count line from its c5a65f9 base this was
+        // recorded as 249). The landed count here is
+        // re-measured mechanically at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 249);
     }
 }

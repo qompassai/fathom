@@ -429,6 +429,43 @@ fn fingerprint(files: &[String], dirs: &[String]) -> (Option<Candidate>, Vec<Str
         });
     }
 
+    // Hand-written HTML/JS: an HTML entry document
+    // plus loose JavaScript, claimed only when no
+    // engine or wrapper above matched and no file
+    // name is export-shaped (an engine web export's
+    // runtime files, a Tyrano tree, a WebAssembly
+    // payload). A name-level verdict, in line with
+    // every rule above; the content-level
+    // classification is census_web_tree's.
+    if candidates.is_empty() {
+        let export_shaped = has_file(&|f| {
+            let base = f.rsplit('/').next().unwrap_or(f);
+            base.starts_with("phaser")
+                || base.starts_with("rpg_")
+                || base == "c2runtime.js"
+                || base == "c3runtime.js"
+                || base.contains("unityloader")
+                || f.ends_with(".wasm")
+                || f.split('/').any(|segment| segment == "tyrano")
+        });
+        if !export_shaped {
+            let html = files
+                .iter()
+                .find(|f| f.ends_with(".html") || f.ends_with(".htm"));
+            let js = files.iter().find(|f| f.ends_with(".js"));
+            if let (Some(html), Some(js)) = (html, js) {
+                candidates.push(Candidate {
+                    engine: "html-js",
+                    evidence: format!(
+                        "HTML entry document '{html}' with loose script '{js}' and no engine markers (hand-written web game)"
+                    ),
+                    strength: 30,
+                    variant: "handwritten",
+                });
+            }
+        }
+    }
+
     candidates.sort_by(|a, b| b.strength.cmp(&a.strength).then(a.engine.cmp(b.engine)));
     let evidence: Vec<String> = candidates.iter().map(|c| c.evidence.clone()).collect();
     let winner_engine = candidates.first().map(|c| c.engine);
@@ -1825,6 +1862,54 @@ mod tests {
         let manifest = manifest_of(&value);
         assert_eq!(manifest["primary_binary"], Value::Null);
         assert_eq!(manifest["frameworks"].as_array().unwrap().len(), 0);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn validation_handwritten_web_names_fingerprint() {
+        let (root, result) = run_game(
+            "webnames",
+            &[
+                ("index.html", b"<html></html>".to_vec()),
+                ("app.js", b"function main() {}".to_vec()),
+                ("style.css", b"body {}".to_vec()),
+            ],
+        );
+        let value = result.unwrap();
+        let manifest = manifest_of(&value);
+        assert_eq!(manifest["engine"]["name"], "html-js");
+        assert_eq!(manifest["engine"]["variant"], "handwritten");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_phaser_file_names_are_not_handwritten() {
+        let (root, result) = run_game(
+            "phaserweb",
+            &[
+                ("index.html", b"<html></html>".to_vec()),
+                ("phaser.min.js", b"// bundle".to_vec()),
+            ],
+        );
+        let value = result.unwrap();
+        let manifest = manifest_of(&value);
+        assert_eq!(manifest["engine"]["name"], "unknown");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_nwjs_wrapper_keeps_its_verdict() {
+        let (root, result) = run_game(
+            "nwjsweb",
+            &[
+                ("index.html", b"<html></html>".to_vec()),
+                ("app.js", b"function main() {}".to_vec()),
+                ("nw.pak", b"fake".to_vec()),
+            ],
+        );
+        let value = result.unwrap();
+        let manifest = manifest_of(&value);
+        assert_eq!(manifest["engine"]["name"], "nwjs");
         fs::remove_dir_all(&root).ok();
     }
 }

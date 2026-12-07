@@ -73,6 +73,7 @@ pub mod unity_odin;
 pub mod unreal;
 pub mod vrm;
 pub mod vrm_census;
+pub mod web;
 
 pub use engine::locate_headless;
 
@@ -493,11 +494,32 @@ pub fn register(registry: &mut Registry) {
             "game",
             "Game-tree census and unified extraction manifest: engine fingerprint \
              with its evidence (Unity, Unreal, Ren'Py, RPG Maker, KiriKiri/Tyrano, \
-             GameMaker, Flutter/Dart AOT, Electron/NW.js), container inventory with SHA-256 and the \
+             GameMaker, Flutter/Dart AOT, Electron/NW.js, hand-written HTML/JS), container inventory with SHA-256 and the \
              reader that censuses each, and per-class asset counts",
             target_schema(),
         ),
         Arc::new(game::census_game_tree),
+    );
+    registry.register(
+        descriptor(
+            "census_web_tree",
+            ToolClass::Read,
+            "game",
+            "Census a hand-written HTML/CSS/JavaScript game tree (or one HTML \
+             document): classification as hand-written, a known engine's web \
+             export (Phaser, RPG Maker, Construct, Tyrano, Unity WebGL, Twine, \
+             a WebAssembly runtime), or unclassified — fail-closed, from name \
+             markers and content signatures — plus the entry documents with \
+             their script, stylesheet and media references resolved against \
+             the tree, the script inventory (size, SHA-256, whether a document \
+             references it) with function, string and template-literal \
+             structure, ### section content-block headers and [marker] \
+             control tokens counted inside string content, and the style \
+             inventory with its url() references. Nothing is executed, \
+             rendered, or played",
+            target_schema(),
+        ),
+        Arc::new(web::census_web_tree),
     );
     registry.register(
         descriptor(
