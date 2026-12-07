@@ -672,3 +672,14 @@ pub const WEB_STANDIN_REQUEST_BYTES_MAX: usize = 1_048_576;
 
 /// Requests recorded in one stand-in recording pass (web lane).
 pub const WEB_STANDIN_REQUESTS_MAX: usize = 64;
+
+/// Entries retained from one ZIP archive listing (archive
+/// reader rung, TOOLING-GAP-MSD-1).
+pub const ZIP_ENTRIES_MAX: usize = 100_000;
+
+/// Largest ZIP target the archive reader will open. The
+/// reader is seek-based and streams entry data (it never
+/// materialises the target), so the bound is set for real
+/// shipped wrappers: the microSD corpus's largest zip is
+/// 21.8 GiB, past the shared archive bound.
+pub const ZIP_TARGET_BYTES_MAX: u64 = 68_719_476_736;

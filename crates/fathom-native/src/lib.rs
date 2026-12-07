@@ -13,6 +13,7 @@ pub mod aes;
 pub mod animator;
 pub mod aotopsy;
 pub mod apple;
+pub mod archive;
 pub mod artifact;
 pub mod asset_normalize;
 pub mod asset_tree;
@@ -1538,6 +1539,19 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "extract_zip_archive",
+            ToolClass::Observe,
+            "archive",
+            "Extract the files of a ZIP archive into an output directory under a target root, with a manifest: stored and deflated entries are decoded and verified against their central-directory size and CRC-32 before landing; encrypted entries and other compression methods are refused per entry, by name, in the manifest; entry paths are confined to the output directory",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(archive::extract_zip_archive),
+    );
+    registry.register(
+        descriptor(
             "find_anti_analysis_techniques",
             ToolClass::Read,
             "ghidra",
@@ -1987,6 +2001,16 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "inspect_archive_container",
+            ToolClass::Read,
+            "archive",
+            "Archive container census by signature: a ZIP archive is censused in full (see inspect_zip_archive); 7z and RAR archives are refused by name with the reason and the cure scope — neither has a decoder in the estate, and a partial census of either would be fabrication",
+            target_schema(),
+        ),
+        Arc::new(archive::inspect_archive_container),
+    );
+    registry.register(
+        descriptor(
             "inspect_godot_pck",
             ToolClass::Read,
             "godot",
@@ -2220,6 +2244,16 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(kirikiri::inspect_xp3_archive),
+    );
+    registry.register(
+        descriptor(
+            "inspect_zip_archive",
+            ToolClass::Read,
+            "archive",
+            "ZIP archive census (classic and ZIP64): the central directory per entry — name, compression method, CRC-32, stored and declared sizes, local-header offset — with every local header and data extent verified. The reader is seek-based, so multi-gigabyte wrappers census without being materialised. Declared CRCs are verified at extraction (extract_zip_archive), and the census record says so",
+            target_schema(),
+        ),
+        Arc::new(archive::inspect_zip_archive),
     );
     registry.register(
         descriptor(

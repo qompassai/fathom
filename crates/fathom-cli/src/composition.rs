@@ -305,6 +305,13 @@ mod tests {
         // recorded as 249). The landed count here is
         // re-measured mechanically at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 249);
+        // 252 on the archive-reader branch, 2026-12-06: +3
+        // for inspect_archive_container, inspect_zip_archive,
+        // and extract_zip_archive (the TOOLING-GAP-MSD-1
+        // archive rung; on the branch's own count line from
+        // its a9d7ea8 base this is recorded as 252). The
+        // landed count is re-measured mechanically at the
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 252);
     }
 }

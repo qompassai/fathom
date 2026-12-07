@@ -593,6 +593,7 @@ fn container_tool(kind: &str) -> Option<&'static str> {
         "ain" => Some("inspect_system4_ain"),
         "ex" => Some("inspect_system4_ex"),
         "xp3" => Some("inspect_xp3_archive"),
+        "zip" => Some("inspect_zip_archive"),
         _ => None,
     }
 }
@@ -606,6 +607,7 @@ fn container_extract_tool(kind: &str) -> Option<&'static str> {
         "rgss3a" => Some("extract_rgss_archive"),
         "rpa" => Some("extract_renpy_archive"),
         "xp3" => Some("extract_xp3_archive"),
+        "zip" => Some("extract_zip_archive"),
         _ => None,
     }
 }
@@ -614,12 +616,21 @@ fn container_extract_tool(kind: &str) -> Option<&'static str> {
 /// that needs saying next to the tool names.
 fn reader_support_note(kind: &str) -> Option<&'static str> {
     match kind {
-        "7z" | "asar" | "rar" => {
+        "7z" => Some(
+            "no fathom reader: inspect_archive_container refuses 7z by name — its LZMA/LZMA2 + BCJ filter stack is not implemented (TOOLING-GAP-MSD-1)",
+        ),
+        "asar" => {
             Some("no fathom reader; the archive is inventoried as a file only")
         }
-        "apk" | "zip" => {
+        "rar" => Some(
+            "no fathom reader: inspect_archive_container refuses rar by name — RAR compression is proprietary and no clean-room decoder exists in the estate (TOOLING-GAP-MSD-1)",
+        ),
+        "apk" => {
             Some("the game census lists the central directory inline; no standalone reader tool")
         }
+        "zip" => Some(
+            "stored and deflated entries are censused and extracted with CRC-32 verification; encrypted entries and other compression methods are refused by name",
+        ),
         "data_win" => Some("extraction covers audio groups only"),
         "pab" => Some(
             "structural census only; the body is encrypted and no key ships with the title (decryption is a named gap)",
@@ -1805,6 +1816,9 @@ mod tests {
         assert_eq!(row("utoc")["census_tool"], "inspect_iostore_container");
         assert_eq!(row("utoc")["extract_tool"], Value::Null);
         assert_eq!(row("rgss3a")["extract_tool"], "extract_rgss_archive");
+        assert_eq!(row("zip")["census_tool"], "inspect_zip_archive");
+        assert_eq!(row("zip")["extract_tool"], "extract_zip_archive");
+        assert_eq!(row("rar")["census_tool"], Value::Null);
         assert_eq!(row("data_win")["census_tool"], "inspect_gamemaker_datawin");
         assert_eq!(row("pab")["census_tool"], "inspect_protected_bundle");
         assert_eq!(row("pscn")["census_tool"], "inspect_protected_bundle");

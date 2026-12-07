@@ -58,6 +58,7 @@ const PACKS: &[Pack] = &[
     Pack {
         name: "games",
         providers: &[
+            "archive",
             "aotopsy",
             "artifact",
             "audio",
