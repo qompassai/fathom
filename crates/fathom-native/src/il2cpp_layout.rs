@@ -22,18 +22,20 @@
 //!   inside the layout builder works exactly as it does for
 //!   a Mono title.
 //!
-//! Support bounds (named, fail-closed): metadata version
-//! 29 only — the layout this source reads has 88-byte type
-//! definitions, 32-byte method definitions, 12-byte field
-//! definitions, 16-byte generic parameters and 40-byte
-//! image definitions, and stores custom attributes as data
-//! ranges plus blobs. Other metadata versions refuse by
-//! name. The binary side reads PE (Windows) images; ELF or
-//! Mach-O binaries refuse by name. Nothing here is
-//! title-specific: the registration is found by a scan that
-//! validates itself against the metadata's own counts and
-//! type indices, and a candidate that does not validate is
-//! not used.
+//! Support bounds (named, fail-closed): metadata versions
+//! 29 and 31 — the layouts this source reads share 88-byte
+//! type definitions, 12-byte field definitions, 16-byte
+//! generic parameters and 40-byte image definitions, and
+//! store custom attributes as data ranges plus blobs; they
+//! differ in the method definition record, 32 bytes at
+//! version 29 and 36 at version 31 (the shape Unity 6000
+//! writes, proven by originals #261). Other metadata
+//! versions refuse by name. The binary side reads PE
+//! (Windows) images; ELF or Mach-O binaries refuse by
+//! name. Nothing here is title-specific: the registration
+//! is found by a scan that validates itself against the
+//! metadata's own counts and type indices, and a candidate
+//! that does not validate is not used.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -47,9 +49,13 @@ const TABLE_TYPE_DEF: usize = 2;
 const TABLE_FIELD: usize = 4;
 const TABLE_TYPE_SPEC: usize = 27;
 
-/// Metadata record sizes at version 29 (bytes).
+/// Metadata record sizes (bytes). Every record this source
+/// reads shares its size across the supported versions
+/// except the method definition: 32 bytes at version 29,
+/// 36 at version 31.
 const TYPE_DEF_SIZE: usize = 88;
 const METHOD_DEF_SIZE: usize = 32;
+const METHOD_DEF_SIZE_V31: usize = 36;
 const FIELD_DEF_SIZE: usize = 12;
 const GENERIC_CONTAINER_SIZE: usize = 16;
 const GENERIC_PARAM_SIZE: usize = 16;
@@ -109,7 +115,7 @@ const INSTANCE_HEADER_SIZE: i64 = 16;
 const TYPE_DEPTH_MAX: usize = 32;
 
 // ----------------------------------------------------------------
-// global-metadata.dat (version 29)
+// global-metadata.dat (versions 29 and 31)
 // ----------------------------------------------------------------
 
 #[derive(Clone, Copy)]
@@ -186,16 +192,23 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
         return Err("metadata magic is not the IL2CPP metadata magic".to_string());
     }
     let version = u32_at(bytes, 4).ok_or("metadata truncated in header")?;
-    if version != 29 {
-        return Err(format!(
-            "metadata version {version} layout is not the bounded version-29 layout this \
-             source reads (type definitions of {TYPE_DEF_SIZE} bytes, method definitions \
-             of {METHOD_DEF_SIZE} bytes, field definitions of {FIELD_DEF_SIZE} bytes)"
-        ));
-    }
-    // The version-29 header is 31 (offset, size) section
-    // pairs after the magic and version words. Only the
-    // sections this source reads are named.
+    // The supported versions share every record layout this
+    // source reads except the method definition record.
+    let method_def_size = match version {
+        29 => METHOD_DEF_SIZE,
+        31 => METHOD_DEF_SIZE_V31,
+        _ => {
+            return Err(format!(
+                "metadata version {version} layout is not a bounded layout this source \
+                 reads (versions 29 and 31: type definitions of {TYPE_DEF_SIZE} bytes, \
+                 method definitions of {METHOD_DEF_SIZE} or {METHOD_DEF_SIZE_V31} \
+                 bytes, field definitions of {FIELD_DEF_SIZE} bytes)"
+            ));
+        }
+    };
+    // The supported versions' header is 31 (offset, size)
+    // section pairs after the magic and version words. Only
+    // the sections this source reads are named.
     let section = |index: usize| -> Result<Section, String> {
         let at = 8 + index * 8;
         Ok(Section {
@@ -213,7 +226,7 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
     let attr_data_sec = section(24)?;
     let attr_ranges_sec = section(25)?;
     for (name, sec, record) in [
-        ("method definitions", methods_sec, METHOD_DEF_SIZE),
+        ("method definitions", methods_sec, method_def_size),
         ("field definitions", fields_sec, FIELD_DEF_SIZE),
         ("generic parameters", generic_params_sec, GENERIC_PARAM_SIZE),
         ("type definitions", type_defs_sec, TYPE_DEF_SIZE),
@@ -222,8 +235,8 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
     ] {
         if sec.size % record != 0 {
             return Err(format!(
-                "metadata version {version} layout is not the bounded version-29 layout \
-                 this source reads ({name} section of {} bytes is not a whole number of \
+                "metadata version {version} layout is not the bounded layout this \
+                 source reads ({name} section of {} bytes is not a whole number of \
                  {record}-byte records)",
                 sec.size
             ));
@@ -275,9 +288,9 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
             token: u32_at(bytes, at + 8).ok_or("metadata truncated in field definitions")?,
         });
     }
-    let mut methods = Vec::with_capacity(methods_sec.size / METHOD_DEF_SIZE);
-    for i in 0..methods_sec.size / METHOD_DEF_SIZE {
-        let at = methods_sec.offset + i * METHOD_DEF_SIZE;
+    let mut methods = Vec::with_capacity(methods_sec.size / method_def_size);
+    for i in 0..methods_sec.size / method_def_size {
+        let at = methods_sec.offset + i * method_def_size;
         methods.push(MethodRec {
             declaring_type: i32_at(bytes, at + 4)
                 .ok_or("metadata truncated in method definitions")?,
@@ -534,10 +547,14 @@ struct Registration {
 }
 
 /// Field offsets of the registration struct at metadata
-/// version 29 (64-bit): (count, pointer) pairs for generic
-/// classes, generic instances, the generic method table,
-/// the type table, method specs, per-type field offsets and
-/// per-type definition sizes, then the metadata usages.
+/// versions 29 and 31 (64-bit): (count, pointer) pairs for
+/// generic classes, generic instances, the generic method
+/// table, the type table, method specs, per-type field
+/// offsets and per-type definition sizes, then the metadata
+/// usages. The scan below validates every candidate against
+/// the metadata itself, so a binary whose registration
+/// layout departs from these offsets is refused by name,
+/// never misread.
 const REG_TYPES_COUNT: usize = 48;
 const REG_TYPES: usize = 56;
 const REG_FIELD_OFFSETS_COUNT: usize = 80;
@@ -1425,18 +1442,105 @@ mod tests {
         // version refuses by name, not by misparsing.
         let mut bytes = vec![0u8; 512];
         bytes[0..4].copy_from_slice(&0xFAB1_1BAFu32.to_le_bytes());
-        bytes[4..8].copy_from_slice(&31u32.to_le_bytes());
+        bytes[4..8].copy_from_slice(&30u32.to_le_bytes());
         let error = match parse_metadata(&bytes) {
-            Ok(_) => panic!("version 31 must refuse"),
+            Ok(_) => panic!("version 30 must refuse"),
             Err(error) => error,
         };
-        assert!(error.contains("version 31"), "{error}");
+        assert!(error.contains("version 30"), "{error}");
+        // Version 31 is inside the bounds: an all-zero
+        // section table parses as an empty metadata file
+        // rather than tripping the version refusal.
+        bytes[4..8].copy_from_slice(&31u32.to_le_bytes());
+        let metadata = parse_metadata(&bytes).expect("version 31 parses");
+        assert!(metadata.type_defs.is_empty());
         bytes[0] = 0;
         let error = match parse_metadata(&bytes) {
             Ok(_) => panic!("bad magic must refuse"),
             Err(error) => error,
         };
         assert!(error.contains("magic"), "{error}");
+    }
+
+    #[test]
+    fn validation_v31_method_records_use_the_36_byte_stride() {
+        // A minimal version-31 metadata file: one attribute
+        // type with two .ctor methods (36-byte records), one
+        // field-carrying type, one image. The attribute blob
+        // names the SECOND constructor; reading it back
+        // through the method table proves the stride — at
+        // the version-29 stride the second record's
+        // declaring type would be read out of the first
+        // record's tail and the name would not resolve.
+        let mut heap: Vec<u8> = vec![0];
+        let add_str = |heap: &mut Vec<u8>, value: &str| -> u32 {
+            let index = heap.len() as u32;
+            heap.extend_from_slice(value.as_bytes());
+            heap.push(0);
+            index
+        };
+        let n_attr = add_str(&mut heap, "MarkerAttribute");
+        let n_ns = add_str(&mut heap, "UnityEngine");
+        let n_holder = add_str(&mut heap, "Holder");
+        let n_empty = add_str(&mut heap, "");
+        let n_field = add_str(&mut heap, "Field");
+        let n_image = add_str(&mut heap, "Game.dll");
+        let mut methods = Vec::new();
+        for _ in 0..2 {
+            let mut row = vec![0u8; METHOD_DEF_SIZE_V31];
+            row[4..8].copy_from_slice(&0_i32.to_le_bytes());
+            methods.extend_from_slice(&row);
+        }
+        let mut type_defs = Vec::new();
+        for (name, ns, field_start, field_count) in [
+            (n_attr, n_ns, -1_i32, 0_u16),
+            (n_holder, n_empty, 0, 1),
+        ] {
+            let mut row = vec![0u8; TYPE_DEF_SIZE];
+            row[0..4].copy_from_slice(&name.to_le_bytes());
+            row[4..8].copy_from_slice(&ns.to_le_bytes());
+            row[32..36].copy_from_slice(&field_start.to_le_bytes());
+            row[68..70].copy_from_slice(&field_count.to_le_bytes());
+            type_defs.extend_from_slice(&row);
+        }
+        let mut fields = Vec::new();
+        {
+            let mut row = vec![0u8; FIELD_DEF_SIZE];
+            row[0..4].copy_from_slice(&n_field.to_le_bytes());
+            fields.extend_from_slice(&row);
+        }
+        let mut images = Vec::new();
+        {
+            let mut row = vec![0u8; IMAGE_DEF_SIZE];
+            row[0..4].copy_from_slice(&n_image.to_le_bytes());
+            row[12..16].copy_from_slice(&2_u32.to_le_bytes());
+            images.extend_from_slice(&row);
+        }
+        // Blob: count 1, constructor method index 1.
+        let attr_data: Vec<u8> = vec![1, 1, 0, 0, 0];
+        let mut bytes = vec![0u8; 8 + 31 * 8];
+        let place = |pair: usize, data: &[u8], bytes: &mut Vec<u8>| {
+            let at = 8 + pair * 8;
+            let offset = bytes.len() as u32;
+            bytes[at..at + 4].copy_from_slice(&offset.to_le_bytes());
+            bytes[at + 4..at + 8].copy_from_slice(&(data.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(data);
+        };
+        place(2, &heap, &mut bytes);
+        place(5, &methods, &mut bytes);
+        place(11, &fields, &mut bytes);
+        place(19, &type_defs, &mut bytes);
+        place(20, &images, &mut bytes);
+        place(24, &attr_data, &mut bytes);
+        bytes[0..4].copy_from_slice(&0xFAB1_1BAFu32.to_le_bytes());
+        bytes[4..8].copy_from_slice(&31u32.to_le_bytes());
+        let metadata = parse_metadata(&bytes).expect("v31 fixture parses");
+        assert_eq!(metadata.methods.len(), 2);
+        assert_eq!(metadata.methods[1].declaring_type, 0);
+        assert_eq!(
+            blob_attribute_names(&metadata, 0),
+            vec!["UnityEngine.MarkerAttribute".to_string()]
+        );
     }
 
     #[test]
