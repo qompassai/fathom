@@ -1265,6 +1265,21 @@ impl SfSource {
     }
 }
 
+/// The payload bytes of one object row in a materialised
+/// buffer, bounds-checked against the file's data area.
+/// Retained beside `SfSource::payload` for consumers that
+/// work over bytes they already hold (the Cubism recovery
+/// graph walk).
+pub(crate) fn payload_slice<'a>(
+    bytes: &'a [u8],
+    summary: &SfSummary,
+    payload: &SfPayload,
+) -> Option<&'a [u8]> {
+    let start = summary.data_offset.checked_add(payload.byte_start)?;
+    let end = start.checked_add(u64::from(payload.byte_size))?;
+    bytes.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
+}
+
 /// Open a bundle and build one streaming source per
 /// serialized node, in directory order.
 pub(crate) fn bundle_serialized_sources(
