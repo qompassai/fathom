@@ -278,6 +278,13 @@ mod tests {
         // were recorded as 195). The landed count here is
         // re-measured mechanically at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 243);
+        // 244 at the Spine .skel reader rung landing,
+        // 2026-12-06: +1 for read_spine_skel (the structural
+        // reader beside census_spine_json; on the branch's own
+        // count line from its 3a31611 base this was recorded
+        // as 243). The landed count here is re-measured
+        // mechanically at this landing, not carried forward by
+        // arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 244);
     }
 }

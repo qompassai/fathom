@@ -57,6 +57,7 @@ pub mod sections;
 pub mod spec;
 pub mod spine;
 pub mod spine_grammar;
+pub mod spine_skel;
 pub mod srd_data;
 pub mod swift_demangle;
 pub mod tauri;
@@ -489,6 +490,25 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(spine::census_spine_json),
+    );
+    registry.register(
+        descriptor(
+            "read_spine_skel",
+            ToolClass::Observe,
+            "game",
+            "Read one Spine binary skeleton (.skel) file's structure: header \
+             (version, hash, bounds, reference scale), bones with parents and \
+             setup pose, slots with their bones and setup attachments, \
+             constraints with their bones and targets, skins with every \
+             attachment's slot, name and type, event names, and animation \
+             headers (name, duration, timeline and key counts). Versions \
+             pinned by corpus evidence: 3.8.75, 4.1.x, 4.2.x. Fail-closed: \
+             a JSON payload is refused_format, an unsupported version is \
+             refused_version by name, and a read counts only when the walk \
+             consumes the payload exactly",
+            target_schema(),
+        ),
+        Arc::new(spine_skel::read_spine_skel_handler),
     );
     registry.register(
         descriptor(
