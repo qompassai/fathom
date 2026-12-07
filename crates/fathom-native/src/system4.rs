@@ -81,6 +81,8 @@ use std::fs::File;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
+use crate::cp932::cp932_to_string;
+
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
 use fathom_core::evidence::{Confidence, Evidence, Finding, subject_for_file_with_bound};
@@ -1433,6 +1435,22 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
         .iter()
         .filter(|entry| sjis_decodable(&entry.name))
         .count() as u64;
+    // Name text (SYSTEM4-AFA-NAMETEXT): every decoded name
+    // converts CP932 -> Unicode through the estate converter;
+    // a name that does not convert fails the census closed,
+    // by name — no placeholder text is ever emitted.
+    let mut name_texts: Vec<String> = Vec::with_capacity(index.entries.len());
+    for (entry_index, entry) in index.entries.iter().enumerate() {
+        let text = cp932_to_string(&entry.name).map_err(|error| {
+            mismatch(format!(
+                "afa entry {entry_index} name does not convert from cp932: {}",
+                error.message
+            ))
+        })?;
+        name_texts.push(text);
+    }
+    let name_text_unicode = name_texts.len() as u64;
+    let name_text_sample: Vec<String> = name_texts.iter().take(8).cloned().collect();
     // Carve the whole file (header and index included;
     // validated signatures do not occur there in the
     // proving artefacts).
@@ -1477,6 +1495,8 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
             "name_table_symbols": index.table.len(),
             "name_text_decoded": entry_count,
             "name_text_sjis_decodable": name_text_sjis_decodable,
+            "name_text_unicode": name_text_unicode,
+            "name_texts": name_texts,
             "status": "decoded",
         },
         "carve": {
@@ -1516,7 +1536,9 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
             "index_name_codes_max": name_codes_max,
             "index_name_table_symbols": index.table.len(),
             "index_name_text_decoded": entry_count,
+            "index_name_text_sample": name_text_sample,
             "index_name_text_sjis_decodable": name_text_sjis_decodable,
+            "index_name_text_unicode": name_text_unicode,
             "index_status": "decoded",
             "target_sha256": sha256,
             "version": header.version,
@@ -1540,14 +1562,15 @@ pub fn inspect_system4_afa(_registry: &Registry, config: &Config, args: &Value) 
         Confidence::Observed,
         json!({
             "decoded": entry_count,
-            "mapping": "name text byte = name-code table symbol XOR 0xa4; the byte string is CP932 (Shift_JIS) text",
+            "mapping": "name text byte = name-code table symbol XOR 0xa4; the byte string is CP932 (Shift_JIS) text, converted to Unicode by the estate CP932 converter (SYSTEM4-AFA-NAMETEXT)",
             "sjis_decodable": name_text_sjis_decodable,
+            "unicode_text": name_text_unicode,
             "validation": "known-plaintext recovery, held-out exact over the four proving archives (SYSTEM4-AFA-NAME-SPIKE)",
         }),
     ));
     evidence.add_unknown(
         "afa entry extraction",
-        "entry names are decoded under the validated mapping, but no entry extraction is offered by this rung",
+        "entry names are decoded under the validated mapping and emitted as Unicode text in the retained census document, but no entry extraction is offered by this rung",
     );
     if let Some(note) = retention_note {
         evidence.add_unknown(
@@ -3292,9 +3315,24 @@ mod afa_fill_tests {
         }
 
         let cases = [
-            ("dohnadohnaSound.afa", "gt-sound.json", "gt-names-sound.json", 1_036usize),
-            ("dohnadohnaVoice.afa", "gt-voice.json", "gt-names-voice.json", 22_428usize),
-            ("dohnadohnaPact.afa", "gt-pact.json", "gt-names-pact.json", 195usize),
+            (
+                "dohnadohnaSound.afa",
+                "gt-sound.json",
+                "gt-names-sound.json",
+                1_036usize,
+            ),
+            (
+                "dohnadohnaVoice.afa",
+                "gt-voice.json",
+                "gt-names-voice.json",
+                22_428usize,
+            ),
+            (
+                "dohnadohnaPact.afa",
+                "gt-pact.json",
+                "gt-names-pact.json",
+                195usize,
+            ),
         ];
         for (afa, gt_name, gt_names_name, want) in cases {
             let (header, region) = read_region(&root.join(afa));
@@ -3304,10 +3342,9 @@ mod afa_fill_tests {
                     .unwrap();
             assert_eq!(index.entries.len(), want, "{afa} entry count");
             assert_eq!(gt.len(), want, "{afa} ground truth count");
-            let gt_names: Vec<String> = serde_json::from_str(
-                &std::fs::read_to_string(root.join(gt_names_name)).unwrap(),
-            )
-            .unwrap();
+            let gt_names: Vec<String> =
+                serde_json::from_str(&std::fs::read_to_string(root.join(gt_names_name)).unwrap())
+                    .unwrap();
             assert_eq!(gt_names.len(), want, "{afa} name ground truth count");
             let data_start = 8u64 + u64::from(header.index_field);
             for (i, (entry, (abs, size))) in index.entries.iter().zip(&gt).enumerate() {
@@ -3318,6 +3355,13 @@ mod afa_fill_tests {
                 );
                 assert_eq!(u64::from(entry.size), *size, "{afa} entry {i} size");
                 assert_eq!(hex(&entry.name), gt_names[i], "{afa} entry {i} name");
+                let text = cp932_to_string(&entry.name)
+                    .unwrap_or_else(|_| panic!("{afa} entry {i} name converts to text"));
+                assert_eq!(
+                    crate::cp932::string_to_cp932(&text).expect("re-encode"),
+                    entry.name,
+                    "{afa} entry {i} name text round-trips to the ground-truth bytes"
+                );
             }
             assert!(
                 index.entry_stream_total_bits - index.entry_stream_bits < 8,
@@ -3328,13 +3372,19 @@ mod afa_fill_tests {
         let (_header, region) = read_region(&root.join("dohnadohnaCG.afa"));
         let index = parse_afa_index(&region).expect("CG index decodes");
         assert_eq!(index.entries.len(), 14_353, "CG entry count");
-        let gt_names_cg: Vec<String> = serde_json::from_str(
-            &std::fs::read_to_string(root.join("gt-names-cg.json")).unwrap(),
-        )
-        .unwrap();
+        let gt_names_cg: Vec<String> =
+            serde_json::from_str(&std::fs::read_to_string(root.join("gt-names-cg.json")).unwrap())
+                .unwrap();
         assert_eq!(gt_names_cg.len(), 14_353, "CG name ground truth count");
         for (i, entry) in index.entries.iter().enumerate() {
             assert_eq!(hex(&entry.name), gt_names_cg[i], "CG entry {i} name");
+            let text = cp932_to_string(&entry.name)
+                .unwrap_or_else(|_| panic!("CG entry {i} name converts to text"));
+            assert_eq!(
+                crate::cp932::string_to_cp932(&text).expect("re-encode"),
+                entry.name,
+                "CG entry {i} name text round-trips to the ground-truth bytes"
+            );
         }
     }
 }

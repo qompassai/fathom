@@ -24,6 +24,8 @@ pub mod bink;
 pub mod blend;
 pub mod blob_decrypt;
 pub mod blutter;
+pub mod cp932;
+pub mod cp932_table;
 pub mod crypto_construction;
 pub mod cubism;
 pub mod cubism_recover;
