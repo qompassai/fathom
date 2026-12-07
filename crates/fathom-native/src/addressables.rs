@@ -35,8 +35,19 @@
 //!   exact buffer consumption and cross-checks (bucket key
 //!   offsets land on key records; every entry appears in
 //!   its primary key's bucket): keys are a count followed by
-//!   type-tagged records (tag 0 = int32-length-prefixed
-//!   UTF-8 string; other tags are refused by name), buckets
+//!   type-tagged records in the `SerializationUtilities`
+//!   ObjectType layout recovered from a shipped title's own
+//!   `Unity.Addressables.dll` (game #250): tag 0 = ASCII
+//!   string and tag 1 = Unicode string (both int32 byte
+//!   length + bytes, ASCII / UTF-16LE), tag 2 = uint16,
+//!   tag 3 = uint32, tag 4 = int32 (fixed-width little-endian,
+//!   no length), tag 5 = Hash128 (one length byte + ASCII
+//!   hex), tag 6 = Type (one length byte + the type's GUID:
+//!   16 raw bytes in .NET Guid byte order, or its ASCII
+//!   string form), tag 7 = a JSON-serialised object (one
+//!   length byte + ASCII assembly name, one length byte +
+//!   ASCII class name, int32 payload byte length, UTF-16LE
+//!   JSON payload); tags above 7 are refused by name, buckets
 //!   are (key-data offset, count, entry indices) records,
 //!   entries are fixed 28-byte records of seven int32
 //!   indices, and extra-data objects are a prefix byte, two
@@ -558,6 +569,16 @@ impl<'a> Cursor<'a> {
         Ok(self.take(1, what)?[0])
     }
 
+    fn u16(&mut self, what: &str) -> Result<u16> {
+        let b = self.take(2, what)?;
+        Ok(u16::from_le_bytes([b[0], b[1]]))
+    }
+
+    fn u32(&mut self, what: &str) -> Result<u32> {
+        let b = self.take(4, what)?;
+        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
     /// A 7-bit-encoded int (BinaryWriter's string length
     /// prefix encoding).
     fn varint(&mut self, what: &str) -> Result<usize> {
@@ -722,33 +743,137 @@ fn parse_json_catalog(text: &str) -> Result<Value> {
         ));
     }
 
-    // Keys: a count, then per key a type tag and payload.
-    // Tag 0 is a string (int32 byte length + UTF-8 bytes).
+    // Keys: a count, then per key a type tag and payload in
+    // the SerializationUtilities ObjectType layout (see the
+    // module header): the tag alone fixes the payload shape.
+    // Keys are kept as typed JSON values with their runtime
+    // type name, so a location's primary / dependency key
+    // surfaces exactly the value the catalog carries.
     let key_buf = json_buffer(&root, "m_KeyDataString")?;
     let mut cursor = Cursor::new(&key_buf);
     let key_count = cursor.i32("key count")?;
     if key_count < 0 {
         return Err(mismatch(format!("JSON catalog key count is negative: {key_count}")));
     }
-    let mut keys: Vec<String> = Vec::with_capacity(key_count as usize);
+    let mut keys: Vec<Value> = Vec::with_capacity(key_count as usize);
+    let mut key_types: Vec<String> = Vec::with_capacity(key_count as usize);
     let mut key_offsets: Vec<usize> = Vec::with_capacity(key_count as usize);
     for i in 0..key_count {
         key_offsets.push(cursor.pos);
         let tag = cursor.u8("key type tag")?;
-        if tag != 0 {
-            return Err(mismatch(format!(
-                "JSON catalog key {i} has type tag {tag}; the recovered layout covers string keys (tag 0) only"
-            )));
-        }
-        let len = cursor.i32("key length")?;
-        if len < 0 {
-            return Err(mismatch(format!("JSON catalog key {i} has negative length {len}")));
-        }
-        let bytes = cursor.take(len as usize, "key bytes")?;
-        keys.push(
-            String::from_utf8(bytes.to_vec())
-                .map_err(|_| mismatch(format!("JSON catalog key {i} is not valid UTF-8")))?,
-        );
+        let (key, key_type): (Value, String) = match tag {
+            0 | 1 => {
+                let len = cursor.i32("key length")?;
+                if len < 0 {
+                    return Err(mismatch(format!(
+                        "JSON catalog key {i} has negative length {len}"
+                    )));
+                }
+                let bytes = cursor.take(len as usize, "key bytes")?;
+                let text = if tag == 0 {
+                    String::from_utf8(bytes.to_vec()).map_err(|_| {
+                        mismatch(format!("JSON catalog key {i} is not valid UTF-8"))
+                    })?
+                } else {
+                    if len % 2 != 0 {
+                        return Err(mismatch(format!(
+                            "JSON catalog key {i} is a Unicode string with odd byte length {len}"
+                        )));
+                    }
+                    let units: Vec<u16> = bytes
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                        .collect();
+                    String::from_utf16(&units).map_err(|_| {
+                        mismatch(format!("JSON catalog key {i} is not valid UTF-16"))
+                    })?
+                };
+                (json!(text), "System.String".to_string())
+            }
+            2 => (json!(cursor.u16("key uint16")?), "System.UInt16".to_string()),
+            3 => (json!(cursor.u32("key uint32")?), "System.UInt32".to_string()),
+            4 => (json!(cursor.i32("key int32")?), "System.Int32".to_string()),
+            5 => {
+                let len = cursor.u8("key hash128 length")?;
+                let bytes = cursor.take(usize::from(len), "key hash128 bytes")?;
+                let text = String::from_utf8(bytes.to_vec()).map_err(|_| {
+                    mismatch(format!("JSON catalog key {i} hash128 is not valid UTF-8"))
+                })?;
+                (json!(text), "UnityEngine.Hash128".to_string())
+            }
+            6 => {
+                let len = cursor.u8("key type length")?;
+                let bytes = cursor.take(usize::from(len), "key type bytes")?;
+                let text = if bytes.len() == 16 {
+                    // .NET Guid byte order: uint32, uint16,
+                    // uint16 little-endian, then 8 raw bytes.
+                    format!(
+                        "{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+                        u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+                        u16::from_le_bytes([bytes[4], bytes[5]]),
+                        u16::from_le_bytes([bytes[6], bytes[7]]),
+                        bytes[8], bytes[9], bytes[10], bytes[11],
+                        bytes[12], bytes[13], bytes[14], bytes[15],
+                    )
+                } else {
+                    String::from_utf8(bytes.to_vec()).map_err(|_| {
+                        mismatch(format!(
+                            "JSON catalog key {i} type payload is neither a 16-byte GUID nor UTF-8"
+                        ))
+                    })?
+                };
+                (json!(text), "System.Type".to_string())
+            }
+            7 => {
+                let assembly_len = cursor.u8("key object assembly length")?;
+                let assembly_bytes =
+                    cursor.take(usize::from(assembly_len), "key object assembly")?;
+                let assembly = String::from_utf8(assembly_bytes.to_vec()).map_err(|_| {
+                    mismatch(format!("JSON catalog key {i} object assembly is not valid UTF-8"))
+                })?;
+                let class_len = cursor.u8("key object class length")?;
+                let class_bytes = cursor.take(usize::from(class_len), "key object class")?;
+                let class = String::from_utf8(class_bytes.to_vec()).map_err(|_| {
+                    mismatch(format!("JSON catalog key {i} object class is not valid UTF-8"))
+                })?;
+                let payload_len = cursor.i32("key object payload length")?;
+                if payload_len < 0 {
+                    return Err(mismatch(format!(
+                        "JSON catalog key {i} object has negative payload length {payload_len}"
+                    )));
+                }
+                let payload = cursor.take(payload_len as usize, "key object payload")?;
+                if !payload.len().is_multiple_of(2) {
+                    return Err(mismatch(format!(
+                        "JSON catalog key {i} object payload has odd byte length {}",
+                        payload.len()
+                    )));
+                }
+                let units: Vec<u16> = payload
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                    .collect();
+                let text = String::from_utf16(&units).map_err(|_| {
+                    mismatch(format!("JSON catalog key {i} object payload is not valid UTF-16"))
+                })?;
+                let data: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!(text));
+                (
+                    json!({"assembly": assembly, "class": class, "data": data}),
+                    class,
+                )
+            }
+            _ => {
+                return Err(mismatch(format!(
+                    "JSON catalog key {i} has type tag {tag}; the recovered layout covers ObjectType tags 0..=7 only"
+                )));
+            }
+        };
+        keys.push(key);
+        key_types.push(key_type);
     }
     cursor.finish("key data")?;
 
@@ -831,7 +956,7 @@ fn parse_json_catalog(text: &str) -> Result<Value> {
             (Value::Null, Vec::new())
         } else {
             let dep_index = checked(dependency_key_index, keys.len(), "dependency-key")?;
-            (json!(keys[dep_index]), buckets[dep_index].clone())
+            (keys[dep_index].clone(), buckets[dep_index].clone())
         };
         let extra = if extra_offset < 0 {
             Value::Null
@@ -865,7 +990,7 @@ fn parse_json_catalog(text: &str) -> Result<Value> {
         .map(|(i, key)| {
             json!({
                 "key": key,
-                "key_type": "System.String",
+                "key_type": key_types[i],
                 "locations": buckets[i],
             })
         })
@@ -1388,5 +1513,231 @@ mod tests {
     fn json_garbage_is_refused() {
         assert!(parse_json_catalog("{not a catalog").is_err());
         assert!(parse_json_catalog("{}").is_err());
+    }
+
+    /// Assemble a JSON catalog document around caller-built
+    /// key / bucket buffers (two entries, the second carrying
+    /// the synthetic bundle-options extra object).
+    fn json_catalog_with_buffers(key_buf: &[u8], bucket_buf: &[u8]) -> String {
+        let mut entry_buf = Vec::new();
+        entry_buf.extend_from_slice(&2i32.to_le_bytes());
+        for record in [
+            [0i32, 0, 8, 4242, -1, 1, 0],
+            [1, 1, -1, 0, 0, 8, 1],
+        ] {
+            for field in record {
+                entry_buf.extend_from_slice(&field.to_le_bytes());
+            }
+        }
+        let mut extra_buf = Vec::new();
+        extra_buf.push(7);
+        let assembly = "Unity.ResourceManager, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null";
+        extra_buf.push(assembly.len() as u8);
+        extra_buf.extend_from_slice(assembly.as_bytes());
+        let class = "UnityEngine.ResourceManagement.ResourceProviders.AssetBundleRequestOptions";
+        extra_buf.push(class.len() as u8);
+        extra_buf.extend_from_slice(class.as_bytes());
+        let payload = "{\"m_Hash\":\"0123456789abcdef0123456789abcdef\",\"m_Crc\":77}";
+        let units: Vec<u16> = payload.encode_utf16().collect();
+        extra_buf.extend_from_slice(&((units.len() * 2) as i32).to_le_bytes());
+        for unit in units {
+            extra_buf.extend_from_slice(&unit.to_le_bytes());
+        }
+        let encode = |buf: &[u8]| base64::engine::general_purpose::STANDARD.encode(buf);
+        json!({
+            "m_LocatorId": "TypedCatalog",
+            "m_BuildResultHash": "beef",
+            "m_InstanceProviderData": {"m_Id": "ip", "m_ObjectType": {"m_AssemblyName": "A", "m_ClassName": "C"}, "m_Data": ""},
+            "m_SceneProviderData": {"m_Id": "sp", "m_ObjectType": {"m_AssemblyName": "A", "m_ClassName": "C"}, "m_Data": ""},
+            "m_ResourceProviderData": [{"m_Id": "rp", "m_ObjectType": {"m_AssemblyName": "A", "m_ClassName": "C"}, "m_Data": ""}],
+            "m_ProviderIds": [
+                "UnityEngine.ResourceManagement.ResourceProviders.BundledAssetProvider",
+                "UnityEngine.ResourceManagement.ResourceProviders.AssetBundleProvider"
+            ],
+            "m_InternalIds": ["Assets/keyone.png", "test.bundle"],
+            "m_KeyDataString": encode(key_buf),
+            "m_BucketDataString": encode(bucket_buf),
+            "m_EntryDataString": encode(&entry_buf),
+            "m_ExtraDataString": encode(&extra_buf),
+            "m_resourceTypes": [
+                {"m_AssemblyName": "UnityEngine.CoreModule", "m_ClassName": "UnityEngine.Texture2D"},
+                {"m_AssemblyName": "Unity.ResourceManager", "m_ClassName": "UnityEngine.ResourceManagement.ResourceProviders.IAssetBundleResource"}
+            ],
+            "m_InternalIdPrefixes": []
+        })
+        .to_string()
+    }
+
+    /// The typed-key catalog: nine keys covering every
+    /// ObjectType tag, in the interleaved string / non-string
+    /// order game #250's catalog carries (a string address, an
+    /// int32 scene key, a string GUID, ...). Returns the
+    /// document plus the key offsets the bucket buffer must
+    /// name.
+    fn synthetic_json_typed_catalog() -> String {
+        let mut key_buf = Vec::new();
+        key_buf.extend_from_slice(&9i32.to_le_bytes());
+        let mut offsets: Vec<i32> = Vec::new();
+        offsets.push(key_buf.len() as i32);
+        key_buf.push(0);
+        key_buf.extend_from_slice(&7i32.to_le_bytes());
+        key_buf.extend_from_slice(b"address");
+        offsets.push(key_buf.len() as i32);
+        key_buf.push(4);
+        key_buf.extend_from_slice(&(-7i32).to_le_bytes());
+        offsets.push(key_buf.len() as i32);
+        key_buf.push(1);
+        let unicode_units: Vec<u16> = "caf\u{e9}".encode_utf16().collect();
+        key_buf.extend_from_slice(&((unicode_units.len() * 2) as i32).to_le_bytes());
+        for unit in &unicode_units {
+            key_buf.extend_from_slice(&unit.to_le_bytes());
+        }
+        offsets.push(key_buf.len() as i32);
+        key_buf.push(2);
+        key_buf.extend_from_slice(&513u16.to_le_bytes());
+        offsets.push(key_buf.len() as i32);
+        key_buf.push(3);
+        key_buf.extend_from_slice(&70_000u32.to_le_bytes());
+        offsets.push(key_buf.len() as i32);
+        key_buf.push(5);
+        let hash = b"0123456789abcdef0123456789abcdef";
+        key_buf.push(hash.len() as u8);
+        key_buf.extend_from_slice(hash);
+        offsets.push(key_buf.len() as i32);
+        key_buf.push(6);
+        let guid: [u8; 16] = [
+            0x78, 0x56, 0x34, 0x12, 0x34, 0x12, 0x78, 0x56, 0x9a, 0xbc, 0xde, 0xf0, 0x12, 0x34,
+            0x56, 0x78,
+        ];
+        key_buf.push(guid.len() as u8);
+        key_buf.extend_from_slice(&guid);
+        offsets.push(key_buf.len() as i32);
+        key_buf.push(7);
+        key_buf.push(4);
+        key_buf.extend_from_slice(b"Asm,");
+        key_buf.push(6);
+        key_buf.extend_from_slice(b"My.Key");
+        let object_units: Vec<u16> = "{\"count\":3}".encode_utf16().collect();
+        key_buf.extend_from_slice(&((object_units.len() * 2) as i32).to_le_bytes());
+        for unit in &object_units {
+            key_buf.extend_from_slice(&unit.to_le_bytes());
+        }
+        offsets.push(key_buf.len() as i32);
+        key_buf.push(0);
+        key_buf.extend_from_slice(&9i32.to_le_bytes());
+        key_buf.extend_from_slice(b"bundlekey");
+
+        let mut bucket_buf = Vec::new();
+        bucket_buf.extend_from_slice(&9i32.to_le_bytes());
+        for (index, offset) in offsets.iter().enumerate() {
+            bucket_buf.extend_from_slice(&offset.to_le_bytes());
+            let entries: &[i32] = match index {
+                1 => &[0],
+                8 => &[0, 1],
+                _ => &[],
+            };
+            bucket_buf.extend_from_slice(&(entries.len() as i32).to_le_bytes());
+            for entry in entries {
+                bucket_buf.extend_from_slice(&entry.to_le_bytes());
+            }
+        }
+        json_catalog_with_buffers(&key_buf, &bucket_buf)
+    }
+
+    fn key_buf_of(records: &[u8]) -> Vec<u8> {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&1i32.to_le_bytes());
+        buf.extend_from_slice(records);
+        buf
+    }
+
+    #[test]
+    fn json_typed_numeric_keys_decode() {
+        let document = parse_json_catalog(&synthetic_json_typed_catalog()).unwrap();
+        assert_eq!(document["key_count"], 9);
+        assert_eq!(document["keys"][1]["key"], json!(-7));
+        assert_eq!(document["keys"][1]["key_type"], "System.Int32");
+        assert_eq!(document["keys"][3]["key"], json!(513));
+        assert_eq!(document["keys"][3]["key_type"], "System.UInt16");
+        assert_eq!(document["keys"][4]["key"], json!(70_000));
+        assert_eq!(document["keys"][4]["key_type"], "System.UInt32");
+    }
+
+    #[test]
+    fn json_typed_string_and_hash_keys_decode() {
+        let document = parse_json_catalog(&synthetic_json_typed_catalog()).unwrap();
+        assert_eq!(document["keys"][0]["key"], "address");
+        assert_eq!(document["keys"][0]["key_type"], "System.String");
+        assert_eq!(document["keys"][2]["key"], "caf\u{e9}");
+        assert_eq!(document["keys"][2]["key_type"], "System.String");
+        assert_eq!(
+            document["keys"][5]["key"],
+            "0123456789abcdef0123456789abcdef"
+        );
+        assert_eq!(document["keys"][5]["key_type"], "UnityEngine.Hash128");
+    }
+
+    #[test]
+    fn json_typed_type_and_object_keys_decode() {
+        let document = parse_json_catalog(&synthetic_json_typed_catalog()).unwrap();
+        assert_eq!(
+            document["keys"][6]["key"],
+            "12345678-1234-5678-9abc-def012345678"
+        );
+        assert_eq!(document["keys"][6]["key_type"], "System.Type");
+        assert_eq!(document["keys"][7]["key"]["assembly"], "Asm,");
+        assert_eq!(document["keys"][7]["key"]["class"], "My.Key");
+        assert_eq!(document["keys"][7]["key"]["data"]["count"], 3);
+        assert_eq!(document["keys"][7]["key_type"], "My.Key");
+    }
+
+    #[test]
+    fn json_typed_keys_surface_in_locations() {
+        // Planted control: the bucket offsets in the fixture
+        // land on the typed records only if each payload is
+        // consumed at its exact width — an int32 key misread
+        // as a string desynchronises every later offset and
+        // the bucket cross-check refuses the catalog.
+        let document = parse_json_catalog(&synthetic_json_typed_catalog()).unwrap();
+        assert_eq!(document["location_count"], 2);
+        let asset = &document["locations"][0];
+        assert_eq!(asset["primary_key"], json!(-7));
+        assert_eq!(asset["dependency_key"], "bundlekey");
+        assert_eq!(asset["dependencies"], json!([0, 1]));
+        let bundle = &document["locations"][1];
+        assert_eq!(bundle["primary_key"], "bundlekey");
+        assert_eq!(bundle["dependency_key"], Value::Null);
+        assert_eq!(document["keys"][1]["locations"], json!([0]));
+        assert_eq!(document["keys"][8]["locations"], json!([0, 1]));
+    }
+
+    #[test]
+    fn json_unknown_key_tag_is_refused() {
+        let catalog = json_catalog_with_buffers(&key_buf_of(&[8, 0, 0, 0, 0]), &[]);
+        let error = parse_json_catalog(&catalog).unwrap_err();
+        assert!(error.message.contains("type tag 8"), "{}", error.message);
+    }
+
+    #[test]
+    fn json_truncated_int32_key_is_refused() {
+        let catalog = json_catalog_with_buffers(&key_buf_of(&[4, 1, 2]), &[]);
+        assert!(parse_json_catalog(&catalog).is_err());
+    }
+
+    #[test]
+    fn json_hash128_key_overrun_is_refused() {
+        let mut records = vec![5u8, 32];
+        records.extend_from_slice(b"abcd");
+        let catalog = json_catalog_with_buffers(&key_buf_of(&records), &[]);
+        assert!(parse_json_catalog(&catalog).is_err());
+    }
+
+    #[test]
+    fn json_unicode_key_odd_length_is_refused() {
+        let mut records = vec![1u8];
+        records.extend_from_slice(&3i32.to_le_bytes());
+        records.extend_from_slice(b"abc");
+        let catalog = json_catalog_with_buffers(&key_buf_of(&records), &[]);
+        assert!(parse_json_catalog(&catalog).is_err());
     }
 }
