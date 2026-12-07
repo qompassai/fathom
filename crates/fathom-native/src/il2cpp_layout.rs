@@ -23,14 +23,21 @@
 //!   a Mono title.
 //!
 //! Support bounds (named, fail-closed): metadata versions
-//! 29 and 31 — the layouts this source reads share 88-byte
-//! type definitions, 12-byte field definitions, 16-byte
-//! generic parameters and 40-byte image definitions, and
-//! store custom attributes as data ranges plus blobs; they
-//! differ in the method definition record, 32 bytes at
-//! version 29 and 36 at version 31 (the shape Unity 6000
-//! writes, proven by originals #261). Other metadata
-//! versions refuse by name. The binary side reads PE
+//! 29, 31 and 39. Versions 29 and 31 share 88-byte type
+//! definitions, 12-byte field definitions, 16-byte generic
+//! parameters and 40-byte image definitions, and differ in
+//! the method definition record, 32 bytes at version 29
+//! and 36 at version 31 (the shape Unity 6000 writes,
+//! proven by originals #261). Version 39 (Unity 6000.3)
+//! packs the header entries into (offset, size, count)
+//! triples and the records into 16-bit type indices:
+//! 76-byte type definitions, 30-byte method definitions,
+//! 10-byte field definitions, 14-byte generic parameters
+//! and 36-byte image definitions, with an enum's parent
+//! slot carrying its underlying type (normalized to
+//! System.Enum at parse; proven by originals #273). All
+//! three store custom attributes as data ranges plus
+//! blobs. Other metadata versions refuse by name. The binary side reads PE
 //! (Windows) images; ELF or Mach-O binaries refuse by
 //! name. Nothing here is title-specific: the registration
 //! is found by a scan that validates itself against the
@@ -49,17 +56,25 @@ const TABLE_TYPE_DEF: usize = 2;
 const TABLE_FIELD: usize = 4;
 const TABLE_TYPE_SPEC: usize = 27;
 
-/// Metadata record sizes (bytes). Every record this source
-/// reads shares its size across the supported versions
-/// except the method definition: 32 bytes at version 29,
-/// 36 at version 31.
+/// Metadata record sizes (bytes). The attribute range
+/// (8) and generic container (16) records are shared by
+/// every supported version; the rest are per-version:
+/// type definitions 88 bytes at versions 29/31 and 76 at
+/// version 39, method definitions 32 (29), 36 (31) and 30
+/// (39), field definitions 12 and 10, generic parameters
+/// 16 and 14, image definitions 40 and 36.
 const TYPE_DEF_SIZE: usize = 88;
+const TYPE_DEF_SIZE_V39: usize = 76;
 const METHOD_DEF_SIZE: usize = 32;
 const METHOD_DEF_SIZE_V31: usize = 36;
+const METHOD_DEF_SIZE_V39: usize = 30;
 const FIELD_DEF_SIZE: usize = 12;
+const FIELD_DEF_SIZE_V39: usize = 10;
 const GENERIC_CONTAINER_SIZE: usize = 16;
 const GENERIC_PARAM_SIZE: usize = 16;
+const GENERIC_PARAM_SIZE_V39: usize = 14;
 const IMAGE_DEF_SIZE: usize = 40;
+const IMAGE_DEF_SIZE_V39: usize = 36;
 const ATTR_RANGE_SIZE: usize = 8;
 
 /// `Il2CppType` kinds (the binary's type enumeration).
@@ -115,7 +130,7 @@ const INSTANCE_HEADER_SIZE: i64 = 16;
 const TYPE_DEPTH_MAX: usize = 32;
 
 // ----------------------------------------------------------------
-// global-metadata.dat (versions 29 and 31)
+// global-metadata.dat (versions 29, 31 and 39)
 // ----------------------------------------------------------------
 
 #[derive(Clone, Copy)]
@@ -187,30 +202,55 @@ fn u16_at(bytes: &[u8], offset: usize) -> Option<u16> {
         .map(|b| u16::from_le_bytes(b.try_into().unwrap()))
 }
 
+fn i16_at(bytes: &[u8], offset: usize) -> Option<i16> {
+    u16_at(bytes, offset).map(|v| v as i16)
+}
+
 fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
     if u32_at(bytes, 0) != Some(0xFAB1_1BAF) {
         return Err("metadata magic is not the IL2CPP metadata magic".to_string());
     }
     let version = u32_at(bytes, 4).ok_or("metadata truncated in header")?;
-    // The supported versions share every record layout this
-    // source reads except the method definition record.
-    let method_def_size = match version {
-        29 => METHOD_DEF_SIZE,
-        31 => METHOD_DEF_SIZE_V31,
+    // The supported versions share the section order, the
+    // attribute range record and the generic container
+    // record; the remaining record layouts are per-version
+    // and selected here. Version 39 packs the type indices
+    // into 16-bit fields and widens each header entry with
+    // a record count.
+    let v39 = match version {
+        29 | 31 => false,
+        39 => true,
         _ => {
             return Err(format!(
                 "metadata version {version} layout is not a bounded layout this source \
-                 reads (versions 29 and 31: type definitions of {TYPE_DEF_SIZE} bytes, \
-                 method definitions of {METHOD_DEF_SIZE} or {METHOD_DEF_SIZE_V31} \
-                 bytes, field definitions of {FIELD_DEF_SIZE} bytes)"
+                 reads (versions 29, 31 and 39: type definitions of {TYPE_DEF_SIZE} or \
+                 {TYPE_DEF_SIZE_V39} bytes, method definitions of {METHOD_DEF_SIZE}, \
+                 {METHOD_DEF_SIZE_V31} or {METHOD_DEF_SIZE_V39} bytes, field \
+                 definitions of {FIELD_DEF_SIZE} or {FIELD_DEF_SIZE_V39} bytes)"
             ));
         }
     };
-    // The supported versions' header is 31 (offset, size)
-    // section pairs after the magic and version words. Only
-    // the sections this source reads are named.
+    let method_def_size = match version {
+        29 => METHOD_DEF_SIZE,
+        31 => METHOD_DEF_SIZE_V31,
+        _ => METHOD_DEF_SIZE_V39,
+    };
+    let type_def_size = if v39 { TYPE_DEF_SIZE_V39 } else { TYPE_DEF_SIZE };
+    let field_def_size = if v39 { FIELD_DEF_SIZE_V39 } else { FIELD_DEF_SIZE };
+    let generic_param_size = if v39 {
+        GENERIC_PARAM_SIZE_V39
+    } else {
+        GENERIC_PARAM_SIZE
+    };
+    let image_def_size = if v39 { IMAGE_DEF_SIZE_V39 } else { IMAGE_DEF_SIZE };
+    // The supported versions' header is 31 section entries
+    // after the magic and version words: (offset, size)
+    // pairs at versions 29 and 31, (offset, size, count)
+    // triples at version 39. Only the sections this source
+    // reads are named.
+    let header_entry = if v39 { 12 } else { 8 };
     let section = |index: usize| -> Result<Section, String> {
-        let at = 8 + index * 8;
+        let at = 8 + index * header_entry;
         Ok(Section {
             offset: u32_at(bytes, at).ok_or("metadata truncated in header")? as usize,
             size: u32_at(bytes, at + 4).ok_or("metadata truncated in header")? as usize,
@@ -227,10 +267,10 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
     let attr_ranges_sec = section(25)?;
     for (name, sec, record) in [
         ("method definitions", methods_sec, method_def_size),
-        ("field definitions", fields_sec, FIELD_DEF_SIZE),
-        ("generic parameters", generic_params_sec, GENERIC_PARAM_SIZE),
-        ("type definitions", type_defs_sec, TYPE_DEF_SIZE),
-        ("image definitions", images_sec, IMAGE_DEF_SIZE),
+        ("field definitions", fields_sec, field_def_size),
+        ("generic parameters", generic_params_sec, generic_param_size),
+        ("type definitions", type_defs_sec, type_def_size),
+        ("image definitions", images_sec, image_def_size),
         ("attribute data ranges", attr_ranges_sec, ATTR_RANGE_SIZE),
     ] {
         if sec.size % record != 0 {
@@ -257,10 +297,46 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
             .unwrap_or(bytes.len());
         String::from_utf8_lossy(&bytes[start..end]).into_owned()
     };
-    let mut type_defs = Vec::with_capacity(type_defs_sec.size / TYPE_DEF_SIZE);
-    for i in 0..type_defs_sec.size / TYPE_DEF_SIZE {
-        let at = type_defs_sec.offset + i * TYPE_DEF_SIZE;
+    let mut type_defs = Vec::with_capacity(type_defs_sec.size / type_def_size);
+    // Version 39's bitfield words, kept beside the records
+    // for the enum normalization below (empty otherwise).
+    let mut type_bitfields: Vec<u32> = Vec::new();
+    for i in 0..type_defs_sec.size / type_def_size {
+        let at = type_defs_sec.offset + i * type_def_size;
         let get = |o: usize| i32_at(bytes, at + o).ok_or("metadata truncated in type definitions");
+        if v39 {
+            // The packed record: 16-bit by-value (+8) and
+            // parent (+12) type indices, flags at +16, the
+            // field/method starts at +20/+24 and their
+            // counts at +56/+52. The declaring-type half
+            // (+10), the generic container half (+14), the
+            // remaining starts and the token (+72) are not
+            // consumed.
+            type_defs.push(TypeDefRec {
+                name: string_at(
+                    u32_at(bytes, at).ok_or("metadata truncated in type definitions")?,
+                ),
+                namespace: string_at(
+                    u32_at(bytes, at + 4).ok_or("metadata truncated in type definitions")?,
+                ),
+                byval_type: i32::from(
+                    u16_at(bytes, at + 8).ok_or("metadata truncated in type definitions")?,
+                ),
+                parent_type: i32::from(
+                    i16_at(bytes, at + 12).ok_or("metadata truncated in type definitions")?,
+                ),
+                flags: u32_at(bytes, at + 16).ok_or("metadata truncated in type definitions")?,
+                field_start: get(20)?,
+                field_count: u16_at(bytes, at + 56)
+                    .ok_or("metadata truncated in type definitions")?,
+                method_start: get(24)?,
+                method_count: u16_at(bytes, at + 52)
+                    .ok_or("metadata truncated in type definitions")?,
+            });
+            type_bitfields
+                .push(u32_at(bytes, at + 68).ok_or("metadata truncated in type definitions")?);
+            continue;
+        }
         type_defs.push(TypeDefRec {
             name: string_at(u32_at(bytes, at).ok_or("metadata truncated in type definitions")?),
             namespace: string_at(
@@ -279,9 +355,46 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
             // exactly as the Mono path derives it.
         });
     }
-    let mut fields = Vec::with_capacity(fields_sec.size / FIELD_DEF_SIZE);
-    for i in 0..fields_sec.size / FIELD_DEF_SIZE {
-        let at = fields_sec.offset + i * FIELD_DEF_SIZE;
+    if v39 {
+        // Version 39 stores an enum's underlying type in
+        // its parent slot; the bitfield word's is-enum bit
+        // (bit 1) says which types are enums. The layout
+        // builder keys its enum detection on the base type
+        // being System.Enum — the value versions 29 and 31
+        // store in the slot directly — so an enum's parent
+        // is normalized to System.Enum's by-value index,
+        // found by name in this same metadata. An enum in
+        // a file with no System.Enum keeps the stored slot.
+        const TYPE_BITFIELD_IS_ENUM: u32 = 0x2;
+        if let Some(enum_def) = type_defs
+            .iter()
+            .find(|def| def.name == "Enum" && def.namespace == "System")
+        {
+            let enum_byval = enum_def.byval_type;
+            for (def, bitfield) in type_defs.iter_mut().zip(&type_bitfields) {
+                if bitfield & TYPE_BITFIELD_IS_ENUM != 0 {
+                    def.parent_type = enum_byval;
+                }
+            }
+        }
+    }
+    let mut fields = Vec::with_capacity(fields_sec.size / field_def_size);
+    for i in 0..fields_sec.size / field_def_size {
+        let at = fields_sec.offset + i * field_def_size;
+        if v39 {
+            // The packed record: a 16-bit type index at
+            // +4 with the token following it at +6.
+            fields.push(FieldRec {
+                name: string_at(
+                    u32_at(bytes, at).ok_or("metadata truncated in field definitions")?,
+                ),
+                type_index: i32::from(
+                    u16_at(bytes, at + 4).ok_or("metadata truncated in field definitions")?,
+                ),
+                token: u32_at(bytes, at + 6).ok_or("metadata truncated in field definitions")?,
+            });
+            continue;
+        }
         fields.push(FieldRec {
             name: string_at(u32_at(bytes, at).ok_or("metadata truncated in field definitions")?),
             type_index: i32_at(bytes, at + 4).ok_or("metadata truncated in field definitions")?,
@@ -292,8 +405,15 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
     for i in 0..methods_sec.size / method_def_size {
         let at = methods_sec.offset + i * method_def_size;
         methods.push(MethodRec {
-            declaring_type: i32_at(bytes, at + 4)
-                .ok_or("metadata truncated in method definitions")?,
+            // Only the declaring type is consumed. At
+            // version 39 it is a 16-bit index at +4.
+            declaring_type: if v39 {
+                i32::from(
+                    u16_at(bytes, at + 4).ok_or("metadata truncated in method definitions")?,
+                )
+            } else {
+                i32_at(bytes, at + 4).ok_or("metadata truncated in method definitions")?
+            },
         });
     }
     // A generic parameter's signature index is its
@@ -305,7 +425,7 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
     // table, whose ranges partition the parameter table
     // in owner order; the stored value is only a fallback
     // for a parameter no container claims.
-    let param_count = generic_params_sec.size / GENERIC_PARAM_SIZE;
+    let param_count = generic_params_sec.size / generic_param_size;
     let mut positions: Vec<Option<u16>> = vec![None; param_count];
     if generic_containers_sec.size % GENERIC_CONTAINER_SIZE == 0
         && generic_containers_sec.offset + generic_containers_sec.size <= bytes.len()
@@ -329,16 +449,35 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
     }
     let mut generic_params = Vec::with_capacity(param_count);
     for (i, position) in positions.into_iter().enumerate() {
-        let at = generic_params_sec.offset + i * GENERIC_PARAM_SIZE;
+        let at = generic_params_sec.offset + i * generic_param_size;
         let stored = u16_at(bytes, at + 10).ok_or("metadata truncated in generic parameters")?;
         generic_params.push(GenericParamRec {
             num: position.unwrap_or(stored),
         });
     }
-    let mut images = Vec::with_capacity(images_sec.size / IMAGE_DEF_SIZE);
-    for i in 0..images_sec.size / IMAGE_DEF_SIZE {
-        let at = images_sec.offset + i * IMAGE_DEF_SIZE;
+    let mut images = Vec::with_capacity(images_sec.size / image_def_size);
+    for i in 0..images_sec.size / image_def_size {
+        let at = images_sec.offset + i * image_def_size;
         let get = |o: usize| i32_at(bytes, at + o).ok_or("metadata truncated in image definitions");
+        if v39 {
+            // The packed record: a 16-bit type range at
+            // +8/+10 and the attribute range at +28/+32.
+            images.push(ImageRec {
+                name: string_at(
+                    u32_at(bytes, at).ok_or("metadata truncated in image definitions")?,
+                ),
+                type_start: i32::from(
+                    u16_at(bytes, at + 8).ok_or("metadata truncated in image definitions")?,
+                ),
+                type_count: u32::from(
+                    u16_at(bytes, at + 10).ok_or("metadata truncated in image definitions")?,
+                ),
+                attr_start: get(28)?,
+                attr_count: u32_at(bytes, at + 32)
+                    .ok_or("metadata truncated in image definitions")?,
+            });
+            continue;
+        }
         images.push(ImageRec {
             name: string_at(u32_at(bytes, at).ok_or("metadata truncated in image definitions")?),
             type_start: get(8)?,
@@ -1454,6 +1593,17 @@ mod tests {
         bytes[4..8].copy_from_slice(&31u32.to_le_bytes());
         let metadata = parse_metadata(&bytes).expect("version 31 parses");
         assert!(metadata.type_defs.is_empty());
+        // Version 39 is inside the bounds the same way,
+        // and version 38 still refuses by name.
+        bytes[4..8].copy_from_slice(&39u32.to_le_bytes());
+        let metadata = parse_metadata(&bytes).expect("version 39 parses");
+        assert!(metadata.type_defs.is_empty());
+        bytes[4..8].copy_from_slice(&38u32.to_le_bytes());
+        let error = match parse_metadata(&bytes) {
+            Ok(_) => panic!("version 38 must refuse"),
+            Err(error) => error,
+        };
+        assert!(error.contains("version 38"), "{error}");
         bytes[0] = 0;
         let error = match parse_metadata(&bytes) {
             Ok(_) => panic!("bad magic must refuse"),
@@ -1537,6 +1687,140 @@ mod tests {
         let metadata = parse_metadata(&bytes).expect("v31 fixture parses");
         assert_eq!(metadata.methods.len(), 2);
         assert_eq!(metadata.methods[1].declaring_type, 0);
+        assert_eq!(
+            blob_attribute_names(&metadata, 0),
+            vec!["UnityEngine.MarkerAttribute".to_string()]
+        );
+    }
+
+    #[test]
+    fn validation_v39_records_use_the_packed_layout() {
+        // A minimal version-39 metadata file: (offset,
+        // size, count) header triples and packed records.
+        // One attribute type with two .ctor methods
+        // (30-byte records, 16-bit declaring types), one
+        // field-carrying type, the System.Enum definition,
+        // one enum whose parent slot carries its underlying
+        // type's by-value index, that underlying type, and
+        // one image. The attribute blob names the SECOND
+        // constructor; reading it back through the method
+        // table proves the method stride and the declaring
+        // offset, and the enum's parent must come back
+        // normalized to System.Enum's by-value index.
+        let mut heap: Vec<u8> = vec![0];
+        let add_str = |heap: &mut Vec<u8>, value: &str| -> u32 {
+            let index = heap.len() as u32;
+            heap.extend_from_slice(value.as_bytes());
+            heap.push(0);
+            index
+        };
+        let n_attr = add_str(&mut heap, "MarkerAttribute");
+        let n_unity = add_str(&mut heap, "UnityEngine");
+        let n_holder = add_str(&mut heap, "Holder");
+        let n_empty = add_str(&mut heap, "");
+        let n_field = add_str(&mut heap, "Field");
+        let n_image = add_str(&mut heap, "Game.dll");
+        let n_enum = add_str(&mut heap, "Enum");
+        let n_system = add_str(&mut heap, "System");
+        let n_my_enum = add_str(&mut heap, "MyEnum");
+        let n_int32 = add_str(&mut heap, "Int32");
+        // Method records: 30 bytes, the declaring type a
+        // 16-bit index at +4; both constructors belong to
+        // type 0.
+        let mut methods = Vec::new();
+        for _ in 0..2 {
+            let mut row = vec![0u8; METHOD_DEF_SIZE_V39];
+            row[4..6].copy_from_slice(&0_u16.to_le_bytes());
+            methods.extend_from_slice(&row);
+        }
+        // Type definitions: 76-byte packed records —
+        // (name, namespace, by-value, parent, field start,
+        // field count, method start, method count,
+        // bitfield). MyEnum's parent slot carries Int32's
+        // by-value index (15), the underlying-type shape;
+        // its bitfield carries the is-enum bit.
+        let mut type_defs = Vec::new();
+        for (name, ns, byval, parent, fstart, fcount, mstart, mcount, bitfield) in [
+            (n_attr, n_unity, 10_i32, -1_i32, -1_i32, 0_u16, 0_i32, 2_u16, 0_u32),
+            (n_holder, n_empty, 11, -1, 0, 1, 2, 0, 0),
+            (n_enum, n_system, 12, 13, -1, 0, 2, 0, 0),
+            (n_my_enum, n_empty, 14, 15, -1, 0, 2, 0, 0x2),
+            (n_int32, n_system, 15, -1, -1, 0, 2, 0, 0),
+        ] {
+            let mut row = vec![0u8; TYPE_DEF_SIZE_V39];
+            row[0..4].copy_from_slice(&name.to_le_bytes());
+            row[4..8].copy_from_slice(&ns.to_le_bytes());
+            row[8..10].copy_from_slice(&(byval as u16).to_le_bytes());
+            row[12..14].copy_from_slice(&(parent as i16).to_le_bytes());
+            row[20..24].copy_from_slice(&fstart.to_le_bytes());
+            row[24..28].copy_from_slice(&mstart.to_le_bytes());
+            row[52..54].copy_from_slice(&mcount.to_le_bytes());
+            row[56..58].copy_from_slice(&fcount.to_le_bytes());
+            row[68..72].copy_from_slice(&bitfield.to_le_bytes());
+            type_defs.extend_from_slice(&row);
+        }
+        // One field: a 10-byte record, a 16-bit type index
+        // at +4 and the token at +6.
+        let mut fields = Vec::new();
+        {
+            let mut row = vec![0u8; FIELD_DEF_SIZE_V39];
+            row[0..4].copy_from_slice(&n_field.to_le_bytes());
+            row[4..6].copy_from_slice(&11_u16.to_le_bytes());
+            row[6..10].copy_from_slice(&0x0400_0001_u32.to_le_bytes());
+            fields.extend_from_slice(&row);
+        }
+        // One image: a 36-byte record, a 16-bit type range
+        // at +8/+10 and the attribute range at +28/+32.
+        let mut images = Vec::new();
+        {
+            let mut row = vec![0u8; IMAGE_DEF_SIZE_V39];
+            row[0..4].copy_from_slice(&n_image.to_le_bytes());
+            row[8..10].copy_from_slice(&0_u16.to_le_bytes());
+            row[10..12].copy_from_slice(&5_u16.to_le_bytes());
+            row[28..32].copy_from_slice(&0_i32.to_le_bytes());
+            row[32..36].copy_from_slice(&1_u32.to_le_bytes());
+            images.extend_from_slice(&row);
+        }
+        // One attribute range: the field's token, its blob
+        // at offset 0 (count 1, constructor index 1).
+        let mut attr_ranges = Vec::new();
+        attr_ranges.extend_from_slice(&0x0400_0001_u32.to_le_bytes());
+        attr_ranges.extend_from_slice(&0_u32.to_le_bytes());
+        let attr_data: Vec<u8> = vec![1, 1, 0, 0, 0];
+        let mut bytes = vec![0u8; 8 + 31 * 12];
+        let place = |pair: usize, data: &[u8], count: u32, bytes: &mut Vec<u8>| {
+            let at = 8 + pair * 12;
+            let offset = bytes.len() as u32;
+            bytes[at..at + 4].copy_from_slice(&offset.to_le_bytes());
+            bytes[at + 4..at + 8].copy_from_slice(&(data.len() as u32).to_le_bytes());
+            bytes[at + 8..at + 12].copy_from_slice(&count.to_le_bytes());
+            bytes.extend_from_slice(data);
+        };
+        place(2, &heap, 0, &mut bytes);
+        place(5, &methods, 2, &mut bytes);
+        place(11, &fields, 1, &mut bytes);
+        place(19, &type_defs, 5, &mut bytes);
+        place(20, &images, 1, &mut bytes);
+        place(24, &attr_data, 0, &mut bytes);
+        place(25, &attr_ranges, 1, &mut bytes);
+        bytes[0..4].copy_from_slice(&0xFAB1_1BAFu32.to_le_bytes());
+        bytes[4..8].copy_from_slice(&39u32.to_le_bytes());
+        let metadata = parse_metadata(&bytes).expect("v39 fixture parses");
+        assert_eq!(metadata.methods.len(), 2);
+        assert_eq!(metadata.methods[1].declaring_type, 0);
+        assert_eq!(metadata.fields.len(), 1);
+        assert_eq!(metadata.fields[0].type_index, 11);
+        assert_eq!(metadata.fields[0].token, 0x0400_0001);
+        assert_eq!(metadata.images.len(), 1);
+        assert_eq!(metadata.images[0].type_count, 5);
+        assert_eq!(metadata.attr_ranges.len(), 1);
+        // The enum's stored parent (15, its underlying
+        // type's by-value index) is normalized to
+        // System.Enum's by-value index (12); the other
+        // records' parents are untouched.
+        assert_eq!(metadata.type_defs[3].parent_type, 12);
+        assert_eq!(metadata.type_defs[1].parent_type, -1);
+        assert_eq!(metadata.type_defs[0].byval_type, 10);
         assert_eq!(
             blob_attribute_names(&metadata, 0),
             vec!["UnityEngine.MarkerAttribute".to_string()]
