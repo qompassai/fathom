@@ -32,10 +32,16 @@
 //! `UNITY_BLOCK_BYTES_MAX`, a node past
 //! `UNITY_NODE_BYTES_MAX` is served by range reads, and
 //! its SerializedFile parse holds only the metadata
-//! prefix under `UNITY_METADATA_BYTES_MAX`. The first
-//! real bundles over the old 4 GiB whole-file bound (the
-//! originals studies #389/#393/#404) were censused
-//! through this path; their records carry the counts.
+//! prefix under `UNITY_METADATA_BYTES_MAX`. A stored
+//! block over `UNITY_BLOCK_BYTES_MAX` whose stored and
+//! uncompressed sizes agree is served by direct seeks
+//! over its own byte range in the file (the #398
+//! npcoutfititems shape: one 1.75 GB stored block); an
+//! oversized compressed block still refuses by name.
+//! The first real bundles over the old 4 GiB whole-file
+//! bound (the originals studies #389/#393/#404) were
+//! censused through this path; their records carry the
+//! counts.
 
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -1007,9 +1013,36 @@ impl BundleReader {
         while at < end {
             let index = self.block_starts.partition_point(|start| *start <= at) - 1;
             let block_start = self.block_starts[index];
+            let block = &self.info.blocks[index];
+            let slice_start = at - block_start;
+            let slice_end = (end - block_start).min(u64::from(block.uncompressed_size));
+            let slice_len = slice_end - slice_start;
+            if block.uncompressed_size > UNITY_BLOCK_BYTES_MAX {
+                // An oversized block is never decoded whole.
+                // A stored block whose stored size agrees
+                // with its uncompressed size is its own byte
+                // range in the file, so the slice is served
+                // by a direct seek, holding only the range
+                // the caller asked for; any other oversized
+                // block refuses by name, as `block` does.
+                if block.compression == 0 && block.compressed_size == block.uncompressed_size {
+                    let file_at = self.block_file_starts[index] + slice_start;
+                    let bytes = self
+                        .reader
+                        .read_range(file_at, slice_len)
+                        .map_err(|error| error.message.clone())?;
+                    out.extend_from_slice(&bytes);
+                    at = block_start + slice_end;
+                    continue;
+                }
+                return Err(format!(
+                    "block declares {} uncompressed bytes, over UNITY_BLOCK_BYTES_MAX ({UNITY_BLOCK_BYTES_MAX})",
+                    block.uncompressed_size
+                ));
+            }
             let plain = self.block(index)?;
-            let slice_start = usize::try_from(at - block_start).unwrap_or(usize::MAX);
-            let slice_end = usize::try_from(end - block_start)
+            let slice_start = usize::try_from(slice_start).unwrap_or(usize::MAX);
+            let slice_end = usize::try_from(slice_end)
                 .unwrap_or(usize::MAX)
                 .min(plain.len());
             out.extend_from_slice(&plain[slice_start..slice_end]);
@@ -5353,6 +5386,228 @@ mod tests {
             error.contains("UNITY_BLOCK_BYTES_MAX"),
             "unexpected refusal: {error}"
         );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    /// Patch a `build_bundle` stored bundle into one
+    /// whose single block declares `big` uncompressed
+    /// bytes (stored size agreeing), with the serialized
+    /// node moved to `pad` inside the block and the plain
+    /// node moved to the block's end. Returns the patched
+    /// header+info bytes and the block's file start; the
+    /// caller writes the file sparsely.
+    fn oversized_stored_template(sf: &[u8], plain: &[u8], big: u64, pad: u64) -> (Vec<u8>, u64) {
+        let mut bundle = build_bundle(
+            sf,
+            plain,
+            &BundleOptions {
+                blocks_info_compression: 0,
+                data_block_compression: 0,
+                ..BundleOptions::default()
+            },
+        );
+        let block_file_start = (bundle.len() - sf.len() - plain.len()) as u64;
+        // Header bundle size (after signature, format and
+        // the two version strings).
+        let total = block_file_start + big;
+        bundle[29..37].copy_from_slice(&total.to_be_bytes());
+        // Block entry: data hash, block count, then the
+        // uncompressed and compressed sizes.
+        let info_at = bundle.windows(16).position(|w| w == [0xAB; 16]).unwrap();
+        bundle[info_at + 20..info_at + 24].copy_from_slice(&(big as u32).to_be_bytes());
+        bundle[info_at + 24..info_at + 28].copy_from_slice(&(big as u32).to_be_bytes());
+        // Node entries: offset and size precede the name.
+        let sf_name_at = bundle.windows(7).position(|w| w == b"level0\0").unwrap();
+        bundle[sf_name_at - 20..sf_name_at - 12].copy_from_slice(&pad.to_be_bytes());
+        let plain_name_at = bundle
+            .windows(11)
+            .position(|w| w == b"readme.txt\0")
+            .unwrap();
+        bundle[plain_name_at - 20..plain_name_at - 12]
+            .copy_from_slice(&((big - plain.len() as u64) as i64).to_be_bytes());
+        bundle.truncate(block_file_start as usize);
+        (bundle, block_file_start)
+    }
+
+    fn write_sparse_bundle(
+        test_name: &str,
+        head: &[u8],
+        block_file_start: u64,
+        writes: &[(u64, &[u8])],
+        total_len: u64,
+    ) -> (PathBuf, PathBuf) {
+        use std::io::Write as _;
+        let root = std::env::temp_dir().join(format!(
+            "fathom-native-test-{}-{test_name}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let target = root.join("game.bundle");
+        let mut file = fs::File::create(&target).unwrap();
+        file.write_all(head).unwrap();
+        for (at, bytes) in writes {
+            file.seek(SeekFrom::Start(block_file_start + at)).unwrap();
+            file.write_all(bytes).unwrap();
+        }
+        file.set_len(total_len).unwrap();
+        (root, target)
+    }
+
+    #[test]
+    fn validation_streaming_oversized_stored_block_serves_ranges() {
+        // A stored block over UNITY_BLOCK_BYTES_MAX whose
+        // stored and uncompressed sizes agree is its own
+        // byte range in the file: range reads seek it
+        // directly, and a serialized node inside it parses
+        // exactly as the in-memory parse of the same bytes.
+        // (The #398 npcoutfititems shape: one 1.75 GB
+        // stored block.)
+        let sf = build_sf(true);
+        let plain = b"plain text node";
+        let big = u64::from(UNITY_BLOCK_BYTES_MAX) + 65_536;
+        let pad: u64 = 1_048_576;
+        let (head, block_file_start) = oversized_stored_template(&sf, plain, big, pad);
+        let (root, target) = write_sparse_bundle(
+            "unity-stream-big-stored",
+            &head,
+            block_file_start,
+            &[(pad, &sf), (big - plain.len() as u64, plain)],
+            block_file_start + big,
+        );
+        let (_header, mut reader) = BundleReader::open(&target).unwrap();
+        let sf_node = reader.info.nodes[0].clone();
+        assert_eq!(
+            reader
+                .read_node_range(&sf_node, 0, sf.len() as u64)
+                .unwrap(),
+            sf
+        );
+        let plain_node = reader.info.nodes[1].clone();
+        assert_eq!(
+            reader
+                .read_node_range(&plain_node, 0, plain.len() as u64)
+                .unwrap(),
+            plain
+        );
+        let nodes = bundle_serialized_sources(&target).unwrap();
+        assert_eq!(nodes.len(), 1);
+        let streamed = SfSource::BundleNode(nodes[0].1.clone());
+        let memory = SfSource::Memory(Rc::new(sf.clone()));
+        let streamed_summary = streamed.parse_capped(UNITY_OBJECTS_MAX).unwrap();
+        let memory_summary = memory.parse_capped(UNITY_OBJECTS_MAX).unwrap();
+        assert_eq!(streamed_summary.object_count, memory_summary.object_count);
+        assert_eq!(
+            streamed_summary.payloads.len(),
+            memory_summary.payloads.len()
+        );
+        for (a, b) in streamed_summary
+            .payloads
+            .iter()
+            .zip(&memory_summary.payloads)
+        {
+            assert_eq!(
+                streamed.payload(&streamed_summary, a).unwrap(),
+                memory.payload(&memory_summary, b).unwrap()
+            );
+        }
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn validation_streaming_oversized_stored_prefix_parse() {
+        // A node larger than UNITY_NODE_BYTES_MAX inside
+        // the oversized stored block parses from its
+        // metadata prefix, served by the same direct
+        // seeks. (The version-22 fixture carries a real
+        // data offset in its extended header; the
+        // version-21 fixture's legacy offset field is
+        // zero, which no prefix parse can use.)
+        let sf = build_sf22();
+        let plain = b"plain text node";
+        let big = u64::from(UNITY_BLOCK_BYTES_MAX) + UNITY_NODE_BYTES_MAX + 65_536;
+        let pad: u64 = 1_048_576;
+        let (mut head, block_file_start) = oversized_stored_template(&sf, plain, big, pad);
+        // Grow the serialized node's declared size past
+        // UNITY_NODE_BYTES_MAX so the parse takes the
+        // prefix path; the node ends exactly at the
+        // block's end.
+        let sf_name_at = head.windows(7).position(|w| w == b"level0\0").unwrap();
+        let node_size = big - pad;
+        assert!(node_size > UNITY_NODE_BYTES_MAX);
+        head[sf_name_at - 12..sf_name_at - 4].copy_from_slice(&(node_size as i64).to_be_bytes());
+        let (root, target) = write_sparse_bundle(
+            "unity-stream-big-prefix",
+            &head,
+            block_file_start,
+            &[(pad, &sf)],
+            block_file_start + big,
+        );
+        let nodes = bundle_serialized_sources(&target).unwrap();
+        let streamed = SfSource::BundleNode(nodes[0].1.clone());
+        let summary = streamed.parse_capped(UNITY_OBJECTS_MAX).unwrap();
+        let memory = SfSource::Memory(Rc::new(sf.clone()));
+        let memory_summary = memory.parse_capped(UNITY_OBJECTS_MAX).unwrap();
+        assert_eq!(summary.object_count, memory_summary.object_count);
+        assert_eq!(summary.data_offset, memory_summary.data_offset);
+        let prefix = nodes[0].1.metadata_prefix().unwrap();
+        assert_eq!(prefix.len() as u64, memory_summary.data_offset);
+        assert_eq!(prefix, sf[..prefix.len()]);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_streaming_oversized_lz4_block_refused_by_name() {
+        // An oversized compressed block is never decoded
+        // whole: a range read refuses it by name, exactly
+        // as the materialising path does.
+        let sf = build_sf(true);
+        let mut bundle = build_bundle(
+            &sf,
+            b"plain text node",
+            &BundleOptions {
+                blocks_info_compression: 0,
+                data_block_compression: 3,
+                ..BundleOptions::default()
+            },
+        );
+        let info_at = bundle.windows(16).position(|w| w == [0xAB; 16]).unwrap();
+        let oversized = UNITY_BLOCK_BYTES_MAX + 1;
+        bundle[info_at + 20..info_at + 24].copy_from_slice(&oversized.to_be_bytes());
+        let (root, target) = write_temp_bundle("unity-stream-lz4-overrun", &bundle);
+        let (_header, mut reader) = BundleReader::open(&target).unwrap();
+        let node = reader.info.nodes[0].clone();
+        let error = reader.node_bytes(&node).unwrap_err();
+        assert!(
+            error.contains("UNITY_BLOCK_BYTES_MAX"),
+            "unexpected refusal: {error}"
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_streaming_oversized_stored_node_overrun_refused() {
+        // The stored serve does not widen the node
+        // geometry checks: a node reaching past the last
+        // data block is refused by name before any seek.
+        let sf = build_sf(true);
+        let plain = b"plain text node";
+        let big = u64::from(UNITY_BLOCK_BYTES_MAX) + 65_536;
+        let pad: u64 = 1_048_576;
+        let (mut head, block_file_start) = oversized_stored_template(&sf, plain, big, pad);
+        let sf_name_at = head.windows(7).position(|w| w == b"level0\0").unwrap();
+        head[sf_name_at - 12..sf_name_at - 4]
+            .copy_from_slice(&((big - pad + 4096) as i64).to_be_bytes());
+        let (root, target) = write_sparse_bundle(
+            "unity-stream-big-overrun",
+            &head,
+            block_file_start,
+            &[(pad, &sf)],
+            block_file_start + big,
+        );
+        let (_header, mut reader) = BundleReader::open(&target).unwrap();
+        let node = reader.info.nodes[0].clone();
+        let error = reader.node_bytes(&node).unwrap_err();
+        assert_eq!(error, "node extends past the last data block");
         fs::remove_dir_all(&root).ok();
     }
 

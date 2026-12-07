@@ -139,6 +139,18 @@ use crate::unity::{
 /// expansion record (digests are computed for every decoded
 /// object regardless).
 const DECODED_VALUES_RETAINED_MAX: usize = 4096;
+/// Canonical-byte budget for those retained samples,
+/// beside the count cap. The count cap alone does not
+/// bound the samples' size: game #398's npcoutfititems
+/// CAB carries MonoBehaviours whose decoded values run
+/// to megabytes each, and retaining them by count alone
+/// climbed past 46 GB (measured 2026-12-07). Retention
+/// is a prefix in decode order — samples are kept until
+/// the next one would cross the budget, and none after —
+/// the same shape as the count cap. A title whose
+/// samples fit the budget (every landed gate title) is
+/// byte-unaffected.
+const DECODED_VALUES_BYTES_MAX: usize = 67_108_864;
 /// Per-object rows retained in the expansion record; counts
 /// stay exact past the cap, the omission is named.
 const OBJECT_ROWS_RETAINED_MAX: usize = 100_000;
@@ -159,6 +171,21 @@ const TREE_ROWS_MAX: usize = 100_000;
 /// and managed-reference entry count.
 const DECODE_DEPTH_MAX: usize = 64;
 const ARRAY_COUNT_MAX: i32 = 1_000_000;
+/// Total decoded values one root object may produce.
+/// The per-array and per-depth bounds do not bound their
+/// product: nested arrays of near-zero-width elements
+/// multiply (measured 2026-12-07 on game #398's
+/// npcoutfititems CAB, whose unbounded expansion climbed
+/// past 46 GB before the run was stopped). This budget
+/// bounds one object's decoded value count, so a single
+/// object's decode stays proportional to it; an object
+/// over the budget refuses by name. The value is set
+/// from the measured corpus maxima (same day, diagnostic
+/// build): 190,930 elements for the largest object of
+/// game #273, 53,065 for game #261, 1,870,233 for game
+/// #398's non-npc files — the budget is twice the
+/// largest of those.
+const DECODE_ELEMENTS_MAX: u64 = 4_000_000;
 const REF_ENTRY_COUNT_MAX: i32 = 100_000;
 const STRING_BYTES_MAX: i32 = 16 * 1024 * 1024;
 /// Layout-builder recursion bound (generic chains and
@@ -1997,6 +2024,10 @@ struct RefEntry {
 struct Decoder<'a> {
     builder: &'a LayoutBuilder<'a>,
     entries: BTreeMap<i64, RefEntry>,
+    /// Decoded values produced for the root object
+    /// currently decoding; the budget of record is
+    /// `DECODE_ELEMENTS_MAX`.
+    elements: Cell<u64>,
     /// The layout variant selected for the root class of
     /// the object currently decoding, when one was
     /// selected; reset by every `decode_object`.
@@ -2008,12 +2039,33 @@ impl<'a> Decoder<'a> {
         Decoder {
             builder,
             entries: BTreeMap::new(),
+            elements: Cell::new(0),
             active_variant: None,
         }
     }
 
+    /// Charge one produced value against the root
+    /// object's element budget, refusing by name when
+    /// the budget is spent. Decode and reference
+    /// resolution both charge: resolution clones a
+    /// referenced entry's data into every reference
+    /// site, so an unbounded resolution multiplies a
+    /// bounded decode exactly as nested arrays do.
+    fn charge_element(&self) -> XResult<()> {
+        let elements = self.elements.get() + 1;
+        if elements > DECODE_ELEMENTS_MAX {
+            return Err(refusal(
+                "decoded element count out of bounds",
+                elements.to_string(),
+            ));
+        }
+        self.elements.set(elements);
+        Ok(())
+    }
+
     fn decode_object(&mut self, root: &Node, data: &[u8], little: bool) -> XResult<Value> {
         self.entries.clear();
+        self.elements.set(0);
         self.active_variant = self
             .builder
             .class_key(root)
@@ -2135,6 +2187,7 @@ impl<'a> Decoder<'a> {
     /// cycle keeps the placeholder (the reference graph is
     /// data, not a decode failure).
     fn resolve_refs(&self, value: Value, busy: &HashSet<i64>) -> XResult<Value> {
+        self.charge_element()?;
         match value {
             Value::Object(map) => {
                 if map.len() == 1 && map.contains_key("@managedref") {
@@ -2290,6 +2343,7 @@ impl<'a> Decoder<'a> {
         depth: usize,
         packed: bool,
     ) -> XResult<Value> {
+        self.charge_element()?;
         match node.kind {
             NodeKind::Prim => {
                 self.decode_prim(node.prim.unwrap_or(""), cursor, node.size.get(), packed)
@@ -3050,7 +3104,7 @@ pub fn expand_unity_monobehaviours(
                 continue;
             }
         };
-        let summary = match sf.parse_capped(UNITY_MB_OBJECTS_MAX) {
+        let mut summary = match sf.parse_capped(UNITY_MB_OBJECTS_MAX) {
             Ok(summary) => summary,
             Err(error) => {
                 failed.push(json!({"error": error.message, "source": source.display}));
@@ -3119,6 +3173,16 @@ pub fn expand_unity_monobehaviours(
                 }
             }
         }
+        // The expansion reads only the summary's payload
+        // rows and scalar facts in pass 2; the census rows
+        // (one JSON value per object and per type) are
+        // dropped here so a run's retained summaries stay
+        // proportional to payload rows, not to the census
+        // document. The counts themselves stand in
+        // `object_count` / `objects_truncated`.
+        summary.objects.clear();
+        summary.types.clear();
+        summary.objects_by_class = Value::Null;
         // Pass 1 is done with this source's bytes;
         // releasing keeps the run's node bytes bounded
         // by one node across both passes.
@@ -3148,6 +3212,8 @@ pub fn expand_unity_monobehaviours(
     let mut total_monobehaviours: u64 = 0;
     let mut truncated_files: Vec<String> = Vec::new();
     let mut value_samples: Vec<Value> = Vec::new();
+    let mut value_samples_bytes: usize = 0;
+    let mut value_samples_open = true;
     fn retain_object_row(objects: &mut Vec<Value>, row: Value) {
         if objects.len() < OBJECT_ROWS_RETAINED_MAX {
             objects.push(row);
@@ -3308,12 +3374,22 @@ pub fn expand_unity_monobehaviours(
                     record.insert("status".to_string(), json!("decoded"));
                     record.insert("consumed".to_string(), json!(data.len()));
                     record.insert("digest".to_string(), json!(value_digest(&value)));
-                    if value_samples.len() < DECODED_VALUES_RETAINED_MAX {
-                        value_samples.push(json!({
+                    if value_samples_open
+                        && value_samples.len() < DECODED_VALUES_RETAINED_MAX
+                    {
+                        let sample = json!({
                             "file": source.key,
                             "path_id": payload.path_id,
                             "values": value,
-                        }));
+                        });
+                        let sample_bytes =
+                            serde_json::to_string(&sample).map_or(usize::MAX, |text| text.len());
+                        if value_samples_bytes + sample_bytes <= DECODED_VALUES_BYTES_MAX {
+                            value_samples_bytes += sample_bytes;
+                            value_samples.push(sample);
+                        } else {
+                            value_samples_open = false;
+                        }
                     }
                     decoded += 1;
                     file_decoded += 1;
@@ -3346,6 +3422,13 @@ pub fn expand_unity_monobehaviours(
             truncated_files.push(source.display.clone());
         }
     }
+    // Pass 2 is done: the parsed sources (summaries and
+    // byte sources alike) are released before the report
+    // is assembled, so the assembly's peak is the report
+    // document itself, not the document plus every source
+    // it was built from.
+    let files_examined = parsed.len();
+    drop(parsed);
     // Merge the per-era class entries into the single
     // map the report reads. A class expanded under both
     // eras keeps the entry that reconstructed a layout,
@@ -3457,7 +3540,7 @@ pub fn expand_unity_monobehaviours(
         "decoded": decoded,
         "dll_notes": dll_notes,
         "files": file_rows,
-        "files_examined": parsed.len(),
+        "files_examined": files_examined,
         "files_failed": failed,
         "monoscript_anomalies": script_anomalies,
         "monoscript_anomaly_count": script_anomaly_count,
@@ -3487,7 +3570,7 @@ pub fn expand_unity_monobehaviours(
             Ok(digest) => (Some(digest), None),
             Err(error) => (None, Some(error.message)),
         };
-    let mut facts = record.clone();
+    let mut facts = record;
     facts["export_digest"] = match &digest {
         Some(digest) => json!(digest),
         None => Value::Null,
@@ -3591,7 +3674,7 @@ pub fn expand_unity_monobehaviours(
             format!("{walk_unreadable} directory entries could not be read and are uncounted"),
         );
     }
-    evidence.coverage.examined = parsed.len() as u64;
+    evidence.coverage.examined = files_examined as u64;
     evidence.coverage.total = sources.len() as u64;
     evidence.coverage.exhaustive =
         evidence.coverage.examined == evidence.coverage.total && evidence.unknowns.is_empty();
@@ -3846,6 +3929,52 @@ mod tests {
         let error = decoder.decode_object(&root, &data, true).unwrap_err();
         assert_eq!(error.construct, "byte consumption mismatch");
         assert_eq!(error.detail, "consumed 4 of 5");
+    }
+
+
+    #[test]
+    fn validation_decode_large_array_within_budget() {
+        // A wide but honest array decodes in full: the
+        // element budget refuses combinatorial blowups,
+        // not legitimate bulk.
+        let builder = empty_builder();
+        let mut decoder = Decoder::new(&builder);
+        let mut array = Node::new("Array".to_string(), NodeKind::Array, -1, 4);
+        array.elem = Some(Rc::new(Node::prim("int", "i4", 4, 4)));
+        let root = class_node(vec![field("values", array)]);
+        let mut data = Vec::new();
+        data.extend_from_slice(&100_000_i32.to_le_bytes());
+        for value in 0..100_000_i32 {
+            data.extend_from_slice(&value.to_le_bytes());
+        }
+        let value = decoder.decode_object(&root, &data, true).unwrap();
+        assert_eq!(value["values"].as_array().unwrap().len(), 100_000);
+        assert_eq!(value["values"][99_999], json!(99_999));
+    }
+
+    #[test]
+    fn adversarial_decode_nested_zero_width_arrays_refused_by_budget() {
+        // Nested arrays of zero-width elements multiply:
+        // a 1,000,000-count array of classes whose only
+        // field is a 1,000,000-count array of empty classes
+        // names 10^12 values in twenty stream bytes. The
+        // per-array and per-depth bounds each pass; the
+        // total element budget refuses by name.
+        let builder = empty_builder();
+        let mut decoder = Decoder::new(&builder);
+        let mut inner_array = Node::new("Array".to_string(), NodeKind::Array, -1, 4);
+        inner_array.elem = Some(Rc::new(class_node(vec![])));
+        let row = class_node(vec![field("items", inner_array)]);
+        let mut outer_array = Node::new("Array".to_string(), NodeKind::Array, -1, 4);
+        outer_array.elem = Some(Rc::new(row));
+        let root = class_node(vec![field("rows", outer_array)]);
+        let mut data = Vec::new();
+        data.extend_from_slice(&1_000_000_i32.to_le_bytes());
+        for _ in 0..4 {
+            data.extend_from_slice(&1_000_000_i32.to_le_bytes());
+        }
+        let error = decoder.decode_object(&root, &data, true).unwrap_err();
+        assert_eq!(error.construct, "decoded element count out of bounds");
     }
 
     #[test]
