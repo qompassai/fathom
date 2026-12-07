@@ -75,6 +75,7 @@ pub mod ui;
 pub mod unity;
 pub mod unity_expand;
 pub mod unity_odin;
+pub mod unity_payload;
 pub mod unreal;
 pub mod vrm;
 pub mod vrm_census;
@@ -1505,6 +1506,26 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(unity::extract_unity_bundle),
+    );
+    registry.register(
+        descriptor(
+            "extract_unity_payloads",
+            ToolClass::Observe,
+            "unity",
+            "Extract object-level Unity payloads from a UnityFS bundle, a standalone \
+             SerializedFile, or a directory of them, into an output directory under \
+             a target root, with a manifest: Texture2D decoded to PNG, Mesh emitted \
+             as deterministic OBJ with geometry facts, AnimationClip as a \
+             fathom-animation-clip/1 curve document (legacy curves plus streamed / \
+             dense / constant reconstruction), MonoBehaviour as raw bytes plus a \
+             type-tree-decoded document where the type tree is present; unsupported \
+             variants are refused by name per object",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(unity_payload::extract_unity_payloads),
     );
     registry.register(
         descriptor(

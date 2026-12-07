@@ -459,9 +459,87 @@ fn sf_summary_json(summary: &SfSummary) -> Value {
     })
 }
 
-/// Skip one type tree (SPEC §7.5): node headers then the
-/// string blob. Tree bytes are never expanded into types.
-fn skip_type_tree(cursor: &mut SfCursor, version: u32) -> Result<(), FathomError> {
+/// One node of a retained type tree (payload rung):
+/// the fixed fields of one flat-table row. String
+/// offsets resolve against the tree's own buffer, or
+/// the shared common-string table when the high bit is
+/// set (the payload module carries the resolution).
+#[derive(Clone, Debug)]
+pub(crate) struct TypeTreeNodeRaw {
+    /// Retained record data: the payload rung's decode
+    /// walks level/type/name/meta; the remaining row
+    /// fields ride for the record and later rungs.
+    #[allow(dead_code)]
+    pub(crate) version: u16,
+    pub(crate) level: u8,
+    #[allow(dead_code)]
+    pub(crate) is_array: bool,
+    pub(crate) type_offset: u32,
+    pub(crate) name_offset: u32,
+    #[allow(dead_code)]
+    pub(crate) byte_size: i32,
+    #[allow(dead_code)]
+    pub(crate) index: i32,
+    pub(crate) meta_flags: i32,
+}
+
+/// A retained type tree: the flat depth-first node
+/// table plus its string buffer.
+#[derive(Clone, Debug)]
+pub(crate) struct TypeTreeData {
+    pub(crate) nodes: Vec<TypeTreeNodeRaw>,
+    pub(crate) buffer: Vec<u8>,
+}
+
+/// Parse the fixed node rows of a blob-form tree
+/// (24-byte rows, 32 with the version-19 ref-type
+/// hash) out of the raw node table bytes.
+fn parse_blob_nodes(
+    table: &[u8],
+    node_count: u32,
+    node_bytes: usize,
+    little: bool,
+) -> Result<Vec<TypeTreeNodeRaw>, FathomError> {
+    let rd_u16 = |row: &[u8], at: usize| -> u16 {
+        let raw: [u8; 2] = row[at..at + 2].try_into().unwrap();
+        if little {
+            u16::from_le_bytes(raw)
+        } else {
+            u16::from_be_bytes(raw)
+        }
+    };
+    let rd_u32 = |row: &[u8], at: usize| -> u32 {
+        let raw: [u8; 4] = row[at..at + 4].try_into().unwrap();
+        if little {
+            u32::from_le_bytes(raw)
+        } else {
+            u32::from_be_bytes(raw)
+        }
+    };
+    let rd_i32 = |row: &[u8], at: usize| -> i32 { rd_u32(row, at) as i32 };
+    let mut nodes = Vec::with_capacity(node_count as usize);
+    for index in 0..node_count as usize {
+        let row = table
+            .get(index * node_bytes..(index + 1) * node_bytes)
+            .ok_or_else(|| truncated("type tree node table is shorter than its count"))?;
+        nodes.push(TypeTreeNodeRaw {
+            version: rd_u16(row, 0),
+            level: row[2],
+            is_array: row[3] != 0,
+            type_offset: rd_u32(row, 4),
+            name_offset: rd_u32(row, 8),
+            byte_size: rd_i32(row, 12),
+            index: rd_i32(row, 16),
+            meta_flags: rd_i32(row, 20),
+        });
+    }
+    Ok(nodes)
+}
+
+/// Read one type tree (SPEC §7.5), retaining its nodes
+/// and string buffer for the payload rung. The skip
+/// path below discards the same parse.
+fn read_type_tree(cursor: &mut SfCursor, version: u32) -> Result<TypeTreeData, FathomError> {
     if version >= 12 || version == 10 {
         // Blob layout (verified against the UnityPy
         // reader): node count, string-buffer size,
@@ -529,9 +607,10 @@ fn skip_type_tree(cursor: &mut SfCursor, version: u32) -> Result<(), FathomError
                     )));
                 }
                 cursor.position = start + 36;
-                cursor.read_bytes(nodes_bytes)?;
-                cursor.read_bytes(buffer_size as usize)?;
-                return Ok(());
+                let table = cursor.read_bytes(nodes_bytes)?.to_vec();
+                let buffer = cursor.read_bytes(buffer_size as usize)?.to_vec();
+                let nodes = parse_blob_nodes(&table, node_count, node_bytes, cursor.little)?;
+                return Ok(TypeTreeData { nodes, buffer });
             }
         }
         let node_count = cursor.read_u32()?;
@@ -539,29 +618,52 @@ fn skip_type_tree(cursor: &mut SfCursor, version: u32) -> Result<(), FathomError
         let nodes_bytes = (node_count as usize)
             .checked_mul(node_bytes)
             .ok_or_else(|| resource("type tree node table overflows"))?;
-        cursor.read_bytes(nodes_bytes)?;
-        cursor.read_bytes(buffer_size as usize)?;
-        return Ok(());
+        let table = cursor.read_bytes(nodes_bytes)?.to_vec();
+        let buffer = cursor.read_bytes(buffer_size as usize)?.to_vec();
+        let nodes = parse_blob_nodes(&table, node_count, node_bytes, cursor.little)?;
+        return Ok(TypeTreeData { nodes, buffer });
     }
     // Pre-blob layout as modelled by the original reader;
     // no real pre-blob file has been verified against it.
     let node_count = cursor.read_u32()?;
+    let mut nodes = Vec::with_capacity(node_count as usize);
     for _ in 0..node_count {
-        cursor.read_bytes(2)?; // node version
-        cursor.read_bytes(1)?; // level
-        cursor.read_bytes(1)?; // is_array
-        cursor.read_bytes(2)?; // type string offset
-        cursor.read_bytes(2)?; // name string offset
-        cursor.read_bytes(8)?; // byte size
-        cursor.read_bytes(4)?; // index
-        cursor.read_bytes(4)?; // flags
+        let version_raw = cursor.read_bytes(2)?;
+        let node_version = if cursor.little {
+            u16::from_le_bytes(version_raw.try_into().unwrap())
+        } else {
+            u16::from_be_bytes(version_raw.try_into().unwrap())
+        };
+        let level = cursor.read_u8()?;
+        let is_array = cursor.read_u8()? != 0;
+        let type_offset = u32::from(cursor.read_u16()?);
+        let name_offset = u32::from(cursor.read_u16()?);
+        let byte_size = cursor.read_i64()? as i32;
+        let index = cursor.read_i32()?;
+        let meta_flags = cursor.read_i32()?;
         if version >= 18 {
             cursor.read_bytes(8)?; // ref-type hash
         }
+        nodes.push(TypeTreeNodeRaw {
+            version: node_version,
+            level,
+            is_array,
+            type_offset,
+            name_offset,
+            byte_size,
+            index,
+            meta_flags,
+        });
     }
     let blob_size = cursor.read_u32()?;
-    cursor.read_bytes(blob_size as usize)?;
-    Ok(())
+    let buffer = cursor.read_bytes(blob_size as usize)?.to_vec();
+    Ok(TypeTreeData { nodes, buffer })
+}
+
+/// Skip one type tree (SPEC §7.5): node headers then the
+/// string blob. Tree bytes are never expanded into types.
+fn skip_type_tree(cursor: &mut SfCursor, version: u32) -> Result<(), FathomError> {
+    read_type_tree(cursor, version).map(|_| ())
 }
 
 /// Parse a SerializedFile's metadata census from its full
@@ -581,6 +683,27 @@ pub(crate) fn parse_serialized_file_capped(
     bytes: &[u8],
     payload_cap: usize,
 ) -> Result<SfSummary, FathomError> {
+    parse_serialized_file_impl(bytes, payload_cap, false).map(|(summary, _, _)| summary)
+}
+
+/// As `parse_serialized_file_capped`, additionally
+/// retaining each type's parsed type tree (payload
+/// rung) and the file's enable-type-tree flag. The
+/// trees vector is parallel to the type table: one
+/// entry per type row, `None` where the file carries
+/// no tree for that type.
+pub(crate) fn parse_serialized_file_with_trees(
+    bytes: &[u8],
+    payload_cap: usize,
+) -> Result<(SfSummary, Vec<Option<TypeTreeData>>, bool), FathomError> {
+    parse_serialized_file_impl(bytes, payload_cap, true)
+}
+
+fn parse_serialized_file_impl(
+    bytes: &[u8],
+    payload_cap: usize,
+    want_trees: bool,
+) -> Result<(SfSummary, Vec<Option<TypeTreeData>>, bool), FathomError> {
     if bytes.len() < 16 {
         return Err(truncated("serialized file is shorter than its header"));
     }
@@ -647,6 +770,7 @@ pub(crate) fn parse_serialized_file_capped(
         )));
     }
     let mut types = Vec::with_capacity(type_count as usize);
+    let mut trees: Vec<Option<TypeTreeData>> = Vec::with_capacity(type_count as usize);
     for _ in 0..type_count {
         let class_id = cursor.read_i32()?;
         let (_is_stripped, script_type_index) = if version >= 16 {
@@ -664,7 +788,8 @@ pub(crate) fn parse_serialized_file_capped(
             None
         };
         if enable_type_tree {
-            skip_type_tree(&mut cursor, version)?;
+            let tree = read_type_tree(&mut cursor, version)?;
+            trees.push(if want_trees { Some(tree) } else { None });
             if version >= 21 {
                 // Type dependencies (plain types; the
                 // reader does not walk ref types).
@@ -679,6 +804,9 @@ pub(crate) fn parse_serialized_file_capped(
                     .ok_or_else(|| resource("serialized type dependency list overflows"))?;
                 cursor.read_bytes(dependency_bytes)?;
             }
+        }
+        if !enable_type_tree {
+            trees.push(None);
         }
         types.push(json!({
             "class_id": class_id,
@@ -769,20 +897,24 @@ pub(crate) fn parse_serialized_file_capped(
         }
     }
     let objects_by_class = json!(objects_by_class_map);
-    Ok(SfSummary {
-        data_offset,
-        endianness: if little { "little" } else { "big" },
-        little,
-        object_count,
-        objects,
-        objects_by_class,
-        objects_truncated,
-        payloads,
-        type_count,
-        types,
-        unity_version,
-        version,
-    })
+    Ok((
+        SfSummary {
+            data_offset,
+            endianness: if little { "little" } else { "big" },
+            little,
+            object_count,
+            objects,
+            objects_by_class,
+            objects_truncated,
+            payloads,
+            type_count,
+            types,
+            unity_version,
+            version,
+        },
+        trees,
+        enable_type_tree,
+    ))
 }
 
 /// The retained-document records for one serialized file
@@ -2456,10 +2588,10 @@ pub fn census_unity_monobehaviours(
 
 /// Accumulates one extraction run: manifest entries, notes
 /// for anything not extracted, and the byte budget spent.
-struct ExtractState {
-    entries: Vec<Value>,
-    notes: Vec<String>,
-    written_bytes: u64,
+pub(crate) struct ExtractState {
+    pub(crate) entries: Vec<Value>,
+    pub(crate) notes: Vec<String>,
+    pub(crate) written_bytes: u64,
 }
 
 /// Find embedded moc3 payloads inside a MonoBehaviour
@@ -2630,7 +2762,7 @@ fn extract_object(
 /// Map an I/O failure on an extraction path to the typed
 /// error the tools return (the house pattern for file
 /// access failures, mirroring the census readers).
-fn io_error(action: &str, path: &Path, error: std::io::Error) -> FathomError {
+pub(crate) fn io_error(action: &str, path: &Path, error: std::io::Error) -> FathomError {
     FathomError::new(
         ErrorCode::TargetUnavailable,
         format!("cannot {action} {}: {error}", path.display()),
@@ -2640,7 +2772,7 @@ fn io_error(action: &str, path: &Path, error: std::io::Error) -> FathomError {
 /// Write one payload through the byte budget; Ok(None)
 /// means the budget refused it (the caller records the
 /// skip), Err is an I/O failure.
-fn write_budgeted(
+pub(crate) fn write_budgeted(
     state: &mut ExtractState,
     dir: &Path,
     file_name: &str,
@@ -2656,7 +2788,11 @@ fn write_budgeted(
 
 /// Write one extracted payload atomically (temp file, then
 /// rename) and return its sha256.
-fn write_extracted(dir: &Path, file_name: &str, bytes: &[u8]) -> Result<String, FathomError> {
+pub(crate) fn write_extracted(
+    dir: &Path,
+    file_name: &str,
+    bytes: &[u8],
+) -> Result<String, FathomError> {
     let temp = dir.join(format!(".tmp-{file_name}"));
     let destination = dir.join(file_name);
     std::fs::write(&temp, bytes).map_err(|error| io_error("write", &temp, error))?;
@@ -2828,7 +2964,7 @@ fn texture_format_name(code: i32) -> String {
 /// file-name component: ASCII alphanumerics and `.`/`-`/`_`
 /// survive, everything else becomes `_`; capped at 128
 /// chars; an empty or dot-only result falls back.
-fn safe_file_name(name: &str, fallback: &str) -> String {
+pub(crate) fn safe_file_name(name: &str, fallback: &str) -> String {
     let out: String = name
         .chars()
         .take(128)
@@ -3433,14 +3569,14 @@ const MEDIA_KEYFRAMES_MAX: i32 = 1_000_000;
 /// returns None on overrun; `align` aligns the position
 /// to 4 bytes from the payload start (Unity's serialized
 /// alignment for strings, byte arrays, and bool runs).
-struct MediaCursor<'a> {
-    bytes: &'a [u8],
-    little: bool,
-    position: usize,
+pub(crate) struct MediaCursor<'a> {
+    pub(crate) bytes: &'a [u8],
+    pub(crate) little: bool,
+    pub(crate) position: usize,
 }
 
 impl<'a> MediaCursor<'a> {
-    fn new(bytes: &'a [u8], little: bool) -> Self {
+    pub(crate) fn new(bytes: &'a [u8], little: bool) -> Self {
         MediaCursor {
             bytes,
             little,
@@ -3448,26 +3584,26 @@ impl<'a> MediaCursor<'a> {
         }
     }
 
-    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+    pub(crate) fn take(&mut self, count: usize) -> Option<&'a [u8]> {
         let end = self.position.checked_add(count)?;
         let slice = self.bytes.get(self.position..end)?;
         self.position = end;
         Some(slice)
     }
 
-    fn align(&mut self) {
+    pub(crate) fn align(&mut self) {
         self.position = self.position.div_ceil(4) * 4;
     }
 
-    fn u8(&mut self) -> Option<u8> {
+    pub(crate) fn u8(&mut self) -> Option<u8> {
         Some(self.take(1)?[0])
     }
 
-    fn boolean(&mut self) -> Option<bool> {
+    pub(crate) fn boolean(&mut self) -> Option<bool> {
         Some(self.u8()? != 0)
     }
 
-    fn u16(&mut self) -> Option<u16> {
+    pub(crate) fn u16(&mut self) -> Option<u16> {
         let raw = self.take(2)?;
         Some(if self.little {
             u16::from_le_bytes(raw.try_into().ok()?)
@@ -3476,7 +3612,7 @@ impl<'a> MediaCursor<'a> {
         })
     }
 
-    fn i32(&mut self) -> Option<i32> {
+    pub(crate) fn i32(&mut self) -> Option<i32> {
         let raw = self.take(4)?;
         Some(if self.little {
             i32::from_le_bytes(raw.try_into().ok()?)
@@ -3485,11 +3621,11 @@ impl<'a> MediaCursor<'a> {
         })
     }
 
-    fn u32(&mut self) -> Option<u32> {
+    pub(crate) fn u32(&mut self) -> Option<u32> {
         Some(self.i32()? as u32)
     }
 
-    fn u64(&mut self) -> Option<u64> {
+    pub(crate) fn u64(&mut self) -> Option<u64> {
         let raw = self.take(8)?;
         Some(if self.little {
             u64::from_le_bytes(raw.try_into().ok()?)
@@ -3498,7 +3634,7 @@ impl<'a> MediaCursor<'a> {
         })
     }
 
-    fn i64(&mut self) -> Option<i64> {
+    pub(crate) fn i64(&mut self) -> Option<i64> {
         let raw = self.take(8)?;
         Some(if self.little {
             i64::from_le_bytes(raw.try_into().ok()?)
@@ -3507,24 +3643,24 @@ impl<'a> MediaCursor<'a> {
         })
     }
 
-    fn f32(&mut self) -> Option<f32> {
+    pub(crate) fn f32(&mut self) -> Option<f32> {
         Some(f32::from_bits(self.u32()?))
     }
 
-    fn f64(&mut self) -> Option<f64> {
+    pub(crate) fn f64(&mut self) -> Option<f64> {
         Some(f64::from_bits(self.u64()?))
     }
 
     /// One Unity serialized string (i32 length, bytes,
     /// 4-byte alignment of the whole field).
-    fn string(&mut self) -> Option<String> {
+    pub(crate) fn string(&mut self) -> Option<String> {
         let bytes = self.byte_array()?;
         Some(String::from_utf8_lossy(bytes).into_owned())
     }
 
     /// One Unity serialized byte array (i32 length,
     /// bytes, 4-byte alignment of the whole field).
-    fn byte_array(&mut self) -> Option<&'a [u8]> {
+    pub(crate) fn byte_array(&mut self) -> Option<&'a [u8]> {
         // Unity aligns the stream before an array/string
         // field and again after it (verified on a real
         // AudioClip payload: three pad bytes precede the
@@ -3543,7 +3679,7 @@ impl<'a> MediaCursor<'a> {
 
     /// A bounded element count: negative or over the
     /// caller's bound refuses the parse.
-    fn count(&mut self, bound: i32) -> Option<usize> {
+    pub(crate) fn count(&mut self, bound: i32) -> Option<usize> {
         let count = self.i32()?;
         if !(0..=bound).contains(&count) {
             return None;
@@ -3557,7 +3693,7 @@ impl<'a> MediaCursor<'a> {
     /// flat element cap refuses real streamed clips —
     /// a 271 s clip in the corpus carries over a million
     /// streamed data words.)
-    fn count_sized(&mut self, elem_size: usize) -> Option<usize> {
+    pub(crate) fn count_sized(&mut self, elem_size: usize) -> Option<usize> {
         let count = self.i32()?;
         if count < 0 {
             return None;
@@ -3570,12 +3706,12 @@ impl<'a> MediaCursor<'a> {
     }
 
     /// Skip `count` f32 values.
-    fn skip_f32s(&mut self, count: usize) -> Option<()> {
+    pub(crate) fn skip_f32s(&mut self, count: usize) -> Option<()> {
         self.take(count.checked_mul(4)?)?;
         Some(())
     }
 
-    fn at_end(&self) -> bool {
+    pub(crate) fn at_end(&self) -> bool {
         self.position == self.bytes.len()
     }
 }
@@ -3816,11 +3952,34 @@ fn parse_packed_bit_vector(cursor: &mut MediaCursor, float_variant: bool) -> Opt
     Some(num_items)
 }
 
+/// The packed clip data the payload rung retains from
+/// one muscle clip (payload rung): the streamed word
+/// stream verbatim, the dense sample array in full,
+/// and the constant values. Retained only on the
+/// extraction path (`keep_samples`); bounded by the
+/// payload's own size.
+pub(crate) struct MuscleClipRaw {
+    pub(crate) streamed_words: Vec<u32>,
+    pub(crate) streamed_curve_count: u16,
+    pub(crate) discrete_curve_count: u16,
+    pub(crate) dense_frame_count: i32,
+    pub(crate) dense_curve_count: u32,
+    pub(crate) dense_sample_rate: f32,
+    pub(crate) dense_begin_time: f32,
+    pub(crate) dense_samples: Vec<f32>,
+    pub(crate) constant_values: Vec<f32>,
+}
+
 /// Parse the muscle clip (ClipMuscleConstant) far
 /// enough to report its timing and dense/stream/constant
 /// clip facts; the pose arrays are walked by size, not
 /// retained. Returns None on any structural surprise.
-fn parse_muscle_clip(cursor: &mut MediaCursor, keep_samples: bool) -> Option<Value> {
+/// On the extraction path the packed data is also
+/// retained (see `MuscleClipRaw`).
+fn parse_muscle_clip(
+    cursor: &mut MediaCursor,
+    keep_samples: bool,
+) -> Option<(Value, Option<MuscleClipRaw>)> {
     // HumanPose (m_DeltaPose).
     parse_xform(cursor)?;
     cursor.skip_f32s(3)?; // m_LookAtPosition
@@ -3849,20 +4008,31 @@ fn parse_muscle_clip(cursor: &mut MediaCursor, keep_samples: bool) -> Option<Val
     }
     cursor.skip_f32s(3)?; // m_AverageSpeed
     // m_Clip: StreamedClip + DenseClip + ConstantClip.
-    let streamed_words = cursor.count_sized(4)?;
-    cursor.skip_f32s(streamed_words)?;
+    let streamed_word_count = cursor.count_sized(4)?;
+    let streamed_words: Vec<u32> = if keep_samples {
+        let mut words = Vec::with_capacity(streamed_word_count);
+        for _ in 0..streamed_word_count {
+            words.push(cursor.u32()?);
+        }
+        words
+    } else {
+        cursor.skip_f32s(streamed_word_count)?;
+        Vec::new()
+    };
     let streamed_curve_count = cursor.u16()?;
-    let _discrete_curve_count = cursor.u16()?;
+    let discrete_curve_count = cursor.u16()?;
     let dense_frame_count = cursor.i32()?;
     let dense_curve_count = cursor.u32()?;
     let dense_sample_rate = cursor.f32()?;
     let dense_begin_time = cursor.f32()?;
     let dense_samples = cursor.count_sized(4)?;
     // The dense sample array IS the clip's motion data:
-    // on the extraction path it is retained as values
-    // under a size cap (larger arrays stay census-only
-    // facts, and the raw payload file carries the bytes).
-    let dense_sample_values: Vec<f32> = if keep_samples && dense_samples <= 200_000 {
+    // on the extraction path it is retained in full for
+    // the payload rung (bounded by the payload itself);
+    // the JSON document keeps its size cap (larger
+    // arrays stay census-only facts there, and the raw
+    // payload file carries the bytes).
+    let dense_values: Vec<f32> = if keep_samples {
         let mut values = Vec::with_capacity(dense_samples);
         for _ in 0..dense_samples {
             values.push(cursor.f32()?);
@@ -3872,8 +4042,22 @@ fn parse_muscle_clip(cursor: &mut MediaCursor, keep_samples: bool) -> Option<Val
         cursor.skip_f32s(dense_samples)?;
         Vec::new()
     };
-    let constant_words = cursor.count_sized(4)?;
-    cursor.skip_f32s(constant_words)?;
+    let dense_sample_values: Vec<f32> = if dense_values.len() <= 200_000 {
+        dense_values.clone()
+    } else {
+        Vec::new()
+    };
+    let constant_word_count = cursor.count_sized(4)?;
+    let constant_values: Vec<f32> = if keep_samples {
+        let mut values = Vec::with_capacity(constant_word_count);
+        for _ in 0..constant_word_count {
+            values.push(cursor.f32()?);
+        }
+        values
+    } else {
+        cursor.skip_f32s(constant_word_count)?;
+        Vec::new()
+    };
     let start_time = cursor.f32()?;
     let stop_time = cursor.f32()?;
     cursor.skip_f32s(4)?; // orientation offset, level, cycle offset, angular speed
@@ -3890,6 +4074,21 @@ fn parse_muscle_clip(cursor: &mut MediaCursor, keep_samples: bool) -> Option<Val
     if !start_time.is_finite() || !stop_time.is_finite() || stop_time < start_time {
         return None;
     }
+    let raw = if keep_samples {
+        Some(MuscleClipRaw {
+            streamed_words,
+            streamed_curve_count,
+            discrete_curve_count,
+            dense_frame_count,
+            dense_curve_count,
+            dense_sample_rate,
+            dense_begin_time,
+            dense_samples: dense_values,
+            constant_values,
+        })
+    } else {
+        None
+    };
     let mut dense_clip = json!({
         "begin_time": dense_begin_time,
         "curve_count": dense_curve_count,
@@ -3900,21 +4099,49 @@ fn parse_muscle_clip(cursor: &mut MediaCursor, keep_samples: bool) -> Option<Val
     if !dense_sample_values.is_empty() {
         dense_clip["sample_array"] = json!(dense_sample_values);
     }
-    Some(json!({
-        "constant_data_words": constant_words,
-        "dense_clip": dense_clip,
-        "start_time": start_time,
-        "stop_time": stop_time,
-        "streamed_clip": {
-            "curve_count": streamed_curve_count,
-            "data_words": streamed_words,
-        },
-    }))
+    Some((
+        json!({
+            "constant_data_words": constant_word_count,
+            "dense_clip": dense_clip,
+            "start_time": start_time,
+            "stop_time": stop_time,
+            "streamed_clip": {
+                "curve_count": streamed_curve_count,
+                "data_words": streamed_word_count,
+            },
+        }),
+        raw,
+    ))
 }
 
 /// One xform (translation 3, rotation 4, scale 3).
 fn parse_xform(cursor: &mut MediaCursor) -> Option<()> {
     cursor.skip_f32s(10)
+}
+
+/// One generic binding row of a clip's binding
+/// constant, retained on the extraction path (payload
+/// rung). The 4-byte tail after the type id is the
+/// custom-type byte, the is-PPtr-curve byte, and two
+/// further flag bytes, retained verbatim.
+pub(crate) struct GenericBindingRow {
+    pub(crate) path: u32,
+    pub(crate) attribute: u32,
+    pub(crate) script_file: i32,
+    pub(crate) script_path: i64,
+    pub(crate) type_id: i32,
+    pub(crate) custom_type: u8,
+    pub(crate) is_pptr_curve: bool,
+    pub(crate) tail_flags: [u8; 2],
+}
+
+/// The packed side of one AnimationClip, retained on
+/// the extraction path (payload rung): the muscle
+/// clip's raw segments plus the generic binding rows
+/// they index.
+pub(crate) struct ClipRaw {
+    pub(crate) muscle: Option<MuscleClipRaw>,
+    pub(crate) bindings: Vec<GenericBindingRow>,
 }
 
 /// Parse an AnimationClip payload. The layout is the
@@ -3924,12 +4151,13 @@ fn parse_xform(cursor: &mut MediaCursor) -> Option<()> {
 /// must consume the payload exactly. Keyframe rows are
 /// retained only when `keep_keyframes` is set (the
 /// extraction path); the census keeps counts and times.
-/// Returns (census record, keyframe document).
-fn parse_animation_clip(
+/// Returns (census record, keyframe document, packed
+/// raw data for the payload rung).
+pub(crate) fn parse_animation_clip(
     payload: &[u8],
     little: bool,
     keep_keyframes: bool,
-) -> Option<(Value, Value)> {
+) -> Option<(Value, Value, Option<ClipRaw>)> {
     let mut cursor = MediaCursor::new(payload, little);
     let name = cursor.string()?;
     let legacy = cursor.boolean()?;
@@ -4034,27 +4262,42 @@ fn parse_animation_clip(
     cursor.skip_f32s(6)?; // m_Bounds (center + extent)
     let muscle_clip_size = cursor.u32()?;
     let muscle_start = cursor.position;
-    let muscle = parse_muscle_clip(&mut cursor, keep_keyframes);
-    let muscle = match muscle {
-        Some(muscle) => muscle,
+    let (muscle, muscle_raw) = match parse_muscle_clip(&mut cursor, keep_keyframes) {
+        Some((muscle, raw)) => (muscle, raw),
         None => {
             // Fall back to the declared size: skip the
             // muscle clip and let the tail validation
             // decide whether the layout held.
             cursor.position = muscle_start;
             cursor.take(muscle_clip_size as usize)?;
-            json!({"parse": "skipped_by_declared_size", "size": muscle_clip_size})
+            (
+                json!({"parse": "skipped_by_declared_size", "size": muscle_clip_size}),
+                None,
+            )
         }
     };
     // Binding constant.
     let bindings = cursor.count(MEDIA_CURVE_ELEMENTS_MAX)?;
+    let mut binding_rows: Vec<GenericBindingRow> = Vec::new();
     for _ in 0..bindings {
-        cursor.u32()?; // path
-        cursor.u32()?; // attribute
-        cursor.i32()?; // script file
-        cursor.i64()?; // script path
-        cursor.i32()?; // type id
-        cursor.take(4)?; // custom type + 3 curve flags
+        let path = cursor.u32()?;
+        let attribute = cursor.u32()?;
+        let script_file = cursor.i32()?;
+        let script_path = cursor.i64()?;
+        let type_id = cursor.i32()?;
+        let tail = cursor.take(4)?; // custom type + is-PPtr + 2 flag bytes
+        if keep_keyframes {
+            binding_rows.push(GenericBindingRow {
+                path,
+                attribute,
+                script_file,
+                script_path,
+                type_id,
+                custom_type: tail[0],
+                is_pptr_curve: tail[1] != 0,
+                tail_flags: [tail[2], tail[3]],
+            });
+        }
     }
     let pptr_mapping = cursor.count(MEDIA_CURVE_ELEMENTS_MAX)?;
     for _ in 0..pptr_mapping {
@@ -4127,7 +4370,15 @@ fn parse_animation_clip(
     if keep_keyframes {
         curves_doc["events"] = json!(event_rows);
     }
-    Some((record, curves_doc))
+    let clip_raw = if keep_keyframes {
+        Some(ClipRaw {
+            muscle: muscle_raw,
+            bindings: binding_rows,
+        })
+    } else {
+        None
+    };
+    Some((record, curves_doc, clip_raw))
 }
 
 /// Parse a Texture2D payload for the media census: the
@@ -4401,7 +4652,7 @@ pub fn census_unity_media_objects(
                     CLASS_AUDIO_CLIP => parse_audio_clip(&slice, summary.little),
                     CLASS_VIDEO_CLIP => parse_video_clip(&slice, summary.little),
                     CLASS_ANIMATION_CLIP => parse_animation_clip(&slice, summary.little, false)
-                        .map(|(record, _)| record),
+                        .map(|(record, _, _)| record),
                     _ => parse_texture_media(&slice, summary.little),
                 });
             if parsed.is_none() {
@@ -4735,7 +4986,8 @@ pub fn extract_unity_media_objects(
                     state.entries.push(entry);
                 }
                 CLASS_ANIMATION_CLIP => {
-                    let Some((record, curves)) = parse_animation_clip(&slice, summary.little, true)
+                    let Some((record, curves, _raw)) =
+                        parse_animation_clip(&slice, summary.little, true)
                     else {
                         entry["reason"] = json!(
                             "AnimationClip payload did not parse under the serialized layout"

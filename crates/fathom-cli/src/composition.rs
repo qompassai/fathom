@@ -333,6 +333,14 @@ mod tests {
         // recorded as 254). The landed count here is
         // re-measured mechanically at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 256);
+        // 257 at the payload-extraction landing, 2026-12-07:
+        // +1 for extract_unity_payloads (the Unity bundle
+        // payload rung: Texture2D PNG, Mesh OBJ,
+        // AnimationClip curve documents, MonoBehaviour
+        // typetree decode; on the branch's own count line
+        // from its a9d7ea8 base this was recorded as 250).
+        // The landed count here is re-measured mechanically
+        // at this landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 257);
     }
 }
