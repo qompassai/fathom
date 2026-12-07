@@ -21,8 +21,9 @@
 //! never emitted). The EX DATA layer has since been
 //! recovered in full by static analysis — see the EX
 //! bullet below; no key material exists for it. The
-//! AFA index alone still stands as
-//! measured-but-not-decoded instead of guessed:
+//! AFA v3 index has since been decoded in full by
+//! static analysis as well — see the AFA bullet below;
+//! no key material exists for it either:
 //!
 //! * AIN: the `AI2\0` header and the zlib stream at
 //!   offset 16 inflate exactly; VERS and CODE walk by
@@ -40,14 +41,19 @@
 //!   language likelihood, Shift_JIS decodability) gated by
 //!   a fail-closed likelihood validation — a wrong key is
 //!   reported as a failed validation, never as a decode.
-//! * AFA v3: the `AFAH` header is parsed, the index region
-//!   is measured (size, distinct bytes, entropy) and
-//!   reported as encrypted-not-decoded, and the plain,
-//!   contiguous file data is censused by signature carving
-//!   with closing controls (QNT headers with parsed
-//!   dimensions; Ogg pages whose BOS count must be
-//!   reported beside the EOS count; EX HEAD/EXTF pairs).
-//!   Entry extraction needs the index and is not offered.
+//! * AFA v3: the `AFAH` header is parsed and the index
+//!   region [8, 8 + index_field) is decoded in full —
+//!   stream A's name-code table and zlib stream yield
+//!   the entry directory (names, offsets, sizes) — and
+//!   the byte profile (size, distinct bytes, entropy)
+//!   is computed over that same decoded region. Entry
+//!   names are decoded under the validated table-XOR
+//!   mapping to their CP932 bytes and converted to
+//!   Unicode text. The plain, contiguous file data is
+//!   also censused by signature carving with closing
+//!   controls (QNT headers with parsed dimensions; Ogg
+//!   pages whose BOS count must be reported beside the
+//!   EOS count; EX HEAD/EXTF pairs).
 //! * EX: the chunk walk (HEAD/DATA) must tile the file;
 //!   HEAD declares the EXTF field family and the field
 //!   count. The DATA layer's scramble is a fixed,
