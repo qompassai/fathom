@@ -310,7 +310,8 @@ impl OdinReader<'_> {
     }
 
     /// Primitive payloads, tag 15..=45 (odd = named,
-    /// even = unnamed; pairs run SByte..Null).
+    /// even = unnamed; pairs run SByte..Null — sixteen
+    /// kinds, indices 0..=15).
     fn primitive(&mut self, tag: u8) -> Result<Value, String> {
         match (tag - 15) / 2 {
             0 => Ok(json!(i8::from_le_bytes(self.take(1)?.try_into().unwrap()))),
@@ -328,7 +329,13 @@ impl OdinReader<'_> {
             12 => Ok(Value::String(self.string_value()?)),
             13 => Ok(Value::String(guid_string(self.take(16)?))),
             14 => Ok(Value::Bool(self.byte()? != 0)),
-            _ => unreachable!("tag range checked by caller"),
+            // Kind 15 is Null: the named form is tag 45 (the
+            // unnamed form, tag 46, is answered by the caller).
+            // It carries no payload bytes.
+            15 => Ok(Value::Null),
+            other => Err(format!(
+                "odin primitive tag {tag} maps to primitive kind {other}, which this reader does not implement"
+            )),
         }
     }
 }
@@ -437,6 +444,34 @@ mod tests {
         assert_eq!(costume["comparer"]["@id"], json!(1));
         assert_eq!(costume["@entries"], json!([[]]));
         assert_eq!(tree["poseMap"]["comparer"], json!({"@ref": 1}));
+    }
+
+    #[test]
+    fn decodes_a_named_null_primitive() {
+        // Tag 45 is the named form of primitive kind 15
+        // (Null): a name and no payload. #398's Odin data
+        // carries this entry; before the cure it reached an
+        // unreachable!() and killed the whole expansion.
+        let mut stream = Vec::new();
+        stream.push(45);
+        stream.push(0);
+        stream.extend_from_slice(&4_i32.to_le_bytes());
+        stream.extend_from_slice(b"none");
+        let tree = parse_odin_stream(&stream).unwrap();
+        assert_eq!(tree["none"], json!(null));
+    }
+
+    #[test]
+    fn adversarial_odin_streams_refuse_by_name() {
+        // A named Null whose name overruns the stream.
+        let mut truncated = Vec::new();
+        truncated.push(45);
+        truncated.push(0);
+        truncated.extend_from_slice(&40_i32.to_le_bytes());
+        truncated.extend_from_slice(b"no");
+        assert!(parse_odin_stream(&truncated).is_err());
+        // An entry byte outside every known range.
+        assert!(parse_odin_stream(&[99]).is_err());
     }
 
     #[test]
