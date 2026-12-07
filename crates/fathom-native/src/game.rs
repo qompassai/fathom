@@ -147,14 +147,16 @@ fn extension_of(name: &str) -> String {
 /// manifest's per-class counts).
 fn asset_class(ext: &str) -> &'static str {
     match ext {
-        "7z" | "apk" | "asar" | "pab" | "pak" | "pck" | "pscn" | "rar" | "rgss3a" | "rpa"
-        | "ucas" | "utoc" | "xp3" | "zip" => "archive",
+        "7z" | "afa" | "apk" | "asar" | "pab" | "pak" | "pck" | "pscn" | "rar" | "rgss3a"
+        | "rpa" | "ucas" | "utoc" | "xp3" | "zip" => "archive",
         "aac" | "acb" | "adx" | "aif" | "aiff" | "awb" | "bank" | "bnk" | "flac" | "fsb"
         | "hca" | "m4a" | "m4a_" | "mp3" | "ogg" | "ogg_" | "opus" | "rpgmvo" | "wav" | "wem" => {
             "audio"
         }
-        "csv" | "ini" | "json" | "ks" | "locres" | "nani" | "rvdata" | "rvdata2" | "rxdata"
-        | "txt" | "uasset" | "ubulk" | "uexp" | "umap" | "xml" | "yaml" | "yml" => "data",
+        "ain" | "csv" | "ex" | "ini" | "json" | "ks" | "locres" | "nani" | "rvdata" | "rvdata2"
+        | "rxdata" | "txt" | "uasset" | "ubulk" | "uexp" | "umap" | "xml" | "yaml" | "yml" => {
+            "data"
+        }
         "appimage" | "bpl" | "dll" | "dylib" | "exe" | "so" => "executable",
         "fnt" | "otf" | "ttf" | "woff" | "woff2" => "font",
         "avif" | "bmp" | "ctex" | "dds" | "gif" | "jpeg" | "jpeg_" | "jpg" | "jpg_" | "ktx"
@@ -350,6 +352,15 @@ fn fingerprint(files: &[String], dirs: &[String]) -> (Option<Candidate>, Vec<Str
             variant: "kirikiri",
         });
     }
+    // AliceSoft System4.
+    if has_file(&|f| f.ends_with(".ain")) {
+        candidates.push(Candidate {
+            engine: "system4",
+            evidence: "AliceSoft System4 .ain scenario present".to_string(),
+            strength: 80,
+            variant: "system4",
+        });
+    }
     // GameMaker.
     if has_file(&|f| f.ends_with("data.win")) {
         candidates.push(Candidate {
@@ -541,6 +552,9 @@ fn container_tool(kind: &str) -> Option<&'static str> {
         "rgss3a" => Some("inspect_rgss_archive"),
         "rpa" => Some("inspect_renpy_archive"),
         "utoc" => Some("inspect_iostore_container"),
+        "afa" => Some("inspect_system4_afa"),
+        "ain" => Some("inspect_system4_ain"),
+        "ex" => Some("inspect_system4_ex"),
         "xp3" => Some("inspect_xp3_archive"),
         _ => None,
     }
@@ -583,6 +597,15 @@ fn reader_support_note(kind: &str) -> Option<&'static str> {
             "read through its paired .utoc by inspect_iostore_container, which reports the .ucas size",
         ),
         "utoc" => Some("header census only; the chunk entry table is a named gap in the reader"),
+        "afa" => Some(
+            "census only: the AFA v3 index is encrypted (its key is not in the holding); the reader carves the plain file data by signature and offers no entry extraction",
+        ),
+        "ain" => Some(
+            "census only: the MSG string table is encrypted; the reader reports the section table, counts, and distribution, never string content",
+        ),
+        "ex" => Some(
+            "census only: EX DATA payloads are scrambled; the reader reports the chunk structure and distribution",
+        ),
         _ => None,
     }
 }
@@ -593,9 +616,9 @@ fn reader_support_note(kind: &str) -> Option<&'static str> {
 /// none. Tool names are the registry's, verified
 /// against the registrations, never aspirational.
 fn reader_support_rows() -> Vec<Value> {
-    const KINDS: [&str; 15] = [
-        "7z", "apk", "asar", "data_win", "pab", "pak", "pck", "pscn", "rar", "rgss3a", "rpa",
-        "ucas", "utoc", "xp3", "zip",
+    const KINDS: [&str; 18] = [
+        "7z", "afa", "ain", "apk", "asar", "data_win", "ex", "pab", "pak", "pck", "pscn", "rar",
+        "rgss3a", "rpa", "ucas", "utoc", "xp3", "zip",
     ];
     KINDS
         .iter()
@@ -825,6 +848,9 @@ fn container_kind(file: &WalkedFile) -> Option<&'static str> {
         "rpa" => Some("rpa"),
         "ucas" => Some("ucas"),
         "utoc" => Some("utoc"),
+        "afa" => Some("afa"),
+        "ain" => Some("ain"),
+        "ex" => Some("ex"),
         "xp3" => Some("xp3"),
         "zip" => Some("zip"),
         _ => {
@@ -1342,6 +1368,11 @@ mod tests {
             ),
             ("kirikiri", vec![("data.xp3", b"xp3".to_vec())], "kirikiri"),
             (
+                "system4",
+                vec![("dohnadohna.ain", b"AI2".to_vec())],
+                "system4",
+            ),
+            (
                 "gamemaker",
                 vec![("data.win", b"FORM".to_vec()), ("game.exe", b"e".to_vec())],
                 "gamemaker",
@@ -1719,7 +1750,7 @@ mod tests {
         assert_eq!(category("unity_data"), "scenes");
         assert_eq!(category("archive"), Value::Null);
         let support = manifest["reader_support"].as_array().unwrap();
-        assert_eq!(support.len(), 15);
+        assert_eq!(support.len(), 18);
         let row = |kind: &str| {
             support
                 .iter()
@@ -1727,6 +1758,9 @@ mod tests {
                 .unwrap()
                 .clone()
         };
+        assert_eq!(row("afa")["census_tool"], "inspect_system4_afa");
+        assert_eq!(row("ain")["census_tool"], "inspect_system4_ain");
+        assert_eq!(row("ex")["census_tool"], "inspect_system4_ex");
         assert_eq!(row("pak")["census_tool"], "inspect_unreal_pak");
         assert_eq!(row("pak")["extract_tool"], "extract_unreal_pak");
         assert_eq!(row("7z")["census_tool"], Value::Null);

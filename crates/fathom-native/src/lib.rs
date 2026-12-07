@@ -60,6 +60,7 @@ pub mod spine_grammar;
 pub mod spine_skel;
 pub mod srd_data;
 pub mod swift_demangle;
+pub mod system4;
 pub mod tauri;
 pub mod texture_codec;
 pub mod uasset;
@@ -2109,6 +2110,53 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(unreal::inspect_unreal_pak),
+    );
+    registry.register(
+        descriptor(
+            "inspect_system4_afa",
+            ToolClass::Read,
+            "system4",
+            "Census one AliceSoft System4 .afa archive (AFAH v3): header, \
+             the encrypted index region's size and byte distribution \
+             (reported as encrypted-not-decoded; its key is not in the \
+             holding), and a signature carve of the plain file data — \
+             QNT image headers with dimensions, Ogg page/BOS/EOS \
+             counts, EX HEAD/EXTF pairs. No entry extraction: the \
+             index is encrypted",
+            target_schema(),
+        ),
+        Arc::new(system4::inspect_system4_afa),
+    );
+    registry.register(
+        descriptor(
+            "inspect_system4_ain",
+            ToolClass::Read,
+            "system4",
+            "Census one AliceSoft System4 .ain scenario: AI2 header, \
+             zlib-inflated section table (VERS/CODE by declared size, \
+             MSG by record walk, ENUM by name walk, the remaining \
+             count sections located by a chain scan that must tile \
+             exactly or the file is refused). The MSG string table \
+             is encrypted: counts, lengths, and distribution only, \
+             string content is never emitted",
+            target_schema(),
+        ),
+        Arc::new(system4::inspect_system4_ain),
+    );
+    registry.register(
+        descriptor(
+            "inspect_system4_ex",
+            ToolClass::Read,
+            "system4",
+            "Census one AliceSoft System4 .ex data-table file: the \
+             HEAD/DATA chunk walk must tile the file; HEAD declares \
+             the EXTF field family and field-definition count, DATA \
+             payloads are profiled (entropy, distinct bytes, \
+             plaintext string count) and reported scrambled-not-\
+             decoded when their distribution says so",
+            target_schema(),
+        ),
+        Arc::new(system4::inspect_system4_ex),
     );
     registry.register(
         descriptor(

@@ -167,6 +167,30 @@ pub const XP3_INDEX_BYTES_MAX: u64 = 268_435_456;
 /// Largest segment count accepted for one XP3 entry.
 pub const XP3_SEGMENTS_MAX: usize = 1_024;
 
+/// Largest stored AIN scenario the System4 census will
+/// read into memory.
+pub const SYSTEM4_AIN_BYTES_MAX: u64 = 268_435_456;
+
+/// Largest inflated AIN stream the System4 census will
+/// materialise.
+pub const SYSTEM4_AIN_INFLATED_MAX: u64 = 536_870_912;
+
+/// Largest AFA index region the System4 census will
+/// profile in memory.
+pub const SYSTEM4_AFA_INDEX_MAX: u64 = 67_108_864;
+
+/// Largest EX data-table file the System4 census will
+/// read into memory.
+pub const SYSTEM4_EX_BYTES_MAX: u64 = 268_435_456;
+
+/// Largest MSG string count the System4 AIN walk will
+/// follow.
+pub const SYSTEM4_MSG_STRINGS_MAX: usize = 10_000_000;
+
+/// Largest section count the System4 AIN census will
+/// report.
+pub const SYSTEM4_SECTIONS_MAX: usize = 64;
+
 /// Largest file count the audio census will process in
 /// one tree.
 pub const AUDIO_FILES_MAX: usize = 100_000;

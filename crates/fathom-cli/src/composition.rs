@@ -285,6 +285,13 @@ mod tests {
         // as 243). The landed count here is re-measured
         // mechanically at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 244);
+        // 247 in the gap-batch composition, 2026-12-06: +3 for
+        // inspect_system4_ain, inspect_system4_afa, and
+        // inspect_system4_ex (the System4 rung; on the branch's
+        // own count line from its 3a31611 base this was recorded
+        // as 246). The landed count here is re-measured
+        // mechanically at this landing, not carried forward by
+        // arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 247);
     }
 }

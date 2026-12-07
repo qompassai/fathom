@@ -82,6 +82,7 @@ const PACKS: &[Pack] = &[
             "python",
             "renpy",
             "rpgmaker",
+            "system4",
             "ui",
             "unity",
             "unreal",
