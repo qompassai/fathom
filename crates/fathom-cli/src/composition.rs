@@ -341,6 +341,11 @@ mod tests {
         // from its a9d7ea8 base this was recorded as 250).
         // The landed count here is re-measured mechanically
         // at this landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 257);
+        // 258 at the AudioClip rung landing, 2026-12-08:
+        // +1 for extract_unity_audio_clips (the AudioClip
+        // census+decode rung). The landed count here is
+        // re-measured mechanically at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 258);
     }
 }
