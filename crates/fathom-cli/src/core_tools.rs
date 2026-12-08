@@ -6,22 +6,24 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use fathom_core::bundle;
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
 use fathom_core::evidence::{
-    Completeness, Confidence, Evidence, Finding, sha256_hex, subject_for_file,
+    Completeness, Confidence, Evidence, Finding, Subject, hash_file, sha256_hex, subject_for_file,
 };
 use fathom_core::limits::{
-    PROOF_BYTES_MAX, PROOF_CLAIMS_MAX, PROOF_EVIDENCE_PER_CLAIM_MAX, PROOF_PER_SUBJECT_MAX,
-    PROOF_STATEMENT_BYTES_MAX,
+    GATE_SCAN_TIMEOUT_SECS, PROCESS_OUTPUT_BYTES_MAX, PROOF_BYTES_MAX, PROOF_CLAIMS_MAX,
+    PROOF_EVIDENCE_PER_CLAIM_MAX, PROOF_PER_SUBJECT_MAX, PROOF_STATEMENT_BYTES_MAX,
 };
 use fathom_core::paths;
 use fathom_core::policy::ToolClass;
+use fathom_core::process::{self, ProcessSpec};
 use fathom_core::proof::{self, ClaimClass, Resolution};
 use fathom_core::registry::{
-    Registry, descriptor, empty_schema, optional_str, require_str, session_info,
+    Registry, descriptor, empty_schema, optional_str, require_str, session_info, target_schema,
 };
 
 /// Register the core tools.
@@ -105,6 +107,42 @@ pub fn register(registry: &mut Registry) {
             }),
         ),
         Arc::new(export_evidence_bundle),
+    );
+    registry.register(
+        descriptor(
+            "scan_gguf_artifact",
+            ToolClass::Read,
+            "core",
+            "Run the GGUF intake gate (the pinned gguf-radar) over one \
+             artefact: a fail-closed PASS / SUSPICIOUS / FAIL / ERROR \
+             verdict with the gate's per-file report; static analysis \
+             only, the artefact is never loaded",
+            target_schema(),
+        ),
+        Arc::new(scan_gguf_artifact),
+    );
+    registry.register(
+        descriptor(
+            "scan_model_artifact",
+            ToolClass::Read,
+            "core",
+            "Run the model-artefact intake gate (model_gate.py, the \
+             standing gate of record) over one artefact: static \
+             analysis only, GGUF inputs deferred to gguf-radar; a \
+             fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict \
+             with the gate's findings",
+            json!({
+                "type": "object",
+                "properties": {
+                    "expected_sha256": {"type": "string",
+                        "description": "Expected SHA-256 of the artefact; the gate refuses a mismatch"},
+                    "target": {"type": "string", "description": "Path under a configured target root"},
+                },
+                "required": ["target"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(scan_model_artifact),
     );
     registry.register(
         descriptor(
@@ -207,6 +245,312 @@ fn verify_evidence_bundle(
     })?;
     let evidence = bundle::verify_bundle(config, bundle_value)?;
     Ok(evidence.to_value())
+}
+
+/// Facts of one finished intake-gate run, before verdict
+/// mapping.
+struct GateRun {
+    duration_ms: u64,
+    exit_code: Option<i32>,
+    report: Value,
+}
+
+/// Run one intake gate under the bounded-process discipline.
+/// Every failure to obtain a trustworthy report — the program
+/// cannot be spawned, it times out, its output is truncated,
+/// or it does not parse as one JSON document — is an `Err`
+/// carrying the reason; the scan tools map every `Err` to an
+/// ERROR verdict. A gate that cannot speak clearly never
+/// produces a pass.
+fn run_gate(program: &Path, args: Vec<String>) -> Result<GateRun, String> {
+    let outcome = process::run(&ProcessSpec {
+        args,
+        cwd: None,
+        env: Vec::new(),
+        output_cap: PROCESS_OUTPUT_BYTES_MAX,
+        program: program.display().to_string(),
+        timeout: Duration::from_secs(GATE_SCAN_TIMEOUT_SECS),
+    })
+    .map_err(|error| {
+        format!(
+            "gate program {} could not be run: {error}",
+            program.display()
+        )
+    })?;
+    if outcome.timed_out {
+        return Err(format!(
+            "gate program {} timed out after {GATE_SCAN_TIMEOUT_SECS} s",
+            program.display()
+        ));
+    }
+    if outcome.stdout_truncated {
+        return Err(format!(
+            "gate program {} printed past the {PROCESS_OUTPUT_BYTES_MAX}-byte \
+             capture cap; a truncated report is not a verdict",
+            program.display()
+        ));
+    }
+    let report: Value = serde_json::from_slice(&outcome.stdout).map_err(|error| {
+        format!(
+            "gate program {} did not print one JSON document: {error}",
+            program.display()
+        )
+    })?;
+    Ok(GateRun {
+        duration_ms: outcome.duration_ms,
+        exit_code: outcome.exit_code,
+        report,
+    })
+}
+
+/// The ERROR-verdict envelope: a successful tool result whose
+/// verdict is ERROR, with the reason no gate verdict could be
+/// trusted. Never PASS-shaped.
+fn gate_error_evidence(
+    tool: &str,
+    subject: Subject,
+    gate: &str,
+    program: Option<&Path>,
+    reason: String,
+) -> Value {
+    let mut evidence = Evidence::new(tool, "core");
+    evidence.add_unknown("gate verdict", reason.clone());
+    evidence.add_finding(Finding::new(
+        "gate_verdict",
+        Confidence::Observed,
+        json!({
+            "gate": gate,
+            "gate_program": program.map(|path| path.display().to_string()),
+            "reason": reason,
+            "sha256": subject.sha256,
+            "verdict": "ERROR",
+        }),
+    ));
+    evidence.subject = Some(subject);
+    evidence.to_value()
+}
+
+/// The verdict envelope for a gate run whose report parsed and
+/// cross-checked: coverage is the one artefact, examined whole
+/// by the gate.
+fn gate_verdict_evidence(tool: &str, subject: Subject, facts: Value) -> Value {
+    let mut evidence = Evidence::new(tool, "core");
+    evidence.coverage.examined = 1;
+    evidence.coverage.total = 1;
+    evidence.coverage.exhaustive = true;
+    evidence.add_finding(Finding::new("gate_verdict", Confidence::Observed, facts));
+    evidence.subject = Some(subject);
+    evidence.to_value()
+}
+
+/// SHA-256 of the gate program file itself: the pin the
+/// verdict was produced under. `None` when the file cannot be
+/// hashed (a run against it fails closed on its own).
+fn gate_program_sha256(program: &Path) -> Option<String> {
+    hash_file(program).ok().map(|(digest, _)| digest)
+}
+
+/// Cross-check gguf-radar's report against the run's exit code
+/// and the target it was pointed at, and map its verdict onto
+/// the estate scale (CLEAN is the gate's pass). Any
+/// inconsistency is an `Err`: a report that disagrees with its
+/// own exit code is not a verdict. Returns the estate verdict,
+/// the gate's own verdict word, and the per-target result.
+fn radar_verdict(run: &GateRun, target: &Path) -> Result<(String, String, Value), String> {
+    let results = run
+        .report
+        .get("results")
+        .and_then(Value::as_array)
+        .filter(|results| results.len() == 1)
+        .ok_or_else(|| "gguf-radar report does not hold exactly one result".to_string())?;
+    let result = &results[0];
+    if result.get("target").and_then(Value::as_str) != Some(target.display().to_string().as_str()) {
+        return Err("gguf-radar report names a different target than the one scanned".to_string());
+    }
+    let files = result.get("files").and_then(Value::as_array);
+    let file_verdict = files
+        .filter(|files| files.len() == 1)
+        .and_then(|files| files[0].get("verdict"))
+        .and_then(Value::as_str);
+    let result_verdict = result.get("verdict").and_then(Value::as_str);
+    if let (Some(file), Some(whole)) = (file_verdict, result_verdict)
+        && file != whole
+    {
+        return Err("gguf-radar result and per-file verdicts disagree".to_string());
+    }
+    let gate_verdict = file_verdict
+        .or(result_verdict)
+        .ok_or_else(|| "gguf-radar report carries no verdict".to_string())?;
+    let verdict = match (gate_verdict, run.exit_code) {
+        ("CLEAN", Some(0)) => "PASS",
+        ("SUSPICIOUS", Some(2)) => "SUSPICIOUS",
+        ("MALICIOUS", Some(2)) => "FAIL",
+        ("ERROR", _) => "ERROR",
+        _ => {
+            return Err(format!(
+                "gguf-radar verdict {gate_verdict} is inconsistent with exit code {:?}",
+                run.exit_code
+            ));
+        }
+    };
+    Ok((
+        verdict.to_string(),
+        gate_verdict.to_string(),
+        result.clone(),
+    ))
+}
+
+/// Cross-check model_gate.py's report against the artefact
+/// that was scanned and the run's exit code. The gate's own
+/// verdict words are the estate scale already (PASS /
+/// SUSPICIOUS / FAIL); a report hashing a different artefact,
+/// or disagreeing with its exit code, is an `Err`.
+fn model_verdict(run: &GateRun, subject: &Subject) -> Result<String, String> {
+    let gate_verdict = run
+        .report
+        .get("verdict")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "model-gate report carries no verdict".to_string())?;
+    if run.report.get("sha256").and_then(Value::as_str) != Some(subject.sha256.as_str()) {
+        return Err(
+            "model-gate report hashes a different artefact than the one scanned".to_string(),
+        );
+    }
+    let consistent = matches!(
+        (gate_verdict, run.exit_code),
+        ("PASS", Some(0)) | ("SUSPICIOUS", Some(2)) | ("FAIL", Some(2))
+    );
+    if !consistent {
+        return Err(format!(
+            "model-gate verdict {gate_verdict} is inconsistent with exit code {:?}",
+            run.exit_code
+        ));
+    }
+    Ok(gate_verdict.to_string())
+}
+
+fn scan_gguf_artifact(_: &Registry, config: &Config, args: &Value) -> Result<Value, FathomError> {
+    let target = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let subject = subject_for_file(&target)?;
+    let subject_sha256 = subject.sha256.clone();
+    let Some(program) = config.gguf_radar.clone() else {
+        return Ok(gate_error_evidence(
+            "scan_gguf_artifact",
+            subject,
+            "gguf-radar",
+            None,
+            "no gguf-radar program is configured".to_string(),
+        ));
+    };
+    let run = match run_gate(
+        &program,
+        vec![
+            "scan".to_string(),
+            "--no-color".to_string(),
+            "--json".to_string(),
+            "-".to_string(),
+            target.display().to_string(),
+        ],
+    ) {
+        Ok(run) => run,
+        Err(reason) => {
+            return Ok(gate_error_evidence(
+                "scan_gguf_artifact",
+                subject,
+                "gguf-radar",
+                Some(&program),
+                reason,
+            ));
+        }
+    };
+    match radar_verdict(&run, &target) {
+        Ok((verdict, gate_verdict, result)) => Ok(gate_verdict_evidence(
+            "scan_gguf_artifact",
+            subject,
+            json!({
+                "duration_ms": run.duration_ms,
+                "exit_code": run.exit_code,
+                "gate": "gguf-radar",
+                "gate_program": program.display().to_string(),
+                "gate_program_sha256": gate_program_sha256(&program),
+                "gate_verdict": gate_verdict,
+                "gate_version": run.report.get("version").and_then(Value::as_str),
+                "report": result,
+                "sha256": subject_sha256,
+                "verdict": verdict,
+            }),
+        )),
+        Err(reason) => Ok(gate_error_evidence(
+            "scan_gguf_artifact",
+            subject,
+            "gguf-radar",
+            Some(&program),
+            reason,
+        )),
+    }
+}
+
+fn scan_model_artifact(_: &Registry, config: &Config, args: &Value) -> Result<Value, FathomError> {
+    let target = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let subject = subject_for_file(&target)?;
+    let Some(program) = config.model_gate.clone() else {
+        return Ok(gate_error_evidence(
+            "scan_model_artifact",
+            subject,
+            "model-gate",
+            None,
+            "no model-gate program is configured".to_string(),
+        ));
+    };
+    let mut gate_args = vec!["--json".to_string()];
+    if let Some(radar) = &config.gguf_radar {
+        gate_args.push("--gguf-radar".to_string());
+        gate_args.push(radar.display().to_string());
+    }
+    if let Some(expected) = optional_str(args, "expected_sha256") {
+        gate_args.push("--expected-sha256".to_string());
+        gate_args.push(expected.to_string());
+    }
+    gate_args.push(target.display().to_string());
+    let run = match run_gate(&program, gate_args) {
+        Ok(run) => run,
+        Err(reason) => {
+            return Ok(gate_error_evidence(
+                "scan_model_artifact",
+                subject,
+                "model-gate",
+                Some(&program),
+                reason,
+            ));
+        }
+    };
+    match model_verdict(&run, &subject) {
+        Ok(verdict) => Ok(gate_verdict_evidence(
+            "scan_model_artifact",
+            subject,
+            json!({
+                "duration_ms": run.duration_ms,
+                "exit_code": run.exit_code,
+                "findings": run.report.get("findings").cloned().unwrap_or_else(|| json!([])),
+                "format": run.report.get("format"),
+                "gate": "model-gate",
+                "gate_program": program.display().to_string(),
+                "gate_program_sha256": gate_program_sha256(&program),
+                "gate_verdict": verdict,
+                "gguf_radar_exit": run.report.get("gguf_radar_exit"),
+                "hash_status": run.report.get("hash_status"),
+                "sha256": run.report.get("sha256"),
+                "verdict": verdict,
+            }),
+        )),
+        Err(reason) => Ok(gate_error_evidence(
+            "scan_model_artifact",
+            subject,
+            "model-gate",
+            Some(&program),
+            reason,
+        )),
+    }
 }
 
 /// How much of a ledger result one call projects (SPEC §4.1.8,
@@ -890,8 +1234,10 @@ mod tests {
                 allow_programs: Vec::new(),
                 allow_tools: tools.iter().map(ToString::to_string).collect(),
                 blender_program: None,
+                gguf_radar: None,
                 ghidra_headless: None,
                 http_bind: "127.0.0.1:8731".parse().unwrap(),
+                model_gate: None,
                 ooz_decoder: None,
                 signing_key_file: None,
                 state_dir: self.state_dir.clone(),
@@ -1697,6 +2043,183 @@ mod tests {
             )
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidRequest);
+        fixture.cleanup();
+    }
+
+    /// Write an executable stub gate program in the fixture
+    /// root. The scan tools are exercised against stubs here;
+    /// the real /opt gates are exercised through the tools by
+    /// the gate battery in `tests/gate_foldin.rs`.
+    fn stub_gate(fixture: &SeededTarget, name: &str, script: &str) -> PathBuf {
+        let path = fixture.root.join(name);
+        std::fs::write(&path, script).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        path
+    }
+
+    fn gate_facts(value: &Value) -> &Value {
+        value["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|finding| finding["kind"] == "gate_verdict")
+            .map(|finding| &finding["facts"])
+            .unwrap_or_else(|| panic!("no gate_verdict finding in {value}"))
+    }
+
+    fn scan_gguf_with(config: &Config, fixture: &SeededTarget) -> Value {
+        registry()
+            .call(
+                config,
+                "scan_gguf_artifact",
+                &json!({"target": fixture.target_arg()}),
+            )
+            .unwrap()
+    }
+
+    fn scan_model_with(config: &Config, fixture: &SeededTarget) -> Value {
+        registry()
+            .call(
+                config,
+                "scan_model_artifact",
+                &json!({"target": fixture.target_arg()}),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn validation_scan_gguf_artifact_clean_maps_to_pass() {
+        let fixture = seeded_target("gateclean", &[]);
+        let stub = stub_gate(
+            &fixture,
+            "radar-stub",
+            "#!/bin/sh\nprintf '%s' '{\"tool\":\"gguf-radar\",\"version\":\"0.1.4\",\"results\":[{\"target\":\"'\"$5\"'\",\"verdict\":\"CLEAN\",\"files\":[{\"verdict\":\"CLEAN\"}],\"files_not_scanned\":0}]}'\nexit 0\n",
+        );
+        let mut config = fixture.config();
+        config.gguf_radar = Some(stub);
+        let facts = gate_facts(&scan_gguf_with(&config, &fixture)).clone();
+        assert_eq!(facts["verdict"], "PASS");
+        assert_eq!(facts["gate_verdict"], "CLEAN");
+        assert_eq!(facts["gate_version"], "0.1.4");
+        assert_eq!(facts["sha256"], fixture.subject_sha256);
+        fixture.cleanup();
+    }
+
+    #[test]
+    fn validation_scan_gguf_artifact_malicious_maps_to_fail() {
+        let fixture = seeded_target("gateblocked", &[]);
+        let stub = stub_gate(
+            &fixture,
+            "radar-stub",
+            "#!/bin/sh\nprintf '%s' '{\"tool\":\"gguf-radar\",\"version\":\"0.1.4\",\"results\":[{\"target\":\"'\"$5\"'\",\"verdict\":\"MALICIOUS\",\"files\":[{\"verdict\":\"MALICIOUS\"}],\"files_not_scanned\":0}]}'\nexit 2\n",
+        );
+        let mut config = fixture.config();
+        config.gguf_radar = Some(stub);
+        let facts = gate_facts(&scan_gguf_with(&config, &fixture)).clone();
+        assert_eq!(facts["verdict"], "FAIL");
+        assert_eq!(facts["gate_verdict"], "MALICIOUS");
+        fixture.cleanup();
+    }
+
+    #[test]
+    fn adversarial_scan_gguf_artifact_missing_program_is_error_verdict() {
+        let fixture = seeded_target("gatemissing", &[]);
+        let mut config = fixture.config();
+        config.gguf_radar = Some(fixture.root.join("no-such-radar"));
+        let value = scan_gguf_with(&config, &fixture);
+        let facts = gate_facts(&value).clone();
+        assert_eq!(facts["verdict"], "ERROR");
+        assert_eq!(value["status"], "partial");
+        fixture.cleanup();
+    }
+
+    #[test]
+    fn adversarial_scan_gguf_artifact_unparseable_output_is_error_verdict() {
+        let fixture = seeded_target("gategarble", &[]);
+        let stub = stub_gate(
+            &fixture,
+            "radar-stub",
+            "#!/bin/sh\nprintf '%s' 'not a json document'\nexit 0\n",
+        );
+        let mut config = fixture.config();
+        config.gguf_radar = Some(stub);
+        let facts = gate_facts(&scan_gguf_with(&config, &fixture)).clone();
+        assert_eq!(facts["verdict"], "ERROR");
+        fixture.cleanup();
+    }
+
+    #[test]
+    fn adversarial_scan_gguf_artifact_exit_mismatch_is_error_verdict() {
+        let fixture = seeded_target("gateliars", &[]);
+        let stub = stub_gate(
+            &fixture,
+            "radar-stub",
+            "#!/bin/sh\nprintf '%s' '{\"tool\":\"gguf-radar\",\"version\":\"0.1.4\",\"results\":[{\"target\":\"'\"$5\"'\",\"verdict\":\"CLEAN\",\"files\":[{\"verdict\":\"CLEAN\"}],\"files_not_scanned\":0}]}'\nexit 2\n",
+        );
+        let mut config = fixture.config();
+        config.gguf_radar = Some(stub);
+        let facts = gate_facts(&scan_gguf_with(&config, &fixture)).clone();
+        assert_eq!(facts["verdict"], "ERROR");
+        fixture.cleanup();
+    }
+
+    #[test]
+    fn validation_scan_model_artifact_pass_carries_findings_and_radar_path() {
+        let fixture = seeded_target("gatepass", &[]);
+        let argv_log = fixture.root.join("model-argv.txt");
+        let script = format!(
+            "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{}'\nprintf '%s' '{{\"verdict\":\"PASS\",\"sha256\":\"{}\",\"format\":\"safetensors\",\"findings\":[{{\"severity\":\"info\",\"kind\":\"stub-ok\"}}]}}'\nexit 0\n",
+            argv_log.display(),
+            fixture.subject_sha256,
+        );
+        let stub = stub_gate(&fixture, "model-stub", &script);
+        let radar_marker = fixture.root.join("radar-marker");
+        let mut config = fixture.config();
+        config.model_gate = Some(stub);
+        config.gguf_radar = Some(radar_marker.clone());
+        let facts = gate_facts(&scan_model_with(&config, &fixture)).clone();
+        assert_eq!(facts["verdict"], "PASS");
+        assert_eq!(facts["gate_verdict"], "PASS");
+        assert_eq!(facts["format"], "safetensors");
+        assert_eq!(facts["findings"][0]["kind"], "stub-ok");
+        let argv = std::fs::read_to_string(&argv_log).unwrap();
+        let lines: Vec<&str> = argv.lines().collect();
+        let radar_flag = lines
+            .iter()
+            .position(|line| *line == "--gguf-radar")
+            .unwrap();
+        assert_eq!(lines[radar_flag + 1], radar_marker.display().to_string());
+        fixture.cleanup();
+    }
+
+    #[test]
+    fn adversarial_scan_model_artifact_hash_mismatch_is_error_verdict() {
+        let fixture = seeded_target("gatewronghash", &[]);
+        let stub = stub_gate(
+            &fixture,
+            "model-stub",
+            "#!/bin/sh\nprintf '%s' '{\"verdict\":\"PASS\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"format\":\"safetensors\",\"findings\":[]}'\nexit 0\n",
+        );
+        let mut config = fixture.config();
+        config.model_gate = Some(stub);
+        let facts = gate_facts(&scan_model_with(&config, &fixture)).clone();
+        assert_eq!(facts["verdict"], "ERROR");
+        fixture.cleanup();
+    }
+
+    #[test]
+    fn adversarial_scan_model_artifact_missing_program_is_error_verdict() {
+        let fixture = seeded_target("gatenomodel", &[]);
+        let mut config = fixture.config();
+        config.model_gate = Some(fixture.root.join("no-such-model-gate"));
+        let value = scan_model_with(&config, &fixture);
+        let facts = gate_facts(&value).clone();
+        assert_eq!(facts["verdict"], "ERROR");
+        assert_eq!(value["status"], "partial");
         fixture.cleanup();
     }
 }
