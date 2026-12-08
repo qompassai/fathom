@@ -63,6 +63,26 @@
 //! reference is `{"@ref": {assembly, data, type}}`; a raw
 //! field is `{"@raw": hex}`; an opaque blob is
 //! `{"@opaque": type, "len": n, "hex": hex}`.
+//!
+//! The `@r4` / `@r8` hex is the float's IEEE bit pattern
+//! rendered as an unsigned-integer hex string (most
+//! significant nibble first: 1.0f is `"3f800000"`), NOT
+//! the payload bytes in stream order. A consumer recovers
+//! the value by parsing the hex as an integer and
+//! reinterpreting those bits (`f32::from_bits` /
+//! `f64::from_bits`; in Python,
+//! `struct.unpack("<f", struct.pack("<I", int(hex, 16)))`).
+//! Decoding the hex as a byte string and unpacking it
+//! little-endian byte-swaps every float: ordinary values
+//! (1.0, 0.5, volumes in (0, 1]) come out as denormals
+//! near 1e-41 or as huge magnitudes. That byte swap, in a
+//! seat-side converter script and not in this decoder,
+//! was the JinkakuHaisetsu "nested-struct float" defect
+//! re-derived 2026-12-08: this decoder's raw output for
+//! that title is correct at every nesting depth (positive
+//! controls of record: a nested Vignette centre of
+//! (0.5, 0.5); DynamicBone damping 0.45 / elasticity 0.09;
+//! a stage profile crossFadeSeconds of 0.5).
 
 use serde_json::{Map, Value, json};
 use std::cell::{Cell, RefCell};
@@ -186,6 +206,33 @@ fn type_display(namespace: &str, name: &str) -> String {
     } else {
         format!("{namespace}.{name}")
     }
+}
+
+/// Recover an `f32` from its `@r4` canonical encoding:
+/// the hex string is the IEEE bit pattern as an unsigned
+/// integer (see the module header), so parse it as an
+/// integer and reinterpret the bits. Anything else —
+/// wrong length, non-hex digits — refuses by name; a
+/// byte-wise decode of the hex would byte-swap the value
+/// and is never what a consumer wants.
+fn float_from_r4_hex(hex: &str) -> XResult<f32> {
+    if hex.len() != 8 {
+        return Err(refusal("r4 hex length", hex.to_string()));
+    }
+    let bits =
+        u32::from_str_radix(hex, 16).map_err(|_| refusal("r4 hex digits", hex.to_string()))?;
+    Ok(f32::from_bits(bits))
+}
+
+/// Recover an `f64` from its `@r8` canonical encoding;
+/// the same bit-pattern rule as `float_from_r4_hex`.
+fn float_from_r8_hex(hex: &str) -> XResult<f64> {
+    if hex.len() != 16 {
+        return Err(refusal("r8 hex length", hex.to_string()));
+    }
+    let bits =
+        u64::from_str_radix(hex, 16).map_err(|_| refusal("r8 hex digits", hex.to_string()))?;
+    Ok(f64::from_bits(bits))
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -3226,6 +3273,86 @@ mod tests {
         let data = (-1_i32).to_le_bytes().to_vec();
         let error = decoder.decode_object(&root, &data, true).unwrap_err();
         assert_eq!(error.construct, "array count out of bounds");
+    }
+
+    #[test]
+    fn validation_decode_nested_struct_float_values() {
+        // Positive control for the nested-struct float
+        // cure: a root class holding an inner struct with
+        // three r4 fields and a trailing r4, decoded from
+        // independently constructed little-endian bytes.
+        // The expected values are known before decoding:
+        // (0.5, -0.407, 20.0) and a scale of 0.45 — the
+        // same magnitudes the JinkakuHaisetsu controls of
+        // record carry (Vignette centre 0.5, DynamicBone
+        // damping 0.45).
+        let builder = empty_builder();
+        let mut decoder = Decoder::new(&builder);
+        let inner = class_node(vec![
+            field("x", Node::prim("float", "r4", 4, 4)),
+            field("y", Node::prim("float", "r4", 4, 4)),
+            field("z", Node::prim("float", "r4", 4, 4)),
+        ]);
+        let root = class_node(vec![
+            field("id", Node::prim("int", "i4", 4, 4)),
+            field("offset", inner),
+            field("damping", Node::prim("float", "r4", 4, 4)),
+        ]);
+        let mut data = Vec::new();
+        data.extend_from_slice(&7_i32.to_le_bytes());
+        data.extend_from_slice(&0.5_f32.to_le_bytes());
+        data.extend_from_slice(&(-0.407_f32).to_le_bytes());
+        data.extend_from_slice(&20.0_f32.to_le_bytes());
+        data.extend_from_slice(&0.45_f32.to_le_bytes());
+        let value = decoder.decode_object(&root, &data, true).unwrap();
+        let hex = |v: &Value| v["@r4"].as_str().unwrap().to_string();
+        assert_eq!(hex(&value["offset"]["x"]), "3f000000");
+        assert_eq!(float_from_r4_hex(&hex(&value["offset"]["x"])).unwrap(), 0.5);
+        assert_eq!(
+            float_from_r4_hex(&hex(&value["offset"]["y"])).unwrap(),
+            -0.407_f32
+        );
+        assert_eq!(
+            float_from_r4_hex(&hex(&value["offset"]["z"])).unwrap(),
+            20.0
+        );
+        assert_eq!(float_from_r4_hex(&hex(&value["damping"])).unwrap(), 0.45);
+    }
+
+    #[test]
+    fn validation_r4_hex_is_bit_pattern_not_stream_bytes() {
+        // Known bit patterns, independently stated:
+        // 1.0, 0.5, 0.025, 0.6 and the r8 pattern for 1.0.
+        assert_eq!(float_from_r4_hex("3f800000").unwrap(), 1.0);
+        assert_eq!(float_from_r4_hex("3f000000").unwrap(), 0.5);
+        assert_eq!(float_from_r4_hex("3ccccccd").unwrap(), 0.025_f32);
+        assert_eq!(float_from_r4_hex("3f19999a").unwrap(), 0.6_f32);
+        assert_eq!(float_from_r8_hex("3ff0000000000000").unwrap(), 1.0);
+    }
+
+    #[test]
+    fn adversarial_r4_hex_byte_swap_denormal_refused() {
+        // The defect this cure names: interpreting the
+        // hex as stream-order bytes and unpacking them
+        // little-endian turns 1.0f into a denormal near
+        // 4.6e-41. The helper must not produce it, and
+        // malformed encodings refuse by name.
+        let swapped = f32::from_le_bytes([0x3f, 0x80, 0x00, 0x00]);
+        assert!(swapped > 0.0 && swapped < 1e-40, "control: {swapped}");
+        assert_eq!(float_from_r4_hex("3f800000").unwrap(), 1.0);
+        assert_ne!(float_from_r4_hex("3f800000").unwrap(), swapped);
+        let Err(error) = float_from_r4_hex("3f80000") else {
+            panic!("short r4 hex must refuse");
+        };
+        assert_eq!(error.construct, "r4 hex length");
+        let Err(error) = float_from_r4_hex("zz800000") else {
+            panic!("non-hex r4 must refuse");
+        };
+        assert_eq!(error.construct, "r4 hex digits");
+        let Err(error) = float_from_r8_hex("3ff000000000000") else {
+            panic!("short r8 hex must refuse");
+        };
+        assert_eq!(error.construct, "r8 hex length");
     }
 
     #[test]
