@@ -938,7 +938,7 @@ fn unpack_packed_floats(
 /// Parse the mesh tail variants after m_MeshUsageFlags
 /// from `saved` position: optional cooking options,
 /// the two baked-collision byte arrays, the metrics
-/// pair, the stream-data locator, and (Unity 6000.6)
+/// pair, the stream-data locator, and (Unity 6000)
 /// the LOD info block. Returns the stream locator.
 fn parse_mesh_tail(
     bytes: &[u8],
@@ -968,14 +968,26 @@ fn parse_mesh_tail(
     let size = cursor.u32()?;
     let path = cursor.string()?;
     if lod {
+        // MeshLodInfo (Unity 6000, type-tree verified on
+        // 6000.3 payloads): LodSelectionCurve (lodSlope,
+        // lodBias), then m_NumLevels, then the
+        // m_SubMeshes array — one entry per submesh, each
+        // carrying its own m_Levels array of
+        // (m_IndexStart, m_IndexCount) ranges. The
+        // pre-cure reader conflated m_NumLevels with the
+        // submesh count and the submesh count with the
+        // per-submesh level count, under-consuming
+        // 4 bytes per submesh (20 on a 5-submesh mesh),
+        // so no variant closed on multi-submesh payloads.
         cursor.f32()?; // lodSlope
         cursor.f32()?; // lodBias
-        let levels = cursor.count(MESH_ELEMENTS_MAX)?;
-        for _ in 0..levels {
+        let _num_levels = cursor.count(MESH_ELEMENTS_MAX)?;
+        let lod_submeshes = cursor.count(MESH_ELEMENTS_MAX)?;
+        for _ in 0..lod_submeshes {
             let ranges = cursor.count(MESH_ELEMENTS_MAX)?;
             for _ in 0..ranges {
-                cursor.u32()?;
-                cursor.u32()?;
+                cursor.u32()?; // m_IndexStart
+                cursor.u32()?; // m_IndexCount
             }
         }
     }
@@ -4213,6 +4225,46 @@ mod tests {
         w_u32(&mut out, 0);
         w_str(&mut out, "");
         out
+    }
+
+    /// Unity 6000.3 mesh tail with a MeshLodInfo block:
+    /// cooking options present, u64 stream offset, and
+    /// an LOD block whose m_SubMeshes array carries one
+    /// entry per submesh (2 here), each with its own
+    /// m_Levels array. The pre-cure LOD parse conflated
+    /// m_NumLevels / submesh count / level count and
+    /// under-consumed 4 bytes per submesh, so this
+    /// payload refused with the mesh-tail era reason.
+    #[test]
+    fn mesh_parse_unity6000_lod_tail() {
+        // Start from the base payload, strip its tail
+        // (baked x2 + metrics x2 + u32 offset + size +
+        // empty path = 4+4 +4+4 +4+4 +4 = 28 bytes), and
+        // append the 6000.3 tail.
+        let base = mesh_payload(0, 0);
+        let mut out = base[..base.len() - 28].to_vec();
+        w_i32(&mut out, 30); // m_CookingOptions
+        w_field_bytes(&mut out, &[]); // baked convex
+        w_field_bytes(&mut out, &[]); // baked triangle
+        w_f32(&mut out, 1.0); // metrics[0]
+        w_f32(&mut out, 1.0); // metrics[1]
+        out.extend_from_slice(&0_u64.to_le_bytes()); // stream offset (u64)
+        w_u32(&mut out, 0); // stream size
+        w_str(&mut out, ""); // stream path
+        // MeshLodInfo: slope, bias, numLevels, submeshes.
+        w_f32(&mut out, 0.0);
+        w_f32(&mut out, 0.0);
+        w_i32(&mut out, 1); // m_NumLevels
+        w_i32(&mut out, 2); // m_SubMeshes count
+        for _ in 0..2 {
+            w_i32(&mut out, 1); // m_Levels count
+            w_u32(&mut out, 0); // m_IndexStart
+            w_u32(&mut out, 0); // m_IndexCount
+        }
+        let mesh = parse_mesh(&out, true, Some("6000.3.7f1")).unwrap();
+        assert_eq!(mesh.name, "quad");
+        assert_eq!(mesh.vertex_count, 4);
+        assert_eq!(mesh.stream, None);
     }
 
     #[test]
