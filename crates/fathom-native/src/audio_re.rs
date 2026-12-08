@@ -208,37 +208,37 @@ const FSB5_SAMPLE_RATES: [u32; 11] = [
 
 /// One FSB5 subsound (sample) header, parsed.
 #[derive(Default)]
-struct Fsb5Subsound {
-    channels: Option<u32>,
+pub(crate) struct Fsb5Subsound {
+    pub(crate) channels: Option<u32>,
     /// Byte offset of the stream inside the bank's data
     /// section.
-    data_offset: u64,
+    pub(crate) data_offset: u64,
     /// Stream size in bytes (derived from the next
     /// subsound's offset or the data-section size).
-    data_size: u64,
-    index: usize,
-    loop_end: Option<u32>,
-    loop_start: Option<u32>,
-    name: Option<String>,
-    num_samples: u64,
-    sample_rate: Option<u32>,
+    pub(crate) data_size: u64,
+    pub(crate) index: usize,
+    pub(crate) loop_end: Option<u32>,
+    pub(crate) loop_start: Option<u32>,
+    pub(crate) name: Option<String>,
+    pub(crate) num_samples: u64,
+    pub(crate) sample_rate: Option<u32>,
 }
 
 /// One FSB5 bank inside a (possibly concatenated) file.
-struct Fsb5Bank {
-    bank_index: usize,
+pub(crate) struct Fsb5Bank {
+    pub(crate) bank_index: usize,
     /// Absolute file offset of this bank.
-    bank_offset: u64,
+    pub(crate) bank_offset: u64,
     /// Total bank length in bytes (header-declared).
-    bank_size: u64,
-    base_header_size: u64,
-    codec: u32,
-    data_size: u32,
-    limitations: Vec<String>,
-    name_table_size: u32,
-    sample_headers_size: u32,
-    subsounds: Vec<Fsb5Subsound>,
-    version: u32,
+    pub(crate) bank_size: u64,
+    pub(crate) base_header_size: u64,
+    pub(crate) codec: u32,
+    pub(crate) data_size: u32,
+    pub(crate) limitations: Vec<String>,
+    pub(crate) name_table_size: u32,
+    pub(crate) sample_headers_size: u32,
+    pub(crate) subsounds: Vec<Fsb5Subsound>,
+    pub(crate) version: u32,
 }
 
 /// Parse one bank's sample-header area. `area` is the
@@ -373,7 +373,7 @@ fn parse_fsb5_sample_headers(
 /// the banks plus file-level limitations; a file whose
 /// first bank does not parse is an error, a later
 /// inconsistency is Partial evidence.
-fn parse_fsb5_banks(file: &mut File, file_len: u64) -> Result<(Vec<Fsb5Bank>, Vec<String>)> {
+pub(crate) fn parse_fsb5_banks(file: &mut File, file_len: u64) -> Result<(Vec<Fsb5Bank>, Vec<String>)> {
     let mut banks: Vec<Fsb5Bank> = Vec::new();
     let mut file_limitations: Vec<String> = Vec::new();
     let mut offset = 0u64;
@@ -535,7 +535,7 @@ fn parse_fsb5_banks(file: &mut File, file_len: u64) -> Result<(Vec<Fsb5Bank>, Ve
 
 /// One subsound as a census row (Observed header facts
 /// plus the Derived duration).
-fn fsb5_subsound_row(bank: &Fsb5Bank, sub: &Fsb5Subsound) -> Value {
+pub(crate) fn fsb5_subsound_row(bank: &Fsb5Bank, sub: &Fsb5Subsound) -> Value {
     let duration = match (sub.sample_rate, sub.num_samples) {
         (Some(rate), samples) if rate > 0 => Some(round3(samples as f64 / f64::from(rate))),
         _ => None,
@@ -644,7 +644,7 @@ pub fn census_fsb5_container(_registry: &Registry, config: &Config, args: &Value
 
 /// Bits per sample and WAV format tag for the PCM
 /// codecs this lane rewraps into WAV containers.
-fn fsb5_pcm_format(codec: u32) -> Option<(u16, u16)> {
+pub(crate) fn fsb5_pcm_format(codec: u32) -> Option<(u16, u16)> {
     // (format tag, bits per sample): 1 = integer PCM,
     // 3 = IEEE float.
     match codec {
@@ -659,7 +659,7 @@ fn fsb5_pcm_format(codec: u32) -> Option<(u16, u16)> {
 
 /// Synthesise a WAV container around raw PCM bytes
 /// (a rewrap: the samples are copied verbatim).
-fn wrap_pcm_as_wav(
+pub(crate) fn wrap_pcm_as_wav(
     pcm: &[u8],
     format_tag: u16,
     bits: u16,
@@ -694,6 +694,28 @@ fn decoders_root() -> Option<PathBuf> {
     Some(PathBuf::from(home).join(".local/share/pax/audio-decoders"))
 }
 
+/// Locate an installed `vgmstream-cli`: the
+/// provisioning seat's current root
+/// (`~/.work/seats/audio-decoders`) and the original
+/// root (`~/.local/share/pax/audio-decoders`) are both
+/// scanned, in that order — the install moved between
+/// the provisioning lane and the audio-clip rung
+/// (2026-12-08, found on B8: the old root is absent).
+pub(crate) fn locate_vgmstream() -> Option<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        roots.push(home.join(".work/seats/audio-decoders"));
+        roots.push(home.join(".local/share/pax/audio-decoders"));
+    }
+    if let Some(root) = decoders_root() {
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    roots.iter().find_map(|root| locate_vgmstream_cli(root))
+}
+
 /// Locate an installed `vgmstream-cli` under the
 /// decoders root: version directories are scanned in
 /// sorted order and the first binary wins, so the
@@ -717,7 +739,7 @@ fn locate_vgmstream_cli(root: &Path) -> Option<PathBuf> {
 
 /// Decode one carved bank's subsound with the external
 /// decoder. Returns the decoded bytes on success.
-fn vgmstream_decode(
+pub(crate) fn vgmstream_decode(
     cli: &Path,
     bank_file: &Path,
     subsound_index: usize,
@@ -771,7 +793,7 @@ pub fn extract_fsb5_audio(_registry: &Registry, config: &Config, args: &Value) -
         .iter()
         .any(|name| name == "vgmstream-cli");
     let cli = if decode_allowed {
-        decoders_root().and_then(|root| locate_vgmstream_cli(&root))
+        locate_vgmstream()
     } else {
         None
     };

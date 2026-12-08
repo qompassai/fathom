@@ -5482,6 +5482,475 @@ pub fn extract_unity_media_objects(
     Ok(evidence.to_value())
 }
 
+
+/// Facts read back from a decoded WAV artifact: format
+/// tag, channels, sample rate, bits per sample, and the
+/// per-channel sample count derived from the data chunk.
+/// This is the mechanical verification that a decode
+/// produced the sample count the FSB5 header declared —
+/// the artifact is measured, never listened to.
+fn decoded_wav_facts(bytes: &[u8]) -> Option<Value> {
+    if bytes.get(..4) != Some(b"RIFF".as_slice()) || bytes.get(8..12) != Some(b"WAVE".as_slice()) {
+        return None;
+    }
+    let mut format_tag: Option<u16> = None;
+    let mut channels: Option<u16> = None;
+    let mut sample_rate: Option<u32> = None;
+    let mut bits_per_sample: Option<u16> = None;
+    let mut data_bytes: Option<u64> = None;
+    let mut position = 12usize;
+    while position + 8 <= bytes.len() {
+        let id = bytes.get(position..position + 4)?;
+        let size = u32::from_le_bytes(
+            bytes
+                .get(position + 4..position + 8)?
+                .try_into()
+                .ok()?,
+        ) as usize;
+        let body = bytes.get(position + 8..position + 8 + size)?;
+        match id {
+            b"fmt " => {
+                format_tag = Some(u16::from_le_bytes(body.get(..2)?.try_into().ok()?));
+                channels = Some(u16::from_le_bytes(body.get(2..4)?.try_into().ok()?));
+                sample_rate = Some(u32::from_le_bytes(body.get(4..8)?.try_into().ok()?));
+                bits_per_sample = Some(u16::from_le_bytes(body.get(14..16)?.try_into().ok()?));
+            }
+            b"data" => {
+                data_bytes = Some(size as u64);
+            }
+            _ => {}
+        }
+        position += 8 + size + (size % 2);
+    }
+    let channels = channels?;
+    let bits = bits_per_sample?;
+    let data = data_bytes?;
+    if channels == 0 || bits == 0 || bits % 8 != 0 {
+        return None;
+    }
+    let frame_bytes = u64::from(channels) * u64::from(bits / 8);
+    Some(json!({
+        "bits_per_sample": bits,
+        "channels": channels,
+        "data_bytes": data,
+        "format_tag": format_tag?,
+        "sample_rate": sample_rate?,
+        "samples_per_channel": data / frame_bytes,
+    }))
+}
+
+/// Extract and decode the AudioClips of every
+/// SerializedFile under a Unity data directory — the
+/// audio leg the media rung named but never built
+/// (`extract_unity_media_objects` writes AudioClip
+/// streams verbatim and stops). Per clip: the header
+/// facts (the media census's parse), the streamed bytes
+/// written verbatim as the raw artifact, the FSB5 bank
+/// census of those bytes (the audio-RE reader), and a
+/// decode of every subsound to a WAV artifact — PCM
+/// subsounds rewrapped in-process, compressed subsounds
+/// offered to `vgmstream-cli` when the operator
+/// allowlisted it and it is installed under a decoders
+/// root. Every decoded WAV is measured back (header
+/// facts + per-channel sample count) against the FSB5
+/// header's declared sample count. Decode is byte work:
+/// nothing is played, no audio device is opened, and
+/// the estate's audio-silence rule stands. Every
+/// outcome is a manifest entry.
+#[allow(clippy::too_many_lines)]
+pub fn extract_unity_audio_clips(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let target_raw = require_str(args, "target")?;
+    let target = paths::validate_target(config, Path::new(target_raw))?;
+    let out_dir = paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
+    let metadata = std::fs::metadata(&target).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot stat target {}: {error}", target.display()),
+        )
+    })?;
+    if !metadata.is_dir() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "extract_unity_audio_clips target {} is not a directory",
+                target.display()
+            ),
+        ));
+    }
+    let (sources, failed) = media_sources(&target)?;
+    if sources.is_empty() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "no readable SerializedFiles under {} ({} failed)",
+                target.display(),
+                failed.len()
+            ),
+        ));
+    }
+    // The external decode leg runs only when the
+    // operator allowlisted the program; where it is
+    // installed is reported per run, never assumed.
+    let decode_allowed = config
+        .allow_programs
+        .iter()
+        .any(|name| name == "vgmstream-cli");
+    let decoder = if decode_allowed {
+        crate::audio_re::locate_vgmstream()
+    } else {
+        None
+    };
+    let mut state = ExtractState {
+        entries: Vec::new(),
+        notes: Vec::new(),
+        written_bytes: 0,
+    };
+    for row in &failed {
+        state.notes.push(format!(
+            "{}: {}",
+            row["source"].as_str().unwrap_or("?"),
+            row["error"].as_str().unwrap_or("?")
+        ));
+    }
+    let mut subsounds_total = 0u64;
+    let mut subsounds_decoded = 0u64;
+    for source in &sources {
+        let summary = match source.source.parse_capped(UNITY_MB_OBJECTS_MAX) {
+            Ok(summary) => summary,
+            Err(error) => {
+                state
+                    .notes
+                    .push(format!("{}: {}", source.display, error.message));
+                continue;
+            }
+        };
+        let file_stem = safe_file_name(
+            source
+                .display
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or("serialized"),
+            "serialized",
+        );
+        for payload in &summary.payloads {
+            if payload.class_id != CLASS_AUDIO_CLIP {
+                continue;
+            }
+            let mut entry = json!({
+                "bytes": payload.byte_size,
+                "class": "AudioClip",
+                "class_id": payload.class_id,
+                "file": source.display,
+                "kind": "audio_clip",
+                "path_id": payload.path_id,
+                "status": "not_extracted",
+            });
+            let slice = match source.source.payload(&summary, payload) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => {
+                    entry["reason"] = json!("payload range lies outside the serialized file");
+                    state.entries.push(entry);
+                    continue;
+                }
+                Err(reason) => {
+                    entry["reason"] = json!(format!("payload does not read: {reason}"));
+                    state.entries.push(entry);
+                    continue;
+                }
+            };
+            let Some(clip) = parse_audio_clip(&slice, summary.little) else {
+                entry["reason"] =
+                    json!("AudioClip payload did not parse under the serialized layout");
+                state.entries.push(entry);
+                continue;
+            };
+            entry["media"] = clip.clone();
+            let source_name = clip["stream"]["source"].as_str().unwrap_or_default();
+            let stream_file = source.base_dir.join(
+                source_name
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(source_name),
+            );
+            let offset = clip["stream"]["offset"].as_u64().unwrap_or(0);
+            let size = clip["stream"]["size"].as_u64().unwrap_or(0);
+            let stream_bytes = std::fs::read(&stream_file).ok().and_then(|bytes| {
+                let start = usize::try_from(offset).ok()?;
+                let end = start.checked_add(usize::try_from(size).ok()?)?;
+                bytes.get(start..end).map(<[u8]>::to_vec)
+            });
+            let Some(stream_bytes) = stream_bytes else {
+                entry["reason"] = json!(format!(
+                    "stream locator {} [{offset}, +{size}) does not resolve inside {}",
+                    source_name,
+                    stream_file.display()
+                ));
+                state.entries.push(entry);
+                continue;
+            };
+            let clip_name = clip["name"].as_str().unwrap_or("clip");
+            let dir = out_dir.join("audio").join(&file_stem);
+            std::fs::create_dir_all(&dir).map_err(|error| io_error("create", &dir, error))?;
+            let extension = audio_stream_extension(&stream_bytes);
+            let raw_name = format!(
+                "{}_{}.{}",
+                safe_file_name(clip_name, "clip"),
+                payload.path_id,
+                extension
+            );
+            let raw_digest = match write_budgeted(&mut state, &dir, &raw_name, &stream_bytes)? {
+                Some(digest) => digest,
+                None => {
+                    entry["status"] = json!("skipped_budget");
+                    state.entries.push(entry);
+                    continue;
+                }
+            };
+            entry["bytes_written"] = json!(stream_bytes.len());
+            entry["file_written"] = json!(format!("audio/{file_stem}/{raw_name}"));
+            entry["sha256"] = json!(raw_digest);
+            entry["status"] = json!("extracted");
+            // FSB5 census + decode leg. A non-FSB stream
+            // (bare Ogg/WAV/MP3) is already a playable
+            // container as written; only FSB5 banks need
+            // the decode leg.
+            if stream_bytes.starts_with(b"FSB5") {
+                let raw_path = dir.join(&raw_name);
+                let parsed = File::open(&raw_path)
+                    .map_err(|error| io_error("open", &raw_path, error))
+                    .and_then(|mut file| {
+                        crate::audio_re::parse_fsb5_banks(
+                            &mut file,
+                            stream_bytes.len() as u64,
+                        )
+                    });
+                match parsed {
+                    Ok((banks, limitations)) => {
+                        entry["fsb_banks"] = json!(banks.len());
+                        if !limitations.is_empty() {
+                            entry["fsb_limitations"] = json!(limitations);
+                        }
+                        let mut rows: Vec<Value> = Vec::new();
+                        for bank in &banks {
+                            for sub in &bank.subsounds {
+                                subsounds_total += 1;
+                                let mut row = crate::audio_re::fsb5_subsound_row(bank, sub);
+                                let mut decode_status = "not_attempted";
+                                if sub.data_size == 0 {
+                                    decode_status = "decode_failed";
+                                    row["decode_note"] =
+                                        json!("stream size is zero or its data offset is inconsistent");
+                                } else if let Some((tag, bits)) =
+                                    crate::audio_re::fsb5_pcm_format(bank.codec)
+                                {
+                                    let start = usize::try_from(row["data_offset"].as_u64().unwrap_or(0))
+                                        .unwrap_or(usize::MAX);
+                                    let end = start.saturating_add(sub.data_size as usize);
+                                    match stream_bytes.get(start..end) {
+                                        Some(pcm) => {
+                                            let wav = crate::audio_re::wrap_pcm_as_wav(
+                                                pcm,
+                                                tag,
+                                                bits,
+                                                sub.channels.unwrap_or(1),
+                                                sub.sample_rate.unwrap_or(0),
+                                            );
+                                            let name = format!(
+                                                "{}_{}_bank{:02}_sub{:03}.decoded.wav",
+                                                safe_file_name(clip_name, "clip"),
+                                                payload.path_id,
+                                                bank.bank_index,
+                                                sub.index
+                                            );
+                                            match write_budgeted(&mut state, &dir, &name, &wav)? {
+                                                Some(digest) => {
+                                                    let facts = decoded_wav_facts(&wav);
+                                                    let verified = facts.as_ref().is_some_and(|facts| {
+                                                        facts["samples_per_channel"].as_u64()
+                                                            == Some(sub.num_samples)
+                                                    });
+                                                    row["decoded_artifact"] = json!({
+                                                        "bytes": wav.len(),
+                                                        "kind": "decoded-pcm",
+                                                        "path": format!("audio/{file_stem}/{name}"),
+                                                        "sha256": digest,
+                                                        "wav": facts,
+                                                    });
+                                                    if verified {
+                                                        decode_status = "decoded";
+                                                        subsounds_decoded += 1;
+                                                    } else {
+                                                        decode_status = "decode_unverified";
+                                                    }
+                                                }
+                                                None => {
+                                                    decode_status = "skipped_budget";
+                                                }
+                                            }
+                                        }
+                                        None => {
+                                            decode_status = "decode_failed";
+                                            row["decode_note"] =
+                                                json!("subsound data range lies outside the stream bytes");
+                                        }
+                                    }
+                                } else if let Some(cli) = &decoder {
+                                    let bank_start =
+                                        usize::try_from(bank.bank_offset).unwrap_or(usize::MAX);
+                                    let bank_end =
+                                        bank_start.saturating_add(bank.bank_size as usize);
+                                    match stream_bytes.get(bank_start..bank_end) {
+                                        Some(bank_bytes) => {
+                                            let carved_name = format!(
+                                                ".bank-{}-{:02}.fsb",
+                                                payload.path_id, bank.bank_index
+                                            );
+                                            let carved_path = dir.join(&carved_name);
+                                            let decoded_name = format!(
+                                                "{}_{}_bank{:02}_sub{:03}.decoded.wav",
+                                                safe_file_name(clip_name, "clip"),
+                                                payload.path_id,
+                                                bank.bank_index,
+                                                sub.index
+                                            );
+                                            let decoded_path = dir.join(&decoded_name);
+                                            let carved = std::fs::write(&carved_path, bank_bytes)
+                                                .map_err(|error| {
+                                                    io_error("write", &carved_path, error)
+                                                });
+                                            match carved.and_then(|()| {
+                                                crate::audio_re::vgmstream_decode(
+                                                    cli,
+                                                    &carved_path,
+                                                    sub.index,
+                                                    &decoded_path,
+                                                )
+                                                .map_err(|reason| {
+                                                    FathomError::new(
+                                                        ErrorCode::ArtifactIntegrityMismatch,
+                                                        reason,
+                                                    )
+                                                })
+                                            }) {
+                                                Ok(bytes) => {
+                                                    state.written_bytes += bytes.len() as u64;
+                                                    let facts = decoded_wav_facts(&bytes);
+                                                    let verified = facts.as_ref().is_some_and(|facts| {
+                                                        facts["samples_per_channel"].as_u64()
+                                                            == Some(sub.num_samples)
+                                                    });
+                                                    row["decoded_artifact"] = json!({
+                                                        "bytes": bytes.len(),
+                                                        "kind": "vgmstream-decoded",
+                                                        "path": format!("audio/{file_stem}/{decoded_name}"),
+                                                        "sha256": sha256_hex(&bytes),
+                                                        "wav": facts,
+                                                    });
+                                                    if verified {
+                                                        decode_status = "decoded";
+                                                        subsounds_decoded += 1;
+                                                    } else {
+                                                        decode_status = "decode_unverified";
+                                                    }
+                                                }
+                                                Err(reason) => {
+                                                    decode_status = "decode_failed";
+                                                    row["decode_note"] = json!(reason.message);
+                                                    let _ = std::fs::remove_file(&decoded_path);
+                                                }
+                                            }
+                                            let _ = std::fs::remove_file(&carved_path);
+                                        }
+                                        None => {
+                                            decode_status = "decode_failed";
+                                            row["decode_note"] =
+                                                json!("bank range lies outside the stream bytes");
+                                        }
+                                    }
+                                } else if decode_allowed {
+                                    row["decode_note"] = json!(
+                                        "vgmstream-cli is allowlisted but not installed under a decoders root"
+                                    );
+                                } else {
+                                    row["decode_note"] = json!(
+                                        "vgmstream-cli is not allowlisted in allow_programs; compressed subsound not decoded"
+                                    );
+                                }
+                                row["decode_status"] = json!(decode_status);
+                                rows.push(row);
+                            }
+                        }
+                        entry["subsounds"] = json!(rows);
+                    }
+                    Err(error) => {
+                        entry["fsb_error"] = json!(error.message);
+                    }
+                }
+            }
+            state.entries.push(entry);
+        }
+        source.source.release();
+    }
+    let extracted = state
+        .entries
+        .iter()
+        .filter(|entry| entry["status"] == "extracted")
+        .count();
+    let skipped_budget = state
+        .entries
+        .iter()
+        .filter(|entry| entry["status"] == "skipped_budget")
+        .count();
+    let totals = json!({
+        "bytes_written": state.written_bytes,
+        "entries": state.entries.len(),
+        "extracted": extracted,
+        "skipped_budget": skipped_budget,
+        "subsounds": subsounds_total,
+        "subsounds_decoded": subsounds_decoded,
+    });
+    let manifest = json!({
+        "decoder": decoder.as_ref().map(|path| path.display().to_string()),
+        "entries": state.entries,
+        "notes": state.notes,
+        "target": target.display().to_string(),
+        "tool": "extract_unity_audio_clips",
+        "totals": totals,
+    });
+    let manifest_bytes = serde_json::to_vec_pretty(&manifest)
+        .map_err(|error| mismatch(format!("extraction manifest does not serialise: {error}")))?;
+    write_extracted(&out_dir, "manifest.json", &manifest_bytes)?;
+    let mut facts = json!({
+        "entries": state.entries.len(),
+        "extracted": extracted,
+        "manifest_path": out_dir.join("manifest.json").display().to_string(),
+        "output_dir": out_dir.display().to_string(),
+        "subsounds": subsounds_total,
+        "subsounds_decoded": subsounds_decoded,
+        "target": target.display().to_string(),
+        "totals": totals,
+    });
+    facts["sources"] = json!(sources.len());
+    let mut evidence = Evidence::new("extract_unity_audio_clips", "unity");
+    evidence.add_finding(Finding::new(
+        "unity_audio_clip_extract_decode",
+        Confidence::Observed,
+        facts,
+    ));
+    for note in &state.notes {
+        evidence.add_unknown("extraction", note.clone());
+    }
+    evidence.coverage.examined = state.entries.len() as u64;
+    evidence.coverage.total = state.entries.len() as u64;
+    evidence.coverage.exhaustive = state.notes.is_empty()
+        && extracted == state.entries.len()
+        && subsounds_total == subsounds_decoded;
+    Ok(evidence.to_value())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7942,6 +8411,9 @@ target_roots = [{:?}]
             "census_unity_media_objects" => {
                 census_unity_media_objects(&Registry::new(), &config, &args).unwrap()
             }
+            "extract_unity_audio_clips" => {
+                extract_unity_audio_clips(&Registry::new(), &config, &args).unwrap()
+            }
             _ => extract_unity_media_objects(&Registry::new(), &config, &args).unwrap(),
         }
     }
@@ -8058,5 +8530,127 @@ target_roots = [{:?}]
         );
         let tex = entries.iter().find(|e| e["class"] == "Texture2D").unwrap();
         assert_eq!(tex["status"], "not_extracted");
+    }
+
+    /// A minimal valid FSB5 bank (version 1 layout):
+    /// one subsound, no name table, `data` as the
+    /// data section. Mode word: no extra-flag chain,
+    /// frequency index 8 (44 100 Hz), mono, data
+    /// offset 0, `num_samples` in bits 34+.
+    fn fsb5_fixture_bank(codec: u32, num_samples: u64, data: &[u8]) -> Vec<u8> {
+        let mut bank = Vec::new();
+        bank.extend_from_slice(b"FSB5");
+        bank.extend_from_slice(&1_u32.to_le_bytes()); // version
+        bank.extend_from_slice(&1_u32.to_le_bytes()); // subsounds
+        bank.extend_from_slice(&8_u32.to_le_bytes()); // sample headers size
+        bank.extend_from_slice(&0_u32.to_le_bytes()); // name table size
+        bank.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        bank.extend_from_slice(&codec.to_le_bytes());
+        bank.resize(0x3C, 0); // base header (v1)
+        let mode: u64 = (num_samples << 34) | (8_u64 << 1);
+        bank.extend_from_slice(&mode.to_le_bytes());
+        bank.extend_from_slice(data);
+        bank
+    }
+
+    fn audio_clip_fixture_dir(tag: &str, codec: u32, compression: i32) -> PathBuf {
+        let dir = mb_temp_dir(tag);
+        // Four PCM16 samples (8 bytes) in the bank data.
+        let bank = fsb5_fixture_bank(codec, 4, &[100, 0, 156, 255, 200, 0, 56, 255]);
+        let mut payload = Vec::new();
+        media_string(&mut payload, "SE_fixture", true);
+        media_i32(&mut payload, 0, true); // m_LoadType
+        media_i32(&mut payload, 1, true); // m_Channels
+        media_i32(&mut payload, 44_100, true); // m_Frequency
+        media_i32(&mut payload, 16, true); // m_BitsPerSample
+        media_f32(&mut payload, 0.000_0907, true); // m_Length
+        media_bool(&mut payload, false); // m_IsTrackerFormat
+        media_bool(&mut payload, false); // m_Ambisonic
+        media_i32(&mut payload, 0, true); // m_SubsoundIndex
+        media_bool(&mut payload, true); // m_PreloadAudioData
+        media_bool(&mut payload, false); // m_LoadInBackground
+        media_bool(&mut payload, true); // m_Legacy3D
+        media_align(&mut payload);
+        media_string(&mut payload, "sharedassets0.resource", true);
+        media_u64(&mut payload, 0, true); // m_Offset
+        media_u64(&mut payload, bank.len() as u64, true); // m_Size
+        media_i32(&mut payload, compression, true); // m_CompressionFormat
+        let objects = vec![(21_i64, 0_i32, payload)];
+        fs::write(
+            dir.join("sharedassets0.assets"),
+            media_build_sf(true, &[83], &objects),
+        )
+        .unwrap();
+        fs::write(dir.join("sharedassets0.resource"), bank).unwrap();
+        dir
+    }
+
+    fn audio_clip_run(dir: &Path) -> Value {
+        let cfg = format!(
+            "state_dir = {:?}\ntarget_roots = [{:?}]\n",
+            dir.join("state"),
+            dir
+        );
+        let config = Config::from_toml_str(&cfg).unwrap();
+        let args = json!({
+            "output_dir": dir.join("out").to_string_lossy(),
+            "target": dir.to_string_lossy(),
+        });
+        extract_unity_audio_clips(&Registry::new(), &config, &args).unwrap()
+    }
+
+    fn audio_clip_manifest(dir: &Path) -> Value {
+        serde_json::from_str(
+            &fs::read_to_string(dir.join("out").join("manifest.json")).unwrap(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn audio_clip_rung_decodes_pcm_subsound_to_verified_wav() {
+        let dir = audio_clip_fixture_dir("audio-clip-pcm", 2, 0);
+        let value = audio_clip_run(&dir);
+        let facts = mb_record(&value);
+        assert_eq!(facts["entries"], 1);
+        assert_eq!(facts["extracted"], 1);
+        assert_eq!(facts["subsounds"], 1);
+        assert_eq!(facts["subsounds_decoded"], 1);
+        let manifest = audio_clip_manifest(&dir);
+        let entry = &manifest["entries"][0];
+        assert_eq!(entry["status"], "extracted");
+        assert_eq!(entry["media"]["name"], "SE_fixture");
+        assert_eq!(entry["fsb_banks"], 1);
+        let sub = &entry["subsounds"][0];
+        assert_eq!(sub["codec"], "pcm16");
+        assert_eq!(sub["num_samples"], 4);
+        assert_eq!(sub["decode_status"], "decoded");
+        assert_eq!(sub["decoded_artifact"]["kind"], "decoded-pcm");
+        assert_eq!(sub["decoded_artifact"]["wav"]["samples_per_channel"], 4);
+        assert_eq!(sub["decoded_artifact"]["wav"]["sample_rate"], 44_100);
+        let wav = dir
+            .join("out")
+            .join(sub["decoded_artifact"]["path"].as_str().unwrap());
+        let bytes = fs::read(&wav).unwrap();
+        assert_eq!(bytes.len(), 44 + 8);
+        assert!(bytes.starts_with(b"RIFF"));
+    }
+
+    #[test]
+    fn audio_clip_rung_records_vorbis_not_attempted_without_decoder_allowlist() {
+        let dir = audio_clip_fixture_dir("audio-clip-vorbis", 15, 1);
+        let value = audio_clip_run(&dir);
+        let facts = mb_record(&value);
+        assert_eq!(facts["extracted"], 1);
+        assert_eq!(facts["subsounds"], 1);
+        assert_eq!(facts["subsounds_decoded"], 0);
+        let manifest = audio_clip_manifest(&dir);
+        let sub = &manifest["entries"][0]["subsounds"][0];
+        assert_eq!(sub["codec"], "vorbis");
+        assert_eq!(sub["decode_status"], "not_attempted");
+        // The raw FSB artifact still landed, byte-exact.
+        let raw = dir
+            .join("out")
+            .join(manifest["entries"][0]["file_written"].as_str().unwrap());
+        assert!(fs::read(&raw).unwrap().starts_with(b"FSB5"));
     }
 }

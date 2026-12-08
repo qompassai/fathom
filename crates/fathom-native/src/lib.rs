@@ -1257,6 +1257,29 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "extract_unity_audio_clips",
+            ToolClass::Observe,
+            "unity",
+            "Extract and decode the AudioClips of a Unity *_Data directory into \
+             an output directory under a target root, with a manifest: per clip \
+             the header facts and streamed bytes written verbatim as the raw \
+             artifact, the FSB5 bank census of those bytes, and a decode of \
+             every subsound to a WAV artifact (PCM rewrapped in-process; \
+             compressed subsounds offered to vgmstream-cli when the operator \
+             allowlisted it in allow_programs and it is installed under a \
+             decoders root). Every decoded WAV is measured back against the \
+             FSB5 header's declared sample count. Decode is byte work only: \
+             nothing is played and no audio device is opened. Every outcome \
+             is a manifest entry",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(unity::extract_unity_audio_clips),
+    );
+    registry.register(
+        descriptor(
             "extract_cri_acb",
             ToolClass::Observe,
             "cri",
