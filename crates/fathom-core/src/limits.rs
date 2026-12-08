@@ -374,6 +374,13 @@ pub const DIALOGUE_FILES_MAX: usize = 4_096;
 /// Largest dialogue row count in one dump.
 pub const DIALOGUE_ROWS_MAX: usize = 1_000_000;
 
+/// Wall-clock bound for one intake-gate scan (gguf-radar or
+/// model_gate.py) over a single artefact, seconds. Both gates
+/// are static analysers whose work scales with artefact size;
+/// the bound sits far above any measured control run while
+/// keeping a wedged gate from holding a call open.
+pub const GATE_SCAN_TIMEOUT_SECS: u64 = 300;
+
 /// first import (full auto-analysis of a subject with no imported
 /// project yet), seconds. First import of a large debug binary is
 /// measured in tens of minutes — a 76 MB Rust debug ELF took

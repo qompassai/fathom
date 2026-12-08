@@ -14,6 +14,17 @@ use crate::profile::ToolProfile;
 /// Default bind for the HTTP transports (loopback only).
 pub const DEFAULT_HTTP_BIND: &str = "127.0.0.1:8731";
 
+/// Default GGUF intake gate: the pinned gguf-radar install of
+/// record under /opt (placement rule, 2026-12-08). An operator
+/// config naming another path replaces it; the scan tools fail
+/// closed when the program cannot be run.
+pub const DEFAULT_GGUF_RADAR: &str = "/opt/gguf-radar/bin/gguf-radar";
+
+/// Default model-artefact intake gate: model_gate.py, the
+/// standing gate of record (v1.3, adopted 2026-12-07), installed
+/// under /opt (placement rule, 2026-12-08).
+pub const DEFAULT_MODEL_GATE: &str = "/opt/model-gate/bin/model_gate.py";
+
 /// Raw config as written on disk. Unknown fields are denied so a
 /// typo is a startup failure, not a silent loss of a safety rule.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -23,10 +34,18 @@ pub struct ConfigFile {
     pub allow_programs: Option<Vec<String>>,
     /// Tool names (observe/execute class) the operator allows.
     pub allow_tools: Option<Vec<String>>,
+    /// Explicit path to the pinned gguf-radar the GGUF intake
+    /// gate tool drives. Absent resolves to the /opt install of
+    /// record ([`DEFAULT_GGUF_RADAR`]).
+    pub gguf_radar: Option<PathBuf>,
     /// Explicit path to Ghidra's `analyzeHeadless`.
     pub ghidra_headless: Option<PathBuf>,
     /// Bind address for the HTTP transports.
     pub http_bind: Option<String>,
+    /// Explicit path to model_gate.py, the model-artefact
+    /// intake gate the scan tools drive. Absent resolves to the
+    /// /opt install of record ([`DEFAULT_MODEL_GATE`]).
+    pub model_gate: Option<PathBuf>,
     /// Explicit path to the pinned `ooz` Oodle decoder the
     /// IoStore rung drives for Oodle-compressed chunks.
     /// Absent means Oodle chunks are unavailable, never
@@ -211,8 +230,10 @@ pub struct Config {
     pub allow_programs: Vec<String>,
     pub allow_tools: Vec<String>,
     pub blender_program: Option<PathBuf>,
+    pub gguf_radar: Option<PathBuf>,
     pub ghidra_headless: Option<PathBuf>,
     pub http_bind: SocketAddr,
+    pub model_gate: Option<PathBuf>,
     pub ooz_decoder: Option<PathBuf>,
     pub signing_key_file: Option<PathBuf>,
     pub state_dir: PathBuf,
@@ -298,8 +319,14 @@ impl Config {
             allow_programs,
             allow_tools,
             blender_program,
+            gguf_radar: form
+                .gguf_radar
+                .or_else(|| Some(PathBuf::from(DEFAULT_GGUF_RADAR))),
             ghidra_headless: form.ghidra_headless,
             http_bind,
+            model_gate: form
+                .model_gate
+                .or_else(|| Some(PathBuf::from(DEFAULT_MODEL_GATE))),
             ooz_decoder: form.ooz_decoder,
             signing_key_file: form.signing_key_file,
             state_dir,
@@ -341,8 +368,10 @@ impl Config {
             allow_programs: Vec::new(),
             allow_tools: Vec::new(),
             blender_program: None,
+            gguf_radar: Some(PathBuf::from(DEFAULT_GGUF_RADAR)),
             ghidra_headless: None,
             http_bind: DEFAULT_HTTP_BIND.parse().expect("constant binds"),
+            model_gate: Some(PathBuf::from(DEFAULT_MODEL_GATE)),
             ooz_decoder: None,
             signing_key_file: None,
             state_dir: default_state_dir(),
@@ -410,6 +439,38 @@ mod tests {
         assert!(config.allow_tools.is_empty());
         assert!(config.target_roots.is_empty());
         assert!(config.http_bind_is_loopback());
+    }
+
+    #[test]
+    fn validation_gate_paths_resolve_to_the_opt_installs_of_record() {
+        let config = Config::from_toml_str("").unwrap();
+        assert_eq!(
+            config.gguf_radar.as_deref(),
+            Some(std::path::Path::new(DEFAULT_GGUF_RADAR))
+        );
+        assert_eq!(
+            config.model_gate.as_deref(),
+            Some(std::path::Path::new(DEFAULT_MODEL_GATE))
+        );
+        let restrictive = Config::restrictive_default();
+        assert_eq!(restrictive.gguf_radar, config.gguf_radar);
+        assert_eq!(restrictive.model_gate, config.model_gate);
+    }
+
+    #[test]
+    fn validation_gate_paths_are_operator_overridable() {
+        let config = Config::from_toml_str(
+            "gguf_radar = \"/stub/radar\"\nmodel_gate = \"/stub/model_gate.py\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            config.gguf_radar.as_deref(),
+            Some(std::path::Path::new("/stub/radar"))
+        );
+        assert_eq!(
+            config.model_gate.as_deref(),
+            Some(std::path::Path::new("/stub/model_gate.py"))
+        );
     }
 
     #[test]

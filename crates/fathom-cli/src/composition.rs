@@ -45,6 +45,8 @@ mod tests {
             "compare_artifacts",
             "delete_reconstruction_proof",
             "export_evidence_bundle",
+            "scan_gguf_artifact",
+            "scan_model_artifact",
             "session_info",
             "spec_record",
             "verify_evidence_bundle",
@@ -346,6 +348,15 @@ mod tests {
         // census+decode rung). The landed count here is
         // re-measured mechanically at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 258);
+        // 260 at the gate fold-in landing, 2026-12-08: +2 for
+        // scan_gguf_artifact and scan_model_artifact (the
+        // model-artefact intake gates folded into the core
+        // spine as wrapper tools over the /opt installs of
+        // record: gguf-radar 0.1.4 and model_gate.py v1.3;
+        // on the fold-in branch's own d2205af base this was
+        // recorded as 259). The landed count here is
+        // re-measured mechanically at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 260);
     }
 }

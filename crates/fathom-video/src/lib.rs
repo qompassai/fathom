@@ -401,8 +401,10 @@ mod tests {
                 .map(ToString::to_string)
                 .collect(),
                 blender_program: None,
+                gguf_radar: None,
                 ghidra_headless: None,
                 http_bind: "127.0.0.1:8731".parse().unwrap(),
+                model_gate: None,
                 ooz_decoder: None,
                 signing_key_file: None,
                 state_dir: state_dir.clone(),
