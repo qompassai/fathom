@@ -1994,39 +1994,40 @@ pub fn inspect_unreal_pak(
             // stored bytes are hashed, never decrypted,
             // never claimed as content — readers SPEC §4.5).
             let mut content_checked = false;
-            if key_proven && decoded.compressed_size <= ENTRY_DECRYPT_BYTES_MAX {
-                if let Some(key) = key.as_ref() {
-                    let effective: Vec<u64> = if decoded.block_sizes.is_empty() {
-                        vec![decoded.compressed_size]
-                    } else {
-                        decoded.block_sizes.clone()
-                    };
-                    if let Ok(plain) =
-                        decrypted_entry_bytes(&mut reader, data_start, &effective, key)
-                    {
-                        content_checked = true;
-                        row["decrypted"] = json!(true);
-                        decrypted_count += 1;
-                        match method_name.as_deref() {
-                            Some("None") => {
-                                row["content_verified"] = json!(true);
-                            }
-                            Some("Zlib") => {
-                                let blocks = split_blocks(&plain, &effective);
-                                let ok =
-                                    zlib_blocks_verify(&blocks, decoded.uncompressed_size)?;
-                                row["content_verified"] = json!(ok);
-                                if !ok {
-                                    content_failed_count += 1;
-                                }
-                            }
-                            Some(other)
-                                if !unverifiable_methods.contains(&other.to_string()) =>
-                            {
-                                unverifiable_methods.push(other.to_string());
-                            }
-                            _ => {}
+            if key_proven
+                && decoded.compressed_size <= ENTRY_DECRYPT_BYTES_MAX
+                && let Some(key) = key.as_ref()
+            {
+                let effective: Vec<u64> = if decoded.block_sizes.is_empty() {
+                    vec![decoded.compressed_size]
+                } else {
+                    decoded.block_sizes.clone()
+                };
+                if let Ok(plain) =
+                    decrypted_entry_bytes(&mut reader, data_start, &effective, key)
+                {
+                    content_checked = true;
+                    row["decrypted"] = json!(true);
+                    decrypted_count += 1;
+                    match method_name.as_deref() {
+                        Some("None") => {
+                            row["content_verified"] = json!(true);
                         }
+                        Some("Zlib") => {
+                            let blocks = split_blocks(&plain, &effective);
+                            let ok =
+                                zlib_blocks_verify(&blocks, decoded.uncompressed_size)?;
+                            row["content_verified"] = json!(ok);
+                            if !ok {
+                                content_failed_count += 1;
+                            }
+                        }
+                        Some(other)
+                            if !unverifiable_methods.contains(&other.to_string()) =>
+                        {
+                            unverifiable_methods.push(other.to_string());
+                        }
+                        _ => {}
                     }
                 }
             }
