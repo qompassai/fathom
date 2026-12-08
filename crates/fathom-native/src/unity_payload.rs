@@ -9,15 +9,40 @@
 //!   the codec declines are refused with the codec's own
 //!   naming; layouts are pinned per Unity era by the
 //!   codec, never raced.
-//! - Mesh (43) → OBJ: a pinned serialized-layout parser
-//!   in this module (the media rung's discipline:
-//!   exact-consumption or a named refusal), emitting the
-//!   position channel and triangle submeshes as a
-//!   deterministic Wavefront OBJ plus a facts record.
-//!   Compressed meshes (m_MeshCompression != 0), streamed
-//!   meshes whose resource does not resolve, non-triangle
-//!   topologies, and position channels in formats other
-//!   than float32/float16 are refused by name.
+//! - Mesh (43) → OBJ + skin sidecar: a pinned
+//!   serialized-layout parser in this module (the media
+//!   rung's discipline: exact-consumption or a named
+//!   refusal), emitting the position channel and
+//!   triangle submeshes as a deterministic Wavefront OBJ
+//!   plus a facts record. Streamed meshes whose resource
+//!   does not resolve, non-triangle topologies, and
+//!   position channels in formats other than
+//!   float32/float16 are refused by name. The
+//!   native-class arm (2026-12-07) adds the skin values:
+//!   `m_BindPose` matrices and the per-vertex blend
+//!   weight / blend index channels (the serialized form
+//!   of `m_BoneWeights`) land in a
+//!   `fathom-unity-skin/1` sidecar beside the OBJ — the
+//!   sidecar also carries the blend-shape table
+//!   (`m_Shapes`: channel names, frame spans, per-vertex
+//!   delta vertices, full-frame weights) where the mesh
+//!   has one — and
+//!   compressed meshes (`m_MeshCompression != 0`) are
+//!   decoded from their `m_CompressedMesh` packed bit
+//!   vectors (positions, triangle indices, and the
+//!   packed skin weights) instead of refused.
+//! - GameObject (1) / Transform (4) / RectTransform
+//!   (224) / SkinnedMeshRenderer (137) → per-object JSON
+//!   documents (native-class arm, 2026-12-07): pinned
+//!   serialized-layout parsers, era-raced like the mesh
+//!   tail, exact-consumption or a named refusal. The
+//!   SMR document carries the bone-binding table
+//!   (`m_Bones`, `m_RootBone`) with bone names resolved
+//!   through the same file's Transform → GameObject
+//!   chain; a layout variant is accepted only when the
+//!   bone table cross-validates against the file's own
+//!   object table (bones resolve to Transform objects,
+//!   the mesh pointer resolves to a Mesh object).
 //! - AnimationClip (74) → `fathom-animation-clip/1`
 //!   JSON: the media rung's pinned clip parse retains the
 //!   packed data on this path (streamed word stream,
@@ -74,10 +99,14 @@ use crate::unity::{
     payload_slice, safe_file_name, walk_mb_candidates, write_budgeted, write_extracted,
 };
 
+const CLASS_GAME_OBJECT: i64 = 1;
+const CLASS_TRANSFORM: i64 = 4;
 const CLASS_TEXTURE_2D: i64 = 28;
 const CLASS_MESH: i64 = 43;
 const CLASS_ANIMATION_CLIP: i64 = 74;
 const CLASS_MONO_BEHAVIOUR: i64 = 114;
+const CLASS_SKINNED_MESH_RENDERER: i64 = 137;
+const CLASS_RECT_TRANSFORM: i64 = 224;
 
 /// SerializedFiles descended into per run (mirrors the
 /// texture codec's TOOL_FILES_MAX).
@@ -710,6 +739,77 @@ struct SubMeshRow {
     vertex_count: u32,
 }
 
+/// One PackedBitVector from a CompressedMesh section:
+/// the float variant carries a range + start the values
+/// dequantise against; both variants carry a bit-packed
+/// data block at `bit_size` bits per item.
+#[derive(Clone, Debug)]
+struct PackedBitVector {
+    num_items: u32,
+    range: f32,
+    start: f32,
+    data: Vec<u8>,
+    bit_size: u8,
+}
+
+/// The ten PackedBitVectors of `m_CompressedMesh`, in
+/// serialized order.
+#[derive(Clone, Debug)]
+struct CompressedMeshData {
+    vertices: PackedBitVector,
+    uv: PackedBitVector,
+    normals: PackedBitVector,
+    tangents: PackedBitVector,
+    weights: PackedBitVector,
+    normal_signs: PackedBitVector,
+    tangent_signs: PackedBitVector,
+    float_colors: PackedBitVector,
+    bone_indices: PackedBitVector,
+    triangles: PackedBitVector,
+    uv_info: u32,
+}
+
+/// One blend-shape vertex delta (m_Shapes.vertices):
+/// delta position / normal / tangent plus the index of
+/// the base vertex it deforms.
+#[derive(Clone, Debug)]
+struct BlendVertex {
+    delta_position: [f32; 3],
+    delta_normal: [f32; 3],
+    delta_tangent: [f32; 3],
+    index: u32,
+}
+
+/// One blend-shape frame span (m_Shapes.shapes).
+#[derive(Clone, Debug)]
+struct BlendShapeSpan {
+    first_vertex: u32,
+    vertex_count: u32,
+    has_normals: bool,
+    has_tangents: bool,
+}
+
+/// One named blend-shape channel (m_Shapes.channels):
+/// the channel name is the face vocabulary of record.
+#[derive(Clone, Debug)]
+struct BlendChannel {
+    name: String,
+    name_hash: u32,
+    frame_index: i32,
+    frame_count: i32,
+}
+
+/// The blend-shape values of one mesh, captured as
+/// values by the arm (names, frame spans, per-vertex
+/// deltas, full-frame weights).
+#[derive(Clone, Debug, Default)]
+struct BlendData {
+    vertices: Vec<BlendVertex>,
+    shapes: Vec<BlendShapeSpan>,
+    channels: Vec<BlendChannel>,
+    full_weights: Vec<f32>,
+}
+
 #[derive(Clone, Debug)]
 struct MeshData {
     name: String,
@@ -724,22 +824,115 @@ struct MeshData {
     local_aabb_extent: [f32; 3],
     mesh_compression: u8,
     blend_shape_channels: usize,
+    blend: BlendData,
     bind_pose_count: usize,
+    bind_poses: Vec<[f32; 16]>,
+    bone_name_hashes: Vec<u32>,
+    root_bone_name_hash: u32,
+    compressed: Option<CompressedMeshData>,
 }
 
-/// Skip one PackedBitVector (compressed-mesh section):
+/// Read one PackedBitVector (compressed-mesh section):
 /// item count, the float variant's range + start, the
 /// data byte array, the bit size byte, align.
-fn skip_packed_bit_vector(cursor: &mut MediaCursor, float_variant: bool) -> Option<u32> {
+fn read_packed_bit_vector(
+    cursor: &mut MediaCursor,
+    float_variant: bool,
+) -> Option<PackedBitVector> {
     let num_items = cursor.u32()?;
-    if float_variant {
-        cursor.f32()?;
-        cursor.f32()?;
-    }
-    let _data = cursor.byte_array()?;
-    cursor.u8()?;
+    let (range, start) = if float_variant {
+        (cursor.f32()?, cursor.f32()?)
+    } else {
+        (0.0, 0.0)
+    };
+    let data = cursor.byte_array()?.to_vec();
+    let bit_size = cursor.u8()?;
     cursor.align();
-    Some(num_items)
+    Some(PackedBitVector {
+        num_items,
+        range,
+        start,
+        data,
+        bit_size,
+    })
+}
+
+/// Unpack `count` integers of `bit_size` bits each from
+/// a packed data block, starting at item `start`
+/// (the reference reader's bit order: little-endian bit
+/// stream, each item's bits accumulated low-first).
+/// A bit size above 32 or a block too short for the
+/// requested items is a named refusal.
+fn unpack_packed_ints(
+    vector: &PackedBitVector,
+    start: usize,
+    count: usize,
+) -> Result<Vec<u32>, String> {
+    if vector.bit_size > 32 {
+        return Err(format!(
+            "packed bit vector bit size {} exceeds 32",
+            vector.bit_size
+        ));
+    }
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    if vector.bit_size == 0 {
+        return Ok(vec![0; count]);
+    }
+    let bit_size = vector.bit_size as usize;
+    let mut out = Vec::with_capacity(count);
+    let mut index_pos = (bit_size * start) / 8;
+    let mut bit_pos = (bit_size * start) % 8;
+    let mask = if bit_size == 32 {
+        u32::MAX
+    } else {
+        (1_u32 << bit_size) - 1
+    };
+    for _ in 0..count {
+        let mut bits = 0_usize;
+        let mut value = 0_u32;
+        while bits < bit_size {
+            let byte = *vector.data.get(index_pos).ok_or_else(|| {
+                "packed bit vector data ends inside the requested items".to_string()
+            })?;
+            value |= (u32::from(byte) >> bit_pos) << bits;
+            let take = (bit_size - bits).min(8 - bit_pos);
+            bit_pos += take;
+            bits += take;
+            if bit_pos == 8 {
+                index_pos += 1;
+                bit_pos = 0;
+            }
+        }
+        out.push(value & mask);
+    }
+    Ok(out)
+}
+
+/// Unpack a float PackedBitVector: each item is
+/// `start + packed * (range / (2^bit_size - 1))`; a
+/// zero bit size yields the constant `start`.
+fn unpack_packed_floats(
+    vector: &PackedBitVector,
+    start: usize,
+    count: usize,
+) -> Result<Vec<f32>, String> {
+    if vector.bit_size == 0 {
+        return Ok(vec![vector.start; count]);
+    }
+    let ints = unpack_packed_ints(vector, start, count)?;
+    // The reference reader dequantises in double
+    // precision and casts the result to f32 ("cast up
+    // to double to prevent loss of precision"); f32
+    // arithmetic here lands one ulp off on a large
+    // share of values (measured against the CF-3
+    // ground-truth fixture, 2026-12-07).
+    let scale = f64::from(vector.range) / ((1_u64 << vector.bit_size) - 1) as f64;
+    Ok(ints
+        .iter()
+        .map(|value| (f64::from(*value) * scale + f64::from(vector.start)) as f32)
+        .collect())
 }
 
 /// Parse the mesh tail variants after m_MeshUsageFlags
@@ -830,72 +1023,125 @@ fn parse_mesh(
             vertex_count,
         });
     }
-    // m_Shapes.
+    // m_Shapes. The arm captures the blend-shape values
+    // (delta vertices, frame spans, channel NAMES, full
+    // weights) where the pre-arm rung skipped them: the
+    // channel names are the 3D face vocabulary and the
+    // deltas are the per-channel deformation table.
     let shape_vertices = cursor
         .count(MESH_ELEMENTS_MAX)
         .ok_or_else(|| fail("blend shape vertices count"))?;
-    cursor
-        .take(
-            shape_vertices
-                .checked_mul(40)
-                .ok_or("blend shape vertices overflow")?,
-        )
-        .ok_or_else(|| fail("blend shape vertices"))?;
+    let mut blend_vertices = Vec::with_capacity(shape_vertices);
+    for _ in 0..shape_vertices {
+        let mut delta_position = [0.0_f32; 3];
+        for slot in &mut delta_position {
+            *slot = cursor
+                .f32()
+                .ok_or_else(|| fail("blend shape vertex position"))?;
+        }
+        let mut delta_normal = [0.0_f32; 3];
+        for slot in &mut delta_normal {
+            *slot = cursor
+                .f32()
+                .ok_or_else(|| fail("blend shape vertex normal"))?;
+        }
+        let mut delta_tangent = [0.0_f32; 3];
+        for slot in &mut delta_tangent {
+            *slot = cursor
+                .f32()
+                .ok_or_else(|| fail("blend shape vertex tangent"))?;
+        }
+        let index = cursor
+            .u32()
+            .ok_or_else(|| fail("blend shape vertex index"))?;
+        blend_vertices.push(BlendVertex {
+            delta_position,
+            delta_normal,
+            delta_tangent,
+            index,
+        });
+    }
     let shape_count = cursor
         .count(MESH_ELEMENTS_MAX)
         .ok_or_else(|| fail("blend shapes count"))?;
+    let mut blend_shapes = Vec::with_capacity(shape_count);
     for _ in 0..shape_count {
-        cursor
+        let first_vertex = cursor
             .u32()
             .ok_or_else(|| fail("blend shape firstVertex"))?;
-        cursor
+        let vertex_count = cursor
             .u32()
             .ok_or_else(|| fail("blend shape vertexCount"))?;
-        cursor
+        let has_normals = cursor
             .boolean()
             .ok_or_else(|| fail("blend shape hasNormals"))?;
-        cursor
+        let has_tangents = cursor
             .boolean()
             .ok_or_else(|| fail("blend shape hasTangents"))?;
         cursor.align(); // per-element align (hasTangents meta)
+        blend_shapes.push(BlendShapeSpan {
+            first_vertex,
+            vertex_count,
+            has_normals,
+            has_tangents,
+        });
     }
     let channel_count = cursor
         .count(MESH_ELEMENTS_MAX)
         .ok_or_else(|| fail("blend shape channels count"))?;
+    let mut blend_channels = Vec::with_capacity(channel_count);
     for _ in 0..channel_count {
-        let _channel_name = cursor.string().ok_or_else(|| fail("blend channel name"))?;
-        cursor.u32().ok_or_else(|| fail("blend channel nameHash"))?;
-        cursor
+        let name = cursor.string().ok_or_else(|| fail("blend channel name"))?;
+        let name_hash = cursor.u32().ok_or_else(|| fail("blend channel nameHash"))?;
+        let frame_index = cursor
             .i32()
             .ok_or_else(|| fail("blend channel frameIndex"))?;
-        cursor
+        let frame_count = cursor
             .i32()
             .ok_or_else(|| fail("blend channel frameCount"))?;
+        blend_channels.push(BlendChannel {
+            name,
+            name_hash,
+            frame_index,
+            frame_count,
+        });
     }
-    let full_weights = cursor
+    let full_weights_count = cursor
         .count(MESH_ELEMENTS_MAX)
         .ok_or_else(|| fail("blend fullWeights count"))?;
-    cursor
-        .skip_f32s(full_weights)
-        .ok_or_else(|| fail("blend fullWeights"))?;
-    // m_BindPose / bone facts.
+    let mut blend_full_weights = Vec::with_capacity(full_weights_count);
+    for _ in 0..full_weights_count {
+        blend_full_weights.push(cursor.f32().ok_or_else(|| fail("blend fullWeights"))?);
+    }
+    let blend = BlendData {
+        vertices: blend_vertices,
+        shapes: blend_shapes,
+        channels: blend_channels,
+        full_weights: blend_full_weights,
+    };
+    // m_BindPose / bone facts. The arm captures the
+    // bind-pose matrices as VALUES (16 f32 each, the
+    // serialized Matrix4x4 order), where the pre-arm
+    // rung recorded only the count.
     let bind_pose_count = cursor
         .count(MESH_ELEMENTS_MAX)
         .ok_or_else(|| fail("m_BindPose count"))?;
-    cursor
-        .take(
-            bind_pose_count
-                .checked_mul(64)
-                .ok_or("bind pose overflow")?,
-        )
-        .ok_or_else(|| fail("m_BindPose"))?;
+    let mut bind_poses = Vec::with_capacity(bind_pose_count);
+    for _ in 0..bind_pose_count {
+        let mut matrix = [0.0_f32; 16];
+        for slot in &mut matrix {
+            *slot = cursor.f32().ok_or_else(|| fail("m_BindPose"))?;
+        }
+        bind_poses.push(matrix);
+    }
     let bone_hashes = cursor
         .count(MESH_ELEMENTS_MAX)
         .ok_or_else(|| fail("m_BoneNameHashes count"))?;
-    cursor
-        .take(bone_hashes.checked_mul(4).ok_or("bone hashes overflow")?)
-        .ok_or_else(|| fail("m_BoneNameHashes"))?;
-    cursor.u32().ok_or_else(|| fail("m_RootBoneNameHash"))?;
+    let mut bone_name_hashes = Vec::with_capacity(bone_hashes);
+    for _ in 0..bone_hashes {
+        bone_name_hashes.push(cursor.u32().ok_or_else(|| fail("m_BoneNameHashes"))?);
+    }
+    let root_bone_name_hash = cursor.u32().ok_or_else(|| fail("m_RootBoneNameHash"))?;
     let bones_aabb = cursor
         .count(MESH_ELEMENTS_MAX)
         .ok_or_else(|| fail("m_BonesAABB count"))?;
@@ -938,14 +1184,32 @@ fn parse_mesh(
         .to_vec();
     // m_CompressedMesh: ten packed bit vectors in tree
     // order (float, float, float, float, int, int, int,
-    // float, int, int), then m_UVInfo.
+    // float, int, int), then m_UVInfo. The arm captures
+    // them as values; the pre-arm rung skipped them.
+    let mut packed = Vec::with_capacity(10);
     for float_variant in [
         true, true, true, true, false, false, false, true, false, false,
     ] {
-        skip_packed_bit_vector(&mut cursor, float_variant)
-            .ok_or_else(|| fail("m_CompressedMesh"))?;
+        packed.push(
+            read_packed_bit_vector(&mut cursor, float_variant)
+                .ok_or_else(|| fail("m_CompressedMesh"))?,
+        );
     }
-    cursor.u32().ok_or_else(|| fail("m_UVInfo"))?;
+    let uv_info = cursor.u32().ok_or_else(|| fail("m_UVInfo"))?;
+    let mut packed_iter = packed.into_iter();
+    let compressed = CompressedMeshData {
+        vertices: packed_iter.next().unwrap(),
+        uv: packed_iter.next().unwrap(),
+        normals: packed_iter.next().unwrap(),
+        tangents: packed_iter.next().unwrap(),
+        weights: packed_iter.next().unwrap(),
+        normal_signs: packed_iter.next().unwrap(),
+        tangent_signs: packed_iter.next().unwrap(),
+        float_colors: packed_iter.next().unwrap(),
+        bone_indices: packed_iter.next().unwrap(),
+        triangles: packed_iter.next().unwrap(),
+        uv_info,
+    };
     let mut local_aabb_center = [0.0_f32; 3];
     let mut local_aabb_extent = [0.0_f32; 3];
     for slot in &mut local_aabb_center {
@@ -1004,7 +1268,12 @@ fn parse_mesh(
         local_aabb_extent,
         mesh_compression,
         blend_shape_channels: channel_count,
+        blend,
         bind_pose_count,
+        bind_poses,
+        bone_name_hashes,
+        root_bone_name_hash,
+        compressed: Some(compressed),
     })
 }
 
@@ -1042,10 +1311,10 @@ fn channel_format_size(format: u8) -> Option<usize> {
         4 => 2,  // UNorm16
         5 => 2,  // SNorm16
         6 => 1,  // UInt8
-        7 => 2,  // UInt16
-        8 => 4,  // UInt32
-        9 => 1,  // SInt8
-        10 => 2, // SInt16
+        7 => 1,  // SInt8
+        8 => 2,  // UInt16
+        9 => 2,  // SInt16
+        10 => 4, // UInt32
         11 => 4, // SInt32
         _ => return None,
     })
@@ -1085,6 +1354,426 @@ fn half_to_f32(bits: u16) -> f32 {
 struct MeshEmit {
     obj: String,
     facts: Value,
+    skin: Option<SkinData>,
+    blend: BlendData,
+}
+
+/// The skin values of one mesh (the native-class arm's
+/// payload): bind-pose matrices as values, plus the
+/// per-vertex bone weights and bone indices — the
+/// serialized form of `m_BoneWeights`, read from the
+/// blend weight / blend index vertex channels of an
+/// uncompressed mesh, or from the packed bit vectors
+/// of a compressed one.
+#[derive(Debug)]
+struct SkinData {
+    bind_poses: Vec<[f32; 16]>,
+    bone_name_hashes: Vec<u32>,
+    root_bone_name_hash: u32,
+    bone_weights: Vec<[f32; 4]>,
+    bone_indices: Vec<[u32; 4]>,
+    source: &'static str,
+}
+
+/// Read one vertex-channel component as f32 under any
+/// channel format (float, half, normalised and integer
+/// formats; normalised formats scale into 0..1 / -1..1
+/// like the reference reader).
+fn read_channel_f32(bytes: &[u8], at: usize, format: u8, little: bool) -> Option<f32> {
+    Some(match format {
+        0 => {
+            let raw: [u8; 4] = bytes.get(at..at + 4)?.try_into().ok()?;
+            if little {
+                f32::from_le_bytes(raw)
+            } else {
+                f32::from_be_bytes(raw)
+            }
+        }
+        1 => {
+            let raw: [u8; 2] = bytes.get(at..at + 2)?.try_into().ok()?;
+            half_to_f32(if little {
+                u16::from_le_bytes(raw)
+            } else {
+                u16::from_be_bytes(raw)
+            })
+        }
+        2 => *bytes.get(at)? as f32 / 255.0,
+        3 => (*bytes.get(at)? as i8 as f32 / 127.0).max(-1.0),
+        4 => {
+            let raw: [u8; 2] = bytes.get(at..at + 2)?.try_into().ok()?;
+            (if little {
+                u16::from_le_bytes(raw)
+            } else {
+                u16::from_be_bytes(raw)
+            }) as f32
+                / 65535.0
+        }
+        5 => {
+            let raw: [u8; 2] = bytes.get(at..at + 2)?.try_into().ok()?;
+            ((if little {
+                i16::from_le_bytes(raw)
+            } else {
+                i16::from_be_bytes(raw)
+            }) as f32
+                / 32767.0)
+                .max(-1.0)
+        }
+        // Integer formats 6..11 are the reference
+        // reader's VertexFormat enum (Unity >= 2019):
+        // UInt8, SInt8, UInt16, SInt16, UInt32, SInt32.
+        // (An earlier draft of this arm read them under
+        // a shifted table — format 10 taken as SInt16 —
+        // which corrupted every blend-index row and the
+        // skin stream's stride; caught against B8's
+        // Basebody data-size closure, 2026-12-07.)
+        6 => *bytes.get(at)? as f32,
+        7 => *bytes.get(at)? as i8 as f32,
+        8 => {
+            let raw: [u8; 2] = bytes.get(at..at + 2)?.try_into().ok()?;
+            (if little {
+                u16::from_le_bytes(raw)
+            } else {
+                u16::from_be_bytes(raw)
+            }) as f32
+        }
+        9 => {
+            let raw: [u8; 2] = bytes.get(at..at + 2)?.try_into().ok()?;
+            (if little {
+                i16::from_le_bytes(raw)
+            } else {
+                i16::from_be_bytes(raw)
+            }) as f32
+        }
+        10 => {
+            let raw: [u8; 4] = bytes.get(at..at + 4)?.try_into().ok()?;
+            (if little {
+                u32::from_le_bytes(raw)
+            } else {
+                u32::from_be_bytes(raw)
+            }) as f32
+        }
+        11 => {
+            let raw: [u8; 4] = bytes.get(at..at + 4)?.try_into().ok()?;
+            (if little {
+                i32::from_le_bytes(raw)
+            } else {
+                i32::from_be_bytes(raw)
+            }) as f32
+        }
+        _ => return None,
+    })
+}
+
+/// Decode one semantic channel (by its index in the
+/// channel table) into per-vertex f32 rows of the
+/// channel's dimension, padded to 4. `strides` /
+/// `block_starts` come from the caller's stream layout
+/// computation. Returns None when the channel is
+/// absent or carries no dimension.
+fn decode_channel_rows(
+    mesh: &MeshData,
+    vertex_bytes: &[u8],
+    strides: &BTreeMap<u8, usize>,
+    block_starts: &BTreeMap<u8, usize>,
+    semantic: usize,
+    little: bool,
+) -> Option<Vec<[f32; 4]>> {
+    let channel = mesh.channels.get(semantic)?;
+    let dimension = (channel[3] & 0x0F) as usize;
+    if dimension == 0 || dimension > 4 {
+        return None;
+    }
+    let (stream, offset, format) = (channel[0], channel[1] as usize, channel[2]);
+    let stride = strides.get(&stream).copied()?;
+    let block_start = block_starts.get(&stream).copied()?;
+    let component_size = channel_format_size(format)?;
+    let mut rows = Vec::with_capacity(mesh.vertex_count as usize);
+    for vertex in 0..mesh.vertex_count as usize {
+        let base = block_start + vertex * stride + offset;
+        let mut row = [0.0_f32; 4];
+        for (axis, slot) in row.iter_mut().take(dimension).enumerate() {
+            *slot = read_channel_f32(vertex_bytes, base + axis * component_size, format, little)?;
+        }
+        rows.push(row);
+    }
+    Some(rows)
+}
+
+/// Decode the packed skin of a compressed mesh: the
+/// reference reader's quantised scheme — weight values
+/// are integers summing to 31 per vertex; vertices
+/// consume one bone index per stored weight, and a
+/// vertex whose three stored weights do not reach 31
+/// takes its fourth weight as the remainder and
+/// consumes one further bone index.
+/// Per-vertex bone weight rows + bone index rows.
+type SkinRows = (Vec<[f32; 4]>, Vec<[u32; 4]>);
+
+fn decode_compressed_skin(
+    compressed: &CompressedMeshData,
+    vertex_count: usize,
+) -> Result<SkinRows, String> {
+    let weights_data = unpack_packed_ints(
+        &compressed.weights,
+        0,
+        compressed.weights.num_items as usize,
+    )?;
+    let bone_data = unpack_packed_ints(
+        &compressed.bone_indices,
+        0,
+        compressed.bone_indices.num_items as usize,
+    )?;
+    let mut bone_weights = vec![[0.0_f32; 4]; vertex_count];
+    let mut bone_indices = vec![[0_u32; 4]; vertex_count];
+    // One shared bone-index cursor, exactly as the
+    // reference reader's single iterator: each stored
+    // weight consumes one index, and a vertex closed
+    // by the remainder rule consumes one further index
+    // for its fourth slot, skipping it for the next
+    // weight.
+    let mut bone_cursor = 0_usize;
+    let mut vertex = 0_usize;
+    let mut slot = 0_usize;
+    let mut sum = 0_u32;
+    for weight in &weights_data {
+        if vertex >= vertex_count {
+            break;
+        }
+        let bone_index = bone_data.get(bone_cursor).copied().unwrap_or(0);
+        bone_cursor += 1;
+        bone_weights[vertex][slot] = *weight as f32 / 31.0;
+        bone_indices[vertex][slot] = bone_index;
+        slot += 1;
+        sum += weight;
+        if sum >= 31 {
+            vertex += 1;
+            slot = 0;
+            sum = 0;
+        } else if slot == 3 {
+            bone_weights[vertex][3] = 1.0 - sum as f32 / 31.0;
+            bone_indices[vertex][3] = bone_data.get(bone_cursor).copied().unwrap_or(0);
+            bone_cursor += 1;
+            vertex += 1;
+            slot = 0;
+            sum = 0;
+        }
+    }
+    Ok((bone_weights, bone_indices))
+}
+
+/// Emit a compressed mesh from its packed bit vectors
+/// (the compressed-mesh cure): positions and triangle
+/// indices dequantised from `m_CompressedMesh`, plus
+/// the packed skin where present. A compressed mesh
+/// whose packed vertex vector is empty carries no
+/// geometry this rung can write — that subclass is
+/// refused by name.
+fn emit_compressed_mesh_obj(mesh: &MeshData) -> Result<MeshEmit, String> {
+    let compressed = mesh.compressed.as_ref().ok_or_else(|| {
+        format!(
+            "mesh_compression_{} but the payload carries no compressed-mesh section",
+            mesh.mesh_compression
+        )
+    })?;
+    if compressed.vertices.num_items == 0 {
+        return Err(format!(
+            "mesh_compression_{}_no_packed_vertices (compressed mesh carries an empty packed vertex vector; subclass refused by name)",
+            mesh.mesh_compression
+        ));
+    }
+    if !compressed.vertices.num_items.is_multiple_of(3) {
+        return Err(format!(
+            "mesh_compression_{}: packed vertex item count {} is not a multiple of 3",
+            mesh.mesh_compression, compressed.vertices.num_items
+        ));
+    }
+    let vertex_count = (compressed.vertices.num_items / 3) as usize;
+    let flat = unpack_packed_floats(
+        &compressed.vertices,
+        0,
+        compressed.vertices.num_items as usize,
+    )?;
+    let mut positions: Vec<[f32; 3]> = Vec::with_capacity(vertex_count);
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    for point in flat.as_chunks::<3>().0 {
+        for axis in 0..3 {
+            if !point[axis].is_finite() {
+                return Err(
+                    "compressed mesh position data carries a non-finite coordinate".to_string(),
+                );
+            }
+            min[axis] = min[axis].min(point[axis]);
+            max[axis] = max[axis].max(point[axis]);
+        }
+        positions.push(*point);
+    }
+    let indices = unpack_packed_ints(
+        &compressed.triangles,
+        0,
+        compressed.triangles.num_items as usize,
+    )?;
+    let skin = if compressed.weights.num_items > 0 {
+        let (bone_weights, bone_indices) = decode_compressed_skin(compressed, vertex_count)?;
+        Some(SkinData {
+            bind_poses: mesh.bind_poses.clone(),
+            bone_name_hashes: mesh.bone_name_hashes.clone(),
+            root_bone_name_hash: mesh.root_bone_name_hash,
+            bone_weights,
+            bone_indices,
+            source: "compressed_mesh",
+        })
+    } else if !mesh.bind_poses.is_empty() {
+        Some(SkinData {
+            bind_poses: mesh.bind_poses.clone(),
+            bone_name_hashes: mesh.bone_name_hashes.clone(),
+            root_bone_name_hash: mesh.root_bone_name_hash,
+            bone_weights: Vec::new(),
+            bone_indices: Vec::new(),
+            source: "compressed_mesh",
+        })
+    } else {
+        None
+    };
+    let mut emit = finish_obj(mesh, &positions, &indices, min, max, skin, true)?;
+    // The remaining packed vectors are captured for
+    // layout closure; their item counts are the facts
+    // record of what the payload carries (normals /
+    // tangents / UVs are not emitted as OBJ channels by
+    // this rung on either geometry path).
+    emit.facts["compressed_vectors"] = json!({
+        "bone_indices_items": compressed.bone_indices.num_items,
+        "float_colors_items": compressed.float_colors.num_items,
+        "normal_signs_items": compressed.normal_signs.num_items,
+        "normals_items": compressed.normals.num_items,
+        "tangent_signs_items": compressed.tangent_signs.num_items,
+        "tangents_items": compressed.tangents.num_items,
+        "triangles_items": compressed.triangles.num_items,
+        "uv_info": compressed.uv_info,
+        "uv_items": compressed.uv.num_items,
+        "vertices_items": compressed.vertices.num_items,
+        "weights_items": compressed.weights.num_items,
+    });
+    Ok(emit)
+}
+
+/// Shared OBJ + facts construction for both geometry
+/// paths (vertex-stream and compressed-mesh decode).
+#[allow(clippy::too_many_arguments)]
+fn finish_obj(
+    mesh: &MeshData,
+    positions: &[[f32; 3]],
+    indices: &[u32],
+    min: [f32; 3],
+    max: [f32; 3],
+    skin: Option<SkinData>,
+    compressed_source: bool,
+) -> Result<MeshEmit, String> {
+    let mut obj = String::new();
+    obj.push_str("# fathom-unity-mesh/1\n");
+    obj.push_str(&format!("o {}\n", mesh.name.replace(['\n', '\r'], " ")));
+    for point in positions {
+        obj.push_str(&format!("v {} {} {}\n", point[0], point[1], point[2]));
+    }
+    let mut submesh_facts = Vec::new();
+    for (index, submesh) in mesh.submeshes.iter().enumerate() {
+        let mut fact = json!({
+            "base_vertex": submesh.base_vertex,
+            "first_byte": submesh.first_byte,
+            "first_vertex": submesh.first_vertex,
+            "index_count": submesh.index_count,
+            "topology": submesh.topology,
+            "vertex_count": submesh.vertex_count,
+        });
+        if submesh.topology != 0 {
+            fact["emit"] = json!(format!(
+                "refused: topology {} is not triangles (only topology 0 is emitted)",
+                submesh.topology
+            ));
+            submesh_facts.push(fact);
+            continue;
+        }
+        let start = (submesh.first_byte as usize) / if mesh.index_format == 0 { 2 } else { 4 };
+        let count = submesh.index_count as usize;
+        let slice = indices
+            .get(start..start + count)
+            .ok_or_else(|| format!("submesh {index} index span lies outside the index buffer"))?;
+        if !count.is_multiple_of(3) {
+            fact["emit"] = json!("refused: triangle index count is not a multiple of 3");
+            submesh_facts.push(fact);
+            continue;
+        }
+        for triangle in slice.as_chunks::<3>().0 {
+            let a = triangle[0] + submesh.base_vertex + 1;
+            let b = triangle[1] + submesh.base_vertex + 1;
+            let c = triangle[2] + submesh.base_vertex + 1;
+            if a as usize > positions.len()
+                || b as usize > positions.len()
+                || c as usize > positions.len()
+            {
+                return Err(format!(
+                    "submesh {index} references a vertex outside the position span"
+                ));
+            }
+            obj.push_str(&format!("f {a} {b} {c}\n"));
+        }
+        fact["emit"] = json!("triangles");
+        submesh_facts.push(fact);
+    }
+    let skin_facts = skin.as_ref().map(|skin| {
+        let mut max_deviation = 0.0_f32;
+        let mut skinned_vertices = 0_usize;
+        for weights in &skin.bone_weights {
+            let sum: f32 = weights.iter().sum();
+            if sum > 0.0 {
+                skinned_vertices += 1;
+                max_deviation = max_deviation.max((sum - 1.0).abs());
+            }
+        }
+        json!({
+            "bind_pose_count": skin.bind_poses.len(),
+            "bone_index_rows": skin.bone_indices.len(),
+            "bone_weight_rows": skin.bone_weights.len(),
+            "skinned_vertices": skinned_vertices,
+            "source": skin.source,
+            "weight_sum_max_deviation": max_deviation,
+        })
+    });
+    let facts = json!({
+        "bind_pose_count": mesh.bind_pose_count,
+        "blend_shape_channels": mesh.blend_shape_channels,
+        "blend_shape_names": mesh.blend.channels.iter().map(|channel| channel.name.clone()).collect::<Vec<_>>(),
+        "blend_shape_vertices": mesh.blend.vertices.len(),
+        "bounds_computed": {
+            "max": [max[0], max[1], max[2]],
+            "min": [min[0], min[1], min[2]],
+        },
+        "channels": mesh.channels.iter().map(|channel| json!({
+            "dimension": channel[3] & 0x0F,
+            "dimension_byte": channel[3],
+            "format": channel[2],
+            "offset": channel[1],
+            "stream": channel[0],
+        })).collect::<Vec<_>>(),
+        "index_count_total": indices.len(),
+        "index_format": mesh.index_format,
+        "local_aabb": {
+            "center": mesh.local_aabb_center,
+            "extent": mesh.local_aabb_extent,
+        },
+        "mesh_compression": mesh.mesh_compression,
+        "name": mesh.name,
+        "skin": skin_facts,
+        "streamed": mesh.vertex_data.is_empty() && !compressed_source,
+        "submeshes": submesh_facts,
+        "vertex_count": positions.len(),
+    });
+    Ok(MeshEmit {
+        obj,
+        facts,
+        skin,
+        blend: mesh.blend.clone(),
+    })
 }
 
 /// Decode a parsed mesh's geometry into OBJ text.
@@ -1097,10 +1786,7 @@ fn emit_mesh_obj(
     little: bool,
 ) -> Result<MeshEmit, String> {
     if mesh.mesh_compression != 0 {
-        return Err(format!(
-            "mesh_compression_{} (compressed mesh geometry is not decoded by this rung)",
-            mesh.mesh_compression
-        ));
+        return emit_compressed_mesh_obj(mesh);
     }
     // Stream strides from the channel table. The
     // dimension byte carries the dimension in its low
@@ -1229,6 +1915,35 @@ fn emit_mesh_obj(
         }
         positions.push(point);
     }
+    // Skin values (the arm): per-stream block starts,
+    // then the blend weight (semantic 12) and blend
+    // index (semantic 13) channels as per-vertex rows.
+    let mut block_starts: BTreeMap<u8, usize> = BTreeMap::new();
+    {
+        let mut acc = 0_usize;
+        for (stream, stride) in &strides {
+            block_starts.insert(*stream, acc);
+            acc += (stride * mesh.vertex_count as usize).div_ceil(16) * 16;
+        }
+    }
+    let weight_rows = decode_channel_rows(mesh, vertex_bytes, &strides, &block_starts, 12, little);
+    let index_rows = decode_channel_rows(mesh, vertex_bytes, &strides, &block_starts, 13, little);
+    let skin = if !mesh.bind_poses.is_empty() || weight_rows.is_some() {
+        Some(SkinData {
+            bind_poses: mesh.bind_poses.clone(),
+            bone_name_hashes: mesh.bone_name_hashes.clone(),
+            root_bone_name_hash: mesh.root_bone_name_hash,
+            bone_weights: weight_rows.unwrap_or_default(),
+            bone_indices: index_rows
+                .unwrap_or_default()
+                .iter()
+                .map(|row| row.map(|value| value as u32))
+                .collect(),
+            source: "vertex_channels",
+        })
+    } else {
+        None
+    };
     // Indices.
     let indices: Vec<u32> = match mesh.index_format {
         0 => {
@@ -1269,85 +1984,335 @@ fn emit_mesh_obj(
             return Err(format!("index format {other} is not 0 (u16) or 1 (u32)"));
         }
     };
-    // OBJ text.
-    let mut obj = String::new();
-    obj.push_str("# fathom-unity-mesh/1\n");
-    obj.push_str(&format!("o {}\n", mesh.name.replace(['\n', '\r'], " ")));
-    for point in &positions {
-        obj.push_str(&format!("v {} {} {}\n", point[0], point[1], point[2]));
+    finish_obj(mesh, &positions, &indices, min, max, skin, false)
+}
+
+// ---------------------------------------------------------------------
+// Native classes (arm): GameObject (1), Transform (4),
+// RectTransform (224), SkinnedMeshRenderer (137)
+// ---------------------------------------------------------------------
+
+/// One serialized PPtr: i32 file id + i64 path id.
+type PPtr = (i32, i64);
+
+fn read_pptr(cursor: &mut MediaCursor) -> Option<PPtr> {
+    Some((cursor.i32()?, cursor.i64()?))
+}
+
+fn pptr_json(pptr: PPtr) -> Value {
+    json!({ "file_id": pptr.0, "path_id": pptr.1 })
+}
+
+#[derive(Clone, Debug)]
+struct GameObjectData {
+    name: String,
+    layer: u32,
+    is_active: bool,
+    components: Vec<PPtr>,
+}
+
+/// Parse a GameObject payload under the pinned layout
+/// (component PPtr array, layer, name, tag u16, active
+/// flag; verified byte-exact against Unity 2022.3 and
+/// 6000.3 player files).
+fn parse_game_object(payload: &[u8], little: bool) -> Result<GameObjectData, String> {
+    let fail = |what: &str| format!("game object parse ran out of payload at {what}");
+    let mut cursor = MediaCursor::new(payload, little);
+    let count = cursor
+        .count(MESH_ELEMENTS_MAX)
+        .ok_or_else(|| fail("m_Component count"))?;
+    let mut components = Vec::with_capacity(count);
+    for _ in 0..count {
+        components.push(read_pptr(&mut cursor).ok_or_else(|| fail("m_Component"))?);
     }
-    let mut submesh_facts = Vec::new();
-    for (index, submesh) in mesh.submeshes.iter().enumerate() {
-        let mut fact = json!({
-            "base_vertex": submesh.base_vertex,
-            "first_byte": submesh.first_byte,
-            "first_vertex": submesh.first_vertex,
-            "index_count": submesh.index_count,
-            "topology": submesh.topology,
-            "vertex_count": submesh.vertex_count,
-        });
-        if submesh.topology != 0 {
-            fact["emit"] = json!(format!(
-                "refused: topology {} is not triangles (only topology 0 is emitted)",
-                submesh.topology
-            ));
-            submesh_facts.push(fact);
-            continue;
+    let layer = cursor.u32().ok_or_else(|| fail("m_Layer"))?;
+    let name = cursor.string().ok_or_else(|| fail("m_Name"))?;
+    cursor.take(2).ok_or_else(|| fail("m_Tag"))?;
+    let is_active = cursor.boolean().ok_or_else(|| fail("m_IsActive"))?;
+    if !cursor.at_end() {
+        return Err(format!(
+            "game object payload carries {} trailing bytes under the pinned layout",
+            payload.len() - cursor.position
+        ));
+    }
+    Ok(GameObjectData {
+        name,
+        layer,
+        is_active,
+        components,
+    })
+}
+
+#[derive(Clone, Debug)]
+struct TransformData {
+    game_object: PPtr,
+    local_rotation: [f32; 4],
+    local_position: [f32; 3],
+    local_scale: [f32; 3],
+    children: Vec<PPtr>,
+    father: PPtr,
+    root_order: Option<i32>,
+    anchors: Option<[[f32; 2]; 5]>,
+}
+
+/// Parse a Transform (or RectTransform) payload. The
+/// common prefix (GameObject PPtr, local rotation /
+/// position / scale, child PPtr array, father PPtr) is
+/// era-stable in player files; the tail is raced over
+/// the root-order variant and, for RectTransform, the
+/// five anchor vectors. A variant wins only by
+/// closing the payload exactly.
+fn parse_transform(payload: &[u8], little: bool, rect: bool) -> Result<TransformData, String> {
+    let fail = |what: &str| format!("transform parse ran out of payload at {what}");
+    let mut cursor = MediaCursor::new(payload, little);
+    let game_object = read_pptr(&mut cursor).ok_or_else(|| fail("m_GameObject"))?;
+    let mut local_rotation = [0.0_f32; 4];
+    for slot in &mut local_rotation {
+        *slot = cursor.f32().ok_or_else(|| fail("m_LocalRotation"))?;
+    }
+    let mut local_position = [0.0_f32; 3];
+    for slot in &mut local_position {
+        *slot = cursor.f32().ok_or_else(|| fail("m_LocalPosition"))?;
+    }
+    let mut local_scale = [0.0_f32; 3];
+    for slot in &mut local_scale {
+        *slot = cursor.f32().ok_or_else(|| fail("m_LocalScale"))?;
+    }
+    let child_count = cursor
+        .count(MESH_ELEMENTS_MAX)
+        .ok_or_else(|| fail("m_Children count"))?;
+    let mut children = Vec::with_capacity(child_count);
+    for _ in 0..child_count {
+        children.push(read_pptr(&mut cursor).ok_or_else(|| fail("m_Children"))?);
+    }
+    let father = read_pptr(&mut cursor).ok_or_else(|| fail("m_Father"))?;
+    let saved = cursor.position;
+    for with_root_order in [false, true] {
+        if let Some((root_order, anchors)) =
+            parse_transform_tail(payload, little, saved, rect, with_root_order)
+        {
+            return Ok(TransformData {
+                game_object,
+                local_rotation,
+                local_position,
+                local_scale,
+                children,
+                father,
+                root_order,
+                anchors,
+            });
         }
-        let start = (submesh.first_byte as usize) / if mesh.index_format == 0 { 2 } else { 4 };
-        let count = submesh.index_count as usize;
-        let slice = indices
-            .get(start..start + count)
-            .ok_or_else(|| format!("submesh {index} index span lies outside the index buffer"))?;
-        if !count.is_multiple_of(3) {
-            fact["emit"] = json!("refused: triangle index count is not a multiple of 3");
-            submesh_facts.push(fact);
-            continue;
-        }
-        for triangle in slice.as_chunks::<3>().0 {
-            let a = triangle[0] + submesh.base_vertex + 1;
-            let b = triangle[1] + submesh.base_vertex + 1;
-            let c = triangle[2] + submesh.base_vertex + 1;
-            if a as usize > positions.len()
-                || b as usize > positions.len()
-                || c as usize > positions.len()
-            {
-                return Err(format!(
-                    "submesh {index} references a vertex outside the position span"
-                ));
+    }
+    Err("transform tail matches no known variant (root order / RectTransform anchors)".to_string())
+}
+
+/// The transform tail race's prize: the optional root
+/// order plus the RectTransform anchor quintuple.
+type TransformTail = (Option<i32>, Option<[[f32; 2]; 5]>);
+
+fn parse_transform_tail(
+    bytes: &[u8],
+    little: bool,
+    saved: usize,
+    rect: bool,
+    with_root_order: bool,
+) -> Option<TransformTail> {
+    let mut cursor = MediaCursor {
+        bytes,
+        little,
+        position: saved,
+    };
+    let root_order = if with_root_order {
+        Some(cursor.i32()?)
+    } else {
+        None
+    };
+    let anchors = if rect {
+        let mut anchors = [[0.0_f32; 2]; 5];
+        for pair in &mut anchors {
+            for slot in pair.iter_mut() {
+                *slot = cursor.f32()?;
             }
-            obj.push_str(&format!("f {a} {b} {c}\n"));
         }
-        fact["emit"] = json!("triangles");
-        submesh_facts.push(fact);
+        Some(anchors)
+    } else {
+        None
+    };
+    if !cursor.at_end() {
+        return None;
     }
-    let facts = json!({
-        "bind_pose_count": mesh.bind_pose_count,
-        "blend_shape_channels": mesh.blend_shape_channels,
-        "bounds_computed": {
-            "max": [max[0], max[1], max[2]],
-            "min": [min[0], min[1], min[2]],
+    Some((root_order, anchors))
+}
+
+#[derive(Clone, Debug)]
+struct SmrData {
+    game_object: PPtr,
+    mesh: PPtr,
+    bones: Vec<PPtr>,
+    root_bone: PPtr,
+    quality: i32,
+    blend_shape_weights: Vec<f32>,
+    aabb_center: [f32; 3],
+    aabb_extent: [f32; 3],
+    materials: Vec<PPtr>,
+    layout: &'static str,
+}
+
+/// Try one SkinnedMeshRenderer layout variant. The
+/// Renderer base is a sequence of flag bytes and
+/// era-differing middle fields whose widths differ
+/// between the Unity 2022 and Unity 6000 generations
+/// (both fitted byte-exact against player files of
+/// record); the SMR tail (quality, mesh, bones, blend
+/// weights, root bone, AABB) is shared. Returns None
+/// on any structural surprise — the caller races the
+/// next variant and validates the winner.
+fn try_parse_smr(
+    payload: &[u8],
+    little: bool,
+    generation_6000: bool,
+    quality_extra_word: bool,
+) -> Option<SmrData> {
+    let mut cursor = MediaCursor::new(payload, little);
+    let game_object = read_pptr(&mut cursor)?;
+    cursor.take(12)?; // renderer flag bytes (enabled / shadows / probes / ray tracing)
+    cursor.u32()?; // m_RenderingLayerMask
+    if generation_6000 {
+        cursor.take(4)?; // lightmap index pair (6000 placement)
+        cursor.i32()?; // m_RendererPriority
+        cursor.take(12)?; // small-culling / mesh-LOD block
+    } else {
+        cursor.i32()?; // m_RendererPriority
+        cursor.take(4)?; // lightmap index pair (2022 placement)
+    }
+    cursor.take(32)?; // lightmap tiling offsets (2 x Vector4)
+    let material_count = cursor.count(MESH_ELEMENTS_MAX)?;
+    let mut materials = Vec::with_capacity(material_count);
+    for _ in 0..material_count {
+        materials.push(read_pptr(&mut cursor)?);
+    }
+    cursor.take(4)?; // m_StaticBatchInfo
+    read_pptr(&mut cursor)?; // m_StaticBatchRoot
+    read_pptr(&mut cursor)?; // m_ProbeAnchor
+    read_pptr(&mut cursor)?; // m_LightProbeVolumeOverride
+    cursor.i32()?; // m_SortingLayerID
+    cursor.take(4)?; // m_SortingLayer + m_SortingOrder
+    let quality = cursor.i32()?;
+    if quality_extra_word {
+        cursor.take(4)?;
+    }
+    cursor.boolean()?; // m_UpdateWhenOffscreen
+    cursor.boolean()?; // per-render motion / matrix flag
+    cursor.align();
+    let mesh = read_pptr(&mut cursor)?;
+    let bone_count = cursor.count(8192)?;
+    let mut bones = Vec::with_capacity(bone_count);
+    for _ in 0..bone_count {
+        bones.push(read_pptr(&mut cursor)?);
+    }
+    let weight_count = cursor.count(MESH_ELEMENTS_MAX)?;
+    let mut blend_shape_weights = Vec::with_capacity(weight_count);
+    for _ in 0..weight_count {
+        blend_shape_weights.push(cursor.f32()?);
+    }
+    let root_bone = read_pptr(&mut cursor)?;
+    let mut aabb_center = [0.0_f32; 3];
+    for slot in &mut aabb_center {
+        *slot = cursor.f32()?;
+    }
+    let mut aabb_extent = [0.0_f32; 3];
+    for slot in &mut aabb_extent {
+        *slot = cursor.f32()?;
+    }
+    cursor.boolean()?; // m_DirtyAABB
+    cursor.align();
+    if !cursor.at_end() {
+        return None;
+    }
+    Some(SmrData {
+        game_object,
+        mesh,
+        bones,
+        root_bone,
+        quality,
+        blend_shape_weights,
+        aabb_center,
+        aabb_extent,
+        materials,
+        layout: if generation_6000 {
+            "unity6000"
+        } else {
+            "unity2022"
         },
-        "channels": mesh.channels.iter().map(|channel| json!({
-            "dimension": channel[3] & 0x0F,
-            "dimension_byte": channel[3],
-            "format": channel[2],
-            "offset": channel[1],
-            "stream": channel[0],
-        })).collect::<Vec<_>>(),
-        "index_count_total": indices.len(),
-        "index_format": mesh.index_format,
-        "local_aabb": {
-            "center": mesh.local_aabb_center,
-            "extent": mesh.local_aabb_extent,
-        },
-        "mesh_compression": mesh.mesh_compression,
-        "name": mesh.name,
-        "streamed": mesh.vertex_data.is_empty(),
-        "submeshes": submesh_facts,
-        "vertex_count": mesh.vertex_count,
-    });
-    Ok(MeshEmit { obj, facts })
+    })
+}
+
+/// Parse a SkinnedMeshRenderer payload: race the
+/// layout variants, then cross-validate the winner
+/// against the file's own object table — an in-file
+/// mesh pointer must resolve to a Mesh object, and
+/// every in-file bone pointer must resolve to a
+/// Transform / RectTransform object. A variant that
+/// consumes the payload but fails validation is not
+/// believed.
+fn parse_smr(
+    payload: &[u8],
+    little: bool,
+    class_of: &std::collections::HashMap<i64, i64>,
+) -> Result<SmrData, String> {
+    for generation_6000 in [false, true] {
+        for quality_extra_word in [false, true] {
+            let Some(smr) = try_parse_smr(payload, little, generation_6000, quality_extra_word)
+            else {
+                continue;
+            };
+            if smr.mesh.0 == 0 && class_of.get(&smr.mesh.1) != Some(&CLASS_MESH) {
+                continue;
+            }
+            if smr.mesh.0 < 0 || smr.mesh.0 > 4096 {
+                continue;
+            }
+            let bones_resolve = smr.bones.iter().all(|bone| {
+                bone.0 != 0
+                    || matches!(
+                        class_of.get(&bone.1),
+                        Some(&CLASS_TRANSFORM) | Some(&CLASS_RECT_TRANSFORM)
+                    )
+            });
+            if !bones_resolve {
+                continue;
+            }
+            return Ok(smr);
+        }
+    }
+    Err(
+        "skinned mesh renderer payload matches no validated layout variant \
+         (unity2022 / unity6000 x quality-word race, cross-validated against the file object table)"
+            .to_string(),
+    )
+}
+
+/// A display name for a class id in component lists:
+/// the arm's own classes plus the common component
+/// classes; anything else is reported by number only.
+fn component_class_name(class_id: i64) -> Option<&'static str> {
+    match class_id {
+        CLASS_GAME_OBJECT => Some("GameObject"),
+        CLASS_TRANSFORM => Some("Transform"),
+        20 => Some("Camera"),
+        23 => Some("MeshRenderer"),
+        33 => Some("MeshFilter"),
+        82 => Some("AudioSource"),
+        95 => Some("Animator"),
+        108 => Some("Light"),
+        CLASS_MONO_BEHAVIOUR => Some("MonoBehaviour"),
+        CLASS_SKINNED_MESH_RENDERER => Some("SkinnedMeshRenderer"),
+        198 => Some("ParticleSystem"),
+        199 => Some("ParticleSystemRenderer"),
+        212 => Some("SpriteRenderer"),
+        CLASS_RECT_TRANSFORM => Some("RectTransform"),
+        _ => None,
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -1928,10 +2893,14 @@ fn resolve_resource_bytes(
 
 fn class_name(class_id: i64) -> Option<&'static str> {
     match class_id {
+        CLASS_GAME_OBJECT => Some("GameObject"),
+        CLASS_TRANSFORM => Some("Transform"),
         CLASS_TEXTURE_2D => Some("Texture2D"),
         CLASS_MESH => Some("Mesh"),
         CLASS_ANIMATION_CLIP => Some("AnimationClip"),
         CLASS_MONO_BEHAVIOUR => Some("MonoBehaviour"),
+        CLASS_SKINNED_MESH_RENDERER => Some("SkinnedMeshRenderer"),
+        CLASS_RECT_TRANSFORM => Some("RectTransform"),
         _ => None,
     }
 }
@@ -1965,6 +2934,78 @@ fn extract_payloads_from_source(
         .unity_version
         .as_deref()
         .and_then(TextureLayout::pinned_for_generator_version);
+    // Native-class arm pre-pass: the file's object
+    // table (path id -> class id) and the parsed
+    // GameObject / Transform / SkinnedMeshRenderer
+    // objects plus mesh names, so the per-object arms
+    // below resolve cross-references (bone names,
+    // component classes, mesh names) deterministically
+    // regardless of object order in the file.
+    let mut class_of: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+    for payload in &summary.payloads {
+        class_of.insert(payload.path_id, payload.class_id);
+    }
+    let mut game_objects: std::collections::HashMap<i64, Result<GameObjectData, String>> =
+        std::collections::HashMap::new();
+    let mut transforms: std::collections::HashMap<i64, Result<TransformData, String>> =
+        std::collections::HashMap::new();
+    let mut skinned_renderers: std::collections::HashMap<i64, Result<SmrData, String>> =
+        std::collections::HashMap::new();
+    let mut mesh_names: std::collections::HashMap<i64, (String, usize, u32)> =
+        std::collections::HashMap::new();
+    for payload in &summary.payloads {
+        let Some(slice) = payload_slice(&source.bytes, &summary, payload) else {
+            continue;
+        };
+        match payload.class_id {
+            CLASS_GAME_OBJECT => {
+                game_objects.insert(payload.path_id, parse_game_object(slice, summary.little));
+            }
+            CLASS_TRANSFORM | CLASS_RECT_TRANSFORM => {
+                transforms.insert(
+                    payload.path_id,
+                    parse_transform(
+                        slice,
+                        summary.little,
+                        payload.class_id == CLASS_RECT_TRANSFORM,
+                    ),
+                );
+            }
+            CLASS_SKINNED_MESH_RENDERER => {
+                skinned_renderers
+                    .insert(payload.path_id, parse_smr(slice, summary.little, &class_of));
+            }
+            CLASS_MESH => {
+                if let Ok(mesh) =
+                    parse_mesh(slice, summary.little, summary.unity_version.as_deref())
+                {
+                    mesh_names.insert(
+                        payload.path_id,
+                        (mesh.name, mesh.bind_pose_count, mesh.vertex_count),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    let go_name = |path_id: i64| -> Option<String> {
+        game_objects
+            .get(&path_id)
+            .and_then(|result| result.as_ref().ok())
+            .map(|object| object.name.clone())
+    };
+    let transform_name = |path_id: i64| -> Option<String> {
+        transforms
+            .get(&path_id)
+            .and_then(|result| result.as_ref().ok())
+            .and_then(|transform| {
+                if transform.game_object.0 == 0 {
+                    go_name(transform.game_object.1)
+                } else {
+                    None
+                }
+            })
+    };
     let mut resource_cache: Vec<(String, Vec<u8>)> = Vec::new();
     for payload in &summary.payloads {
         let Some(name_of_class) = class_name(payload.class_id) else {
@@ -2097,6 +3138,8 @@ fn extract_payloads_from_source(
                     }
                 };
                 entry["mesh"] = emit.facts;
+                let skin = emit.skin;
+                let blend = emit.blend;
                 let dir = out_dir.join("meshes").join(&file_stem);
                 std::fs::create_dir_all(&dir).map_err(|error| io_error("create", &dir, error))?;
                 let file_name = format!(
@@ -2111,6 +3154,78 @@ fn extract_payloads_from_source(
                         entry["file_written"] = json!(format!("meshes/{file_stem}/{file_name}"));
                         entry["sha256"] = json!(digest);
                         entry["status"] = json!("extracted");
+                        // The arm's skin sidecar: bind-pose
+                        // matrices and per-vertex bone
+                        // weights / indices as VALUES, plus
+                        // the blend-shape table (channel
+                        // names, frame spans, per-vertex
+                        // deltas, full weights) where the
+                        // mesh carries one.
+                        let has_blend = !blend.channels.is_empty()
+                            || !blend.vertices.is_empty()
+                            || !blend.shapes.is_empty();
+                        if skin.is_some() || has_blend {
+                            let mut document = json!({
+                                "format": "fathom-unity-skin/1",
+                                "mesh": mesh.name,
+                                "path_id": payload.path_id,
+                            });
+                            if let Some(skin) = &skin {
+                                document["bind_poses"] = json!(skin.bind_poses);
+                                document["bone_indices"] = json!(skin.bone_indices);
+                                document["bone_name_hashes"] = json!(skin.bone_name_hashes);
+                                document["bone_weights"] = json!(skin.bone_weights);
+                                document["root_bone_name_hash"] = json!(skin.root_bone_name_hash);
+                                document["source"] = json!(skin.source);
+                            }
+                            if has_blend {
+                                document["blend_shapes"] = json!({
+                                    "channels": blend.channels.iter().map(|channel| json!({
+                                        "frame_count": channel.frame_count,
+                                        "frame_index": channel.frame_index,
+                                        "name": channel.name,
+                                        "name_hash": channel.name_hash,
+                                    })).collect::<Vec<_>>(),
+                                    "full_weights": blend.full_weights,
+                                    "shapes": blend.shapes.iter().map(|shape| json!({
+                                        "first_vertex": shape.first_vertex,
+                                        "has_normals": shape.has_normals,
+                                        "has_tangents": shape.has_tangents,
+                                        "vertex_count": shape.vertex_count,
+                                    })).collect::<Vec<_>>(),
+                                    "vertices": blend.vertices.iter().map(|vertex| json!({
+                                        "delta_normal": vertex.delta_normal,
+                                        "delta_position": vertex.delta_position,
+                                        "delta_tangent": vertex.delta_tangent,
+                                        "index": vertex.index,
+                                    })).collect::<Vec<_>>(),
+                                });
+                            }
+                            let document = document;
+                            let document_bytes =
+                                serde_json::to_vec(&document).map_err(|error| {
+                                    FathomError::new(
+                                        ErrorCode::InvalidRequest,
+                                        format!("skin document does not serialise: {error}"),
+                                    )
+                                })?;
+                            let skin_name = format!(
+                                "{}_{}.skin.json",
+                                safe_file_name(&mesh.name, "mesh"),
+                                payload.path_id
+                            );
+                            match write_budgeted(state, &dir, &skin_name, &document_bytes)? {
+                                Some(skin_digest) => {
+                                    entry["skin_bytes_written"] = json!(document_bytes.len());
+                                    entry["skin_file_written"] =
+                                        json!(format!("meshes/{file_stem}/{skin_name}"));
+                                    entry["skin_sha256"] = json!(skin_digest);
+                                }
+                                None => {
+                                    entry["skin_status"] = json!("skipped_budget");
+                                }
+                            }
+                        }
                     }
                     None => {
                         entry["status"] = json!("skipped_budget");
@@ -2243,17 +3358,237 @@ fn extract_payloads_from_source(
                 }
                 state.entries.push(entry);
             }
-            _ => unreachable!("class_name gate admits only the four classes"),
+            CLASS_GAME_OBJECT => {
+                let result = game_objects.get(&payload.path_id);
+                let Some(Ok(object)) = result else {
+                    entry["reason"] = json!(match result {
+                        Some(Err(error)) => error.clone(),
+                        _ =>
+                            "game object payload range lies outside the serialized file".to_string(),
+                    });
+                    state.entries.push(entry);
+                    continue;
+                };
+                let document = json!({
+                    "components": object.components.iter().map(|component| {
+                        let class_id = if component.0 == 0 {
+                            class_of.get(&component.1).copied()
+                        } else {
+                            None
+                        };
+                        json!({
+                            "class": class_id.and_then(component_class_name),
+                            "class_id": class_id,
+                            "file_id": component.0,
+                            "path_id": component.1,
+                        })
+                    }).collect::<Vec<_>>(),
+                    "format": "fathom-unity-game-object/1",
+                    "is_active": object.is_active,
+                    "layer": object.layer,
+                    "name": object.name,
+                    "path_id": payload.path_id,
+                });
+                entry["game_object"] = json!({
+                    "component_count": object.components.len(),
+                    "name": object.name,
+                });
+                let dir = out_dir.join("gameobjects").join(&file_stem);
+                std::fs::create_dir_all(&dir).map_err(|error| io_error("create", &dir, error))?;
+                let file_name = format!("gameobject_{}.json", payload.path_id);
+                let document_bytes = serde_json::to_vec_pretty(&document).map_err(|error| {
+                    FathomError::new(
+                        ErrorCode::InvalidRequest,
+                        format!("game object document does not serialise: {error}"),
+                    )
+                })?;
+                match write_budgeted(state, &dir, &file_name, &document_bytes)? {
+                    Some(digest) => {
+                        entry["bytes_written"] = json!(document_bytes.len());
+                        entry["file_written"] =
+                            json!(format!("gameobjects/{file_stem}/{file_name}"));
+                        entry["sha256"] = json!(digest);
+                        entry["status"] = json!("extracted");
+                    }
+                    None => {
+                        entry["status"] = json!("skipped_budget");
+                    }
+                }
+                state.entries.push(entry);
+            }
+            CLASS_TRANSFORM | CLASS_RECT_TRANSFORM => {
+                let result = transforms.get(&payload.path_id);
+                let Some(Ok(transform)) = result else {
+                    entry["reason"] = json!(match result {
+                        Some(Err(error)) => error.clone(),
+                        _ => "transform payload range lies outside the serialized file".to_string(),
+                    });
+                    state.entries.push(entry);
+                    continue;
+                };
+                let named_pptr = |pptr: PPtr| -> Value {
+                    let mut value = pptr_json(pptr);
+                    if pptr.0 == 0 {
+                        value["game_object_name"] = json!(transform_name(pptr.1));
+                    }
+                    value
+                };
+                let mut document = json!({
+                    "children": transform.children.iter().map(|child| named_pptr(*child)).collect::<Vec<_>>(),
+                    "father": named_pptr(transform.father),
+                    "format": "fathom-unity-transform/1",
+                    "game_object": {
+                        "file_id": transform.game_object.0,
+                        "name": if transform.game_object.0 == 0 {
+                            go_name(transform.game_object.1)
+                        } else {
+                            None
+                        },
+                        "path_id": transform.game_object.1,
+                    },
+                    "local_position": transform.local_position,
+                    "local_rotation": transform.local_rotation,
+                    "local_scale": transform.local_scale,
+                    "path_id": payload.path_id,
+                    "root_order": transform.root_order,
+                });
+                if let Some(anchors) = &transform.anchors {
+                    document["anchor_min"] = json!(anchors[0]);
+                    document["anchor_max"] = json!(anchors[1]);
+                    document["anchored_position"] = json!(anchors[2]);
+                    document["size_delta"] = json!(anchors[3]);
+                    document["pivot"] = json!(anchors[4]);
+                }
+                entry["transform"] = json!({
+                    "child_count": transform.children.len(),
+                    "father": pptr_json(transform.father),
+                    "game_object_name": if transform.game_object.0 == 0 {
+                        go_name(transform.game_object.1)
+                    } else {
+                        None
+                    },
+                });
+                let dir = out_dir.join("transforms").join(&file_stem);
+                std::fs::create_dir_all(&dir).map_err(|error| io_error("create", &dir, error))?;
+                let file_name = format!("transform_{}.json", payload.path_id);
+                let document_bytes = serde_json::to_vec_pretty(&document).map_err(|error| {
+                    FathomError::new(
+                        ErrorCode::InvalidRequest,
+                        format!("transform document does not serialise: {error}"),
+                    )
+                })?;
+                match write_budgeted(state, &dir, &file_name, &document_bytes)? {
+                    Some(digest) => {
+                        entry["bytes_written"] = json!(document_bytes.len());
+                        entry["file_written"] =
+                            json!(format!("transforms/{file_stem}/{file_name}"));
+                        entry["sha256"] = json!(digest);
+                        entry["status"] = json!("extracted");
+                    }
+                    None => {
+                        entry["status"] = json!("skipped_budget");
+                    }
+                }
+                state.entries.push(entry);
+            }
+            CLASS_SKINNED_MESH_RENDERER => {
+                let result = skinned_renderers.get(&payload.path_id);
+                let Some(Ok(smr)) = result else {
+                    entry["reason"] = json!(match result {
+                        Some(Err(error)) => error.clone(),
+                        _ => "skinned mesh renderer payload range lies outside the serialized file"
+                            .to_string(),
+                    });
+                    state.entries.push(entry);
+                    continue;
+                };
+                let bone_json = |pptr: PPtr| -> Value {
+                    let mut value = pptr_json(pptr);
+                    if pptr.0 == 0 {
+                        value["game_object_name"] = json!(transform_name(pptr.1));
+                    }
+                    value
+                };
+                let mesh_facts = if smr.mesh.0 == 0 {
+                    mesh_names.get(&smr.mesh.1).map(|(name, poses, verts)| {
+                        json!({
+                            "bind_pose_count": poses,
+                            "name": name,
+                            "vertex_count": verts,
+                        })
+                    })
+                } else {
+                    None
+                };
+                let document = json!({
+                    "aabb": {
+                        "center": smr.aabb_center,
+                        "extent": smr.aabb_extent,
+                    },
+                    "blend_shape_weights": smr.blend_shape_weights,
+                    "bones": smr.bones.iter().map(|bone| bone_json(*bone)).collect::<Vec<_>>(),
+                    "format": "fathom-unity-skinned-mesh-renderer/1",
+                    "game_object": {
+                        "file_id": smr.game_object.0,
+                        "name": if smr.game_object.0 == 0 {
+                            go_name(smr.game_object.1)
+                        } else {
+                            None
+                        },
+                        "path_id": smr.game_object.1,
+                    },
+                    "layout": smr.layout,
+                    "materials": smr.materials.iter().map(|m| pptr_json(*m)).collect::<Vec<_>>(),
+                    "mesh": {
+                        "facts": mesh_facts,
+                        "file_id": smr.mesh.0,
+                        "path_id": smr.mesh.1,
+                    },
+                    "path_id": payload.path_id,
+                    "quality": smr.quality,
+                    "root_bone": bone_json(smr.root_bone),
+                });
+                entry["skinned_mesh_renderer"] = json!({
+                    "bone_count": smr.bones.len(),
+                    "layout": smr.layout,
+                    "mesh": pptr_json(smr.mesh),
+                    "root_bone": pptr_json(smr.root_bone),
+                });
+                let dir = out_dir.join("renderers").join(&file_stem);
+                std::fs::create_dir_all(&dir).map_err(|error| io_error("create", &dir, error))?;
+                let file_name = format!("smr_{}.json", payload.path_id);
+                let document_bytes = serde_json::to_vec_pretty(&document).map_err(|error| {
+                    FathomError::new(
+                        ErrorCode::InvalidRequest,
+                        format!("skinned mesh renderer document does not serialise: {error}"),
+                    )
+                })?;
+                match write_budgeted(state, &dir, &file_name, &document_bytes)? {
+                    Some(digest) => {
+                        entry["bytes_written"] = json!(document_bytes.len());
+                        entry["file_written"] = json!(format!("renderers/{file_stem}/{file_name}"));
+                        entry["sha256"] = json!(digest);
+                        entry["status"] = json!("extracted");
+                    }
+                    None => {
+                        entry["status"] = json!("skipped_budget");
+                    }
+                }
+                state.entries.push(entry);
+            }
+            _ => unreachable!("class_name gate admits only the rung classes"),
         }
     }
     Ok(())
 }
 
 /// Extract Unity payload objects (Texture2D → PNG,
-/// Mesh → OBJ, AnimationClip → curve document,
-/// MonoBehaviour → raw + typetree-decoded) from a
-/// UnityFS bundle, a standalone SerializedFile, or a
-/// directory of them.
+/// Mesh → OBJ + skin sidecar, AnimationClip → curve
+/// document, MonoBehaviour → raw + typetree-decoded,
+/// GameObject / Transform / RectTransform /
+/// SkinnedMeshRenderer → native-class JSON documents)
+/// from a UnityFS bundle, a standalone SerializedFile,
+/// or a directory of them.
 pub fn extract_unity_payloads(
     _: &Registry,
     config: &Config,
@@ -2745,6 +4080,444 @@ mod tests {
         assert_eq!(emit.obj, again.obj);
     }
 
+    // -- arm fixtures: skin channels, compressed mesh,
+    //    native classes --
+
+    /// A skinned variant of the mesh fixture: two
+    /// vertices, two bind poses, blend weight (12) and
+    /// blend index (13) channels on stream 0.
+    fn skinned_mesh_payload() -> Vec<u8> {
+        let mut out = Vec::new();
+        w_str(&mut out, "skinned");
+        w_i32(&mut out, 1); // one submesh
+        w_u32(&mut out, 0); // firstByte
+        w_u32(&mut out, 3); // indexCount
+        w_i32(&mut out, 0); // topology
+        w_u32(&mut out, 0); // baseVertex
+        w_u32(&mut out, 0); // firstVertex
+        w_u32(&mut out, 2); // vertexCount
+        out.extend_from_slice(&[0; 24]); // localAABB
+        // m_Shapes: one delta vertex (index 1, delta
+        // position (0.1, 0, 0)), one frame span, one
+        // channel named "smile" at full weight 100.
+        w_i32(&mut out, 1); // shape vertices
+        for value in [0.1_f32, 0.0, 0.0] {
+            w_f32(&mut out, value); // delta position
+        }
+        for _ in 0..6 {
+            w_f32(&mut out, 0.0); // delta normal + tangent
+        }
+        w_u32(&mut out, 1); // deformed vertex index
+        w_i32(&mut out, 1); // shapes
+        w_u32(&mut out, 0); // firstVertex
+        w_u32(&mut out, 1); // vertexCount
+        out.push(0); // hasNormals
+        out.push(0); // hasTangents
+        align4(&mut out);
+        w_i32(&mut out, 1); // channels (blendshape)
+        w_str(&mut out, "smile");
+        w_u32(&mut out, 12_345); // nameHash
+        w_i32(&mut out, 0); // frameIndex
+        w_i32(&mut out, 1); // frameCount
+        w_i32(&mut out, 1); // fullWeights
+        w_f32(&mut out, 100.0);
+        // BindPose: two matrices — identity and a
+        // translation by (0, 2, 0) in the last column.
+        w_i32(&mut out, 2);
+        let mut identity = [0.0_f32; 16];
+        identity[0] = 1.0;
+        identity[5] = 1.0;
+        identity[10] = 1.0;
+        identity[15] = 1.0;
+        let mut shifted = identity;
+        shifted[13] = 2.0;
+        for matrix in [identity, shifted] {
+            for value in matrix {
+                w_f32(&mut out, value);
+            }
+        }
+        w_i32(&mut out, 2); // bone name hashes
+        w_u32(&mut out, 111);
+        w_u32(&mut out, 222);
+        w_u32(&mut out, 111); // root bone hash
+        w_i32(&mut out, 0); // bones AABB
+        w_i32(&mut out, 0); // variable weights
+        out.push(0); // m_MeshCompression
+        out.push(1);
+        out.push(1);
+        out.push(1);
+        align4(&mut out);
+        w_i32(&mut out, 0); // index format u16
+        let mut index_bytes = Vec::new();
+        for index in [0_u16, 1, 0] {
+            index_bytes.extend_from_slice(&index.to_le_bytes());
+        }
+        w_field_bytes(&mut out, &index_bytes);
+        // VertexData: 2 vertices; channels 0 (position
+        // f32x3 @0), 12 (blend weight f32x4 @12), 13
+        // (blend indices u32x4 @28), all stream 0.
+        w_u32(&mut out, 2);
+        w_i32(&mut out, 14);
+        for semantic in 0..14 {
+            match semantic {
+                0 => out.extend_from_slice(&[0, 0, 0, 3]),
+                12 => out.extend_from_slice(&[0, 12, 0, 4]),
+                13 => out.extend_from_slice(&[0, 28, 10, 4]),
+                _ => out.extend_from_slice(&[0, 0, 0, 0]),
+            }
+        }
+        let mut vertex_bytes = Vec::new();
+        // Vertex 0: pos (0,0,0), weights (0.75, 0.25, 0, 0), indices (0, 1, 0, 0).
+        for value in [0.0_f32; 3] {
+            vertex_bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in [0.75_f32, 0.25, 0.0, 0.0] {
+            vertex_bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in [0_u32, 1, 0, 0] {
+            vertex_bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        // Vertex 1: pos (1,0,0), weights (0, 1, 0, 0), indices (1, 0, 0, 0).
+        for value in [1.0_f32, 0.0, 0.0] {
+            vertex_bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in [0.0_f32, 1.0, 0.0, 0.0] {
+            vertex_bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in [1_u32, 0, 0, 0] {
+            vertex_bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        w_field_bytes(&mut out, &vertex_bytes);
+        for float_variant in [
+            true, true, true, true, false, false, false, true, false, false,
+        ] {
+            w_u32(&mut out, 0);
+            if float_variant {
+                w_f32(&mut out, 0.0);
+                w_f32(&mut out, 0.0);
+            }
+            w_field_bytes(&mut out, &[]);
+            out.push(0);
+            align4(&mut out);
+        }
+        w_u32(&mut out, 0); // UVInfo
+        for _ in 0..6 {
+            w_f32(&mut out, 0.0);
+        }
+        w_i32(&mut out, 0); // usage flags
+        w_field_bytes(&mut out, &[]);
+        w_field_bytes(&mut out, &[]);
+        w_f32(&mut out, 0.0);
+        w_f32(&mut out, 0.0);
+        w_u32(&mut out, 0);
+        w_u32(&mut out, 0);
+        w_str(&mut out, "");
+        out
+    }
+
+    #[test]
+    fn mesh_skin_values_are_captured() {
+        let payload = skinned_mesh_payload();
+        let mesh = parse_mesh(&payload, true, Some("2022.3.62f3")).unwrap();
+        assert_eq!(mesh.bind_poses.len(), 2);
+        assert_eq!(mesh.bind_poses[0][0], 1.0);
+        assert_eq!(mesh.bind_poses[1][13], 2.0);
+        assert_eq!(mesh.bone_name_hashes, vec![111, 222]);
+        assert_eq!(mesh.root_bone_name_hash, 111);
+        let emit = emit_mesh_obj(&mesh, None, true).unwrap();
+        let skin = emit.skin.expect("skin must be present");
+        assert_eq!(skin.source, "vertex_channels");
+        assert_eq!(skin.bone_weights.len(), 2);
+        assert_eq!(skin.bone_weights[0], [0.75, 0.25, 0.0, 0.0]);
+        assert_eq!(skin.bone_weights[1], [0.0, 1.0, 0.0, 0.0]);
+        assert_eq!(skin.bone_indices[0], [0, 1, 0, 0]);
+        assert_eq!(skin.bone_indices[1], [1, 0, 0, 0]);
+        assert_eq!(emit.facts["skin"]["weight_sum_max_deviation"], 0.0);
+        assert_eq!(emit.facts["skin"]["skinned_vertices"], 2);
+        // Blend-shape values: name, delta, full weight.
+        assert_eq!(mesh.blend.channels.len(), 1);
+        assert_eq!(mesh.blend.channels[0].name, "smile");
+        assert_eq!(mesh.blend.channels[0].name_hash, 12_345);
+        assert_eq!(mesh.blend.channels[0].frame_count, 1);
+        assert_eq!(mesh.blend.vertices.len(), 1);
+        assert_eq!(mesh.blend.vertices[0].index, 1);
+        assert_eq!(mesh.blend.vertices[0].delta_position, [0.1, 0.0, 0.0]);
+        assert_eq!(mesh.blend.shapes[0].vertex_count, 1);
+        assert_eq!(mesh.blend.full_weights, vec![100.0]);
+        assert_eq!(emit.facts["blend_shape_names"], json!(["smile"]));
+    }
+
+    fn w_packed(
+        out: &mut Vec<u8>,
+        num_items: u32,
+        float_variant: bool,
+        range: f32,
+        start: f32,
+        data: &[u8],
+        bit_size: u8,
+    ) {
+        w_u32(out, num_items);
+        if float_variant {
+            w_f32(out, range);
+            w_f32(out, start);
+        }
+        w_field_bytes(out, data);
+        out.push(bit_size);
+        align4(out);
+    }
+
+    /// A compressed-mesh fixture: 3 vertices at integer
+    /// coordinates (bit size 8, range 255, start 0), one
+    /// triangle (bit size 2), no skin. `mode` is the
+    /// m_MeshCompression byte (1 = Low, 2 = High — the
+    /// scheme is identical, only the byte differs).
+    fn compressed_mesh_payload_mode(mode: u8) -> Vec<u8> {
+        let mut out = Vec::new();
+        w_str(&mut out, "packed");
+        w_i32(&mut out, 1);
+        w_u32(&mut out, 0); // firstByte
+        w_u32(&mut out, 3); // indexCount
+        w_i32(&mut out, 0);
+        w_u32(&mut out, 0);
+        w_u32(&mut out, 0);
+        w_u32(&mut out, 3); // vertexCount
+        out.extend_from_slice(&[0; 24]);
+        w_i32(&mut out, 0);
+        w_i32(&mut out, 0);
+        w_i32(&mut out, 0);
+        w_i32(&mut out, 0);
+        w_i32(&mut out, 0); // bind poses
+        w_i32(&mut out, 0); // bone hashes
+        w_u32(&mut out, 0); // root hash
+        w_i32(&mut out, 0);
+        w_i32(&mut out, 0);
+        out.push(mode); // m_MeshCompression
+        out.push(1);
+        out.push(1);
+        out.push(1);
+        align4(&mut out);
+        w_i32(&mut out, 1); // index format u32
+        w_field_bytes(&mut out, &[]); // index buffer (packed instead)
+        w_u32(&mut out, 0); // vertex count (compressed carries it)
+        w_i32(&mut out, 0); // channels
+        w_field_bytes(&mut out, &[]); // vertex data
+        // CompressedMesh sections.
+        w_packed(
+            &mut out,
+            9,
+            true,
+            255.0,
+            0.0,
+            &[0, 0, 0, 1, 0, 0, 0, 1, 0],
+            8,
+        ); // vertices
+        w_packed(&mut out, 0, true, 0.0, 0.0, &[], 0); // uv
+        w_packed(&mut out, 0, true, 0.0, 0.0, &[], 0); // normals
+        w_packed(&mut out, 0, true, 0.0, 0.0, &[], 0); // tangents
+        w_packed(&mut out, 0, false, 0.0, 0.0, &[], 0); // weights
+        w_packed(&mut out, 0, false, 0.0, 0.0, &[], 0); // normal signs
+        w_packed(&mut out, 0, false, 0.0, 0.0, &[], 0); // tangent signs
+        w_packed(&mut out, 0, true, 0.0, 0.0, &[], 0); // float colors
+        w_packed(&mut out, 0, false, 0.0, 0.0, &[], 0); // bone indices
+        w_packed(&mut out, 3, false, 0.0, 0.0, &[0x24], 2); // triangles 0,1,2
+        w_u32(&mut out, 0); // UVInfo
+        for _ in 0..6 {
+            w_f32(&mut out, 0.0);
+        }
+        w_i32(&mut out, 0);
+        w_field_bytes(&mut out, &[]);
+        w_field_bytes(&mut out, &[]);
+        w_f32(&mut out, 0.0);
+        w_f32(&mut out, 0.0);
+        w_u32(&mut out, 0);
+        w_u32(&mut out, 0);
+        w_str(&mut out, "");
+        out
+    }
+
+    fn compressed_mesh_payload() -> Vec<u8> {
+        compressed_mesh_payload_mode(1)
+    }
+
+    #[test]
+    fn compressed_mesh_mode2_is_decoded() {
+        // m_MeshCompression = 2 (the project-exhibitionist
+        // Stadium Shell mode): same CompressedMeshData
+        // scheme, decoded by the same route.
+        let payload = compressed_mesh_payload_mode(2);
+        let mesh = parse_mesh(&payload, true, Some("2022.3.62f3")).unwrap();
+        assert_eq!(mesh.mesh_compression, 2);
+        let emit = emit_mesh_obj(&mesh, None, true).unwrap();
+        assert!(emit.obj.contains("v 1 0 0\n"), "obj: {}", emit.obj);
+        assert!(emit.obj.contains("f 1 2 3\n"), "obj: {}", emit.obj);
+        assert_eq!(emit.facts["vertex_count"], 3);
+    }
+
+    #[test]
+    fn compressed_mesh_is_decoded() {
+        let payload = compressed_mesh_payload();
+        let mesh = parse_mesh(&payload, true, Some("2022.3.62f3")).unwrap();
+        assert_eq!(mesh.mesh_compression, 1);
+        let emit = emit_mesh_obj(&mesh, None, true).unwrap();
+        assert!(emit.obj.contains("v 0 0 0\n"), "obj: {}", emit.obj);
+        assert!(emit.obj.contains("v 1 0 0\n"), "obj: {}", emit.obj);
+        assert!(emit.obj.contains("v 0 1 0\n"), "obj: {}", emit.obj);
+        assert!(emit.obj.contains("f 1 2 3\n"), "obj: {}", emit.obj);
+        assert_eq!(emit.facts["vertex_count"], 3);
+        assert_eq!(emit.facts["index_count_total"], 3);
+    }
+
+    #[test]
+    fn packed_bit_vector_unpacks_reference_order() {
+        // Items of 3 bits: values 5, 2, 7 packed low-first
+        // (each item's bits enter the stream low-bit first,
+        // the reference reader's order, UnityPy
+        // PackedBitVector.unpack_ints). Stream bits by
+        // position: 1,0,1 | 0,1,0 | 1,1,1 -> byte 0 =
+        // 0b11010101, byte 1 = 0b00000001.
+        let vector = PackedBitVector {
+            num_items: 3,
+            range: 7.0,
+            start: 0.0,
+            data: vec![0b1101_0101, 0b0000_0001],
+            bit_size: 3,
+        };
+        assert_eq!(unpack_packed_ints(&vector, 0, 3).unwrap(), vec![5, 2, 7]);
+        let floats = unpack_packed_floats(&vector, 0, 3).unwrap();
+        assert_eq!(floats, vec![5.0, 2.0, 7.0]);
+    }
+
+    fn w_pptr(out: &mut Vec<u8>, file_id: i32, path_id: i64) {
+        w_i32(out, file_id);
+        out.extend_from_slice(&path_id.to_le_bytes());
+    }
+
+    fn transform_payload() -> Vec<u8> {
+        let mut out = Vec::new();
+        w_pptr(&mut out, 0, 492);
+        for value in [0.0_f32, 0.0, 0.0, 1.0] {
+            w_f32(&mut out, value); // rotation
+        }
+        for value in [1.0_f32, 2.0, 3.0] {
+            w_f32(&mut out, value); // position
+        }
+        for value in [1.0_f32, 1.0, 1.0] {
+            w_f32(&mut out, value); // scale
+        }
+        w_i32(&mut out, 1); // children
+        w_pptr(&mut out, 0, 999);
+        w_pptr(&mut out, 0, 111); // father
+        out
+    }
+
+    #[test]
+    fn transform_parse_matches_fitted_layout() {
+        let parsed = parse_transform(&transform_payload(), true, false).unwrap();
+        assert_eq!(parsed.game_object, (0, 492));
+        assert_eq!(parsed.local_position, [1.0, 2.0, 3.0]);
+        assert_eq!(parsed.local_rotation, [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(parsed.children, vec![(0, 999)]);
+        assert_eq!(parsed.father, (0, 111));
+        assert_eq!(parsed.root_order, None);
+    }
+
+    #[test]
+    fn game_object_parse_matches_fitted_layout() {
+        let mut out = Vec::new();
+        w_i32(&mut out, 2);
+        w_pptr(&mut out, 0, 10);
+        w_pptr(&mut out, 0, 11);
+        w_u32(&mut out, 5); // layer
+        w_str(&mut out, "Hero");
+        out.extend_from_slice(&0_u16.to_le_bytes()); // tag
+        out.push(1); // isActive
+        let parsed = parse_game_object(&out, true).unwrap();
+        assert_eq!(parsed.name, "Hero");
+        assert_eq!(parsed.layer, 5);
+        assert!(parsed.is_active);
+        assert_eq!(parsed.components, vec![(0, 10), (0, 11)]);
+    }
+
+    fn smr_payload(generation_6000: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        w_pptr(&mut out, 0, 23); // game object
+        out.extend_from_slice(&[1, 1, 1, 1, 0, 1, 1, 1, 3, 0, 0, 0]); // flags
+        w_u32(&mut out, 1); // rendering layer mask
+        if generation_6000 {
+            out.extend_from_slice(&[0xFF, 0xFF, 0, 0]); // lightmap pair
+            w_i32(&mut out, 0); // priority
+            out.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]); // 6000 block
+        } else {
+            w_i32(&mut out, 0); // priority
+            out.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF]); // lightmap pair
+        }
+        for value in [1.0_f32, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0] {
+            w_f32(&mut out, value); // tiling offsets
+        }
+        w_i32(&mut out, 1); // materials
+        w_pptr(&mut out, 2, 7);
+        out.extend_from_slice(&[0; 4]); // static batch info
+        w_pptr(&mut out, 0, 0); // static batch root
+        w_pptr(&mut out, 0, 320); // probe anchor
+        w_pptr(&mut out, 0, 0); // light probe volume override
+        w_i32(&mut out, 0); // sorting layer id
+        out.extend_from_slice(&[0; 4]); // sorting layer + order
+        w_i32(&mut out, 0); // quality
+        if generation_6000 {
+            w_i32(&mut out, 0); // 6000 quality extra word
+        }
+        out.push(0); // update when offscreen
+        out.push(1); // motion flag
+        align4(&mut out);
+        w_pptr(&mut out, 0, 55); // mesh
+        w_i32(&mut out, 2); // bones
+        w_pptr(&mut out, 0, 101);
+        w_pptr(&mut out, 0, 102);
+        w_i32(&mut out, 0); // blend shape weights
+        w_pptr(&mut out, 0, 101); // root bone
+        for value in [0.0_f32, 0.0, 0.0] {
+            w_f32(&mut out, value); // aabb center
+        }
+        for value in [1.0_f32, 1.0, 1.0] {
+            w_f32(&mut out, value); // aabb extent
+        }
+        out.push(0); // dirty aabb
+        align4(&mut out);
+        out
+    }
+
+    #[test]
+    fn smr_parse_matches_fitted_layouts() {
+        let mut class_of: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+        class_of.insert(55, CLASS_MESH);
+        class_of.insert(101, CLASS_TRANSFORM);
+        class_of.insert(102, CLASS_TRANSFORM);
+        for generation_6000 in [false, true] {
+            let parsed = parse_smr(&smr_payload(generation_6000), true, &class_of).unwrap();
+            assert_eq!(parsed.game_object, (0, 23));
+            assert_eq!(parsed.mesh, (0, 55));
+            assert_eq!(parsed.bones, vec![(0, 101), (0, 102)]);
+            assert_eq!(parsed.root_bone, (0, 101));
+            assert_eq!(parsed.materials, vec![(2, 7)]);
+            assert_eq!(
+                parsed.layout,
+                if generation_6000 {
+                    "unity6000"
+                } else {
+                    "unity2022"
+                }
+            );
+        }
+        // Cross-validation bites: with the mesh pointer
+        // resolving to a non-Mesh object, no variant is
+        // believed.
+        let mut wrong: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+        wrong.insert(55, CLASS_TRANSFORM);
+        wrong.insert(101, CLASS_TRANSFORM);
+        wrong.insert(102, CLASS_TRANSFORM);
+        assert!(parse_smr(&smr_payload(false), true, &wrong).is_err());
+    }
+
     #[test]
     fn mesh_refusals_are_named() {
         // Position channel in a refused format.
@@ -3138,6 +4911,204 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&decoded_path).unwrap()).unwrap();
         assert_eq!(decoded["value"]["m_Name"], "hi");
         assert_eq!(decoded["value"]["m_Items"], json!([10, 20, 30]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// GameObject fixture for the skin SF: one
+    /// component (the Transform at 2003), name "Hero".
+    fn hero_game_object_payload() -> Vec<u8> {
+        let mut out = Vec::new();
+        w_i32(&mut out, 1);
+        w_pptr(&mut out, 0, 2003);
+        w_u32(&mut out, 0); // layer
+        w_str(&mut out, "Hero");
+        out.extend_from_slice(&0_u16.to_le_bytes()); // tag
+        out.push(1); // isActive
+        out
+    }
+
+    /// Transform fixture for the skin SF: the Hero bone
+    /// at position (0, 1, 0), no children, no father.
+    fn hero_transform_payload() -> Vec<u8> {
+        let mut out = Vec::new();
+        w_pptr(&mut out, 0, 2002); // game object
+        for value in [0.0_f32, 0.0, 0.0, 1.0] {
+            w_f32(&mut out, value); // rotation
+        }
+        for value in [0.0_f32, 1.0, 0.0] {
+            w_f32(&mut out, value); // position
+        }
+        for value in [1.0_f32, 1.0, 1.0] {
+            w_f32(&mut out, value); // scale
+        }
+        w_i32(&mut out, 0); // children
+        w_pptr(&mut out, 0, 0); // father
+        out
+    }
+
+    /// SkinnedMeshRenderer fixture (Unity 2022 layout
+    /// race winner): mesh 2001, one bone (Transform
+    /// 2003), root bone 2003, no materials.
+    fn hero_smr_payload() -> Vec<u8> {
+        let mut out = Vec::new();
+        w_pptr(&mut out, 0, 2002); // game object
+        out.extend_from_slice(&[0; 12]); // renderer flags
+        w_u32(&mut out, 1); // rendering layer mask
+        w_i32(&mut out, 0); // renderer priority (2022)
+        out.extend_from_slice(&[0; 4]); // lightmap pair (2022)
+        out.extend_from_slice(&[0; 32]); // lightmap tiling
+        w_i32(&mut out, 0); // materials
+        out.extend_from_slice(&[0; 4]); // static batch info
+        w_pptr(&mut out, 0, 0); // static batch root
+        w_pptr(&mut out, 0, 0); // probe anchor
+        w_pptr(&mut out, 0, 0); // light probe volume override
+        w_i32(&mut out, 0); // sorting layer id
+        out.extend_from_slice(&[0; 4]); // sorting layer + order
+        w_i32(&mut out, 0); // quality
+        out.push(0); // update when offscreen
+        out.push(0); // motion flag
+        align4(&mut out);
+        w_pptr(&mut out, 0, 2001); // mesh
+        w_i32(&mut out, 1); // bones
+        w_pptr(&mut out, 0, 2003);
+        w_i32(&mut out, 0); // blend shape weights
+        w_pptr(&mut out, 0, 2003); // root bone
+        for value in [0.0_f32; 6] {
+            w_f32(&mut out, value); // AABB center + extent
+        }
+        out.push(0); // dirty AABB
+        align4(&mut out);
+        out
+    }
+
+    /// A version-22 SerializedFile carrying the arm's
+    /// planted control: a skinned Mesh (known bind poses
+    /// and per-vertex weights), its GameObject, its bone
+    /// Transform, and the SkinnedMeshRenderer binding
+    /// them.
+    fn build_skin_sf() -> Vec<u8> {
+        let payloads: [(i64, i32, Vec<u8>); 4] = [
+            (2001, 0, skinned_mesh_payload()),
+            (2002, 1, hero_game_object_payload()),
+            (2003, 2, hero_transform_payload()),
+            (2005, 3, hero_smr_payload()),
+        ];
+        let mut body: Vec<u8> = Vec::new();
+        body.extend_from_slice(b"2022.3.62f3\0");
+        body.extend_from_slice(&0_u32.to_le_bytes()); // script compat
+        body.push(1); // enableTypeTree
+        body.extend_from_slice(&4_u32.to_le_bytes()); // type count
+        for class_id in [43_i32, 1, 4, 137] {
+            body.extend_from_slice(&class_id.to_le_bytes());
+            body.push(0); // is_stripped
+            body.extend_from_slice(&0_i16.to_le_bytes()); // script index
+            body.extend_from_slice(&[0x22; 16]); // type hash
+            body.extend_from_slice(&0_u32.to_le_bytes()); // nodes
+            body.extend_from_slice(&0_u32.to_le_bytes()); // buffer
+            body.extend_from_slice(&0_i32.to_le_bytes()); // dependencies
+        }
+        body.extend_from_slice(&4_u32.to_le_bytes()); // object count
+        align4(&mut body);
+        let mut byte_start = 0_u64;
+        for (path_id, type_index, payload) in &payloads {
+            body.extend_from_slice(&path_id.to_le_bytes());
+            body.extend_from_slice(&byte_start.to_le_bytes());
+            body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            body.extend_from_slice(&type_index.to_le_bytes());
+            byte_start += payload.len() as u64;
+        }
+        let total = 48 + body.len() + payloads.iter().map(|(_, _, p)| p.len()).sum::<usize>();
+        let data_offset = (48 + body.len()) as i64;
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(&22_u32.to_be_bytes()); // version
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.push(0); // little-endian
+        out.extend_from_slice(&[0; 3]);
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        out.extend_from_slice(&(total as i64).to_be_bytes());
+        out.extend_from_slice(&data_offset.to_be_bytes());
+        out.extend_from_slice(&0_i64.to_be_bytes());
+        out.extend_from_slice(&body);
+        for (_, _, payload) in &payloads {
+            out.extend_from_slice(payload);
+        }
+        assert_eq!(out.len(), total);
+        out
+    }
+
+    #[test]
+    fn tool_extracts_skinning_values_exactly() {
+        let sf = build_skin_sf();
+        let (root, _value) = run_payload_tool("skin-values", &sf);
+        let manifest = manifest_at(&root);
+        assert_eq!(manifest["totals"]["entries"], 4);
+        assert_eq!(manifest["totals"]["extracted"], 4, "manifest: {manifest}");
+
+        // The planted skin values return exactly.
+        let mesh = entry_for(&manifest, "Mesh");
+        assert_eq!(mesh["status"], "extracted");
+        let skin_path = root
+            .join("out")
+            .join(mesh["skin_file_written"].as_str().unwrap());
+        let skin: Value =
+            serde_json::from_str(&std::fs::read_to_string(&skin_path).unwrap()).unwrap();
+        assert_eq!(skin["format"], "fathom-unity-skin/1");
+        assert_eq!(skin["bind_poses"].as_array().unwrap().len(), 2);
+        assert_eq!(skin["bind_poses"][1][13], 2.0);
+        assert_eq!(skin["bone_weights"][0], json!([0.75, 0.25, 0.0, 0.0]));
+        assert_eq!(skin["bone_weights"][1], json!([0.0, 1.0, 0.0, 0.0]));
+        assert_eq!(skin["bone_indices"][0], json!([0, 1, 0, 0]));
+        assert_eq!(skin["bone_name_hashes"], json!([111, 222]));
+        assert_eq!(skin["root_bone_name_hash"], 111);
+        assert_eq!(skin["blend_shapes"]["channels"][0]["name"], "smile");
+        assert_eq!(skin["blend_shapes"]["full_weights"], json!([100.0]));
+        assert_eq!(skin["blend_shapes"]["vertices"][0]["index"], 1);
+        assert_eq!(
+            skin["blend_shapes"]["vertices"][0]["delta_position"][0].as_f64(),
+            Some(f64::from(0.1_f32))
+        );
+
+        // The SMR binding table, with the bone's
+        // GameObject name resolved through its Transform.
+        let smr = entry_for(&manifest, "SkinnedMeshRenderer");
+        assert_eq!(smr["status"], "extracted");
+        assert_eq!(smr["skinned_mesh_renderer"]["bone_count"], 1);
+        let smr_path = root.join("out").join(smr["file_written"].as_str().unwrap());
+        let smr_doc: Value =
+            serde_json::from_str(&std::fs::read_to_string(&smr_path).unwrap()).unwrap();
+        assert_eq!(smr_doc["bones"][0]["path_id"], 2003);
+        assert_eq!(smr_doc["bones"][0]["game_object_name"], "Hero");
+        assert_eq!(smr_doc["root_bone"]["path_id"], 2003);
+        assert_eq!(smr_doc["mesh"]["path_id"], 2001);
+        assert_eq!(smr_doc["mesh"]["facts"]["name"], "skinned");
+        assert_eq!(smr_doc["mesh"]["facts"]["bind_pose_count"], 2);
+        assert_eq!(smr_doc["game_object"]["name"], "Hero");
+
+        // The Transform hierarchy document.
+        let transform = entry_for(&manifest, "Transform");
+        assert_eq!(transform["status"], "extracted");
+        let transform_path = root
+            .join("out")
+            .join(transform["file_written"].as_str().unwrap());
+        let transform_doc: Value =
+            serde_json::from_str(&std::fs::read_to_string(&transform_path).unwrap()).unwrap();
+        assert_eq!(transform_doc["game_object"]["name"], "Hero");
+        assert_eq!(transform_doc["local_position"], json!([0.0, 1.0, 0.0]));
+        assert_eq!(transform_doc["father"]["path_id"], 0);
+
+        // The GameObject document names its Transform.
+        let game_object = entry_for(&manifest, "GameObject");
+        assert_eq!(game_object["status"], "extracted");
+        let go_path = root
+            .join("out")
+            .join(game_object["file_written"].as_str().unwrap());
+        let go_doc: Value =
+            serde_json::from_str(&std::fs::read_to_string(&go_path).unwrap()).unwrap();
+        assert_eq!(go_doc["name"], "Hero");
+        assert_eq!(go_doc["components"][0]["class"], "Transform");
+        assert_eq!(go_doc["components"][0]["path_id"], 2003);
         let _ = std::fs::remove_dir_all(&root);
     }
 

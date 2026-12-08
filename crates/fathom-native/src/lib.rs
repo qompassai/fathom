@@ -1515,7 +1515,11 @@ pub fn register(registry: &mut Registry) {
             "Extract object-level Unity payloads from a UnityFS bundle, a standalone \
              SerializedFile, or a directory of them, into an output directory under \
              a target root, with a manifest: Texture2D decoded to PNG, Mesh emitted \
-             as deterministic OBJ with geometry facts, AnimationClip as a \
+             as deterministic OBJ with geometry facts plus a fathom-unity-skin/1 \
+             sidecar (bind-pose matrices, per-vertex bone weights/indices, \
+             blend-shape names and deltas), GameObject / Transform / \
+             RectTransform / SkinnedMeshRenderer as native-class JSON documents \
+             (SMR bone-binding tables, Transform hierarchies), AnimationClip as a \
              fathom-animation-clip/1 curve document (legacy curves plus streamed / \
              dense / constant reconstruction), MonoBehaviour as raw bytes plus a \
              type-tree-decoded document where the type tree is present; unsupported \
