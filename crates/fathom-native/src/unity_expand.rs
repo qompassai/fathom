@@ -2135,6 +2135,23 @@ impl<'a> Decoder<'a> {
             let class = cursor.read_string()?;
             let namespace = cursor.read_string()?;
             let assembly_name = cursor.read_string()?;
+            if class.is_empty() && namespace.is_empty() && assembly_name.is_empty() {
+                // An entry whose type triple is empty is the
+                // stream's null entry: no data bytes follow
+                // it (measured on corpus payloads; the same
+                // rule the typetree reader applies to an
+                // empty ReferencedManagedType class string).
+                // References to its rid resolve to null.
+                self.entries.insert(
+                    rid,
+                    RefEntry {
+                        assembly: assembly_name,
+                        data: Value::Null,
+                        type_name: String::new(),
+                    },
+                );
+                continue;
+            }
             let node = self.ref_class_node(&assembly_name, &namespace, &class)?;
             let data = self.decode_class_fields(&node, cursor, 1)?;
             self.entries.insert(
@@ -2201,6 +2218,12 @@ impl<'a> Decoder<'a> {
                     let Some(entry) = self.entries.get(&rid) else {
                         return Err(refusal("managed reference without entry", rid.to_string()));
                     };
+                    if entry.assembly.is_empty() && entry.data.is_null() {
+                        // The stream's null entry (empty type
+                        // triple, no data): the reference is
+                        // null, not a typed object.
+                        return Ok(Value::Null);
+                    }
                     if busy.contains(&rid) {
                         return Ok(json!({"@managedref": rid}));
                     }
@@ -4683,6 +4706,81 @@ mod tests {
                 "type": "Game.Thing",
             }}})
         );
+    }
+
+    #[test]
+    fn validation_managed_reference_empty_type_entry_is_null() {
+        // Planted control for the corpus-measured null
+        // entry: a ref-block entry whose (class, namespace,
+        // assembly) triple is empty carries NO data bytes
+        // and resolves references to its rid to null, while
+        // a non-empty unknown type still refuses by name.
+        let mut assembly = fixture_assembly(
+            ("System", "Object"),
+            vec![(FIELD_PUBLIC, "v", sig_i4())],
+            Vec::new(),
+        );
+        assembly.type_defs[0].name = "Thing".to_string();
+        let index = TypeIndex::new(vec![assembly]);
+        let builder = LayoutBuilder::new(&index, None);
+        let root = class_node(vec![
+            field(
+                "link",
+                Node::new("managedref".to_string(), NodeKind::Ref, -1, 4),
+            ),
+            field(
+                "link2",
+                Node::new("managedref".to_string(), NodeKind::Ref, -1, 4),
+            ),
+        ]);
+        let push_str = |data: &mut Vec<u8>, text: &str| {
+            data.extend_from_slice(&i32::try_from(text.len()).unwrap().to_le_bytes());
+            data.extend_from_slice(text.as_bytes());
+            while data.len() % 4 != 0 {
+                data.push(0);
+            }
+        };
+        let mut data = Vec::new();
+        data.extend_from_slice(&(-2_i64).to_le_bytes()); // link rid
+        data.extend_from_slice(&5_i64.to_le_bytes()); // link2 rid
+        data.extend_from_slice(&2_i32.to_le_bytes()); // block marker
+        data.extend_from_slice(&2_i32.to_le_bytes()); // entry count
+        data.extend_from_slice(&(-2_i64).to_le_bytes()); // null entry rid
+        for _ in 0..3 {
+            push_str(&mut data, ""); // empty triple, no data follows
+        }
+        data.extend_from_slice(&5_i64.to_le_bytes()); // Thing entry rid
+        for text in ["Thing", "Game", "Asm"] {
+            push_str(&mut data, text);
+        }
+        data.extend_from_slice(&7_i32.to_le_bytes()); // Thing.v
+        let mut decoder = Decoder::new(&builder);
+        let value = decoder.decode_object(&root, &data, true).unwrap();
+        assert_eq!(
+            value,
+            json!({"link": null, "link2": {"@ref": {
+                "assembly": "Asm",
+                "data": {"v": 7},
+                "type": "Game.Thing",
+            }}})
+        );
+        // Negative half: a non-empty triple naming no known
+        // type still refuses by name.
+        let mut data = Vec::new();
+        data.extend_from_slice(&5_i64.to_le_bytes());
+        data.extend_from_slice(&2_i32.to_le_bytes());
+        data.extend_from_slice(&1_i32.to_le_bytes());
+        data.extend_from_slice(&5_i64.to_le_bytes());
+        for text in ["Ghost", "Game", "Asm"] {
+            push_str(&mut data, text);
+        }
+        let root = class_node(vec![field(
+            "link",
+            Node::new("managedref".to_string(), NodeKind::Ref, -1, 4),
+        )]);
+        let mut decoder = Decoder::new(&builder);
+        let error = decoder.decode_object(&root, &data, true).unwrap_err();
+        assert_eq!(error.construct, "managed reference type not found");
     }
 
     #[test]
