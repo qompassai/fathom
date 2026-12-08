@@ -1517,6 +1517,102 @@ pub(crate) fn bundle_all_nodes(path: &Path) -> Result<Vec<(String, Vec<u8>, bool
     Ok(out)
 }
 
+/// One node row of a bundle's directory, read from the
+/// blocks info alone: no node bytes are decoded or held.
+/// The payload rung uses the directory to decide how a
+/// bundle's nodes may be served (see `bundle_all_nodes`
+/// for the materialising shape and
+/// `bundle_serialized_nodes_streaming` for the streaming
+/// shape).
+#[derive(Clone, Debug)]
+pub(crate) struct BundleNodeRow {
+    pub(crate) path: String,
+    pub(crate) serialized: bool,
+    pub(crate) size: i64,
+}
+
+/// Read one bundle's node directory (paths, sizes,
+/// serialized flags) without decoding any node bytes.
+pub(crate) fn bundle_node_rows(path: &Path) -> Result<Vec<BundleNodeRow>, String> {
+    let (_header, reader) = BundleReader::open(path).map_err(|error| error.message)?;
+    Ok(reader
+        .info
+        .nodes
+        .iter()
+        .map(|node| BundleNodeRow {
+            path: node.path.clone(),
+            serialized: node.flags & 4 != 0,
+            size: node.size,
+        })
+        .collect())
+}
+
+/// Materialise only the serialized nodes of one bundle,
+/// decoding block ranges through the streaming reader:
+/// non-serialized nodes (`.resS` / `.resource` streams)
+/// are never held, so a bundle whose aggregate node
+/// bytes cross `ARCHIVE_TARGET_BYTES_MAX` still serves
+/// its SerializedFiles — the park residency bundle is
+/// the proving artefact (aggregate 4,316,391,531 B
+/// against the 4 GiB bound, driven by a 3.78 GB `.resS`
+/// node its payloads only ever read in ranges). Each
+/// serialized node is itself bounded by
+/// `ARCHIVE_TARGET_BYTES_MAX`; a larger one refuses by
+/// name. Streamed resources of these nodes are served
+/// by `bundle_read_node_range`.
+pub(crate) fn bundle_serialized_nodes_streaming(
+    path: &Path,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let file_len = std::fs::metadata(path)
+        .map_err(|error| format!("cannot stat bundle: {error}"))?
+        .len();
+    if file_len > UNITY_BUNDLE_TARGET_BYTES_MAX {
+        return Err(format!(
+            "bundle declares {file_len} bytes, over UNITY_BUNDLE_TARGET_BYTES_MAX ({UNITY_BUNDLE_TARGET_BYTES_MAX})"
+        ));
+    }
+    let (_header, mut reader) = BundleReader::open(path).map_err(|error| error.message)?;
+    let nodes: Vec<Node> = reader.info.nodes.clone();
+    let mut out = Vec::new();
+    for node in &nodes {
+        if node.flags & 4 == 0 {
+            continue;
+        }
+        if node.size < 0 || node.size as u64 > ARCHIVE_TARGET_BYTES_MAX {
+            return Err(format!(
+                "serialized node {} declares {} bytes, over the per-node materialising bound ARCHIVE_TARGET_BYTES_MAX ({ARCHIVE_TARGET_BYTES_MAX})",
+                node.path, node.size
+            ));
+        }
+        let bytes = reader.node_bytes(node)?;
+        out.push((node.path.clone(), bytes));
+    }
+    Ok(out)
+}
+
+/// Read `count` bytes at `offset` within one named node
+/// of a bundle, decoding only the blocks the range
+/// overlaps. This is how a streamed resource (a texture's
+/// mip chain, a mesh's vertex span) is served from a
+/// bundle too large to materialise: the caller names the
+/// exact range its object's stream record declares.
+pub(crate) fn bundle_read_node_range(
+    path: &Path,
+    node_path: &str,
+    offset: u64,
+    count: u64,
+) -> Result<Vec<u8>, String> {
+    let (_header, mut reader) = BundleReader::open(path).map_err(|error| error.message)?;
+    let node = reader
+        .info
+        .nodes
+        .iter()
+        .find(|node| node.path == node_path)
+        .cloned()
+        .ok_or_else(|| format!("bundle carries no node named {node_path}"))?;
+    reader.read_node_range(&node, offset, count)
+}
+
 #[allow(clippy::too_many_lines)]
 pub fn inspect_unity_bundle(
     _: &Registry,
@@ -5473,6 +5569,40 @@ mod tests {
         let rows = node_rows(&value);
         assert_eq!(rows[0]["status"], "censused");
         assert_eq!(rows[0]["serialized"]["object_count"], 3);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn validation_streaming_bundle_nodes_match_materialised() {
+        // The R-4 streaming shape: the node directory,
+        // the serialized-only materialisation, and ranged
+        // resource reads must agree byte-for-byte with
+        // the materialising shape on the same bundle.
+        let sf = build_sf(true);
+        let bundle = build_bundle(&sf, b"plain text node", &BundleOptions::default());
+        let (root, target) = write_temp_bundle("unity-stream-nodes", &bundle);
+        let rows = bundle_node_rows(&target).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].path, "level0");
+        assert!(rows[0].serialized);
+        assert_eq!(rows[1].path, "readme.txt");
+        assert!(!rows[1].serialized);
+        let nodes = bundle_serialized_nodes_streaming(&target).unwrap();
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].0, "level0");
+        assert_eq!(nodes[0].1, sf);
+        let all = bundle_all_nodes(&target).unwrap();
+        let materialised: Vec<_> = all.iter().filter(|(_, _, s)| *s).collect();
+        assert_eq!(materialised.len(), 1);
+        assert_eq!(materialised[0].1, sf);
+        // Ranged read of the non-serialized node: bytes
+        // 6..10 of "plain text node" are "text".
+        let range = bundle_read_node_range(&target, "readme.txt", 6, 4).unwrap();
+        assert_eq!(range, b"text".to_vec());
+        // A range past the node's end refuses, and so
+        // does a node the bundle does not carry.
+        assert!(bundle_read_node_range(&target, "readme.txt", 12, 4).is_err());
+        assert!(bundle_read_node_range(&target, "nope", 0, 1).is_err());
         fs::remove_dir_all(&root).ok();
     }
 
