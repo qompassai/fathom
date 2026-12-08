@@ -579,6 +579,43 @@ pub const UNITY_MB_FILES_MAX: usize = 4_096;
 /// past the bound are reported via the truncation flag.
 pub const UNITY_MB_OBJECTS_MAX: usize = 4_000_000;
 
+/// Object payload rows the Unity payload extraction walk
+/// (`extract_unity_payloads`) retains per SerializedFile
+/// (exhibitionist follow-on rung, 2026-12-08) — the payload
+/// walk's own bound, lifted from the shared
+/// UNITY_OBJECTS_MAX record cap to the MonoBehaviour census
+/// walk's existing bound above, because the arm classes
+/// (Transform / SkinnedMeshRenderer / MonoBehaviour) sit
+/// past the 100,000-row window in real files (the
+/// 1,411,424-object resources.assets of record retained
+/// zero of them at the old cap). Rows past the bound are
+/// reported via the summary's truncation flag and a note
+/// in the extraction manifest, never silently dropped; a
+/// requested window of zero or past this bound is refused
+/// by name (`checked_payload_row_window` in the payload
+/// walk), never silently clamped.
+pub const UNITY_PAYLOAD_OBJECTS_MAX: usize = 4_000_000;
+
+/// Bytes the payload walk's arm-class documents
+/// (GameObject / Transform / RectTransform /
+/// SkinnedMeshRenderer documents and Mesh skin sidecars)
+/// may write under their own budget, separate from
+/// UNITY_EXTRACT_BYTES_MAX (exhibitionist follow-on rung,
+/// 2026-12-08). The arm documents are the rig layer the
+/// pipeline consumes first; at the shared budget the
+/// texture PNG + mesh OBJ legs consumed all 4 GiB before
+/// a single arm document emitted (85,013 skipped_budget
+/// in the run of record, every GameObject document
+/// skipped). Sized from that run's measured arm
+/// population: 526 skin sidecars alone wrote
+/// 3,084,161,463 bytes of the file's 895-sidecar
+/// population, and its GameObject + Transform documents
+/// are ~0.5 GiB of small JSON — 16 GiB covers the measured
+/// population with headroom while remaining a hard bound;
+/// arm writes past it are recorded skipped_budget by
+/// class, never silently dropped.
+pub const UNITY_ARM_EXTRACT_BYTES_MAX: u64 = 17_179_869_184;
+
 /// Media objects (AudioClip / AnimationClip / Texture2D)
 /// retained in one `census_unity_media_objects` record;
 /// totals stay exact past the cap and the retained-row
