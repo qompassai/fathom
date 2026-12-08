@@ -139,6 +139,25 @@ use crate::unity::{
 /// expansion record (digests are computed for every decoded
 /// object regardless).
 const DECODED_VALUES_RETAINED_MAX: usize = 4096;
+/// Raw-payload retention (matrix-3 pass, 2026-12-08): a
+/// decoded MonoBehaviour whose values carry a byte array
+/// opening with a known container magic, and any refused
+/// MonoBehaviour's raw payload, are retained verbatim (hex)
+/// in the expansion record under `raw_payloads`, outside
+/// the value-sample cap. Before this pass the expansion
+/// hashed a CubismMoc's moc3 bytes into the object digest
+/// and dropped them: on Cibelle, 36 of 38 moc3 payloads
+/// (4,267,608 payload bytes across 38 objects) never
+/// reached any retained artefact, so no moc3 parser could
+/// ever run over them. Retention is bounded by count and
+/// by total bytes; what does not fit is counted under
+/// `raw_payloads_omitted`, never silently dropped.
+const RAW_PAYLOADS_RETAINED_MAX: usize = 512;
+const RAW_PAYLOAD_BYTES_MAX: usize = 33_554_432;
+const RAW_PAYLOAD_REFUSED_BYTES_MAX: usize = 65_536;
+/// Container magics whose carrying byte arrays are
+/// retained: moc3 (Live2D Cubism model binaries).
+const RAW_PAYLOAD_MAGICS: [&[u8]; 1] = [b"MOC3"];
 /// Canonical-byte budget for those retained samples,
 /// beside the count cap. The count cap alone does not
 /// bound the samples' size: game #398's npcoutfititems
@@ -260,6 +279,43 @@ fn type_display(namespace: &str, name: &str) -> String {
         name.to_string()
     } else {
         format!("{namespace}.{name}")
+    }
+}
+
+/// Find a retained-magic byte array inside a decoded
+/// MonoBehaviour value: a JSON array of byte values whose
+/// first bytes match one of RAW_PAYLOAD_MAGICS, or an
+/// `@raw` hex string decoding to one. Returns the bytes.
+fn find_magic_payload(value: &Value) -> Option<Vec<u8>> {
+    match value {
+        Value::Array(items) => {
+            if items.len() >= 4
+                && items
+                    .iter()
+                    .all(|item| item.as_u64().is_some_and(|byte| byte <= 255))
+            {
+                let bytes: Vec<u8> =
+                    items.iter().map(|item| item.as_u64().unwrap_or(0) as u8).collect();
+                if RAW_PAYLOAD_MAGICS.iter().any(|magic| bytes.starts_with(magic)) {
+                    return Some(bytes);
+                }
+            }
+            items.iter().find_map(find_magic_payload)
+        }
+        Value::Object(map) => {
+            if let Some(Value::String(hex)) = map.get("@raw") {
+                let bytes = (0..hex.len() / 2)
+                    .filter_map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok())
+                    .collect::<Vec<u8>>();
+                if bytes.len() * 2 == hex.len()
+                    && RAW_PAYLOAD_MAGICS.iter().any(|magic| bytes.starts_with(magic))
+                {
+                    return Some(bytes);
+                }
+            }
+            map.values().find_map(find_magic_payload)
+        }
+        _ => None,
     }
 }
 
@@ -3211,6 +3267,9 @@ pub fn expand_unity_monobehaviours(
     let mut refused: u64 = 0;
     let mut total_monobehaviours: u64 = 0;
     let mut truncated_files: Vec<String> = Vec::new();
+    let mut raw_payloads: Vec<Value> = Vec::new();
+    let mut raw_payload_bytes: usize = 0;
+    let mut raw_payloads_omitted: u64 = 0;
     let mut value_samples: Vec<Value> = Vec::new();
     let mut value_samples_bytes: usize = 0;
     let mut value_samples_open = true;
@@ -3391,6 +3450,25 @@ pub fn expand_unity_monobehaviours(
                             value_samples_open = false;
                         }
                     }
+                    if let Some(payload_bytes) = find_magic_payload(&value) {
+                        if raw_payloads.len() < RAW_PAYLOADS_RETAINED_MAX
+                            && raw_payload_bytes + payload_bytes.len() <= RAW_PAYLOAD_BYTES_MAX
+                        {
+                            raw_payload_bytes += payload_bytes.len();
+                            raw_payloads.push(json!({
+                                "bytes": payload_bytes.len(),
+                                "class": record.get("class").cloned().unwrap_or(Value::Null),
+                                "file": source.key,
+                                "hex": hex_encode(&payload_bytes),
+                                "object_name": header.name,
+                                "path_id": payload.path_id,
+                                "sha256": sha256_hex(&payload_bytes),
+                                "status": "decoded",
+                            }));
+                        } else {
+                            raw_payloads_omitted += 1;
+                        }
+                    }
                     decoded += 1;
                     file_decoded += 1;
                 }
@@ -3404,6 +3482,33 @@ pub fn expand_unity_monobehaviours(
                         construct,
                         Some(truncate_chars(&error.render(), 120)),
                     );
+                    // Raw-data pass: a refused decode no
+                    // longer drops the payload bytes; they
+                    // are retained (bounded) for offline
+                    // readers, marked refused with the
+                    // construct that refused them.
+                    if data.len() <= RAW_PAYLOAD_REFUSED_BYTES_MAX
+                        && raw_payloads.len() < RAW_PAYLOADS_RETAINED_MAX
+                        && raw_payload_bytes + data.len() <= RAW_PAYLOAD_BYTES_MAX
+                    {
+                        raw_payload_bytes += data.len();
+                        raw_payloads.push(json!({
+                            "bytes": data.len(),
+                            "class": record.get("class").cloned().unwrap_or(Value::Null),
+                            "construct": record
+                                .get("construct")
+                                .cloned()
+                                .unwrap_or(Value::Null),
+                            "file": source.key,
+                            "hex": hex_encode(data),
+                            "object_name": header.name,
+                            "path_id": payload.path_id,
+                            "sha256": sha256_hex(data),
+                            "status": "refused",
+                        }));
+                    } else {
+                        raw_payloads_omitted += 1;
+                    }
                 }
             }
             retain_object_row(&mut objects, Value::Object(record));
@@ -3546,6 +3651,9 @@ pub fn expand_unity_monobehaviours(
         "monoscript_anomaly_count": script_anomaly_count,
         "objects": objects,
         "objects_omitted": objects_omitted,
+        "raw_payload_bytes": raw_payload_bytes,
+        "raw_payloads": raw_payloads,
+        "raw_payloads_omitted": raw_payloads_omitted,
         "refusals_by_construct": refusals_by_construct,
         "refused": refused,
         "root": target_name,
@@ -3685,6 +3793,25 @@ pub fn expand_unity_monobehaviours(
 mod tests {
     use super::*;
     use fathom_managed::schema::{FieldSchema, TypeDefSchema, TypeRefSchema};
+
+    /// Positive control for the matrix-3 raw-data pass:
+    /// a byte array carrying the MOC3 magic is found
+    /// inside a decoded value tree; a same-shaped array
+    /// without the magic is not retained.
+    #[test]
+    fn validation_magic_payload_finder() {
+        let moc: Vec<Value> = b"MOC3\x05rest"
+            .iter()
+            .map(|byte| json!(*byte))
+            .collect();
+        let value = json!({"_bytes": moc, "name": "model"});
+        let found = find_magic_payload(&value).expect("magic payload found");
+        assert_eq!(&found[..4], b"MOC3");
+        let plain = json!({"_bytes": [1, 2, 3, 4, 5, 6, 7, 8]});
+        assert!(find_magic_payload(&plain).is_none());
+        let raw = json!({"blob": {"@raw": "4d4f433305"}});
+        assert_eq!(find_magic_payload(&raw).unwrap()[..4], *b"MOC3");
+    }
 
     fn type_ref(name: &str, namespace: &str) -> TypeRefSchema {
         TypeRefSchema {

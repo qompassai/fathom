@@ -20,6 +20,31 @@
 //! drawable ID table and are reported with the array's file
 //! offset so the attribution is auditable; when no array
 //! validates, parent parts are recorded as unrecorded.
+//! Section map, deformer table, and parameter bindings
+//! (the matrix-3 extension, 2026-12-08): the census also
+//! emits the moc3's full offset-table section map (every
+//! nonzero entry with its offset and span to the next
+//! distinct offset or EOF, labelled where this reader has
+//! a verified assignment, unlabelled otherwise), the
+//! deformer table (IDs, types, parent part/deformer, warp
+//! grid dimensions and keyform counts, rotation base
+//! angles - entries 11, 15-17, 21, 23, 24, 27, 28), and
+//! the per-parameter binding table (entries 56, 57, 72,
+//! 73, 76, closed against count-info field 13). Each is
+//! validated all-or-nothing like the geometry sections
+//! and recorded as unrecorded when it does not reconcile.
+//! Parent-part attribution prefers the format's own
+//! entry-39 table over the historical scan (see
+//! direct_parent_indices): the scan's first range-valid
+//! array after the drawable ID table is, on real shipped
+//! models, the keyform-count table (entry 36) whenever
+//! every keyform count is a valid part index, and the
+//! scan's attribution silently displaced the true table -
+//! which then also failed the geometry cross-check and
+//! dropped geometry for every such model (reproduced
+//! 2026-12-08 on Radium + all five Hypnotic Eyes models:
+//! geometry unrecorded 6/6 before this cure).
+//!
 //! Drawable geometry and draw order (the G3 extension):
 //! per-drawable vertex counts, UVs, position indices,
 //! clipping-mask indices, texture numbers, drawable flags,
@@ -102,6 +127,22 @@ const PARAMETER_IDS_ENTRY: usize = 50;
 const PARAMETER_MAXIMA_ENTRY: usize = 51;
 const PARAMETER_MINIMA_ENTRY: usize = 52;
 const PART_IDS_ENTRY: usize = 3;
+const BINDING_KEY_COUNTS_ENTRY: usize = 76;
+const BINDING_KEYFORM_BEGINS_ENTRY: usize = 73;
+const BINDING_TARGET_INDICES_ENTRY: usize = 72;
+const COUNT_PARAM_BINDINGS_FIELD: usize = 13;
+const DEFORMER_IDS_ENTRY: usize = 11;
+const DEFORMER_PARENT_DEFORMER_ENTRY: usize = 16;
+const DEFORMER_PARENT_PART_ENTRY: usize = 15;
+const DEFORMER_TYPES_ENTRY: usize = 17;
+const PARAM_BINDING_BEGINS_ENTRY: usize = 56;
+const PARAM_BINDING_COUNTS_ENTRY: usize = 57;
+const PART_PARENT_INDICES_ENTRY: usize = 9;
+const ROTATION_BASE_ANGLES_ENTRY: usize = 28;
+const ROTATION_KEYFORM_COUNTS_ENTRY: usize = 27;
+const WARP_COLS_ENTRY: usize = 24;
+const WARP_KEYFORM_COUNTS_ENTRY: usize = 21;
+const WARP_ROWS_ENTRY: usize = 23;
 const POSITION_INDICES_ENTRY: usize = 79;
 const UVS_ENTRY: usize = 78;
 
@@ -794,6 +835,298 @@ fn checked_range(begin: i32, count: i32, table_len: usize) -> Option<(usize, usi
     Some((begin, end))
 }
 
+/// The format's own drawable parent-part table (entry
+/// 39), read directly and range-validated. Returns the
+/// values and the table's file offset, like the scan it
+/// supersedes as the primary attribution.
+fn direct_parent_indices(
+    bytes: &[u8],
+    offsets: &[u32],
+    drawable_count: u32,
+    part_count: u32,
+) -> Option<(Vec<i32>, u32)> {
+    if offsets.len() <= MESH_PARENT_PART_INDICES_ENTRY {
+        return None;
+    }
+    let offset = offsets[MESH_PARENT_PART_INDICES_ENTRY];
+    let values = read_i32_array(bytes, offset, drawable_count).ok()?;
+    if values
+        .iter()
+        .any(|value| *value < -1 || *value >= part_count as i32)
+    {
+        return None;
+    }
+    Some((values, offset))
+}
+
+/// The moc3 section map: one row per offset-table entry
+/// with a nonzero offset, its span running to the next
+/// distinct offset or to EOF. Labels name only the
+/// assignments this reader has verified; every other
+/// entry is carried unlabelled rather than guessed.
+fn section_map(bytes: &[u8], offsets: &[u32]) -> Vec<Value> {
+    let label = |entry: usize| -> Option<&'static str> {
+        Some(match entry {
+            COUNT_INFO_ENTRY => "count_info",
+            CANVAS_INFO_ENTRY => "canvas_info",
+            PART_IDS_ENTRY => "part_ids",
+            PART_PARENT_INDICES_ENTRY => "part_parent_indices",
+            DEFORMER_IDS_ENTRY => "deformer_ids",
+            DEFORMER_PARENT_PART_ENTRY => "deformer_parent_parts",
+            DEFORMER_PARENT_DEFORMER_ENTRY => "deformer_parent_deformers",
+            DEFORMER_TYPES_ENTRY => "deformer_types",
+            WARP_KEYFORM_COUNTS_ENTRY => "warp_keyform_counts",
+            WARP_ROWS_ENTRY => "warp_grid_rows",
+            WARP_COLS_ENTRY => "warp_grid_cols",
+            ROTATION_KEYFORM_COUNTS_ENTRY => "rotation_keyform_counts",
+            ROTATION_BASE_ANGLES_ENTRY => "rotation_base_angles",
+            DRAWABLE_IDS_ENTRY => "drawable_ids",
+            MESH_BEGIN_INDICES_ENTRY => "mesh_keyform_begins",
+            MESH_COUNTS_ENTRY => "mesh_keyform_counts",
+            MESH_PARENT_PART_INDICES_ENTRY => "drawable_parent_parts",
+            MESH_PARENT_DEFORMER_INDICES_ENTRY => "drawable_parent_deformers",
+            MESH_TEXTURE_NUMBERS_ENTRY => "drawable_texture_numbers",
+            DRAWABLE_FLAGS_ENTRY => "drawable_flags",
+            MESH_VERTEX_COUNTS_ENTRY => "drawable_vertex_counts",
+            MESH_UV_BEGIN_INDICES_ENTRY => "drawable_uv_begins",
+            MESH_POSITION_INDEX_BEGIN_INDICES_ENTRY => "drawable_index_begins",
+            MESH_POSITION_INDEX_COUNTS_ENTRY => "drawable_index_counts",
+            MESH_MASK_BEGIN_INDICES_ENTRY => "drawable_mask_begins",
+            MESH_MASK_COUNTS_ENTRY => "drawable_mask_counts",
+            PARAMETER_IDS_ENTRY => "parameter_ids",
+            PARAMETER_MAXIMA_ENTRY => "parameter_maxima",
+            PARAMETER_MINIMA_ENTRY => "parameter_minima",
+            PARAMETER_DEFAULTS_ENTRY => "parameter_defaults",
+            PARAM_BINDING_BEGINS_ENTRY => "parameter_binding_begins",
+            PARAM_BINDING_COUNTS_ENTRY => "parameter_binding_counts",
+            MESH_KEYFORM_OPACITIES_ENTRY => "mesh_keyform_opacities",
+            MESH_KEYFORM_DRAW_ORDERS_ENTRY => "mesh_keyform_draw_orders",
+            MESH_KEYFORM_POSITION_BEGINS_ENTRY => "mesh_keyform_position_begins",
+            KEYFORM_POSITIONS_ENTRY => "keyform_positions",
+            BINDING_TARGET_INDICES_ENTRY => "binding_target_indices",
+            BINDING_KEYFORM_BEGINS_ENTRY => "binding_keyform_begins",
+            BINDING_KEY_COUNTS_ENTRY => "binding_key_counts",
+            UVS_ENTRY => "uvs",
+            POSITION_INDICES_ENTRY => "position_indices",
+            DRAWABLE_MASKS_ENTRY => "drawable_masks",
+            DRAW_ORDER_GROUP_OBJECT_BEGINS_ENTRY => "draw_order_group_begins",
+            DRAW_ORDER_GROUP_OBJECT_COUNTS_ENTRY => "draw_order_group_counts",
+            DRAW_ORDER_GROUP_MAXIMUMS_ENTRY => "draw_order_group_maximums",
+            DRAW_ORDER_GROUP_MINIMUMS_ENTRY => "draw_order_group_minimums",
+            DRAW_ORDER_OBJECT_TYPES_ENTRY => "draw_order_object_types",
+            DRAW_ORDER_OBJECT_INDICES_ENTRY => "draw_order_object_indices",
+            _ => return None,
+        })
+    };
+    let mut distinct: Vec<u32> = offsets.iter().copied().filter(|o| *o != 0).collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    offsets
+        .iter()
+        .enumerate()
+        .filter(|(_, offset)| **offset != 0)
+        .map(|(entry, offset)| {
+            let start = *offset as usize;
+            let end = distinct
+                .iter()
+                .find(|o| **o as usize > start)
+                .map_or(bytes.len(), |o| *o as usize);
+            json!({
+                "entry": entry,
+                "label": label(entry),
+                "offset": offset,
+                "span_bytes": end.saturating_sub(start),
+            })
+        })
+        .collect()
+}
+
+/// One deformer of the moc3 deformer table.
+struct DeformerRow {
+    base_angle: Option<f32>,
+    grid_cols: Option<i32>,
+    grid_rows: Option<i32>,
+    id: String,
+    keyform_count: Option<i32>,
+    kind: &'static str,
+    parent_deformer_index: i32,
+    parent_part_index: i32,
+}
+
+/// Parse and validate the deformer table (entries 11,
+/// 15-17, 21, 23, 24, 27, 28). Returns None when any
+/// section is missing or fails validation: type values
+/// must be 0 (warp) or 1 (rotation) and their counts must
+/// reconcile with the count table's warp/rotation split;
+/// parents must name an existing part/deformer or -1;
+/// warp grids and keyform counts must be positive.
+fn parse_deformers(
+    bytes: &[u8],
+    offsets: &[u32],
+    deformer_count: u32,
+    warp_count: u32,
+    rotation_count: u32,
+    part_count: u32,
+) -> Option<Vec<DeformerRow>> {
+    if offsets.len() <= ROTATION_BASE_ANGLES_ENTRY {
+        return None;
+    }
+    let ids = read_id_table(bytes, offsets[DEFORMER_IDS_ENTRY], deformer_count, "deformer").ok()?;
+    let types = read_i32_array(bytes, offsets[DEFORMER_TYPES_ENTRY], deformer_count).ok()?;
+    let parent_parts =
+        read_i32_array(bytes, offsets[DEFORMER_PARENT_PART_ENTRY], deformer_count).ok()?;
+    let parent_deformers =
+        read_i32_array(bytes, offsets[DEFORMER_PARENT_DEFORMER_ENTRY], deformer_count).ok()?;
+    let warp_rows = read_i32_array(bytes, offsets[WARP_ROWS_ENTRY], warp_count).ok()?;
+    let warp_cols = read_i32_array(bytes, offsets[WARP_COLS_ENTRY], warp_count).ok()?;
+    let warp_keyforms =
+        read_i32_array(bytes, offsets[WARP_KEYFORM_COUNTS_ENTRY], warp_count).ok()?;
+    let rotation_keyforms =
+        read_i32_array(bytes, offsets[ROTATION_KEYFORM_COUNTS_ENTRY], rotation_count).ok()?;
+    let base_angles =
+        read_f32_array(bytes, offsets[ROTATION_BASE_ANGLES_ENTRY], rotation_count).ok()?;
+    if types.iter().filter(|t| **t == 0).count() as u32 != warp_count
+        || types.iter().filter(|t| **t == 1).count() as u32 != rotation_count
+    {
+        return None;
+    }
+    if warp_rows.iter().any(|v| *v <= 0)
+        || warp_cols.iter().any(|v| *v <= 0)
+        || warp_keyforms.iter().any(|v| *v <= 0)
+        || rotation_keyforms.iter().any(|v| *v <= 0)
+        || base_angles.iter().any(|v| !v.is_finite())
+    {
+        return None;
+    }
+    let mut warp_ordinal = 0_usize;
+    let mut rotation_ordinal = 0_usize;
+    let mut rows = Vec::with_capacity(deformer_count as usize);
+    for index in 0..deformer_count as usize {
+        if parent_parts[index] < -1
+            || parent_parts[index] >= part_count as i32
+            || parent_deformers[index] < -1
+            || parent_deformers[index] >= deformer_count as i32
+        {
+            return None;
+        }
+        let (kind, grid_rows, grid_cols, keyform_count, base_angle) = match types[index] {
+            0 => {
+                let row = (
+                    "warp",
+                    Some(warp_rows[warp_ordinal]),
+                    Some(warp_cols[warp_ordinal]),
+                    Some(warp_keyforms[warp_ordinal]),
+                    None,
+                );
+                warp_ordinal += 1;
+                row
+            }
+            1 => {
+                let row = (
+                    "rotation",
+                    None,
+                    None,
+                    Some(rotation_keyforms[rotation_ordinal]),
+                    Some(base_angles[rotation_ordinal]),
+                );
+                rotation_ordinal += 1;
+                row
+            }
+            _ => return None,
+        };
+        rows.push(DeformerRow {
+            base_angle,
+            grid_cols,
+            grid_rows,
+            id: ids[index].clone(),
+            keyform_count,
+            kind,
+            parent_deformer_index: parent_deformers[index],
+            parent_part_index: parent_parts[index],
+        });
+    }
+    Some(rows)
+}
+
+/// Parse and validate the per-parameter binding table
+/// (entries 56, 57, 72, 73, 76), closed against the
+/// count-info total (field 13): the binding ranges of
+/// the parameters that carry bindings must partition
+/// [0, total) exactly, and every binding's key count
+/// (entry 76) must be positive with its keyform begin
+/// (entry 73) non-negative. The binding target index
+/// (entry 72) is carried as the format records it; its
+/// target-kind semantics are not asserted by this reader.
+fn parse_parameter_bindings(
+    bytes: &[u8],
+    offsets: &[u32],
+    parameter_count: u32,
+    declared_total: i64,
+) -> Option<Vec<Value>> {
+    if offsets.len() <= BINDING_KEY_COUNTS_ENTRY || declared_total < 0 {
+        return None;
+    }
+    let total = usize::try_from(declared_total).ok()?;
+    let begins =
+        read_i32_array(bytes, offsets[PARAM_BINDING_BEGINS_ENTRY], parameter_count).ok()?;
+    let counts =
+        read_i32_array(bytes, offsets[PARAM_BINDING_COUNTS_ENTRY], parameter_count).ok()?;
+    if counts.iter().any(|count| *count < 0) {
+        return None;
+    }
+    let mut ranges: Vec<(i32, i32)> = Vec::new();
+    for index in 0..parameter_count as usize {
+        if counts[index] == 0 {
+            continue;
+        }
+        if begins[index] < 0 {
+            return None;
+        }
+        ranges.push((begins[index], begins[index].checked_add(counts[index])?));
+    }
+    ranges.sort_unstable();
+    let mut cursor = 0_i32;
+    for (begin, end) in &ranges {
+        if *begin != cursor {
+            return None;
+        }
+        cursor = *end;
+    }
+    if cursor as usize != total {
+        return None;
+    }
+    let total32 = u32::try_from(total).ok()?;
+    let targets =
+        read_i32_array(bytes, offsets[BINDING_TARGET_INDICES_ENTRY], total32).ok()?;
+    let keyform_begins =
+        read_i32_array(bytes, offsets[BINDING_KEYFORM_BEGINS_ENTRY], total32).ok()?;
+    let key_counts = read_i32_array(bytes, offsets[BINDING_KEY_COUNTS_ENTRY], total32).ok()?;
+    if targets.iter().any(|v| *v < 0)
+        || key_counts.iter().any(|v| *v <= 0)
+        || keyform_begins.iter().any(|v| *v < 0)
+    {
+        return None;
+    }
+    let mut rows = Vec::with_capacity(parameter_count as usize);
+    for index in 0..parameter_count as usize {
+        let begin = begins[index] as usize;
+        let end = begin + counts[index] as usize;
+        rows.push(json!({
+            "bindings": (begin..end)
+                .map(|binding| {
+                    json!({
+                        "key_count": key_counts[binding],
+                        "keyform_begin": keyform_begins[binding],
+                        "target_index": targets[binding],
+                    })
+                })
+                .collect::<Vec<_>>(),
+            "parameter_index": index,
+        }));
+    }
+    Some(rows)
+}
+
 /// Parse and validate the drawable geometry sections.
 /// Returns None — geometry unrecorded — when any section
 /// is missing, out of bounds, or fails a count identity:
@@ -941,9 +1274,14 @@ fn parse_geometry(
         let (mask_begin, mask_end) =
             checked_range(mask_begins[index], mask_counts[index], masks_total)?;
         let masks = &all_masks[mask_begin..mask_end];
+        // Mask indices name a drawable, or are -1, the
+        // format's no-mask sentinel (Radium carries 14 in
+        // its 86-entry mask table; a reader that requires
+        // every mask to name a drawable declines geometry
+        // for the whole model - reproduced 2026-12-08).
         if masks
             .iter()
-            .any(|mask| *mask < 0 || *mask as usize >= drawables)
+            .any(|mask| *mask < -1 || (*mask >= 0 && *mask as usize >= drawables))
         {
             return None;
         }
@@ -1075,6 +1413,9 @@ struct Moc3 {
     canvas: Option<Value>,
     counts: [u32; 8],
     deformer_split_consistent: bool,
+    deformers_table: Option<Vec<DeformerRow>>,
+    parameter_bindings: Option<Vec<Value>>,
+    section_map: Vec<Value>,
     draw_order_groups: Option<Vec<DrawOrderGroup>>,
     drawables: Vec<String>,
     /// The extended count-info fields (see
@@ -1224,7 +1565,23 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
     } else {
         None
     };
-    let parent_indices = find_parent_indices(bytes, &offsets, drawables, parts);
+    // Parent attribution: the format's own entry-39 table
+    // first (matrix-3 cure); the historical scan stands
+    // only as the fallback for files whose entry-39 table
+    // does not validate.
+    let parent_indices = direct_parent_indices(bytes, &offsets, drawables, parts)
+        .or_else(|| find_parent_indices(bytes, &offsets, drawables, parts));
+    let deformers_table = parse_deformers(bytes, &offsets, deformers, warp, rotation, parts);
+    let bindings_total = if count_info_at + (COUNT_PARAM_BINDINGS_FIELD + 1) * 4 <= bytes.len() {
+        read_u32le(bytes, count_info_at + COUNT_PARAM_BINDINGS_FIELD * 4)
+            .map(|value| value as i32 as i64)
+            .unwrap_or(-1)
+    } else {
+        -1
+    };
+    let parameter_bindings =
+        parse_parameter_bindings(bytes, &offsets, parameters, bindings_total);
+    let section_map_rows = section_map(bytes, &offsets);
     let mut geometry = parse_geometry(
         bytes,
         &offsets,
@@ -1252,6 +1609,7 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
         canvas,
         counts,
         deformer_split_consistent: deformers == warp + rotation,
+        deformers_table,
         draw_order_groups,
         drawables: drawable_ids,
         extended_counts,
@@ -1261,9 +1619,11 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
             offsets[DRAWABLE_IDS_ENTRY],
             offsets[PARAMETER_IDS_ENTRY],
         ],
+        parameter_bindings,
         parameter_ranges,
         parameters: parameter_ids,
         parent_indices,
+        section_map: section_map_rows,
         parts: parts_ids,
         version,
     })
@@ -1463,6 +1823,18 @@ pub fn census_cubism_model(
             "the moc3 geometry sections (offset-table entries 35-48, 68-71, 78-80) did not validate against the count table — UV/index totals, per-drawable ranges, or keyform position windows failed to reconcile; drawable geometry is unrecorded".to_string(),
         ));
     }
+    if moc.deformers_table.is_none() {
+        unknowns.push((
+            "moc3 deformer table".to_string(),
+            "the moc3 deformer sections (offset-table entries 11, 15-17, 21, 23, 24, 27, 28) did not validate against the count table; the deformer table is unrecorded".to_string(),
+        ));
+    }
+    if moc.parameter_bindings.is_none() {
+        unknowns.push((
+            "moc3 parameter bindings".to_string(),
+            "the moc3 parameter binding sections (offset-table entries 56, 57, 72, 73, 76) did not close against count-info field 13; parameter bindings are unrecorded".to_string(),
+        ));
+    }
     if moc.draw_order_groups.is_none() {
         unknowns.push((
             "draw order".to_string(),
@@ -1578,6 +1950,24 @@ pub fn census_cubism_model(
                     })
                     .collect::<Vec<_>>()
             }),
+            "deformers": moc.deformers_table.as_ref().map(|rows| {
+                rows.iter()
+                    .enumerate()
+                    .map(|(index, row)| {
+                        json!({
+                            "base_angle": row.base_angle,
+                            "grid_cols": row.grid_cols,
+                            "grid_rows": row.grid_rows,
+                            "id": row.id,
+                            "index": index,
+                            "keyform_count": row.keyform_count,
+                            "kind": row.kind,
+                            "parent_deformer_index": row.parent_deformer_index,
+                            "parent_part_index": row.parent_part_index,
+                        })
+                    })
+                    .collect::<Vec<_>>()
+            }),
             "drawables": drawables,
             "eye_parameters": eye_parameters(&moc.parameters),
             "file": moc_relative,
@@ -1602,7 +1992,9 @@ pub fn census_cubism_model(
                     })
                     .collect::<Vec<_>>()
             }),
+            "parameter_bindings": moc.parameter_bindings,
             "parent_indices_offset": moc.parent_indices.as_ref().map(|(_, offset)| *offset),
+            "section_map": moc.section_map,
             "parts": moc.parts,
             "ranges_consistent": moc.parameter_ranges.as_ref().map(|ranges| {
                 ranges
@@ -2360,6 +2752,117 @@ mod tests {
             write_f32(&mut out, defaults_at + index * 4, *default);
         }
         out
+    }
+
+    /// Positive control for the matrix-3 cure: the
+    /// fixture's mesh keyform counts are rewritten so all
+    /// of them are valid part indices for the 2-part
+    /// model, the shape under which the historical scan
+    /// attributes entry 36 as the parent table and the G3
+    /// cross-check drops geometry. The entry-39 table
+    /// must govern, geometry must survive, and the
+    /// section map must carry its labelled rows.
+    #[test]
+    fn validation_entry39_parents_govern_over_scan_collision() {
+        let mut bytes = build_moc3_with_geometry();
+        let at36 = read_u32le(&bytes, 64 + 36 * 4).expect("offset") as usize;
+        let at35 = read_u32le(&bytes, 64 + 35 * 4).expect("offset") as usize;
+        // Entry 36 (mesh keyform counts) <- [1, 1]: both in
+        // [-1, parts=2), the scan-collision shape.
+        write_u32(&mut bytes, at36, 1);
+        write_u32(&mut bytes, at36 + 4, 1);
+        // Entry 35 (mesh keyform begins) <- [0, 1].
+        write_u32(&mut bytes, at35 + 4, 1);
+        // Entry 39 already holds the true parents [1, 0],
+        // which differ from entry 36's [1, 1] on drawable 1.
+        let (_root, result) = run_model("entry39-cure", &[("model.moc3", bytes)]);
+        let value = result.expect("census must succeed");
+        let census = census_of(&value);
+        let moc = &census["moc3"];
+        assert_eq!(moc["drawables"][0]["parent_part_index"], json!(1));
+        assert_eq!(moc["drawables"][1]["parent_part_index"], json!(0));
+        assert!(moc["drawables"][0]["geometry"].is_object());
+        let labels: Vec<&str> = moc["section_map"]
+            .as_array()
+            .expect("section map rows")
+            .iter()
+            .filter_map(|row| row["label"].as_str())
+            .collect();
+        assert!(labels.contains(&"keyform_positions"));
+        assert!(labels.contains(&"uvs"));
+    }
+
+    /// Positive control for the matrix-3 deformer and
+    /// binding tables, with planted errors: a binding
+    /// total that disagrees with the tables and a zero
+    /// warp grid row must each decline the whole table.
+    #[test]
+    fn validation_deformer_and_binding_tables_with_planted_error() {
+        let entries = 80_usize;
+        let mut offsets = vec![0_u32; entries];
+        let mut cursor = (4 + entries * 4 + 4) as u32;
+        let mut chunks: Vec<Vec<u8>> = Vec::new();
+        let mut place = |entry: usize, values: &[u8]| {
+            offsets[entry] = cursor;
+            cursor += values.len() as u32;
+            chunks.push(values.to_vec());
+        };
+        let ids = |names: &[&str]| -> Vec<u8> {
+            let mut out = Vec::new();
+            for name in names {
+                let mut field = name.as_bytes().to_vec();
+                field.resize(64, 0);
+                out.extend_from_slice(&field);
+            }
+            out
+        };
+        let i32v = |values: &[i32]| -> Vec<u8> {
+            values.iter().flat_map(|v| v.to_le_bytes()).collect()
+        };
+        let f32v = |values: &[f32]| -> Vec<u8> {
+            values.iter().flat_map(|v| v.to_le_bytes()).collect()
+        };
+        place(DEFORMER_IDS_ENTRY, &ids(&["DeformerWarp", "DeformerRot"]));
+        place(DEFORMER_TYPES_ENTRY, &i32v(&[0, 1]));
+        place(DEFORMER_PARENT_PART_ENTRY, &i32v(&[0, -1]));
+        place(DEFORMER_PARENT_DEFORMER_ENTRY, &i32v(&[-1, 0]));
+        place(WARP_ROWS_ENTRY, &i32v(&[2]));
+        place(WARP_COLS_ENTRY, &i32v(&[3]));
+        place(WARP_KEYFORM_COUNTS_ENTRY, &i32v(&[4]));
+        place(ROTATION_KEYFORM_COUNTS_ENTRY, &i32v(&[2]));
+        place(ROTATION_BASE_ANGLES_ENTRY, &f32v(&[1.5]));
+        place(PARAM_BINDING_BEGINS_ENTRY, &i32v(&[0, 1]));
+        place(PARAM_BINDING_COUNTS_ENTRY, &i32v(&[1, 1]));
+        place(BINDING_TARGET_INDICES_ENTRY, &i32v(&[0, 1]));
+        place(BINDING_KEYFORM_BEGINS_ENTRY, &i32v(&[0, 2]));
+        place(BINDING_KEY_COUNTS_ENTRY, &i32v(&[2, 3]));
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&((64 + entries * 4) as u32).to_le_bytes());
+        for value in &offsets {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        bytes.extend_from_slice(&0_u32.to_le_bytes());
+        for chunk in &chunks {
+            bytes.extend_from_slice(chunk);
+        }
+        let deformers = parse_deformers(&bytes, &offsets, 2, 1, 1, 1)
+            .expect("deformer table validates");
+        assert_eq!(deformers.len(), 2);
+        assert_eq!(deformers[0].kind, "warp");
+        assert_eq!(deformers[0].grid_rows, Some(2));
+        assert_eq!(deformers[0].grid_cols, Some(3));
+        assert_eq!(deformers[1].kind, "rotation");
+        assert_eq!(deformers[1].base_angle, Some(1.5));
+        let bindings = parse_parameter_bindings(&bytes, &offsets, 2, 2)
+            .expect("binding table validates");
+        assert_eq!(bindings[0]["bindings"][0]["key_count"], json!(2));
+        assert_eq!(bindings[1]["bindings"][0]["key_count"], json!(3));
+        // Planted error 1: declared total disagrees.
+        assert!(parse_parameter_bindings(&bytes, &offsets, 2, 3).is_none());
+        // Planted error 2: a zero warp grid row.
+        let rows_at = offsets[WARP_ROWS_ENTRY] as usize;
+        write_u32(&mut bytes, rows_at, 0);
+        assert!(parse_deformers(&bytes, &offsets, 2, 1, 1, 1).is_none());
     }
 
     #[test]
