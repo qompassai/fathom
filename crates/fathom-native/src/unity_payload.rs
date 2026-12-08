@@ -69,7 +69,7 @@ use fathom_core::registry::{Registry, require_str};
 
 use crate::texture_codec::{ImagePlacement, TextureLayout, parse_texture2d_object};
 use crate::unity::{
-    ClipRaw, ExtractState, GenericBindingRow, MediaCursor, MuscleClipRaw, TypeTreeData,
+    ClipRaw, ExtractState, GenericBindingRow, MediaCursor, MuscleClipRaw, SfSummary, TypeTreeData,
     bundle_all_nodes, io_error, parse_animation_clip, parse_serialized_file_with_trees,
     payload_slice, safe_file_name, walk_mb_candidates, write_budgeted, write_extracted,
 };
@@ -1361,6 +1361,7 @@ struct StreamKey {
     curve: u32,
     in_slope: f32,
     out_slope: f32,
+    weight: f32,
     value: f32,
 }
 
@@ -1407,7 +1408,9 @@ fn decode_streamed_frames(words: &[u32]) -> Result<StreamedFrames, String> {
                 out_slope: f32::from_bits(words[position + 2]),
                 // words[position + 3] is the weight field;
                 // which side's weight it is, the evidence
-                // does not assign — it is not emitted.
+                // does not assign — it is emitted verbatim
+                // as `weight`, never interpreted.
+                weight: f32::from_bits(words[position + 3]),
                 value: f32::from_bits(words[position + 4]),
             });
             position += 5;
@@ -1451,6 +1454,287 @@ fn binding_lanes(binding: &GenericBindingRow) -> (usize, &'static str) {
     }
 }
 
+/// CRC-32 (IEEE 802.3, reflected, polynomial 0xEDB88320)
+/// — the hash Unity's AnimationClip binding constant
+/// stores for both a binding's target path and, for
+/// script (MonoBehaviour) bindings, its attribute
+/// (property) name. Proven against ground truth on the
+/// Hypnotic Eyes title: CRC32("Value") == 3702945584
+/// (the attribute hash on all 143 of its bindings) and
+/// CRC32("Parameters/ParamAngleX") == 397467875 (a
+/// binding path hash), 16/16 distinct path hashes
+/// resolving to Cubism parameter paths.
+pub(crate) fn crc32_ieee(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFF_u32;
+    for byte in data {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+/// Resolve a script binding's attribute hash against a
+/// dictionary of candidate property names. Only
+/// hash-shaped attributes (> 255) are attempted: small
+/// attributes are numeric codes (Transform position /
+/// rotation / scale / euler), not hashes. A hit is a
+/// CRC32 preimage from the dictionary — recorded as a
+/// resolution, never a guess: no hit, no name.
+fn resolve_attribute_name(attribute: u32) -> Option<&'static str> {
+    if attribute <= 255 {
+        return None;
+    }
+    const CANDIDATES: &[&str] = &[
+        "Value",
+        "Weight",
+        "Opacity",
+        "BlendShape",
+        "FillAmount",
+        "Alpha",
+        "Color",
+        "Text",
+        "Amount",
+        "Progress",
+        "Threshold",
+        "Intensity",
+        "Volume",
+        "Pitch",
+        "Speed",
+        "Range",
+        "Power",
+        "Strength",
+        "Size",
+        "Angle",
+        "Offset",
+        "Level",
+        "Form",
+        "State",
+        "Time",
+        "Duration",
+        "Rate",
+        "Count",
+        "Open",
+        "Close",
+        "Enabled",
+        "Visibility",
+        "Emission",
+        "Height",
+        "Width",
+        "Position",
+        "Rotation",
+        "Scale",
+        "EyeOpen",
+        "MouthOpen",
+        "Brow",
+        "Cheek",
+        "Blush",
+        "Tear",
+        "m_IsActive",
+        "m_Enabled",
+        "m_Value",
+    ];
+    CANDIDATES
+        .iter()
+        .find(|name| crc32_ieee(name.as_bytes()) == attribute)
+        .copied()
+}
+
+/// Binding-path resolver for one SerializedFile: the
+/// Transform hierarchy's full paths, indexed by the
+/// CRC32 of every Animator-relative suffix (a binding
+/// path is relative to its Animator's root, so the
+/// full path "PERS X/Parameters/ParamA" also indexes
+/// "Parameters/ParamA" and "ParamA"). A hash resolving
+/// to exactly one distinct suffix is resolved; several
+/// distinct suffixes under one hash (a CRC collision or
+/// genuinely repeated relative paths with different
+/// tails) stay unresolved, with every candidate full
+/// path carried for the record.
+#[derive(Default)]
+struct BindingPathResolver {
+    full_paths_by_hash: std::collections::BTreeMap<u32, Vec<String>>,
+    suffixes_by_hash: std::collections::BTreeMap<u32, Vec<String>>,
+}
+
+impl BindingPathResolver {
+    fn from_full_paths(paths: &[String]) -> Self {
+        let mut resolver = Self::default();
+        for full in paths {
+            let components: Vec<&str> = full.split('/').collect();
+            for start in 0..components.len() {
+                let suffix = components[start..].join("/");
+                let hash = crc32_ieee(suffix.as_bytes());
+                let fulls = resolver.full_paths_by_hash.entry(hash).or_default();
+                if !fulls.contains(full) {
+                    fulls.push(full.clone());
+                }
+                let suffixes = resolver.suffixes_by_hash.entry(hash).or_default();
+                if !suffixes.contains(&suffix) {
+                    suffixes.push(suffix);
+                }
+            }
+        }
+        for fulls in resolver.full_paths_by_hash.values_mut() {
+            fulls.sort();
+        }
+        for suffixes in resolver.suffixes_by_hash.values_mut() {
+            suffixes.sort();
+        }
+        resolver
+    }
+
+    /// (unique suffix, candidate full paths) for a hash.
+    fn resolve(&self, hash: u32) -> (Option<&str>, &[String]) {
+        let suffix = match self.suffixes_by_hash.get(&hash) {
+            Some(suffixes) if suffixes.len() == 1 => Some(suffixes[0].as_str()),
+            _ => None,
+        };
+        let fulls = self
+            .full_paths_by_hash
+            .get(&hash)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        (suffix, fulls)
+    }
+}
+
+fn read_i32_le(bytes: &[u8], offset: usize, little: bool) -> Option<i32> {
+    let raw = bytes.get(offset..offset + 4)?;
+    Some(if little {
+        i32::from_le_bytes(raw.try_into().ok()?)
+    } else {
+        i32::from_be_bytes(raw.try_into().ok()?)
+    })
+}
+
+fn read_i64_le(bytes: &[u8], offset: usize, little: bool) -> Option<i64> {
+    let raw = bytes.get(offset..offset + 8)?;
+    Some(if little {
+        i64::from_le_bytes(raw.try_into().ok()?)
+    } else {
+        i64::from_be_bytes(raw.try_into().ok()?)
+    })
+}
+
+/// GameObject (1) name from its payload: the component
+/// array (count + one 12-byte PPtr per component), the
+/// layer word, then the length-prefixed name.
+fn game_object_name(payload: &[u8], little: bool) -> Option<String> {
+    let components = read_i32_le(payload, 0, little)?;
+    if !(0..=4096).contains(&components) {
+        return None;
+    }
+    let name_offset = 4 + (components as usize) * 12 + 4;
+    let length = read_i32_le(payload, name_offset, little)?;
+    if !(0..=8192).contains(&length) {
+        return None;
+    }
+    let bytes = payload.get(name_offset + 4..name_offset + 4 + length as usize)?;
+    Some(String::from_utf8_lossy(bytes).into_owned())
+}
+
+/// Transform (4) / RectTransform (224) links from a
+/// payload: (GameObject path id, father Transform path
+/// id). Layout prefix: m_GameObject PPtr (12 bytes),
+/// local rotation/position/scale (40 bytes), the
+/// children array (count + 12-byte PPtrs), then
+/// m_Father.
+fn transform_links(payload: &[u8], little: bool) -> Option<(i64, i64)> {
+    let game_object = read_i64_le(payload, 4, little)?;
+    let children = read_i32_le(payload, 52, little)?;
+    if !(0..=65536).contains(&children) {
+        return None;
+    }
+    let father_offset = 52 + 4 + (children as usize) * 12;
+    let father = read_i64_le(payload, father_offset + 4, little)?;
+    Some((game_object, father))
+}
+
+/// Build the binding-path resolver for one
+/// SerializedFile from its GameObject + Transform
+/// payloads. Objects whose fixed-layout prefix does not
+/// parse are skipped (counted in the resolver's absence,
+/// never guessed); the resolver is evidence for the
+/// clip documents of this file only.
+fn build_path_resolver(summary: &SfSummary, bytes: &[u8]) -> BindingPathResolver {
+    let mut go_names: std::collections::BTreeMap<i64, String> = std::collections::BTreeMap::new();
+    let mut transforms: std::collections::BTreeMap<i64, (i64, i64)> =
+        std::collections::BTreeMap::new();
+    for payload in &summary.payloads {
+        let Some(slice) = payload_slice(bytes, summary, payload) else {
+            continue;
+        };
+        match payload.class_id {
+            1 => {
+                if let Some(name) = game_object_name(slice, summary.little) {
+                    go_names.insert(payload.path_id, name);
+                }
+            }
+            4 | 224 => {
+                if let Some(links) = transform_links(slice, summary.little) {
+                    transforms.insert(payload.path_id, links);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut full_paths = Vec::new();
+    for (transform_id, (go_id, _)) in &transforms {
+        let mut components = Vec::new();
+        let mut current = Some(*transform_id);
+        let mut guard = 0_usize;
+        while let Some(id) = current {
+            guard += 1;
+            if guard > 256 {
+                components.clear();
+                break;
+            }
+            let Some((go, father)) = transforms.get(&id) else {
+                components.clear();
+                break;
+            };
+            let _ = go_id;
+            match go_names.get(go) {
+                Some(name) => components.push(name.clone()),
+                None => {
+                    components.clear();
+                    break;
+                }
+            }
+            current = if *father == 0 { None } else { Some(*father) };
+        }
+        if !components.is_empty() {
+            components.reverse();
+            full_paths.push(components.join("/"));
+        }
+    }
+    let mut resolver = BindingPathResolver::from_full_paths(&full_paths);
+    // A binding path hash of 0 is CRC32(""): the
+    // Animator root itself. Register single-component
+    // (root) paths under it, with the empty suffix.
+    for full in &full_paths {
+        if !full.contains('/') {
+            resolver
+                .full_paths_by_hash
+                .entry(0)
+                .or_default()
+                .push(full.clone());
+            resolver
+                .suffixes_by_hash
+                .entry(0)
+                .or_default()
+                .push(String::new());
+        }
+    }
+    resolver
+}
+
 /// Reconstruct the packed (streamed / dense / constant)
 /// curves of one clip from its retained raw data.
 /// Returns (curves, per-kind counts, notes): a segment
@@ -1459,6 +1743,7 @@ fn binding_lanes(binding: &GenericBindingRow) -> (usize, &'static str) {
 fn build_packed_curves(
     raw: &ClipRaw,
     start_time: f32,
+    resolver: Option<&BindingPathResolver>,
 ) -> (
     Vec<Value>,
     BTreeMap<&'static str, usize>,
@@ -1542,6 +1827,7 @@ fn build_packed_curves(
         ));
     }
     let mut lane_cursor = 0_usize;
+    let mut consumed_lanes = vec![false; streamed_end];
     for binding in &raw.bindings {
         let (lanes, kind) = binding_lanes(binding);
         if lanes == 0 {
@@ -1550,11 +1836,20 @@ fn build_packed_curves(
         let range_start = lane_cursor;
         let range_end = lane_cursor + lanes;
         lane_cursor = range_end;
+        for lane in range_start..range_end.min(streamed_end) {
+            consumed_lanes[lane] = true;
+        }
+        let (resolved_suffix, candidate_fulls) = resolver
+            .map(|resolver| resolver.resolve(binding.path))
+            .unwrap_or((None, &[]));
         let base = json!({
             "attribute": binding.attribute,
+            "attribute_resolved": resolve_attribute_name(binding.attribute),
             "custom_type": binding.custom_type,
             "kind": kind,
             "path": binding.path,
+            "path_candidates": candidate_fulls,
+            "path_resolved": resolved_suffix,
             "script_file": binding.script_file,
             "script_path": binding.script_path,
             "tail_flags": binding.tail_flags,
@@ -1569,7 +1864,7 @@ fn build_packed_curves(
             // without a key at a union time holds its
             // previous value; lanes of one binding share
             // frames in practice).
-            let mut per_lane: Vec<Vec<(f32, f32, f32, f32)>> = vec![Vec::new(); lanes];
+            let mut per_lane: Vec<Vec<(f32, f32, f32, f32, f32)>> = vec![Vec::new(); lanes];
             for (time, keys) in frames {
                 let time = if *time == -f32::MAX {
                     start_time
@@ -1584,6 +1879,7 @@ fn build_packed_curves(
                             key.value,
                             key.in_slope,
                             key.out_slope,
+                            key.weight,
                         ));
                     }
                 }
@@ -1605,6 +1901,7 @@ fn build_packed_curves(
                 let mut value = Vec::with_capacity(lanes);
                 let mut in_slope = Vec::with_capacity(lanes);
                 let mut out_slope = Vec::with_capacity(lanes);
+                let mut weight = Vec::with_capacity(lanes);
                 for lane in &per_lane {
                     let held = lane
                         .iter()
@@ -1614,12 +1911,14 @@ fn build_packed_curves(
                     value.push(held.1);
                     in_slope.push(held.2);
                     out_slope.push(held.3);
+                    weight.push(held.4);
                 }
                 keyframes.push(json!({
                     "in_slope": in_slope,
                     "out_slope": out_slope,
                     "time": time,
                     "value": value,
+                    "weight": weight,
                 }));
             }
             let mut curve = base;
@@ -1674,6 +1973,52 @@ fn build_packed_curves(
             ));
         }
     }
+    // Streamed curves no binding consumes: emit them at
+    // lane grain rather than dropping their keys (the
+    // data extent already counted them; the document
+    // now carries them).
+    if let Some(frames) = &frames {
+        for (curve_index, consumed) in consumed_lanes.iter().enumerate().take(streamed_end) {
+            if *consumed {
+                continue;
+            }
+            let mut keyframes = Vec::new();
+            for (time, keys) in frames {
+                if *time == f32::INFINITY {
+                    continue;
+                }
+                let time = if *time == -f32::MAX {
+                    start_time
+                } else {
+                    *time
+                };
+                for key in keys {
+                    if key.curve as usize == curve_index {
+                        keyframes.push(json!({
+                            "in_slope": key.in_slope,
+                            "out_slope": key.out_slope,
+                            "time": time,
+                            "value": key.value,
+                            "weight": key.weight,
+                        }));
+                    }
+                }
+            }
+            if keyframes.is_empty() {
+                notes.push(format!(
+                    "streamed curve {curve_index} has no keys and no binding; recorded, not emitted"
+                ));
+                continue;
+            }
+            curves.push(json!({
+                "curve_index": curve_index,
+                "keyframes": keyframes,
+                "kind": "float",
+                "source": "streamed_unbound",
+            }));
+            *counts.entry("streamed_unbound").or_insert(0) += 1;
+        }
+    }
     if lane_cursor != const_end {
         notes.push(format!(
             "bindings account for {lane_cursor} packed lanes; the clip segments carry {const_end} (streamed {streamed_end}, dense {}, constant {})",
@@ -1692,6 +2037,7 @@ fn build_clip_document(
     curves_doc: &Value,
     raw: Option<&ClipRaw>,
     path_id: i64,
+    resolver: Option<&BindingPathResolver>,
 ) -> Value {
     let mut curves = Vec::new();
     let mut notes = Vec::new();
@@ -1726,7 +2072,7 @@ fn build_clip_document(
         .and_then(Value::as_f64)
         .unwrap_or(0.0) as f32;
     let (packed, packed_counts, packed_notes, packed_extent) = match raw {
-        Some(raw) => build_packed_curves(raw, start_time),
+        Some(raw) => build_packed_curves(raw, start_time, resolver),
         None => (Vec::new(), BTreeMap::new(), Vec::new(), None),
     };
     curves.extend(packed);
@@ -1966,6 +2312,7 @@ fn extract_payloads_from_source(
         .as_deref()
         .and_then(TextureLayout::pinned_for_generator_version);
     let mut resource_cache: Vec<(String, Vec<u8>)> = Vec::new();
+    let path_resolver = build_path_resolver(&summary, &source.bytes);
     for payload in &summary.payloads {
         let Some(name_of_class) = class_name(payload.class_id) else {
             continue;
@@ -2126,7 +2473,13 @@ fn extract_payloads_from_source(
                     state.entries.push(entry);
                     continue;
                 };
-                let document = build_clip_document(&record, &curves, raw.as_ref(), payload.path_id);
+                let document = build_clip_document(
+                    &record,
+                    &curves,
+                    raw.as_ref(),
+                    payload.path_id,
+                    Some(&path_resolver),
+                );
                 entry["clip"] = json!({
                     "curve_counts": document["curve_counts"].clone(),
                     "duration_seconds": document["duration_seconds"].clone(),
@@ -2576,7 +2929,7 @@ mod tests {
             muscle: Some(muscle),
             bindings: vec![binding(4, 1, false)],
         };
-        let (curves, counts, notes, _) = build_packed_curves(&raw, 0.0);
+        let (curves, counts, notes, _) = build_packed_curves(&raw, 0.0, None);
         assert!(notes.is_empty(), "notes: {notes:?}");
         assert_eq!(curves.len(), 1);
         assert_eq!(counts.get("position"), Some(&1));
@@ -2601,7 +2954,7 @@ mod tests {
             muscle: Some(muscle),
             bindings: vec![binding(114, 999, false), binding(114, 998, false)],
         };
-        let (curves, counts, notes, _) = build_packed_curves(&raw, 0.0);
+        let (curves, counts, notes, _) = build_packed_curves(&raw, 0.0, None);
         assert!(notes.is_empty(), "notes: {notes:?}");
         assert_eq!(curves.len(), 2);
         assert_eq!(counts.get("float"), Some(&2));
@@ -2625,13 +2978,69 @@ mod tests {
             muscle: Some(muscle),
             bindings: vec![binding(114, 1, false), binding(114, 2, false)],
         };
-        let (curves, _counts, notes, _) = build_packed_curves(&raw, 0.0);
+        let (curves, _counts, notes, _) = build_packed_curves(&raw, 0.0, None);
         assert!(curves.is_empty());
         assert!(
             notes
                 .iter()
                 .any(|note| note.contains("dense curves refused")),
             "notes: {notes:?}"
+        );
+    }
+
+    #[test]
+    fn crc32_matches_binding_ground_truth() {
+        // Positive control: hashes taken verbatim from
+        // the Hypnotic Eyes AnimationClip binding
+        // constants, names from its Transform hierarchy
+        // and the Cubism parameter property.
+        assert_eq!(crc32_ieee(b"Value"), 3_702_945_584);
+        assert_eq!(crc32_ieee(b"Parameters/ParamAngleX"), 397_467_875);
+        assert_eq!(crc32_ieee(b"Parameters/ParamBreath"), 3_823_476_906);
+        assert_eq!(resolve_attribute_name(3_702_945_584), Some("Value"));
+        assert_eq!(resolve_attribute_name(1), None);
+    }
+
+    #[test]
+    fn resolver_resolves_relative_suffix_uniquely() {
+        let resolver = BindingPathResolver::from_full_paths(&[
+            "PERS A/Parameters/ParamAngleX".to_string(),
+            "PERS B/Parameters/ParamAngleX".to_string(),
+            "PERS A/Drawables/ArtMesh1".to_string(),
+        ]);
+        let (suffix, fulls) = resolver.resolve(crc32_ieee(b"Parameters/ParamAngleX"));
+        assert_eq!(suffix, Some("Parameters/ParamAngleX"));
+        assert_eq!(fulls.len(), 2);
+        let (suffix, _) = resolver.resolve(crc32_ieee(b"Drawables/ArtMesh1"));
+        assert_eq!(suffix, Some("Drawables/ArtMesh1"));
+        let (suffix, fulls) = resolver.resolve(12_345);
+        assert_eq!(suffix, None);
+        assert!(fulls.is_empty());
+    }
+
+    #[test]
+    fn packed_curves_streamed_weight_and_unbound() {
+        let mut muscle = empty_muscle();
+        muscle.streamed_curve_count = 2;
+        let mut words = frame_words(-f32::MAX, &[(0, 0.0, 0.0, 1.0), (1, 0.0, 0.0, 9.0)]);
+        words.extend(frame_words(0.5, &[(1, 0.3, 0.4, 8.0)]));
+        words.extend(frame_words(f32::INFINITY, &[]));
+        muscle.streamed_words = words;
+        let raw = ClipRaw {
+            muscle: Some(muscle),
+            bindings: vec![binding(114, 3_702_945_584, false)],
+        };
+        let (curves, counts, _notes, _) = build_packed_curves(&raw, 0.0, None);
+        assert_eq!(curves.len(), 2);
+        assert_eq!(curves[0]["source"], "streamed");
+        assert_eq!(curves[0]["attribute_resolved"], "Value");
+        assert_eq!(counts.get("streamed_unbound"), Some(&1));
+        assert_eq!(curves[1]["source"], "streamed_unbound");
+        assert_eq!(curves[1]["curve_index"], 1);
+        assert_eq!(curves[1]["keyframes"][1]["value"], 8.0);
+        assert_eq!(
+            curves[1]["keyframes"][1]["in_slope"],
+            json!(f64::from(0.3_f32))
         );
     }
 
