@@ -1518,8 +1518,10 @@ pub fn register(registry: &mut Registry) {
              as deterministic OBJ with geometry facts plus a fathom-unity-skin/1 \
              sidecar (bind-pose matrices, per-vertex bone weights/indices, \
              blend-shape names and deltas), GameObject / Transform / \
-             RectTransform / SkinnedMeshRenderer as native-class JSON documents \
-             (SMR bone-binding tables, Transform hierarchies), AnimationClip as a \
+             RectTransform / SkinnedMeshRenderer / Sprite / SpriteRenderer as \
+             native-class JSON documents (SMR bone-binding tables, Transform \
+             hierarchies, sprite vertex/bone-weight data and renderer pairing), \
+             AnimationClip as a \
              fathom-animation-clip/1 curve document (legacy curves plus streamed / \
              dense / constant reconstruction), MonoBehaviour as raw bytes plus a \
              type-tree-decoded document where the type tree is present; unsupported \
