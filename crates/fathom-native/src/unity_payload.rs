@@ -43,6 +43,18 @@
 //!   bone table cross-validates against the file's own
 //!   object table (bones resolve to Transform objects,
 //!   the mesh pointer resolves to a Mesh object).
+//! - Sprite (213) / SpriteRenderer (212) → per-object
+//!   JSON documents (sprite arm, 2026-12-08): pinned
+//!   serialized-layout parsers fitted byte-exact against
+//!   Unity 2020.3 / 2022.3 player files. The Sprite
+//!   document carries the render-data vertex block
+//!   decoded to position / TexCoord0 rows plus the
+//!   blend weight / blend index channels, bind-pose
+//!   matrices, the SpriteBone table and physics shapes
+//!   (the sprite-internal skinning data); the
+//!   SpriteRenderer document carries the sprite pointer
+//!   (the part<->sprite pairing key) cross-validated
+//!   against the file's own object table.
 //! - AnimationClip (74) → `fathom-animation-clip/1`
 //!   JSON: the media rung's pinned clip parse retains the
 //!   packed data on this path (streamed word stream,
@@ -133,6 +145,8 @@ const CLASS_TEXT_ASSET: i64 = 49;
 const CLASS_ANIMATION_CLIP: i64 = 74;
 const CLASS_MONO_BEHAVIOUR: i64 = 114;
 const CLASS_SKINNED_MESH_RENDERER: i64 = 137;
+const CLASS_SPRITE_RENDERER: i64 = 212;
+const CLASS_SPRITE: i64 = 213;
 const CLASS_RECT_TRANSFORM: i64 = 224;
 
 /// SerializedFiles descended into per run (mirrors the
@@ -2440,6 +2454,542 @@ fn parse_smr(
     )
 }
 
+// ---------------------------------------------------------------------
+// Sprite arm (matrix build #8, 2026-12-08): Sprite (213)
+// and SpriteRenderer (212) native-class documents.
+// ---------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+struct SpriteBone {
+    name: String,
+    guid: String,
+    position: [f32; 3],
+    rotation: [f32; 4],
+    length: f32,
+    parent_id: i32,
+    color: u32,
+}
+
+#[derive(Clone, Debug)]
+struct SpriteSubMesh {
+    first_byte: u32,
+    index_count: u32,
+    topology: i32,
+    base_vertex: u32,
+    first_vertex: u32,
+    vertex_count: u32,
+    aabb_center: [f32; 3],
+    aabb_extent: [f32; 3],
+}
+
+/// One vertex channel of a Sprite render-data vertex
+/// block: (stream, offset, format, dimension). The
+/// channel's position in the serialized array is its
+/// VertexAttribute index (0 = position, 4 = TexCoord0,
+/// 12 = blend weight, 13 = blend indices).
+type SpriteChannel = (u8, u8, u8, u8);
+
+#[derive(Clone, Debug)]
+struct SpriteData {
+    name: String,
+    rect: [f32; 4],
+    offset: [f32; 2],
+    border: [f32; 4],
+    pixels_to_units: f32,
+    pivot: [f32; 2],
+    extrude: u32,
+    is_polygon: bool,
+    texture: PPtr,
+    alpha_texture: PPtr,
+    secondary_textures: Vec<(PPtr, String)>,
+    submeshes: Vec<SpriteSubMesh>,
+    index_buffer: Vec<u8>,
+    vertex_count: u32,
+    channels: Vec<SpriteChannel>,
+    vertex_data: Vec<u8>,
+    bind_poses: Vec<[f32; 16]>,
+    texture_rect: [f32; 4],
+    texture_rect_offset: [f32; 2],
+    atlas_rect_offset: [f32; 2],
+    settings_raw: u32,
+    uv_transform: [f32; 4],
+    downscale_multiplier: f32,
+    physics_shapes: Vec<Vec<[f32; 2]>>,
+    bones: Vec<SpriteBone>,
+}
+
+/// Parse a Sprite payload under the pinned layout,
+/// fitted byte-exact against Unity 2020.3.25 and
+/// 2022.3.22 player files (Colony City + NTRaholic
+/// seats: 1,784 + 3,211 sprites exact-consumed, values
+/// cross-checked against the reference reader). Any
+/// structural surprise or trailing byte refuses.
+fn parse_sprite(payload: &[u8], little: bool) -> Result<SpriteData, String> {
+    let fail = |what: &str| format!("sprite parse ran out of payload at {what}");
+    let mut cursor = MediaCursor::new(payload, little);
+    let name = cursor.string().ok_or_else(|| fail("m_Name"))?;
+    let mut rect = [0.0_f32; 4];
+    for slot in &mut rect {
+        *slot = cursor.f32().ok_or_else(|| fail("m_Rect"))?;
+    }
+    let mut offset = [0.0_f32; 2];
+    for slot in &mut offset {
+        *slot = cursor.f32().ok_or_else(|| fail("m_Offset"))?;
+    }
+    let mut border = [0.0_f32; 4];
+    for slot in &mut border {
+        *slot = cursor.f32().ok_or_else(|| fail("m_Border"))?;
+    }
+    let pixels_to_units = cursor.f32().ok_or_else(|| fail("m_PixelsToUnits"))?;
+    let mut pivot = [0.0_f32; 2];
+    for slot in &mut pivot {
+        *slot = cursor.f32().ok_or_else(|| fail("m_Pivot"))?;
+    }
+    let extrude = cursor.u32().ok_or_else(|| fail("m_Extrude"))?;
+    let is_polygon = cursor.boolean().ok_or_else(|| fail("m_IsPolygon"))?;
+    cursor.align();
+    cursor.take(24).ok_or_else(|| fail("m_RenderDataKey"))?;
+    let tag_count = cursor
+        .count(MESH_ELEMENTS_MAX)
+        .ok_or_else(|| fail("m_AtlasTags count"))?;
+    for _ in 0..tag_count {
+        cursor.string().ok_or_else(|| fail("m_AtlasTags"))?;
+    }
+    read_pptr(&mut cursor).ok_or_else(|| fail("m_SpriteAtlas"))?;
+    // m_RD (SpriteRenderData)
+    let texture = read_pptr(&mut cursor).ok_or_else(|| fail("m_RD.texture"))?;
+    let alpha_texture = read_pptr(&mut cursor).ok_or_else(|| fail("m_RD.alphaTexture"))?;
+    let secondary_count = cursor
+        .count(MESH_ELEMENTS_MAX)
+        .ok_or_else(|| fail("m_RD secondaryTextures count"))?;
+    let mut secondary_textures = Vec::with_capacity(secondary_count);
+    for _ in 0..secondary_count {
+        let pptr = read_pptr(&mut cursor).ok_or_else(|| fail("m_RD secondaryTextures"))?;
+        let sec_name = cursor
+            .string()
+            .ok_or_else(|| fail("m_RD secondaryTextures name"))?;
+        secondary_textures.push((pptr, sec_name));
+    }
+    let submesh_count = cursor
+        .count(MESH_ELEMENTS_MAX)
+        .ok_or_else(|| fail("m_RD m_SubMeshes count"))?;
+    let mut submeshes = Vec::with_capacity(submesh_count);
+    for _ in 0..submesh_count {
+        let first_byte = cursor.u32().ok_or_else(|| fail("submesh firstByte"))?;
+        let index_count = cursor.u32().ok_or_else(|| fail("submesh indexCount"))?;
+        let topology = cursor.i32().ok_or_else(|| fail("submesh topology"))?;
+        let base_vertex = cursor.u32().ok_or_else(|| fail("submesh baseVertex"))?;
+        let first_vertex = cursor.u32().ok_or_else(|| fail("submesh firstVertex"))?;
+        let vertex_count = cursor.u32().ok_or_else(|| fail("submesh vertexCount"))?;
+        let mut aabb_center = [0.0_f32; 3];
+        for slot in &mut aabb_center {
+            *slot = cursor.f32().ok_or_else(|| fail("submesh localAABB"))?;
+        }
+        let mut aabb_extent = [0.0_f32; 3];
+        for slot in &mut aabb_extent {
+            *slot = cursor.f32().ok_or_else(|| fail("submesh localAABB"))?;
+        }
+        submeshes.push(SpriteSubMesh {
+            first_byte,
+            index_count,
+            topology,
+            base_vertex,
+            first_vertex,
+            vertex_count,
+            aabb_center,
+            aabb_extent,
+        });
+    }
+    let index_buffer = cursor
+        .byte_array()
+        .ok_or_else(|| fail("m_RD m_IndexBuffer"))?
+        .to_vec();
+    let vertex_count = cursor
+        .u32()
+        .ok_or_else(|| fail("m_RD m_VertexData m_VertexCount"))?;
+    if vertex_count > MESH_ELEMENTS_MAX as u32 {
+        return Err(format!(
+            "sprite vertex count {vertex_count} exceeds the element bound"
+        ));
+    }
+    let channel_count = cursor
+        .count(64)
+        .ok_or_else(|| fail("m_RD m_VertexData m_Channels count"))?;
+    let mut channels = Vec::with_capacity(channel_count);
+    for _ in 0..channel_count {
+        channels.push((
+            cursor.u8().ok_or_else(|| fail("channel stream"))?,
+            cursor.u8().ok_or_else(|| fail("channel offset"))?,
+            cursor.u8().ok_or_else(|| fail("channel format"))?,
+            cursor.u8().ok_or_else(|| fail("channel dimension"))?,
+        ));
+    }
+    cursor.align();
+    let vertex_data = cursor
+        .byte_array()
+        .ok_or_else(|| fail("m_RD m_VertexData m_Data"))?
+        .to_vec();
+    let bind_count = cursor
+        .count(MESH_ELEMENTS_MAX)
+        .ok_or_else(|| fail("m_RD m_Bindpose count"))?;
+    let mut bind_poses = Vec::with_capacity(bind_count);
+    for _ in 0..bind_count {
+        let mut matrix = [0.0_f32; 16];
+        for slot in &mut matrix {
+            *slot = cursor.f32().ok_or_else(|| fail("m_RD m_Bindpose"))?;
+        }
+        bind_poses.push(matrix);
+    }
+    let mut texture_rect = [0.0_f32; 4];
+    for slot in &mut texture_rect {
+        *slot = cursor.f32().ok_or_else(|| fail("m_RD textureRect"))?;
+    }
+    let mut texture_rect_offset = [0.0_f32; 2];
+    for slot in &mut texture_rect_offset {
+        *slot = cursor.f32().ok_or_else(|| fail("m_RD textureRectOffset"))?;
+    }
+    let mut atlas_rect_offset = [0.0_f32; 2];
+    for slot in &mut atlas_rect_offset {
+        *slot = cursor.f32().ok_or_else(|| fail("m_RD atlasRectOffset"))?;
+    }
+    let settings_raw = cursor.u32().ok_or_else(|| fail("m_RD settingsRaw"))?;
+    let mut uv_transform = [0.0_f32; 4];
+    for slot in &mut uv_transform {
+        *slot = cursor.f32().ok_or_else(|| fail("m_RD uvTransform"))?;
+    }
+    let downscale_multiplier = cursor
+        .f32()
+        .ok_or_else(|| fail("m_RD downscaleMultiplier"))?;
+    let shape_count = cursor
+        .count(MESH_ELEMENTS_MAX)
+        .ok_or_else(|| fail("m_PhysicsShape count"))?;
+    let mut physics_shapes = Vec::with_capacity(shape_count);
+    for _ in 0..shape_count {
+        let point_count = cursor
+            .count(MESH_ELEMENTS_MAX)
+            .ok_or_else(|| fail("m_PhysicsShape points count"))?;
+        let mut points = Vec::with_capacity(point_count);
+        for _ in 0..point_count {
+            points.push([
+                cursor.f32().ok_or_else(|| fail("m_PhysicsShape point"))?,
+                cursor.f32().ok_or_else(|| fail("m_PhysicsShape point"))?,
+            ]);
+        }
+        physics_shapes.push(points);
+    }
+    let bone_count = cursor
+        .count(MESH_ELEMENTS_MAX)
+        .ok_or_else(|| fail("m_Bones count"))?;
+    let mut bones = Vec::with_capacity(bone_count);
+    for _ in 0..bone_count {
+        let bone_name = cursor.string().ok_or_else(|| fail("m_Bones name"))?;
+        let guid = cursor.string().ok_or_else(|| fail("m_Bones guid"))?;
+        let mut position = [0.0_f32; 3];
+        for slot in &mut position {
+            *slot = cursor.f32().ok_or_else(|| fail("m_Bones position"))?;
+        }
+        let mut rotation = [0.0_f32; 4];
+        for slot in &mut rotation {
+            *slot = cursor.f32().ok_or_else(|| fail("m_Bones rotation"))?;
+        }
+        let length = cursor.f32().ok_or_else(|| fail("m_Bones length"))?;
+        let parent_id = cursor.i32().ok_or_else(|| fail("m_Bones parentId"))?;
+        let color = cursor.u32().ok_or_else(|| fail("m_Bones color"))?;
+        bones.push(SpriteBone {
+            name: bone_name,
+            guid,
+            position,
+            rotation,
+            length,
+            parent_id,
+            color,
+        });
+    }
+    if !cursor.at_end() {
+        return Err(format!(
+            "sprite payload carries {} trailing bytes under the pinned layout",
+            payload.len() - cursor.position
+        ));
+    }
+    Ok(SpriteData {
+        name,
+        rect,
+        offset,
+        border,
+        pixels_to_units,
+        pivot,
+        extrude,
+        is_polygon,
+        texture,
+        alpha_texture,
+        secondary_textures,
+        submeshes,
+        index_buffer,
+        vertex_count,
+        channels,
+        vertex_data,
+        bind_poses,
+        texture_rect,
+        texture_rect_offset,
+        atlas_rect_offset,
+        settings_raw,
+        uv_transform,
+        downscale_multiplier,
+        physics_shapes,
+        bones,
+    })
+}
+
+/// Byte width of one vertex-channel component under
+/// the Unity >= 2019 VertexFormat table (the table the
+/// CF-1 arm corrected for the mesh skin stream).
+fn sprite_format_size(format: u8) -> Option<usize> {
+    Some(match format {
+        0 | 10 | 11 => 4,
+        1 | 4 | 5 | 8 | 9 => 2,
+        2 | 3 | 6 | 7 => 1,
+        _ => return None,
+    })
+}
+
+/// The decoded per-vertex rows of one sprite: the
+/// position and TexCoord0 channels plus, where the
+/// sprite is skinned, the blend weight / blend index
+/// channels (VertexAttribute 12 / 13).
+struct SpriteVertices {
+    positions: Vec<[f32; 3]>,
+    uvs: Option<Vec<[f32; 2]>>,
+    bone_weights: Option<Vec<[f32; 4]>>,
+    bone_indices: Option<Vec<[u32; 4]>>,
+    weight_sum_max_deviation: Option<f32>,
+}
+
+/// Decode the vertex rows from a sprite's serialized
+/// VertexData. Streams are laid out sequentially in
+/// the data blob, each stream's stride the maximum
+/// channel end inside it. A channel whose format or
+/// geometry does not fit the blob refuses by name.
+fn decode_sprite_vertices(sprite: &SpriteData, little: bool) -> Result<SpriteVertices, String> {
+    let attribute = |index: usize| -> Option<SpriteChannel> { sprite.channels.get(index).copied() };
+    let stream_stride = |stream: u8| -> Option<usize> {
+        let mut stride = 0_usize;
+        for &(ch_stream, ch_offset, ch_format, ch_dim) in &sprite.channels {
+            if ch_stream == stream && ch_dim > 0 {
+                let end = ch_offset as usize + ch_dim as usize * sprite_format_size(ch_format)?;
+                stride = stride.max(end);
+            }
+        }
+        Some(stride)
+    };
+    let stream_base = |stream: u8| -> Option<usize> {
+        let mut base = 0_usize;
+        for lower in 0..stream {
+            base += stream_stride(lower)? * sprite.vertex_count as usize;
+        }
+        Some(base)
+    };
+    let read_row = |index: usize, components: usize| -> Result<Option<Vec<Vec<f32>>>, String> {
+        let Some((stream, offset, format, dimension)) = attribute(index) else {
+            return Ok(None);
+        };
+        if dimension == 0 {
+            return Ok(None);
+        }
+        if dimension as usize != components {
+            return Err(format!(
+                "sprite vertex attribute {index} carries dimension {dimension}, expected {components}"
+            ));
+        }
+        let base = stream_base(stream)
+            .ok_or_else(|| format!("sprite vertex attribute {index} has an unknown format"))?;
+        let stride = stream_stride(stream)
+            .ok_or_else(|| format!("sprite vertex attribute {index} has an unknown format"))?;
+        let mut rows = Vec::with_capacity(sprite.vertex_count as usize);
+        for vertex in 0..sprite.vertex_count as usize {
+            let at = base + vertex * stride + offset as usize;
+            let mut row = Vec::with_capacity(components);
+            for component in 0..components {
+                let size = sprite_format_size(format).ok_or_else(|| {
+                    format!("sprite vertex attribute {index} format {format} is unknown")
+                })?;
+                row.push(
+                    read_channel_f32(&sprite.vertex_data, at + component * size, format, little)
+                        .ok_or_else(|| {
+                            format!("sprite vertex attribute {index} overruns the vertex data blob")
+                        })?,
+                );
+            }
+            rows.push(row);
+        }
+        Ok(Some(rows))
+    };
+    let positions = read_row(0, 3)?
+        .ok_or_else(|| "sprite carries no position channel".to_string())?
+        .iter()
+        .map(|row| [row[0], row[1], row[2]])
+        .collect::<Vec<_>>();
+    let uvs =
+        read_row(4, 2)?.map(|rows| rows.iter().map(|row| [row[0], row[1]]).collect::<Vec<_>>());
+    let bone_weights = read_row(12, 4)?.map(|rows| {
+        rows.iter()
+            .map(|row| [row[0], row[1], row[2], row[3]])
+            .collect::<Vec<_>>()
+    });
+    let bone_indices = read_row(13, 4)?.map(|rows| {
+        rows.iter()
+            .map(|row| [row[0] as u32, row[1] as u32, row[2] as u32, row[3] as u32])
+            .collect::<Vec<_>>()
+    });
+    let weight_sum_max_deviation = bone_weights.as_ref().map(|rows| {
+        rows.iter()
+            .map(|row| (row.iter().sum::<f32>() - 1.0).abs())
+            .fold(0.0_f32, f32::max)
+    });
+    Ok(SpriteVertices {
+        positions,
+        uvs,
+        bone_weights,
+        bone_indices,
+        weight_sum_max_deviation,
+    })
+}
+
+#[derive(Clone, Debug)]
+struct SpriteRendererData {
+    game_object: PPtr,
+    enabled: bool,
+    materials: Vec<PPtr>,
+    sprite: PPtr,
+    color: [f32; 4],
+    flip_x: bool,
+    flip_y: bool,
+    draw_mode: i32,
+    size: [f32; 2],
+    adaptive_mode_threshold: f32,
+    sprite_tile_mode: i32,
+    was_sprite_assigned: bool,
+    mask_interaction: i32,
+    sprite_sort_point: i32,
+    sorting_layer_id: i32,
+    sorting_layer: i16,
+    sorting_order: i16,
+}
+
+/// Parse a SpriteRenderer payload under the pinned
+/// layout (fitted byte-exact against Unity 2020.3.25
+/// and 2022.3.22 player files: 354 + 3,280 renderers
+/// exact-consumed), then cross-validate against the
+/// file's own object table — an in-file sprite pointer
+/// must resolve to a Sprite object and the GameObject
+/// pointer to a GameObject. A payload that consumes
+/// exactly but fails validation is not believed.
+fn parse_sprite_renderer(
+    payload: &[u8],
+    little: bool,
+    class_of: &std::collections::HashMap<i64, i64>,
+) -> Result<SpriteRendererData, String> {
+    let fail = |what: &str| format!("sprite renderer parse ran out of payload at {what}");
+    let mut cursor = MediaCursor::new(payload, little);
+    let game_object = read_pptr(&mut cursor).ok_or_else(|| fail("m_GameObject"))?;
+    let enabled = cursor.boolean().ok_or_else(|| fail("m_Enabled"))?;
+    cursor.take(9).ok_or_else(|| fail("renderer flag bytes"))?;
+    cursor.align();
+    cursor.u32().ok_or_else(|| fail("m_RenderingLayerMask"))?;
+    cursor.i32().ok_or_else(|| fail("m_RendererPriority"))?;
+    cursor.take(4).ok_or_else(|| fail("lightmap index pair"))?;
+    cursor
+        .take(32)
+        .ok_or_else(|| fail("lightmap tiling offsets"))?;
+    let material_count = cursor
+        .count(MESH_ELEMENTS_MAX)
+        .ok_or_else(|| fail("m_Materials count"))?;
+    let mut materials = Vec::with_capacity(material_count);
+    for _ in 0..material_count {
+        materials.push(read_pptr(&mut cursor).ok_or_else(|| fail("m_Materials"))?);
+    }
+    cursor.take(4).ok_or_else(|| fail("m_StaticBatchInfo"))?;
+    read_pptr(&mut cursor).ok_or_else(|| fail("m_StaticBatchRoot"))?;
+    read_pptr(&mut cursor).ok_or_else(|| fail("m_ProbeAnchor"))?;
+    read_pptr(&mut cursor).ok_or_else(|| fail("m_LightProbeVolumeOverride"))?;
+    let sorting_layer_id = cursor.i32().ok_or_else(|| fail("m_SortingLayerID"))?;
+    let sorting_layer = {
+        let raw = cursor.take(2).ok_or_else(|| fail("m_SortingLayer"))?;
+        if little {
+            i16::from_le_bytes(raw.try_into().unwrap())
+        } else {
+            i16::from_be_bytes(raw.try_into().unwrap())
+        }
+    };
+    let sorting_order = {
+        let raw = cursor.take(2).ok_or_else(|| fail("m_SortingOrder"))?;
+        if little {
+            i16::from_le_bytes(raw.try_into().unwrap())
+        } else {
+            i16::from_be_bytes(raw.try_into().unwrap())
+        }
+    };
+    let sprite = read_pptr(&mut cursor).ok_or_else(|| fail("m_Sprite"))?;
+    let mut color = [0.0_f32; 4];
+    for slot in &mut color {
+        *slot = cursor.f32().ok_or_else(|| fail("m_Color"))?;
+    }
+    let flip_x = cursor.boolean().ok_or_else(|| fail("m_FlipX"))?;
+    let flip_y = cursor.boolean().ok_or_else(|| fail("m_FlipY"))?;
+    cursor.align();
+    let draw_mode = cursor.i32().ok_or_else(|| fail("m_DrawMode"))?;
+    let mut size = [0.0_f32; 2];
+    for slot in &mut size {
+        *slot = cursor.f32().ok_or_else(|| fail("m_Size"))?;
+    }
+    let adaptive_mode_threshold = cursor
+        .f32()
+        .ok_or_else(|| fail("m_AdaptiveModeThreshold"))?;
+    let sprite_tile_mode = cursor.i32().ok_or_else(|| fail("m_SpriteTileMode"))?;
+    let was_sprite_assigned = cursor
+        .boolean()
+        .ok_or_else(|| fail("m_WasSpriteAssigned"))?;
+    cursor.align();
+    let mask_interaction = cursor.i32().ok_or_else(|| fail("m_MaskInteraction"))?;
+    let sprite_sort_point = cursor.i32().ok_or_else(|| fail("m_SpriteSortPoint"))?;
+    if !cursor.at_end() {
+        return Err(format!(
+            "sprite renderer payload carries {} trailing bytes under the pinned layout",
+            payload.len() - cursor.position
+        ));
+    }
+    if sprite.0 == 0 && sprite.1 != 0 && class_of.get(&sprite.1) != Some(&CLASS_SPRITE) {
+        return Err(
+            "sprite renderer sprite pointer does not resolve to a Sprite object in the file's object table"
+                .to_string(),
+        );
+    }
+    if game_object.0 == 0 && class_of.get(&game_object.1) != Some(&CLASS_GAME_OBJECT) {
+        return Err(
+            "sprite renderer game object pointer does not resolve to a GameObject in the file's object table"
+                .to_string(),
+        );
+    }
+    Ok(SpriteRendererData {
+        game_object,
+        enabled,
+        materials,
+        sprite,
+        color,
+        flip_x,
+        flip_y,
+        draw_mode,
+        size,
+        adaptive_mode_threshold,
+        sprite_tile_mode,
+        was_sprite_assigned,
+        mask_interaction,
+        sprite_sort_point,
+        sorting_layer_id,
+        sorting_layer,
+        sorting_order,
+    })
+}
+
 /// A display name for a class id in component lists:
 /// the arm's own classes plus the common component
 /// classes; anything else is reported by number only.
@@ -2457,7 +3007,7 @@ fn component_class_name(class_id: i64) -> Option<&'static str> {
         CLASS_SKINNED_MESH_RENDERER => Some("SkinnedMeshRenderer"),
         198 => Some("ParticleSystem"),
         199 => Some("ParticleSystemRenderer"),
-        212 => Some("SpriteRenderer"),
+        CLASS_SPRITE_RENDERER => Some("SpriteRenderer"),
         CLASS_RECT_TRANSFORM => Some("RectTransform"),
         _ => None,
     }
@@ -3049,6 +3599,8 @@ fn class_name(class_id: i64) -> Option<&'static str> {
         CLASS_ANIMATION_CLIP => Some("AnimationClip"),
         CLASS_MONO_BEHAVIOUR => Some("MonoBehaviour"),
         CLASS_SKINNED_MESH_RENDERER => Some("SkinnedMeshRenderer"),
+        CLASS_SPRITE_RENDERER => Some("SpriteRenderer"),
+        CLASS_SPRITE => Some("Sprite"),
         CLASS_RECT_TRANSFORM => Some("RectTransform"),
         _ => None,
     }
@@ -3414,6 +3966,10 @@ fn extract_payloads_from_source(
         std::collections::HashMap::new();
     let mut skinned_renderers: std::collections::HashMap<i64, Result<SmrData, String>> =
         std::collections::HashMap::new();
+    let mut sprites: std::collections::HashMap<i64, Result<SpriteData, String>> =
+        std::collections::HashMap::new();
+    let mut sprite_renderers: std::collections::HashMap<i64, Result<SpriteRendererData, String>> =
+        std::collections::HashMap::new();
     let mut mesh_names: std::collections::HashMap<i64, (String, usize, u32)> =
         std::collections::HashMap::new();
     for payload in &summary.payloads {
@@ -3437,6 +3993,15 @@ fn extract_payloads_from_source(
             CLASS_SKINNED_MESH_RENDERER => {
                 skinned_renderers
                     .insert(payload.path_id, parse_smr(slice, summary.little, &class_of));
+            }
+            CLASS_SPRITE => {
+                sprites.insert(payload.path_id, parse_sprite(slice, summary.little));
+            }
+            CLASS_SPRITE_RENDERER => {
+                sprite_renderers.insert(
+                    payload.path_id,
+                    parse_sprite_renderer(slice, summary.little, &class_of),
+                );
             }
             CLASS_MESH => {
                 if let Ok(mesh) =
@@ -4098,6 +4663,213 @@ fn extract_payloads_from_source(
                 }
                 state.entries.push(entry);
             }
+            CLASS_SPRITE => {
+                let result = sprites.get(&payload.path_id);
+                let Some(Ok(sprite)) = result else {
+                    entry["reason"] = json!(match result {
+                        Some(Err(error)) => error.clone(),
+                        _ => "sprite payload range lies outside the serialized file".to_string(),
+                    });
+                    state.entries.push(entry);
+                    continue;
+                };
+                let vertices = match decode_sprite_vertices(sprite, summary.little) {
+                    Ok(vertices) => vertices,
+                    Err(error) => {
+                        entry["reason"] = json!(error);
+                        state.entries.push(entry);
+                        continue;
+                    }
+                };
+                if sprite.index_buffer.len() % 2 != 0 {
+                    entry["reason"] =
+                        json!("sprite index buffer has an odd byte count for u16 indices");
+                    state.entries.push(entry);
+                    continue;
+                }
+                let indices: Vec<u32> = sprite
+                    .index_buffer
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|raw| {
+                        u32::from(if summary.little {
+                            u16::from_le_bytes(*raw)
+                        } else {
+                            u16::from_be_bytes(*raw)
+                        })
+                    })
+                    .collect();
+                let document = json!({
+                    "alpha_texture": pptr_json(sprite.alpha_texture),
+                    "atlas_rect_offset": sprite.atlas_rect_offset,
+                    "bind_poses": sprite.bind_poses,
+                    "bone_indices": vertices.bone_indices,
+                    "bone_weights": vertices.bone_weights,
+                    "bones": sprite.bones.iter().map(|bone| {
+                        json!({
+                            "color": bone.color,
+                            "guid": bone.guid,
+                            "length": bone.length,
+                            "name": bone.name,
+                            "parent_id": bone.parent_id,
+                            "position": bone.position,
+                            "rotation": bone.rotation,
+                        })
+                    }).collect::<Vec<_>>(),
+                    "border": sprite.border,
+                    "channels": sprite.channels.iter().map(|channel| {
+                        json!({
+                            "dimension": channel.3,
+                            "format": channel.2,
+                            "offset": channel.1,
+                            "stream": channel.0,
+                        })
+                    }).collect::<Vec<_>>(),
+                    "downscale_multiplier": sprite.downscale_multiplier,
+                    "extrude": sprite.extrude,
+                    "format": "fathom-unity-sprite/1",
+                    "indices": indices,
+                    "is_polygon": sprite.is_polygon,
+                    "name": sprite.name,
+                    "offset": sprite.offset,
+                    "path_id": payload.path_id,
+                    "physics_shapes": sprite.physics_shapes,
+                    "pivot": sprite.pivot,
+                    "pixels_to_units": sprite.pixels_to_units,
+                    "positions": vertices.positions,
+                    "rect": sprite.rect,
+                    "secondary_textures": sprite.secondary_textures.iter().map(|(pptr, sec_name)| {
+                        json!({ "name": sec_name, "texture": pptr_json(*pptr) })
+                    }).collect::<Vec<_>>(),
+                    "settings_raw": sprite.settings_raw,
+                    "submeshes": sprite.submeshes.iter().map(|submesh| {
+                        json!({
+                            "aabb": { "center": submesh.aabb_center, "extent": submesh.aabb_extent },
+                            "base_vertex": submesh.base_vertex,
+                            "first_byte": submesh.first_byte,
+                            "first_vertex": submesh.first_vertex,
+                            "index_count": submesh.index_count,
+                            "topology": submesh.topology,
+                            "vertex_count": submesh.vertex_count,
+                        })
+                    }).collect::<Vec<_>>(),
+                    "texture": pptr_json(sprite.texture),
+                    "texture_rect": sprite.texture_rect,
+                    "texture_rect_offset": sprite.texture_rect_offset,
+                    "uv_transform": sprite.uv_transform,
+                    "uvs": vertices.uvs,
+                    "vertex_count": sprite.vertex_count,
+                    "weight_sum_max_deviation": vertices.weight_sum_max_deviation,
+                });
+                entry["sprite"] = json!({
+                    "bind_pose_count": sprite.bind_poses.len(),
+                    "bone_count": sprite.bones.len(),
+                    "index_count": indices.len(),
+                    "name": sprite.name,
+                    "vertex_count": sprite.vertex_count,
+                    "weight_sum_max_deviation": vertices.weight_sum_max_deviation,
+                });
+                let dir = out_dir.join("sprites").join(&file_stem);
+                std::fs::create_dir_all(&dir).map_err(|error| io_error("create", &dir, error))?;
+                let file_name = format!("sprite_{}.json", payload.path_id);
+                let document_bytes = serde_json::to_vec_pretty(&document).map_err(|error| {
+                    FathomError::new(
+                        ErrorCode::InvalidRequest,
+                        format!("sprite document does not serialise: {error}"),
+                    )
+                })?;
+                match write_budgeted(state, &dir, &file_name, &document_bytes)? {
+                    Some(digest) => {
+                        entry["bytes_written"] = json!(document_bytes.len());
+                        entry["file_written"] = json!(format!("sprites/{file_stem}/{file_name}"));
+                        entry["sha256"] = json!(digest);
+                        entry["status"] = json!("extracted");
+                    }
+                    None => {
+                        entry["status"] = json!("skipped_budget");
+                    }
+                }
+                state.entries.push(entry);
+            }
+            CLASS_SPRITE_RENDERER => {
+                let result = sprite_renderers.get(&payload.path_id);
+                let Some(Ok(renderer)) = result else {
+                    entry["reason"] = json!(match result {
+                        Some(Err(error)) => error.clone(),
+                        _ => "sprite renderer payload range lies outside the serialized file"
+                            .to_string(),
+                    });
+                    state.entries.push(entry);
+                    continue;
+                };
+                let sprite_name = if renderer.sprite.0 == 0 {
+                    sprites
+                        .get(&renderer.sprite.1)
+                        .and_then(|result| result.as_ref().ok())
+                        .map(|sprite| sprite.name.clone())
+                } else {
+                    None
+                };
+                let mut sprite_json = pptr_json(renderer.sprite);
+                sprite_json["name"] = json!(sprite_name);
+                let document = json!({
+                    "adaptive_mode_threshold": renderer.adaptive_mode_threshold,
+                    "color": renderer.color,
+                    "draw_mode": renderer.draw_mode,
+                    "enabled": renderer.enabled,
+                    "flip_x": renderer.flip_x,
+                    "flip_y": renderer.flip_y,
+                    "format": "fathom-unity-sprite-renderer/1",
+                    "game_object": {
+                        "file_id": renderer.game_object.0,
+                        "name": if renderer.game_object.0 == 0 {
+                            go_name(renderer.game_object.1)
+                        } else {
+                            None
+                        },
+                        "path_id": renderer.game_object.1,
+                    },
+                    "mask_interaction": renderer.mask_interaction,
+                    "materials": renderer.materials.iter().map(|m| pptr_json(*m)).collect::<Vec<_>>(),
+                    "path_id": payload.path_id,
+                    "size": renderer.size,
+                    "sorting_layer": renderer.sorting_layer,
+                    "sorting_layer_id": renderer.sorting_layer_id,
+                    "sorting_order": renderer.sorting_order,
+                    "sprite": sprite_json,
+                    "sprite_sort_point": renderer.sprite_sort_point,
+                    "sprite_tile_mode": renderer.sprite_tile_mode,
+                    "was_sprite_assigned": renderer.was_sprite_assigned,
+                });
+                entry["sprite_renderer"] = json!({
+                    "game_object": pptr_json(renderer.game_object),
+                    "material_count": renderer.materials.len(),
+                    "sprite": pptr_json(renderer.sprite),
+                    "sprite_name": sprite_name,
+                });
+                let dir = out_dir.join("renderers").join(&file_stem);
+                std::fs::create_dir_all(&dir).map_err(|error| io_error("create", &dir, error))?;
+                let file_name = format!("spriterenderer_{}.json", payload.path_id);
+                let document_bytes = serde_json::to_vec_pretty(&document).map_err(|error| {
+                    FathomError::new(
+                        ErrorCode::InvalidRequest,
+                        format!("sprite renderer document does not serialise: {error}"),
+                    )
+                })?;
+                match write_budgeted(state, &dir, &file_name, &document_bytes)? {
+                    Some(digest) => {
+                        entry["bytes_written"] = json!(document_bytes.len());
+                        entry["file_written"] = json!(format!("renderers/{file_stem}/{file_name}"));
+                        entry["sha256"] = json!(digest);
+                        entry["status"] = json!("extracted");
+                    }
+                    None => {
+                        entry["status"] = json!("skipped_budget");
+                    }
+                }
+                state.entries.push(entry);
+            }
             _ => unreachable!("class_name gate admits only the rung classes"),
         }
     }
@@ -4109,7 +4881,8 @@ fn extract_payloads_from_source(
 /// a content classification, AnimationClip → curve
 /// document, MonoBehaviour → raw + typetree-decoded,
 /// GameObject / Transform / RectTransform /
-/// SkinnedMeshRenderer → native-class JSON documents)
+/// SkinnedMeshRenderer / Sprite / SpriteRenderer →
+/// native-class JSON documents)
 /// from a UnityFS bundle, a standalone SerializedFile,
 /// or a directory of them.
 pub fn extract_unity_payloads(
@@ -5148,6 +5921,207 @@ mod tests {
         out
     }
 
+    fn sprite_payload() -> Vec<u8> {
+        let mut out = Vec::new();
+        w_str(&mut out, "skinned_part");
+        for value in [0.0_f32, 0.0, 64.0, 32.0] {
+            w_f32(&mut out, value); // rect
+        }
+        for value in [0.0_f32, 0.0] {
+            w_f32(&mut out, value); // offset
+        }
+        for value in [0.0_f32, 0.0, 0.0, 0.0] {
+            w_f32(&mut out, value); // border
+        }
+        w_f32(&mut out, 100.0); // pixels to units
+        for value in [0.5_f32, 0.5] {
+            w_f32(&mut out, value); // pivot
+        }
+        w_u32(&mut out, 1); // extrude
+        out.push(0); // is polygon
+        align4(&mut out);
+        out.extend_from_slice(&[0; 24]); // render data key
+        w_i32(&mut out, 0); // atlas tags
+        w_pptr(&mut out, 0, 0); // sprite atlas
+        w_pptr(&mut out, 0, 777); // RD texture
+        w_pptr(&mut out, 0, 0); // RD alpha texture
+        w_i32(&mut out, 0); // secondary textures
+        w_i32(&mut out, 1); // submeshes
+        w_u32(&mut out, 0); // first byte
+        w_u32(&mut out, 6); // index count
+        w_i32(&mut out, 0); // topology
+        w_u32(&mut out, 0); // base vertex
+        w_u32(&mut out, 0); // first vertex
+        w_u32(&mut out, 2); // vertex count
+        for value in [0.0_f32, 0.0, 0.0] {
+            w_f32(&mut out, value); // aabb center
+        }
+        for value in [1.0_f32, 1.0, 0.0] {
+            w_f32(&mut out, value); // aabb extent
+        }
+        let mut index_bytes = Vec::new();
+        for index in [0_u16, 1, 0] {
+            index_bytes.extend_from_slice(&index.to_le_bytes());
+        }
+        w_field_bytes(&mut out, &index_bytes);
+        w_u32(&mut out, 2); // vertex count
+        let channels: [SpriteChannel; 14] = [
+            (0, 0, 0, 3),
+            (0, 0, 0, 0),
+            (0, 0, 0, 0),
+            (0, 0, 0, 0),
+            (1, 0, 0, 2),
+            (0, 0, 0, 0),
+            (0, 0, 0, 0),
+            (0, 0, 0, 0),
+            (0, 0, 0, 0),
+            (0, 0, 0, 0),
+            (0, 0, 0, 0),
+            (0, 0, 0, 0),
+            (1, 8, 0, 4),
+            (1, 24, 10, 4),
+        ];
+        w_i32(&mut out, channels.len() as i32);
+        for channel in channels {
+            out.push(channel.0);
+            out.push(channel.1);
+            out.push(channel.2);
+            out.push(channel.3);
+        }
+        align4(&mut out);
+        let mut blob = Vec::new();
+        for value in [1.0_f32, 2.0, 3.0, 4.0, 5.0, 6.0] {
+            blob.extend_from_slice(&value.to_le_bytes()); // stream 0 positions
+        }
+        // stream 1, vertex 0: uv, weights, indices
+        for value in [0.25_f32, 0.75] {
+            blob.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in [1.0_f32, 0.0, 0.0, 0.0] {
+            blob.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in [2_u32, 0, 0, 0] {
+            blob.extend_from_slice(&value.to_le_bytes());
+        }
+        // stream 1, vertex 1
+        for value in [0.5_f32, 0.5] {
+            blob.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in [0.25_f32, 0.75, 0.0, 0.0] {
+            blob.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in [0_u32, 1, 0, 0] {
+            blob.extend_from_slice(&value.to_le_bytes());
+        }
+        w_field_bytes(&mut out, &blob);
+        w_i32(&mut out, 1); // bind poses
+        for value in [
+            1.0_f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ] {
+            w_f32(&mut out, value);
+        }
+        for value in [0.0_f32, 0.0, 64.0, 32.0] {
+            w_f32(&mut out, value); // texture rect
+        }
+        for value in [0.0_f32, 0.0] {
+            w_f32(&mut out, value); // texture rect offset
+        }
+        for value in [-1.0_f32, -1.0] {
+            w_f32(&mut out, value); // atlas rect offset
+        }
+        w_u32(&mut out, 64); // settings raw
+        for value in [100.0_f32, 32.0, 100.0, 64.0] {
+            w_f32(&mut out, value); // uv transform
+        }
+        w_f32(&mut out, 1.0); // downscale multiplier
+        w_i32(&mut out, 1); // physics shapes
+        w_i32(&mut out, 2); // shape points
+        for value in [0.0_f32, 0.0, 1.0, 0.0] {
+            w_f32(&mut out, value);
+        }
+        w_i32(&mut out, 1); // bones
+        w_str(&mut out, "root");
+        w_str(&mut out, "0123456789abcdef0123456789abcdef");
+        for value in [0.0_f32, 0.0, 0.0] {
+            w_f32(&mut out, value); // bone position
+        }
+        for value in [0.0_f32, 0.0, 0.0, 1.0] {
+            w_f32(&mut out, value); // bone rotation
+        }
+        w_f32(&mut out, 1.5); // bone length
+        w_i32(&mut out, -1); // parent id
+        w_u32(&mut out, 0xFFFF_FFFF); // color
+        out
+    }
+
+    #[test]
+    fn sprite_parse_matches_fitted_layout() {
+        let parsed = parse_sprite(&sprite_payload(), true).unwrap();
+        assert_eq!(parsed.name, "skinned_part");
+        assert_eq!(parsed.vertex_count, 2);
+        assert_eq!(parsed.bind_poses.len(), 1);
+        assert_eq!(parsed.bones.len(), 1);
+        assert_eq!(parsed.bones[0].name, "root");
+        assert_eq!(parsed.bones[0].parent_id, -1);
+        assert_eq!(parsed.physics_shapes.len(), 1);
+        let vertices = decode_sprite_vertices(&parsed, true).unwrap();
+        assert_eq!(vertices.positions, vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]);
+        assert_eq!(vertices.uvs, Some(vec![[0.25, 0.75], [0.5, 0.5]]));
+        assert_eq!(
+            vertices.bone_weights,
+            Some(vec![[1.0, 0.0, 0.0, 0.0], [0.25, 0.75, 0.0, 0.0]])
+        );
+        assert_eq!(
+            vertices.bone_indices,
+            Some(vec![[2, 0, 0, 0], [0, 1, 0, 0]])
+        );
+        assert_eq!(vertices.weight_sum_max_deviation, Some(0.0));
+        // Truncation refuses in the parser.
+        let payload = sprite_payload();
+        assert!(parse_sprite(&payload[..payload.len() - 8], true).is_err());
+    }
+
+    fn sprite_renderer_payload() -> Vec<u8> {
+        let mut out = Vec::new();
+        w_pptr(&mut out, 0, 42); // game object
+        out.push(1); // enabled
+        out.extend_from_slice(&[0, 0, 1, 0, 1, 1, 1, 0, 0]); // renderer flags
+        align4(&mut out);
+        w_u32(&mut out, 1); // rendering layer mask
+        w_i32(&mut out, 0); // renderer priority
+        out.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF]); // lightmap pair
+        for value in [1.0_f32, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0] {
+            w_f32(&mut out, value); // tiling offsets
+        }
+        w_i32(&mut out, 1); // materials
+        w_pptr(&mut out, 0, 519);
+        out.extend_from_slice(&[0; 4]); // static batch info
+        w_pptr(&mut out, 0, 0); // static batch root
+        w_pptr(&mut out, 0, 0); // probe anchor
+        w_pptr(&mut out, 0, 0); // light probe volume override
+        w_i32(&mut out, -7); // sorting layer id
+        out.extend_from_slice(&3_i16.to_le_bytes()); // sorting layer
+        out.extend_from_slice(&20_i16.to_le_bytes()); // sorting order
+        w_pptr(&mut out, 0, 555); // sprite
+        for value in [1.0_f32, 1.0, 1.0, 1.0] {
+            w_f32(&mut out, value); // color
+        }
+        out.push(0); // flip x
+        out.push(0); // flip y
+        align4(&mut out);
+        w_i32(&mut out, 0); // draw mode
+        for value in [1.5_f32, 1.0] {
+            w_f32(&mut out, value); // size
+        }
+        w_f32(&mut out, 0.5); // adaptive threshold
+        w_i32(&mut out, 0); // tile mode
+        out.push(1); // was sprite assigned
+        align4(&mut out);
+        w_i32(&mut out, 0); // mask interaction
+        w_i32(&mut out, 0); // sprite sort point
+        out
+    }
+
     #[test]
     fn smr_null_pointers_resolve() {
         let mut class_of: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
@@ -5302,6 +6276,25 @@ mod tests {
         let value =
             decode_typetree_value(&ref_root_tree(), &payload, true, &RefTreeMap::new()).unwrap();
         assert_eq!(value["m_Ref"]["data"], Value::Null);
+    }
+
+    #[test]
+    fn sprite_renderer_parse_matches_fitted_layout() {
+        let mut class_of: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+        class_of.insert(42, CLASS_GAME_OBJECT);
+        class_of.insert(555, CLASS_SPRITE);
+        let parsed = parse_sprite_renderer(&sprite_renderer_payload(), true, &class_of).unwrap();
+        assert_eq!(parsed.game_object, (0, 42));
+        assert_eq!(parsed.sprite, (0, 555));
+        assert_eq!(parsed.materials, vec![(0, 519)]);
+        assert_eq!(parsed.sorting_order, 20);
+        assert!(parsed.was_sprite_assigned);
+        // Cross-validation bites: a sprite pointer
+        // resolving to a non-Sprite object is refused.
+        let mut wrong: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+        wrong.insert(42, CLASS_GAME_OBJECT);
+        wrong.insert(555, CLASS_TRANSFORM);
+        assert!(parse_sprite_renderer(&sprite_renderer_payload(), true, &wrong).is_err());
     }
 
     #[test]

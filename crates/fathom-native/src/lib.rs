@@ -1542,9 +1542,10 @@ pub fn register(registry: &mut Registry) {
              sidecar (bind-pose matrices, per-vertex bone weights/indices, \
              blend-shape names and deltas), TextAsset script bytes verbatim \
              with a content classification (Spine JSON named with its version), \
-             GameObject / Transform / RectTransform / SkinnedMeshRenderer as \
-             native-class JSON documents (SMR bone-binding tables, Transform \
-             hierarchies), AnimationClip as a \
+             GameObject / Transform / RectTransform / SkinnedMeshRenderer / \
+             Sprite / SpriteRenderer as native-class JSON documents (SMR \
+             bone-binding tables, Transform hierarchies, sprite vertex/ \
+             bone-weight data and renderer pairing), AnimationClip as a \
              fathom-animation-clip/1 curve document (legacy curves plus streamed / \
              dense / constant reconstruction), MonoBehaviour as raw bytes plus a \
              type-tree-decoded document where the type tree is present \
