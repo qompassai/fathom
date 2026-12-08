@@ -125,7 +125,8 @@ use fathom_core::evidence::{
     Confidence, Evidence, Finding, sha256_hex, subject_for_file_with_bound,
 };
 use fathom_core::limits::{
-    ARCHIVE_TARGET_BYTES_MAX, UNITY_BUNDLE_TARGET_BYTES_MAX, UNITY_OBJECTS_MAX,
+    ARCHIVE_TARGET_BYTES_MAX, UNITY_ARM_EXTRACT_BYTES_MAX, UNITY_BUNDLE_TARGET_BYTES_MAX,
+    UNITY_OBJECTS_MAX, UNITY_PAYLOAD_OBJECTS_MAX,
 };
 use fathom_core::paths;
 use fathom_core::proof;
@@ -154,6 +155,93 @@ const CLASS_RECT_TRANSFORM: i64 = 224;
 /// SerializedFiles descended into per run (mirrors the
 /// texture codec's TOOL_FILES_MAX).
 const PAYLOAD_SOURCES_MAX: usize = 512;
+
+/// The payload walk's retained-row window, validated by
+/// name (exhibitionist follow-on rung, 2026-12-08): a
+/// requested window of zero, or past
+/// UNITY_PAYLOAD_OBJECTS_MAX, is refused by name rather
+/// than silently clamped — the bound idiom of this
+/// codebase (census rows past a bound are reported via a
+/// truncation flag; a walk parameter that cannot be
+/// honoured is a refusal, not a quiet downgrade).
+fn checked_payload_row_window(requested: usize) -> Result<usize, String> {
+    if requested == 0 || requested > UNITY_PAYLOAD_OBJECTS_MAX {
+        return Err(format!(
+            "payload row window {requested} is outside the named bound              UNITY_PAYLOAD_OBJECTS_MAX ({UNITY_PAYLOAD_OBJECTS_MAX})"
+        ));
+    }
+    Ok(requested)
+}
+
+/// Emission rank of one payload class in the payload walk
+/// (exhibitionist follow-on rung, 2026-12-08): the arm
+/// classes (GameObject / Transform / RectTransform /
+/// SkinnedMeshRenderer) emit first, under their own byte
+/// budget (UNITY_ARM_EXTRACT_BYTES_MAX); Mesh follows —
+/// its skin sidecar is an arm document, written before
+/// the OBJ under the arm budget; AnimationClip and
+/// MonoBehaviour follow; Texture2D, the bulkiest leg per
+/// byte of rig value, emits last under the shared
+/// UNITY_EXTRACT_BYTES_MAX. The sort over this rank is
+/// stable, so classes of equal rank keep file order.
+fn payload_class_rank(class_id: i64) -> u8 {
+    match class_id {
+        CLASS_GAME_OBJECT
+        | CLASS_TRANSFORM
+        | CLASS_RECT_TRANSFORM
+        | CLASS_SKINNED_MESH_RENDERER => 0,
+        CLASS_MESH => 1,
+        CLASS_ANIMATION_CLIP | CLASS_MONO_BEHAVIOUR => 2,
+        CLASS_TEXTURE_2D => 3,
+        _ => 4,
+    }
+}
+
+/// Whether one arm-class write of `len` bytes fits the
+/// arm budget given `written` bytes already spent against
+/// the named `max` bound.
+fn arm_budget_admits(written: u64, max: u64, len: u64) -> bool {
+    written.saturating_add(len) <= max
+}
+
+/// Write one arm-class document through the arm budget
+/// (UNITY_ARM_EXTRACT_BYTES_MAX, separate from the shared
+/// UNITY_EXTRACT_BYTES_MAX the texture/mesh/anim/MB legs
+/// spend); Ok(None) means the arm budget refused it (the
+/// caller records the skip by class), Err is an I/O
+/// failure. Mirrors `write_budgeted`'s contract.
+fn write_arm_budgeted(
+    arm_written: &mut u64,
+    dir: &Path,
+    file_name: &str,
+    bytes: &[u8],
+) -> Result<Option<String>, FathomError> {
+    write_arm_budgeted_with_max(
+        arm_written,
+        UNITY_ARM_EXTRACT_BYTES_MAX,
+        dir,
+        file_name,
+        bytes,
+    )
+}
+
+/// `write_arm_budgeted` against an explicit bound (the
+/// test surface: a deliberately tiny bound must refuse an
+/// arm write whole, spend nothing, and write no file).
+fn write_arm_budgeted_with_max(
+    arm_written: &mut u64,
+    max: u64,
+    dir: &Path,
+    file_name: &str,
+    bytes: &[u8],
+) -> Result<Option<String>, FathomError> {
+    if !arm_budget_admits(*arm_written, max, bytes.len() as u64) {
+        return Ok(None);
+    }
+    let digest = write_extracted(dir, file_name, bytes)?;
+    *arm_written += bytes.len() as u64;
+    Ok(Some(digest))
+}
 /// Array element bound inside one decoded value.
 const TREE_ARRAY_ELEMENTS_MAX: i32 = 1_000_000;
 /// Type-tree decode recursion bound.
@@ -4358,9 +4446,17 @@ fn extract_payloads_from_source(
     out_dir: &Path,
     state: &mut ExtractState,
     type_cache: &mut TypeTreeCache,
+    arm_written: &mut u64,
 ) -> Result<(), FathomError> {
+    let row_window = match checked_payload_row_window(UNITY_PAYLOAD_OBJECTS_MAX) {
+        Ok(window) => window,
+        Err(reason) => {
+            state.notes.push(format!("{}: {reason}", source.display));
+            return Ok(());
+        }
+    };
     let (summary, trees, enable_type_tree, ref_types, ref_types_error) =
-        match parse_serialized_file_with_trees(&source.bytes, UNITY_OBJECTS_MAX) {
+        match parse_serialized_file_with_trees(&source.bytes, row_window) {
             Ok(parsed) => parsed,
             Err(error) => {
                 state
@@ -4369,6 +4465,12 @@ fn extract_payloads_from_source(
                 return Ok(());
             }
         };
+    if summary.objects_truncated {
+        state.notes.push(format!(
+            "{}: payload rows past the named window UNITY_PAYLOAD_OBJECTS_MAX              ({UNITY_PAYLOAD_OBJECTS_MAX}) were not retained",
+            source.display
+        ));
+    }
     let file_stem = safe_file_name(
         source
             .display
@@ -4518,7 +4620,13 @@ fn extract_payloads_from_source(
     };
     let path_resolver = build_path_resolver(&summary, &source.bytes);
     let mut resource_cache: Vec<(String, u64, u64, Vec<u8>)> = Vec::new();
-    for payload in &summary.payloads {
+    // Emission order (exhibitionist follow-on rung,
+    // 2026-12-08): stable sort by class rank so the arm
+    // classes emit before the legs that consumed the whole
+    // shared budget in the run of record.
+    let mut ordered: Vec<&crate::unity::SfPayload> = summary.payloads.iter().collect();
+    ordered.sort_by_key(|payload| payload_class_rank(payload.class_id));
+    for payload in ordered {
         let Some(name_of_class) = class_name(payload.class_id) else {
             continue;
         };
@@ -4660,7 +4768,11 @@ fn extract_payloads_from_source(
                 } else {
                     None
                 };
-                let emit = match emit_mesh_obj(&mesh, resource.as_deref(), summary.little) {
+                let emit = match emit_mesh_obj(
+                    &mesh,
+                    resource.as_ref().map(|bytes| bytes.as_slice()),
+                    summary.little,
+                ) {
                     Ok(emit) => emit,
                     Err(error) => {
                         entry["reason"] = json!(error);
@@ -4682,6 +4794,79 @@ fn extract_payloads_from_source(
                     safe_file_name(&mesh.name, "mesh"),
                     payload.path_id
                 );
+                // The skin sidecar is an arm-class document
+                // (exhibitionist follow-on rung, 2026-12-08):
+                // bind-pose matrices and per-vertex bone
+                // weights / indices as VALUES, plus the
+                // blend-shape table (channel names, frame
+                // spans, per-vertex deltas, full weights)
+                // where the mesh carries one. It is written
+                // FIRST, under the arm budget, so a mesh whose
+                // OBJ leg is budget-skipped still lands its
+                // skinning values.
+                let has_blend = !blend.channels.is_empty()
+                    || !blend.vertices.is_empty()
+                    || !blend.shapes.is_empty();
+                if skin.is_some() || has_blend {
+                    let mut document = json!({
+                        "format": "fathom-unity-skin/1",
+                        "mesh": mesh.name,
+                        "path_id": payload.path_id,
+                    });
+                    if let Some(skin) = &skin {
+                        document["bind_poses"] = json!(skin.bind_poses);
+                        document["bone_indices"] = json!(skin.bone_indices);
+                        document["bone_name_hashes"] = json!(skin.bone_name_hashes);
+                        document["bone_weights"] = json!(skin.bone_weights);
+                        document["root_bone_name_hash"] = json!(skin.root_bone_name_hash);
+                        document["source"] = json!(skin.source);
+                    }
+                    if has_blend {
+                        document["blend_shapes"] = json!({
+                            "channels": blend.channels.iter().map(|channel| json!({
+                                "frame_count": channel.frame_count,
+                                "frame_index": channel.frame_index,
+                                "name": channel.name,
+                                "name_hash": channel.name_hash,
+                            })).collect::<Vec<_>>(),
+                            "full_weights": blend.full_weights,
+                            "shapes": blend.shapes.iter().map(|shape| json!({
+                                "first_vertex": shape.first_vertex,
+                                "has_normals": shape.has_normals,
+                                "has_tangents": shape.has_tangents,
+                                "vertex_count": shape.vertex_count,
+                            })).collect::<Vec<_>>(),
+                            "vertices": blend.vertices.iter().map(|vertex| json!({
+                                "delta_normal": vertex.delta_normal,
+                                "delta_position": vertex.delta_position,
+                                "delta_tangent": vertex.delta_tangent,
+                                "index": vertex.index,
+                            })).collect::<Vec<_>>(),
+                        });
+                    }
+                    let document_bytes = serde_json::to_vec(&document).map_err(|error| {
+                        FathomError::new(
+                            ErrorCode::InvalidRequest,
+                            format!("skin document does not serialise: {error}"),
+                        )
+                    })?;
+                    let skin_name = format!(
+                        "{}_{}.skin.json",
+                        safe_file_name(&mesh.name, "mesh"),
+                        payload.path_id
+                    );
+                    match write_arm_budgeted(arm_written, &dir, &skin_name, &document_bytes)? {
+                        Some(skin_digest) => {
+                            entry["skin_bytes_written"] = json!(document_bytes.len());
+                            entry["skin_file_written"] =
+                                json!(format!("meshes/{file_stem}/{skin_name}"));
+                            entry["skin_sha256"] = json!(skin_digest);
+                        }
+                        None => {
+                            entry["skin_status"] = json!("skipped_budget");
+                        }
+                    }
+                }
                 let obj_bytes = emit.obj.into_bytes();
                 match write_budgeted(state, &dir, &file_name, &obj_bytes)? {
                     Some(digest) => {
@@ -4689,78 +4874,6 @@ fn extract_payloads_from_source(
                         entry["file_written"] = json!(format!("meshes/{file_stem}/{file_name}"));
                         entry["sha256"] = json!(digest);
                         entry["status"] = json!("extracted");
-                        // The arm's skin sidecar: bind-pose
-                        // matrices and per-vertex bone
-                        // weights / indices as VALUES, plus
-                        // the blend-shape table (channel
-                        // names, frame spans, per-vertex
-                        // deltas, full weights) where the
-                        // mesh carries one.
-                        let has_blend = !blend.channels.is_empty()
-                            || !blend.vertices.is_empty()
-                            || !blend.shapes.is_empty();
-                        if skin.is_some() || has_blend {
-                            let mut document = json!({
-                                "format": "fathom-unity-skin/1",
-                                "mesh": mesh.name,
-                                "path_id": payload.path_id,
-                            });
-                            if let Some(skin) = &skin {
-                                document["bind_poses"] = json!(skin.bind_poses);
-                                document["bone_indices"] = json!(skin.bone_indices);
-                                document["bone_name_hashes"] = json!(skin.bone_name_hashes);
-                                document["bone_weights"] = json!(skin.bone_weights);
-                                document["root_bone_name_hash"] = json!(skin.root_bone_name_hash);
-                                document["source"] = json!(skin.source);
-                            }
-                            if has_blend {
-                                document["blend_shapes"] = json!({
-                                    "channels": blend.channels.iter().map(|channel| json!({
-                                        "frame_count": channel.frame_count,
-                                        "frame_index": channel.frame_index,
-                                        "name": channel.name,
-                                        "name_hash": channel.name_hash,
-                                    })).collect::<Vec<_>>(),
-                                    "full_weights": blend.full_weights,
-                                    "shapes": blend.shapes.iter().map(|shape| json!({
-                                        "first_vertex": shape.first_vertex,
-                                        "has_normals": shape.has_normals,
-                                        "has_tangents": shape.has_tangents,
-                                        "vertex_count": shape.vertex_count,
-                                    })).collect::<Vec<_>>(),
-                                    "vertices": blend.vertices.iter().map(|vertex| json!({
-                                        "delta_normal": vertex.delta_normal,
-                                        "delta_position": vertex.delta_position,
-                                        "delta_tangent": vertex.delta_tangent,
-                                        "index": vertex.index,
-                                    })).collect::<Vec<_>>(),
-                                });
-                            }
-                            let document = document;
-                            let document_bytes =
-                                serde_json::to_vec(&document).map_err(|error| {
-                                    FathomError::new(
-                                        ErrorCode::InvalidRequest,
-                                        format!("skin document does not serialise: {error}"),
-                                    )
-                                })?;
-                            let skin_name = format!(
-                                "{}_{}.skin.json",
-                                safe_file_name(&mesh.name, "mesh"),
-                                payload.path_id
-                            );
-                            match write_budgeted(state, &dir, &skin_name, &document_bytes)? {
-                                Some(skin_digest) => {
-                                    entry["skin_bytes_written"] = json!(document_bytes.len());
-                                    entry["skin_file_written"] =
-                                        json!(format!("meshes/{file_stem}/{skin_name}"));
-                                    entry["skin_sha256"] = json!(skin_digest);
-                                }
-                                None => {
-                                    entry["skin_status"] = json!("skipped_budget");
-                                }
-                            }
-                        }
                     }
                     None => {
                         entry["status"] = json!("skipped_budget");
@@ -5002,7 +5115,7 @@ fn extract_payloads_from_source(
                         format!("game object document does not serialise: {error}"),
                     )
                 })?;
-                match write_budgeted(state, &dir, &file_name, &document_bytes)? {
+                match write_arm_budgeted(arm_written, &dir, &file_name, &document_bytes)? {
                     Some(digest) => {
                         entry["bytes_written"] = json!(document_bytes.len());
                         entry["file_written"] =
@@ -5077,7 +5190,7 @@ fn extract_payloads_from_source(
                         format!("transform document does not serialise: {error}"),
                     )
                 })?;
-                match write_budgeted(state, &dir, &file_name, &document_bytes)? {
+                match write_arm_budgeted(arm_written, &dir, &file_name, &document_bytes)? {
                     Some(digest) => {
                         entry["bytes_written"] = json!(document_bytes.len());
                         entry["file_written"] =
@@ -5163,7 +5276,7 @@ fn extract_payloads_from_source(
                         format!("skinned mesh renderer document does not serialise: {error}"),
                     )
                 })?;
-                match write_budgeted(state, &dir, &file_name, &document_bytes)? {
+                match write_arm_budgeted(arm_written, &dir, &file_name, &document_bytes)? {
                     Some(digest) => {
                         entry["bytes_written"] = json!(document_bytes.len());
                         entry["file_written"] = json!(format!("renderers/{file_stem}/{file_name}"));
@@ -5465,8 +5578,9 @@ pub fn extract_unity_payloads(
         written_bytes: 0,
     };
     let mut type_cache = TypeTreeCache::new(cache_dir);
+    let mut arm_written: u64 = 0;
     for source in &sources {
-        extract_payloads_from_source(source, &out_dir, &mut state, &mut type_cache)?;
+        extract_payloads_from_source(source, &out_dir, &mut state, &mut type_cache, &mut arm_written)?;
     }
     state.notes.extend(type_cache.notes.iter().cloned());
     let extracted = state
@@ -5480,6 +5594,7 @@ pub fn extract_unity_payloads(
         .filter(|entry| entry["status"] == "skipped_budget")
         .count();
     let totals = json!({
+        "arm_bytes_written": arm_written,
         "bytes_written": state.written_bytes,
         "entries": state.entries.len(),
         "extracted": extracted,
@@ -5667,6 +5782,114 @@ mod tests {
     #[test]
     fn png_encode_refuses_wrong_byte_count() {
         assert!(png_encode_rgba(2, 2, &[0_u8; 15]).is_err());
+    }
+
+    // -- payload row window + arm budget (exhibitionist
+    // follow-on rung, 2026-12-08) --
+
+    #[test]
+    fn validation_payload_row_window_accepts_named_bound() {
+        assert_eq!(
+            checked_payload_row_window(UNITY_PAYLOAD_OBJECTS_MAX),
+            Ok(UNITY_PAYLOAD_OBJECTS_MAX)
+        );
+        assert_eq!(checked_payload_row_window(1), Ok(1));
+        // The lifted window is the MonoBehaviour walk's
+        // existing bound, not a new number.
+        assert_eq!(
+            UNITY_PAYLOAD_OBJECTS_MAX,
+            fathom_core::limits::UNITY_MB_OBJECTS_MAX
+        );
+    }
+
+    #[test]
+    fn adversarial_payload_row_window_refuses_absurd_by_name() {
+        for bad in [0, UNITY_PAYLOAD_OBJECTS_MAX + 1, usize::MAX] {
+            let err = checked_payload_row_window(bad).unwrap_err();
+            assert!(
+                err.contains("UNITY_PAYLOAD_OBJECTS_MAX"),
+                "refusal must name the bound: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn validation_payload_class_rank_orders_arm_first() {
+        assert!(payload_class_rank(CLASS_GAME_OBJECT) < payload_class_rank(CLASS_MESH));
+        assert!(payload_class_rank(CLASS_TRANSFORM) < payload_class_rank(CLASS_MESH));
+        assert!(payload_class_rank(CLASS_SKINNED_MESH_RENDERER) < payload_class_rank(CLASS_MESH));
+        assert!(payload_class_rank(CLASS_MESH) < payload_class_rank(CLASS_TEXTURE_2D));
+        assert!(payload_class_rank(CLASS_ANIMATION_CLIP) < payload_class_rank(CLASS_TEXTURE_2D));
+    }
+
+    #[test]
+    fn adversarial_arm_classes_emit_first_under_stable_rank_sort() {
+        // File order has the bulky legs first; the walk's
+        // stable rank sort must still put every arm class
+        // ahead of Mesh and Texture2D.
+        let mut classes = [
+            CLASS_TEXTURE_2D,
+            CLASS_MESH,
+            CLASS_MONO_BEHAVIOUR,
+            CLASS_GAME_OBJECT,
+            CLASS_TRANSFORM,
+            CLASS_SKINNED_MESH_RENDERER,
+        ];
+        classes.sort_by_key(|class_id| payload_class_rank(*class_id));
+        assert_eq!(
+            classes,
+            [
+                CLASS_GAME_OBJECT,
+                CLASS_TRANSFORM,
+                CLASS_SKINNED_MESH_RENDERER,
+                CLASS_MESH,
+                CLASS_MONO_BEHAVIOUR,
+                CLASS_TEXTURE_2D,
+            ]
+        );
+    }
+
+    #[test]
+    fn validation_arm_budget_writer_writes_under_bound() {
+        let dir = std::env::temp_dir().join(format!("fathom-arm-budget-ok-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut arm_written = 0_u64;
+        let digest =
+            write_arm_budgeted_with_max(&mut arm_written, 8, &dir, "doc.json", &[1_u8; 5]).unwrap();
+        assert!(digest.is_some());
+        assert_eq!(arm_written, 5);
+        assert_eq!(std::fs::read(dir.join("doc.json")).unwrap(), vec![1_u8; 5]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn adversarial_arm_budget_refuses_past_bound_and_spends_nothing() {
+        // A deliberately tiny arm bound: an arm document
+        // larger than the whole bound is refused whole —
+        // no file, no spend — while a document that fits
+        // is still admitted after the refusal.
+        let dir =
+            std::env::temp_dir().join(format!("fathom-arm-budget-tiny-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut arm_written = 0_u64;
+        let refused =
+            write_arm_budgeted_with_max(&mut arm_written, 4, &dir, "big.json", &[0_u8; 8]).unwrap();
+        assert!(refused.is_none());
+        assert_eq!(arm_written, 0);
+        assert!(!dir.join("big.json").exists());
+        let admitted =
+            write_arm_budgeted_with_max(&mut arm_written, 4, &dir, "small.json", &[0_u8; 4])
+                .unwrap();
+        assert!(admitted.is_some());
+        assert_eq!(arm_written, 4);
+        // The shared-budget legs cannot touch this counter:
+        // it moves only through the arm writer.
+        assert!(arm_budget_admits(
+            arm_written,
+            UNITY_ARM_EXTRACT_BYTES_MAX,
+            1
+        ));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     // -- streamed clip decode --
