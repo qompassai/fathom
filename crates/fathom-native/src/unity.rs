@@ -42,6 +42,19 @@
 //! bound (the originals studies #389/#393/#404) were
 //! censused through this path; their records carry the
 //! counts.
+//!
+//! Cap cure (2026-12-07): the remaining whole-file
+//! SerializedFile surfaces — the MonoBehaviour and media
+//! censuses' loose-file sources and
+//! `extract_unity_bundle`'s standalone leg — now ride
+//! the same discipline through `LooseFileSource` (range
+//! reads over the loose file; metadata prefix plus one
+//! payload in memory at a time). The shared
+//! `ARCHIVE_TARGET_BYTES_MAX` whole-file bound no longer
+//! refuses a SerializedFile on any census or extraction
+//! path in this module; it survives only as the named
+//! guard of `bundle_all_nodes`, the whole-bundle
+//! materialising surface, which is a different shape.
 
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -1356,12 +1369,127 @@ fn parse_serialized_file_streaming(
     parse_serialized_file_capped(&prefix, cap)
 }
 
+/// One standalone SerializedFile served by range reads
+/// over its own file (cap-cure lane, 2026-12-07): the
+/// loose-file twin of `BundleNodeSource`. The file is
+/// materialised whole only when it fits
+/// `UNITY_NODE_BYTES_MAX`; a larger file answers parses
+/// from its metadata prefix and payload reads from the
+/// ranges they name, so file size alone no longer bounds
+/// what the censuses can read. Live buffers are the
+/// metadata prefix (`UNITY_METADATA_BYTES_MAX`) plus one
+/// payload at a time (`UNITY_NODE_BYTES_MAX`) — the same
+/// discipline the bundle-node source already keeps.
+pub(crate) struct LooseFileSource {
+    reader: RefCell<RegionReader>,
+    len: u64,
+    materialized: RefCell<Option<Rc<Vec<u8>>>>,
+}
+
+impl LooseFileSource {
+    fn open(path: &Path) -> Result<Self, String> {
+        let len = std::fs::metadata(path)
+            .map_err(|error| format!("cannot stat file: {error}"))?
+            .len();
+        let file = File::open(path).map_err(|error| format!("cannot open file: {error}"))?;
+        Ok(Self {
+            reader: RefCell::new(RegionReader { file, len }),
+            len,
+            materialized: RefCell::new(None),
+        })
+    }
+
+    fn len(&self) -> u64 {
+        self.len
+    }
+
+    fn materialize(&self) -> Result<Rc<Vec<u8>>, String> {
+        if let Some(bytes) = &*self.materialized.borrow() {
+            return Ok(bytes.clone());
+        }
+        let bytes = Rc::new(
+            self.reader
+                .borrow_mut()
+                .read_range(0, self.len)
+                .map_err(|error| error.message.clone())?,
+        );
+        *self.materialized.borrow_mut() = Some(bytes.clone());
+        Ok(bytes)
+    }
+
+    /// Drop the materialised file bytes, if any (see
+    /// `BundleNodeSource::release`).
+    fn release(&self) {
+        *self.materialized.borrow_mut() = None;
+    }
+
+    /// Read `count` bytes at `offset` within the file.
+    fn read_range(&self, offset: u64, count: u64) -> Result<Vec<u8>, String> {
+        if self.len <= UNITY_NODE_BYTES_MAX {
+            let bytes = self.materialize()?;
+            let end = offset
+                .checked_add(count)
+                .filter(|end| *end <= bytes.len() as u64)
+                .ok_or_else(|| "file read overruns the file".to_string())?;
+            return Ok(bytes[offset as usize..end as usize].to_vec());
+        }
+        self.reader
+            .borrow_mut()
+            .read_range(offset, count)
+            .map_err(|error| error.message.clone())
+    }
+
+    /// The file's metadata prefix: bytes [0, data
+    /// offset). Everything the SerializedFile census
+    /// reads — header, type table, object table,
+    /// externals — lives in the prefix.
+    fn metadata_prefix(&self) -> Result<Vec<u8>, FathomError> {
+        let head = self.read_range(0, self.len.min(48)).map_err(mismatch)?;
+        let data_offset = sf_data_offset(&head)?;
+        if data_offset > UNITY_METADATA_BYTES_MAX {
+            return Err(resource(format!(
+                "serialized file declares its data at offset {data_offset}, over UNITY_METADATA_BYTES_MAX ({UNITY_METADATA_BYTES_MAX})"
+            )));
+        }
+        if data_offset > self.len {
+            return Err(truncated("serialized file data offset lies past the file"));
+        }
+        self.read_range(0, data_offset).map_err(mismatch)
+    }
+
+    fn parse_capped(&self, cap: usize) -> Result<SfSummary, FathomError> {
+        if self.len <= UNITY_NODE_BYTES_MAX {
+            let bytes = self.materialize().map_err(mismatch)?;
+            parse_serialized_file_capped(&bytes, cap)
+        } else {
+            let prefix = self.metadata_prefix()?;
+            parse_serialized_file_capped(&prefix, cap)
+        }
+    }
+
+    fn externals(&self) -> Result<Vec<String>, FathomError> {
+        if self.len <= UNITY_NODE_BYTES_MAX {
+            let bytes = self.materialize().map_err(mismatch)?;
+            parse_sf_externals(&bytes)
+        } else {
+            let prefix = self.metadata_prefix()?;
+            parse_sf_externals(&prefix)
+        }
+    }
+}
+
 /// The SerializedFile bytes a census pass works over: a
-/// materialised buffer, or one bundle node served by the
-/// streaming reader.
+/// materialised buffer, one bundle node served by the
+/// streaming reader, or one loose file served by range
+/// reads over its own file.
 pub(crate) enum SfSource {
+    /// An in-memory buffer a caller already holds (the
+    /// test/control surface; production sources are the
+    /// two streaming variants below).
+    #[allow(dead_code)]
     Memory(Rc<Vec<u8>>),
     BundleNode(Rc<BundleNodeSource>),
+    LooseFile(Rc<LooseFileSource>),
 }
 
 impl SfSource {
@@ -1369,6 +1497,7 @@ impl SfSource {
         match self {
             SfSource::Memory(bytes) => bytes.len() as u64,
             SfSource::BundleNode(node) => node.len(),
+            SfSource::LooseFile(file) => file.len(),
         }
     }
 
@@ -1376,15 +1505,18 @@ impl SfSource {
         match self {
             SfSource::Memory(bytes) => parse_serialized_file_capped(bytes, cap),
             SfSource::BundleNode(node) => node.parse_capped(cap),
+            SfSource::LooseFile(file) => file.parse_capped(cap),
         }
     }
 
-    /// Release any retained node bytes (see
+    /// Release any retained source bytes (see
     /// `BundleNodeSource::release`); a no-op for an
     /// in-memory source, whose buffer is the caller's.
     pub(crate) fn release(&self) {
-        if let SfSource::BundleNode(node) = self {
-            node.release();
+        match self {
+            SfSource::Memory(_) => {}
+            SfSource::BundleNode(node) => node.release(),
+            SfSource::LooseFile(file) => file.release(),
         }
     }
 
@@ -1392,6 +1524,7 @@ impl SfSource {
         match self {
             SfSource::Memory(bytes) => parse_sf_externals(bytes),
             SfSource::BundleNode(node) => node.externals(),
+            SfSource::LooseFile(file) => file.externals(),
         }
     }
 
@@ -1425,6 +1558,14 @@ impl SfSource {
                     ));
                 }
                 node.read_range(start, size).map(Some)
+            }
+            SfSource::LooseFile(file) => {
+                if size > UNITY_NODE_BYTES_MAX {
+                    return Err(format!(
+                        "payload declares {size} bytes, over UNITY_NODE_BYTES_MAX ({UNITY_NODE_BYTES_MAX})"
+                    ));
+                }
+                file.read_range(start, size).map(Some)
             }
         }
     }
@@ -2054,24 +2195,14 @@ pub(crate) enum MbSourceLoad {
 }
 
 /// Build the census byte source for one source: a loose
-/// file is read whole under the archive bound (its
-/// historical refusal), a bundle member rides its
-/// streaming node handle.
+/// file rides its streaming file handle (cap-cure lane,
+/// 2026-12-07 — the historical whole-file read under the
+/// archive bound refused every loose SerializedFile over
+/// 4 GiB by name), a bundle member rides its streaming
+/// node handle.
 pub(crate) fn mb_source_sf(load: &MbSourceLoad) -> Result<SfSource, String> {
     match load {
-        MbSourceLoad::Loose(path) => {
-            let size = std::fs::metadata(path)
-                .map_err(|error| format!("cannot stat file: {error}"))?
-                .len();
-            if size > ARCHIVE_TARGET_BYTES_MAX {
-                return Err(format!(
-                    "file declares {size} bytes, over ARCHIVE_TARGET_BYTES_MAX ({ARCHIVE_TARGET_BYTES_MAX})"
-                ));
-            }
-            let bytes =
-                std::fs::read(path).map_err(|error| format!("cannot read file: {error}"))?;
-            Ok(SfSource::Memory(Rc::new(bytes)))
-        }
+        MbSourceLoad::Loose(path) => Ok(SfSource::LooseFile(Rc::new(LooseFileSource::open(path)?))),
         MbSourceLoad::BundleNode(node) => Ok(SfSource::BundleNode(node.clone())),
     }
 }
@@ -2747,14 +2878,91 @@ fn extract_object(
         state.entries.push(entry);
         return Ok(());
     };
+    dispatch_extract_object(summary, payload, slice, subdir_name, subdir, state, entry)
+}
+
+/// Dispatch one resolved payload slice to its class
+/// extractor, consuming its manifest entry.
+#[allow(clippy::too_many_arguments)]
+fn dispatch_extract_object(
+    summary: &SfSummary,
+    payload: &SfPayload,
+    slice: &[u8],
+    subdir_name: &str,
+    subdir: &Path,
+    state: &mut ExtractState,
+    entry: Value,
+) -> Result<(), FathomError> {
     match payload.class_id {
         CLASS_TEXT_ASSET => {
-            extract_text_asset(summary, payload, slice, subdir_name, subdir, state, entry)?
+            extract_text_asset(summary, payload, slice, subdir_name, subdir, state, entry)
         }
         CLASS_TEXTURE_2D => {
-            extract_texture(summary, payload, slice, subdir_name, subdir, state, entry)?
+            extract_texture(summary, payload, slice, subdir_name, subdir, state, entry)
         }
-        _ => extract_mono_behaviour(summary, payload, slice, subdir_name, subdir, state, entry)?,
+        _ => extract_mono_behaviour(summary, payload, slice, subdir_name, subdir, state, entry),
+    }
+}
+
+/// Extract from one streaming SerializedFile source
+/// (cap-cure lane, 2026-12-07): the summary comes from
+/// the source's metadata prefix and each payload is read
+/// as its own range, so a standalone file of any size
+/// extracts without whole-file residency. Outcomes land
+/// as the same manifest entries `extract_serialized`
+/// writes for materialised bytes.
+fn extract_serialized_source(
+    node_key: &str,
+    source: &SfSource,
+    out_dir: &Path,
+    state: &mut ExtractState,
+) -> Result<(), FathomError> {
+    let summary = source.parse_capped(UNITY_OBJECTS_MAX)?;
+    let subdir_name = safe_file_name(node_key, "serialized");
+    let subdir = out_dir.join(&subdir_name);
+    std::fs::create_dir_all(&subdir).map_err(|error| io_error("create", &subdir, error))?;
+    for payload in &summary.payloads {
+        if !matches!(
+            payload.class_id,
+            CLASS_MONO_BEHAVIOUR | CLASS_TEXT_ASSET | CLASS_TEXTURE_2D
+        ) {
+            continue;
+        }
+        let class_name = match payload.class_id {
+            CLASS_MONO_BEHAVIOUR => "MonoBehaviour",
+            CLASS_TEXT_ASSET => "TextAsset",
+            _ => "Texture2D",
+        };
+        let mut entry = json!({
+            "bytes": payload.byte_size,
+            "class": class_name,
+            "class_id": payload.class_id,
+            "kind": "object",
+            "node": node_key,
+            "path_id": payload.path_id,
+            "status": "not_extracted",
+        });
+        match source.payload(&summary, payload) {
+            Ok(Some(slice)) => {
+                dispatch_extract_object(
+                    &summary,
+                    payload,
+                    &slice,
+                    &subdir_name,
+                    &subdir,
+                    state,
+                    entry,
+                )?;
+            }
+            Ok(None) => {
+                entry["reason"] = json!("payload range lies outside the serialized file");
+                state.entries.push(entry);
+            }
+            Err(reason) => {
+                entry["reason"] = json!(format!("payload does not read: {reason}"));
+                state.entries.push(entry);
+            }
+        }
     }
     Ok(())
 }
@@ -3446,18 +3654,19 @@ pub fn extract_unity_bundle(
             &mut facts,
         )?;
     } else {
-        // The standalone leg reads its file whole (the
-        // extraction walk slices payloads from the
-        // buffer), so it keeps the whole-file bound the
-        // bundle leg outgrew — refused by name past it.
-        if file_len > ARCHIVE_TARGET_BYTES_MAX {
-            return Err(resource(format!(
-                "standalone serialized file declares {file_len} bytes, over ARCHIVE_TARGET_BYTES_MAX ({ARCHIVE_TARGET_BYTES_MAX})"
-            )));
-        }
-        let bytes = reader.read_range(0, file_len)?;
+        // The standalone leg rides the streaming file
+        // source (cap-cure lane, 2026-12-07): the summary
+        // comes from the metadata prefix and payloads are
+        // read as ranges, replacing the historical
+        // whole-file read and its ARCHIVE_TARGET_BYTES_MAX
+        // refusal. Small files materialise inside the
+        // source under UNITY_NODE_BYTES_MAX, so their
+        // extraction is byte-identical to the whole-file
+        // walk this replaces.
+        drop(reader);
+        let source = SfSource::LooseFile(Rc::new(LooseFileSource::open(&path).map_err(mismatch)?));
         facts["container"] = json!("serialized_file");
-        extract_serialized("standalone", &bytes, &out_dir, &mut state)?;
+        extract_serialized_source("standalone", &source, &out_dir, &mut state)?;
     }
     let extracted = state
         .entries
@@ -4531,35 +4740,37 @@ fn media_sources(target: &Path) -> Result<(Vec<MediaSource>, Vec<Value>), Fathom
                 Err(reason) => failed.push(json!({"error": reason, "source": rel})),
             }
         } else {
-            let size = std::fs::metadata(candidate)
-                .map_err(|error| {
-                    FathomError::new(
-                        ErrorCode::TargetUnavailable,
-                        format!("cannot stat {}: {error}", candidate.display()),
-                    )
-                })?
-                .len();
-            if size > ARCHIVE_TARGET_BYTES_MAX {
-                failed.push(json!({
-                    "error": format!("file declares {size} bytes, over ARCHIVE_TARGET_BYTES_MAX ({ARCHIVE_TARGET_BYTES_MAX})"),
-                    "source": rel,
-                }));
-                continue;
-            }
-            match std::fs::read(candidate) {
-                Ok(bytes) => sources.push(MediaSource {
+            // A loose SerializedFile rides its streaming
+            // file handle (cap-cure lane, 2026-12-07); the
+            // historical whole-file read under the archive
+            // bound refused every such file over 4 GiB.
+            match LooseFileSource::open(candidate) {
+                Ok(source) => sources.push(MediaSource {
                     base_dir,
-                    source: SfSource::Memory(Rc::new(bytes)),
+                    source: SfSource::LooseFile(Rc::new(source)),
                     display: rel,
                 }),
                 Err(error) => failed.push(json!({
-                    "error": format!("cannot read file: {error}"),
+                    "error": error,
                     "source": rel,
                 })),
             }
         }
     }
     Ok((sources, failed))
+}
+
+/// Read exactly `[offset, offset + size)` from a file by
+/// seek; `None` when the file is shorter than the range
+/// or cannot be read. The caller names the range (a
+/// stream locator), so the bytes held are the range's,
+/// however large the file is.
+fn read_file_range(path: &Path, offset: u64, size: u64) -> Option<Vec<u8>> {
+    let mut file = File::open(path).ok()?;
+    file.seek(SeekFrom::Start(offset)).ok()?;
+    let mut bytes = vec![0_u8; usize::try_from(size).ok()?];
+    file.read_exact(&mut bytes).ok()?;
+    Some(bytes)
 }
 
 /// Count FSB5 magics in one stream file, chunked and
@@ -4947,11 +5158,13 @@ pub fn extract_unity_media_objects(
                     );
                     let offset = clip["stream"]["offset"].as_u64().unwrap_or(0);
                     let size = clip["stream"]["size"].as_u64().unwrap_or(0);
-                    let stream_bytes = std::fs::read(&stream_file).ok().and_then(|bytes| {
-                        let start = usize::try_from(offset).ok()?;
-                        let end = start.checked_add(usize::try_from(size).ok()?)?;
-                        bytes.get(start..end).map(|slice| slice.to_vec())
-                    });
+                    // The stream locator's own range is
+                    // read by seek, never the whole stream
+                    // file (cap-cure lane, 2026-12-07): a
+                    // `.resS` / `.resource` sibling can run
+                    // to tens of GiB while one clip's range
+                    // is small.
+                    let stream_bytes = read_file_range(&stream_file, offset, size);
                     let Some(stream_bytes) = stream_bytes else {
                         entry["reason"] = json!(format!(
                             "stream locator {} [{offset}, +{size}) does not resolve inside {}",
@@ -5564,6 +5777,58 @@ mod tests {
         let memory = parse_serialized_file(&sf).unwrap();
         assert_eq!(streamed.object_count, memory.object_count);
         assert_eq!(streamed.payloads.len(), memory.payloads.len());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn validation_loose_file_source_reads_past_4gib() {
+        // Positive control for the cap cure (2026-12-07):
+        // a sparse SerializedFile whose first object row
+        // declares its payload past the old whole-file
+        // bound (ARCHIVE_TARGET_BYTES_MAX = 4_294_967_296).
+        // The loose-file source must parse its metadata
+        // from the prefix and serve the planted payload
+        // bytes by range read; before the cure every loose
+        // reader refused this file by name at the bound.
+        const BIG_START: u64 = 4_300_000_000;
+        let mut sf = build_sf22();
+        let summary = parse_serialized_file(&sf).unwrap();
+        let data_offset = summary.data_offset;
+        // Object rows are the metadata tail: row 0's
+        // byte_start sits 8 bytes (path_id) into the row.
+        // build_sf22's rows are 24 bytes each (i64
+        // path_id, u64 byte_start, u32 byte_size, i32
+        // type index) and end the file, so row 0 starts
+        // at len - 5*24.
+        let row0 = sf.len() - 5 * 24;
+        let planted: [u8; 32] = [0xC4; 32];
+        sf[row0 + 8..row0 + 16].copy_from_slice(&BIG_START.to_le_bytes());
+        let file_len = data_offset + BIG_START + 32;
+        sf[24..32].copy_from_slice(&(file_len as i64).to_be_bytes());
+        let (root, target) = write_temp_bundle("unity-loose-4gib", &sf);
+        use std::io::Write as _;
+        // Extend the written file in place to its sparse
+        // length (a fresh create would truncate the
+        // header this test depends on).
+        let file = fs::OpenOptions::new().write(true).open(&target).unwrap();
+        file.set_len(file_len).unwrap();
+        drop(file);
+        let mut file = fs::OpenOptions::new().write(true).open(&target).unwrap();
+        file.seek(SeekFrom::Start(data_offset + BIG_START)).unwrap();
+        file.write_all(&planted).unwrap();
+        drop(file);
+        assert!(fs::metadata(&target).unwrap().len() > 4_294_967_296);
+        // The census source builder admits the file.
+        let source = mb_source_sf(&MbSourceLoad::Loose(target.clone())).unwrap();
+        let streamed = source.parse_capped(UNITY_OBJECTS_MAX).unwrap();
+        assert_eq!(streamed.object_count, summary.object_count);
+        assert_eq!(streamed.payloads.len(), summary.payloads.len());
+        let payload = source.payload(&streamed, &streamed.payloads[0]).unwrap();
+        assert_eq!(payload.as_deref(), Some(&planted[..]));
+        // The stream-range helper reads the same planted
+        // bytes out of the sparse file.
+        let ranged = read_file_range(&target, data_offset + BIG_START, 32).unwrap();
+        assert_eq!(ranged, planted);
         fs::remove_dir_all(&root).ok();
     }
 

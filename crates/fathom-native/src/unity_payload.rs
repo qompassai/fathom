@@ -62,7 +62,7 @@ use fathom_core::error::{ErrorCode, FathomError};
 use fathom_core::evidence::{
     Confidence, Evidence, Finding, sha256_hex, subject_for_file_with_bound,
 };
-use fathom_core::limits::{ARCHIVE_TARGET_BYTES_MAX, UNITY_OBJECTS_MAX};
+use fathom_core::limits::{UNITY_BUNDLE_TARGET_BYTES_MAX, UNITY_OBJECTS_MAX};
 use fathom_core::paths;
 use fathom_core::proof;
 use fathom_core::registry::{Registry, require_str};
@@ -2265,7 +2265,14 @@ pub fn extract_unity_payloads(
     // file subject; a directory run keys retention on a
     // content digest of the sources it actually read.
     let (subject, subject_sha256) = if target.is_file() {
-        let subject = subject_for_file_with_bound(&target, ARCHIVE_TARGET_BYTES_MAX)?;
+        // The subject hash streams in chunks, so the
+        // retention subject follows the streaming bundle
+        // bound, not the whole-file archive bound
+        // (cap-cure lane, 2026-12-07: a >4 GiB standalone
+        // SerializedFile target was refused here before
+        // any reader ran, although the directory leg of
+        // this same arm reads such files uncapped).
+        let subject = subject_for_file_with_bound(&target, UNITY_BUNDLE_TARGET_BYTES_MAX)?;
         let sha = subject.sha256.clone();
         (Some(subject), sha)
     } else {
