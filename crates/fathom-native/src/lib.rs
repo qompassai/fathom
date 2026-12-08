@@ -1522,10 +1522,16 @@ pub fn register(registry: &mut Registry) {
              (SMR bone-binding tables, Transform hierarchies), AnimationClip as a \
              fathom-animation-clip/1 curve document (legacy curves plus streamed / \
              dense / constant reconstruction), MonoBehaviour as raw bytes plus a \
-             type-tree-decoded document where the type tree is present; unsupported \
-             variants are refused by name per object",
+             type-tree-decoded document where the type tree is present \
+             (managed references decoded through the file's referenced-type \
+             table; tree-less objects may borrow a sibling file's tree via \
+             the optional typetree_cache_dir); unsupported variants are \
+             refused by name per object",
             target_and(
-                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                json!({
+                    "output_dir": {"type": "string", "description": "Output directory under a configured target root"},
+                    "typetree_cache_dir": {"type": "string", "description": "Optional sibling type-tree cache directory under a configured target root: type trees are persisted there keyed by (class, type hash), and tree-less objects borrow a hash-matching sibling tree (exact consumption still required)"},
+                }),
                 &["output_dir"],
             ),
         ),
