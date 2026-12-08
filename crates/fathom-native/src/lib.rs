@@ -2334,6 +2334,23 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "census_zen_package",
+            ToolClass::Read,
+            "unreal",
+            "Census one Unreal Zen (IoStore) package (zen-package/1): the \
+             offset-table-first header, the name map (big-endian length \
+             table, UTF-16-flagged names), the export map and the \
+             export-bundle walk, feeding the shared export-data core — \
+             tagged property streams decode through the same payload \
+             rung as census_uasset; unversioned property streams are \
+             classified and counted, not decoded (their schema is \
+             external to the package)",
+            target_schema(),
+        ),
+        Arc::new(uasset::census_zen_package),
+    );
+    registry.register(
+        descriptor(
             "inspect_unreal_pak",
             ToolClass::Read,
             "unreal",
