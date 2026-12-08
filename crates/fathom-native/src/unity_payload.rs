@@ -116,7 +116,7 @@
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::Read as _;
+use std::io::{Read as _, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use fathom_core::config::Config;
@@ -124,7 +124,9 @@ use fathom_core::error::{ErrorCode, FathomError};
 use fathom_core::evidence::{
     Confidence, Evidence, Finding, sha256_hex, subject_for_file_with_bound,
 };
-use fathom_core::limits::{UNITY_BUNDLE_TARGET_BYTES_MAX, UNITY_OBJECTS_MAX};
+use fathom_core::limits::{
+    ARCHIVE_TARGET_BYTES_MAX, UNITY_BUNDLE_TARGET_BYTES_MAX, UNITY_OBJECTS_MAX,
+};
 use fathom_core::paths;
 use fathom_core::proof;
 use fathom_core::registry::{Registry, require_str};
@@ -132,9 +134,9 @@ use fathom_core::registry::{Registry, require_str};
 use crate::texture_codec::{ImagePlacement, TextureLayout, parse_texture2d_object};
 use crate::unity::{
     ClipRaw, ExtractState, GenericBindingRow, MediaCursor, MuscleClipRaw, SfSummary, TypeTreeData,
-    bundle_all_nodes, io_error, parse_animation_clip, parse_serialized_file_with_trees,
-    parse_text_asset, payload_slice, safe_file_name, walk_mb_candidates, write_budgeted,
-    write_extracted,
+    bundle_all_nodes, bundle_node_rows, bundle_read_node_range, bundle_serialized_nodes_streaming,
+    io_error, parse_animation_clip, parse_serialized_file_with_trees, parse_text_asset,
+    payload_slice, safe_file_name, walk_mb_candidates, write_budgeted, write_extracted,
 };
 
 const CLASS_GAME_OBJECT: i64 = 1;
@@ -1970,13 +1972,20 @@ fn emit_mesh_obj(
                 "streamed mesh resource {path} does not resolve in the source (streamed geometry refused)"
             )
         })?;
-        let start = usize::try_from(*offset).map_err(|_| "stream offset overflows".to_string())?;
-        let end = start
-            .checked_add(*size as usize)
-            .ok_or("stream size overflows")?;
-        let span = resource.get(start..end).ok_or_else(|| {
-            format!("streamed mesh span {start}..{end} lies outside its resource")
-        })?;
+        // The caller resolves the stream's exact declared
+        // range (see `resolve_resource_range`), so the
+        // supplied resource IS the span: its length must
+        // equal the declared size, and the recorded
+        // offset has already been applied by the read.
+        let _ = offset;
+        if resource.len() != *size as usize {
+            return Err(format!(
+                "streamed mesh span carries {} bytes, not the {} its stream record declares",
+                resource.len(),
+                size
+            ));
+        }
+        let span = resource;
         if span.len() < vertex_total {
             return Err(format!(
                 "streamed mesh span carries {} bytes, less than the {vertex_total} the channel table requires",
@@ -3816,9 +3825,23 @@ struct PayloadSource {
     /// A path in the directory sibling resources resolve
     /// against: the loose file itself, or its bundle.
     sibling_anchor: PathBuf,
-    /// The non-serialized nodes of the source's bundle
-    /// (final component, bytes). Empty for loose sources.
-    bundle_resources: Vec<(String, Vec<u8>)>,
+    /// The non-serialized nodes of the source's bundle,
+    /// by final component. Empty for loose sources.
+    bundle_resources: Vec<(String, BundleResource)>,
+}
+
+/// One non-serialized bundle node a payload's stream
+/// record can resolve against: held whole when the
+/// bundle's aggregate node bytes fit the materialising
+/// bound, or served by range reads from the bundle when
+/// they do not (the R-4 streaming shape — a streamed
+/// texture or mesh only ever reads the byte range its
+/// own stream record declares, so the node itself is
+/// never held).
+#[derive(Clone)]
+enum BundleResource {
+    Materialized(Vec<u8>),
+    Streamed { bundle: PathBuf, node_path: String },
 }
 
 /// Whether a file opens with the UnityFS signature.
@@ -3839,7 +3862,9 @@ fn is_unityfs_file(path: &Path) -> bool {
 /// not decode contributes no sources (its failure is
 /// the census's surface to name). Bounded by
 /// PAYLOAD_SOURCES_MAX.
-fn collect_payload_sources(target: &Path) -> Result<Vec<PayloadSource>, FathomError> {
+fn collect_payload_sources(
+    target: &Path,
+) -> Result<(Vec<PayloadSource>, Vec<String>), FathomError> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if target.is_file() {
         candidates.push(target.to_path_buf());
@@ -3849,36 +3874,106 @@ fn collect_payload_sources(target: &Path) -> Result<Vec<PayloadSource>, FathomEr
     }
     candidates.sort();
     let mut sources: Vec<PayloadSource> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
     for candidate in &candidates {
         if sources.len() >= PAYLOAD_SOURCES_MAX {
             break;
         }
         if is_unityfs_file(candidate) {
-            let Ok(nodes) = bundle_all_nodes(candidate) else {
-                continue;
-            };
-            let bundle_resources: Vec<(String, Vec<u8>)> = nodes
-                .iter()
-                .filter(|(_, _, is_serialized)| !is_serialized)
-                .map(|(node_path, bytes, _)| {
-                    let base = node_path
-                        .rsplit(['/', '\\'])
-                        .next()
-                        .unwrap_or(node_path)
-                        .to_string();
-                    (base, bytes.clone())
-                })
-                .collect();
-            for (node_path, bytes, is_serialized) in nodes {
-                if !is_serialized || sources.len() >= PAYLOAD_SOURCES_MAX {
+            // Two serving shapes, chosen by the bundle's
+            // own node directory: when the aggregate node
+            // bytes fit the materialising bound, nodes are
+            // held whole (the historical shape); when they
+            // cross it, serialized nodes are materialised
+            // one at a time through the streaming reader
+            // and the resource nodes are served by range
+            // reads (the R-4 shape — the park residency
+            // bundle, aggregate 4,316,391,531 B against
+            // the 4 GiB bound, is the proving artefact).
+            // A bundle that decodes under neither shape
+            // contributes no sources, and its failure is
+            // named in the run's notes, never swallowed.
+            let rows = match bundle_node_rows(candidate) {
+                Ok(rows) => rows,
+                Err(reason) => {
+                    notes.push(format!("{}: {reason}", candidate.display()));
                     continue;
                 }
-                sources.push(PayloadSource {
-                    display: format!("{}!{node_path}", candidate.display()),
-                    bytes,
-                    sibling_anchor: candidate.clone(),
-                    bundle_resources: bundle_resources.clone(),
-                });
+            };
+            let aggregate: u64 = rows.iter().map(|row| row.size.max(0) as u64).sum();
+            if aggregate <= ARCHIVE_TARGET_BYTES_MAX {
+                let nodes = match bundle_all_nodes(candidate) {
+                    Ok(nodes) => nodes,
+                    Err(reason) => {
+                        notes.push(format!("{}: {reason}", candidate.display()));
+                        continue;
+                    }
+                };
+                let bundle_resources: Vec<(String, BundleResource)> = nodes
+                    .iter()
+                    .filter(|(_, _, is_serialized)| !is_serialized)
+                    .map(|(node_path, bytes, _)| {
+                        let base = node_path
+                            .rsplit(['/', '\\'])
+                            .next()
+                            .unwrap_or(node_path)
+                            .to_string();
+                        (base, BundleResource::Materialized(bytes.clone()))
+                    })
+                    .collect();
+                for (node_path, bytes, is_serialized) in nodes {
+                    if !is_serialized || sources.len() >= PAYLOAD_SOURCES_MAX {
+                        continue;
+                    }
+                    sources.push(PayloadSource {
+                        display: format!("{}!{node_path}", candidate.display()),
+                        bytes,
+                        sibling_anchor: candidate.clone(),
+                        bundle_resources: bundle_resources.clone(),
+                    });
+                }
+            } else {
+                let bundle_resources: Vec<(String, BundleResource)> = rows
+                    .iter()
+                    .filter(|row| !row.serialized)
+                    .map(|row| {
+                        let base = row
+                            .path
+                            .rsplit(['/', '\\'])
+                            .next()
+                            .unwrap_or(&row.path)
+                            .to_string();
+                        (
+                            base,
+                            BundleResource::Streamed {
+                                bundle: candidate.clone(),
+                                node_path: row.path.clone(),
+                            },
+                        )
+                    })
+                    .collect();
+                let nodes = match bundle_serialized_nodes_streaming(candidate) {
+                    Ok(nodes) => nodes,
+                    Err(reason) => {
+                        notes.push(format!("{}: {reason}", candidate.display()));
+                        continue;
+                    }
+                };
+                notes.push(format!(
+                    "{}: bundle nodes total {aggregate} uncompressed bytes, over the materialising bound ARCHIVE_TARGET_BYTES_MAX ({ARCHIVE_TARGET_BYTES_MAX}); serialized nodes materialised individually and resource nodes served by range reads",
+                    candidate.display()
+                ));
+                for (node_path, bytes) in nodes {
+                    if sources.len() >= PAYLOAD_SOURCES_MAX {
+                        continue;
+                    }
+                    sources.push(PayloadSource {
+                        display: format!("{}!{node_path}", candidate.display()),
+                        bytes,
+                        sibling_anchor: candidate.clone(),
+                        bundle_resources: bundle_resources.clone(),
+                    });
+                }
             }
         } else {
             let bytes = std::fs::read(candidate).map_err(|error| {
@@ -3895,18 +3990,26 @@ fn collect_payload_sources(target: &Path) -> Result<Vec<PayloadSource>, FathomEr
             });
         }
     }
-    Ok(sources)
+    Ok((sources, notes))
 }
 
-/// Resolve one recorded stream path to its resource
-/// bytes. Only the path's final component is ever used:
-/// matched against the source bundle's nodes, else read
-/// as a sibling file of the SerializedFile (or its
-/// bundle). The recorded path itself is never followed.
-fn resolve_resource_bytes(
+/// Resolve one recorded stream range to its bytes.
+/// Only the path's final component is ever used: matched
+/// against the source bundle's nodes, else read as a
+/// sibling file of the SerializedFile (or its bundle).
+/// The recorded path itself is never followed. A payload
+/// only ever consumes the byte range its own stream
+/// record declares, so resolution is ranged end to end:
+/// a materialised node is sliced, a streamed node is
+/// served by `bundle_read_node_range`, and a sibling
+/// file is read at its offset — the whole resource is
+/// never held for one object's range.
+fn resolve_resource_range(
     source: &PayloadSource,
     recorded_path: &str,
-    cache: &mut Vec<(String, Vec<u8>)>,
+    offset: u64,
+    size: u64,
+    cache: &mut Vec<(String, u64, u64, Vec<u8>)>,
 ) -> Result<Vec<u8>, String> {
     let name = recorded_path
         .rsplit(['/', '\\'])
@@ -3917,21 +4020,54 @@ fn resolve_resource_bytes(
             "stream path {recorded_path} does not reduce to a sibling resource name"
         ));
     }
-    if let Some((_, bytes)) = cache.iter().find(|(cached, _)| cached == name) {
+    if size > ARCHIVE_TARGET_BYTES_MAX {
+        return Err(format!(
+            "stream range declares {size} bytes, over ARCHIVE_TARGET_BYTES_MAX ({ARCHIVE_TARGET_BYTES_MAX})"
+        ));
+    }
+    if let Some((_, _, _, bytes)) = cache
+        .iter()
+        .find(|(cached, at, len, _)| cached == name && *at == offset && *len == size)
+    {
         return Ok(bytes.clone());
     }
-    if let Some((_, bytes)) = source
+    let bytes = if let Some((_, resource)) = source
         .bundle_resources
         .iter()
         .find(|(node_name, _)| node_name == name)
     {
-        cache.push((name.to_string(), bytes.clone()));
-        return Ok(bytes.clone());
-    }
-    let resource_path = source.sibling_anchor.with_file_name(name);
-    let bytes = std::fs::read(&resource_path)
-        .map_err(|error| format!("cannot read resource {name}: {error}"))?;
-    cache.push((name.to_string(), bytes.clone()));
+        match resource {
+            BundleResource::Materialized(whole) => {
+                let start =
+                    usize::try_from(offset).map_err(|_| "stream offset overflows".to_string())?;
+                let end = start
+                    .checked_add(
+                        usize::try_from(size).map_err(|_| "stream size overflows".to_string())?,
+                    )
+                    .ok_or_else(|| "stream range overflows".to_string())?;
+                whole
+                    .get(start..end)
+                    .ok_or_else(|| {
+                        format!("stream range {start}..{end} lies outside its resource")
+                    })?
+                    .to_vec()
+            }
+            BundleResource::Streamed { bundle, node_path } => {
+                bundle_read_node_range(bundle, node_path, offset, size)?
+            }
+        }
+    } else {
+        let resource_path = source.sibling_anchor.with_file_name(name);
+        let mut file = File::open(&resource_path)
+            .map_err(|error| format!("cannot open resource {name}: {error}"))?;
+        file.seek(SeekFrom::Start(offset))
+            .map_err(|error| format!("cannot seek resource {name}: {error}"))?;
+        let mut buffer = vec![0_u8; usize::try_from(size).unwrap_or(usize::MAX)];
+        file.read_exact(&mut buffer)
+            .map_err(|error| format!("cannot read resource {name}: {error}"))?;
+        buffer
+    };
+    cache.push((name.to_string(), offset, size, bytes.clone()));
     Ok(bytes)
 }
 
@@ -4380,8 +4516,8 @@ fn extract_payloads_from_source(
                 }
             })
     };
-    let mut resource_cache: Vec<(String, Vec<u8>)> = Vec::new();
     let path_resolver = build_path_resolver(&summary, &source.bytes);
+    let mut resource_cache: Vec<(String, u64, u64, Vec<u8>)> = Vec::new();
     for payload in &summary.payloads {
         let Some(name_of_class) = class_name(payload.class_id) else {
             continue;
@@ -4426,10 +4562,26 @@ fn extract_payloads_from_source(
                     "name": object.name,
                     "width": object.width,
                 });
-                let resource = match &object.placement {
-                    ImagePlacement::Streamed { path, .. } => {
-                        match resolve_resource_bytes(source, path, &mut resource_cache) {
-                            Ok(bytes) => Some(bytes),
+                // A streamed texture's image data is the
+                // exact range its stream record declares:
+                // resolve that range and rebase the object
+                // to it as inline data, so the codec sees
+                // precisely the bytes it would have sliced
+                // out of the whole resource.
+                let rebased = match &object.placement {
+                    ImagePlacement::Streamed { path, offset, size } => {
+                        match resolve_resource_range(
+                            source,
+                            path,
+                            *offset,
+                            u64::from(*size),
+                            &mut resource_cache,
+                        ) {
+                            Ok(range) => {
+                                let mut rebased = object.clone();
+                                rebased.placement = ImagePlacement::Inline(range);
+                                Some(rebased)
+                            }
                             Err(error) => {
                                 entry["reason"] = json!(error);
                                 state.entries.push(entry);
@@ -4439,7 +4591,10 @@ fn extract_payloads_from_source(
                     }
                     ImagePlacement::Inline(_) => None,
                 };
-                let levels = match object.decode_rgba(resource.as_deref()) {
+                let levels = match match &rebased {
+                    Some(rebased) => rebased.decode_rgba(None),
+                    None => object.decode_rgba(None),
+                } {
                     Ok(levels) => levels,
                     Err(error) => {
                         entry["reason"] = json!(format!("Texture2D decode refused: {error}"));
@@ -4492,9 +4647,14 @@ fn extract_payloads_from_source(
                 };
                 let resource = if mesh.vertex_data.is_empty() {
                     match &mesh.stream {
-                        Some((path, _, _)) => {
-                            resolve_resource_bytes(source, path, &mut resource_cache).ok()
-                        }
+                        Some((path, offset, size)) => resolve_resource_range(
+                            source,
+                            path,
+                            *offset,
+                            u64::from(*size),
+                            &mut resource_cache,
+                        )
+                        .ok(),
                         None => None,
                     }
                 } else {
@@ -5278,11 +5438,15 @@ pub fn extract_unity_payloads(
     } else {
         (None, String::new())
     };
-    let sources = collect_payload_sources(&target)?;
+    let (sources, collect_notes) = collect_payload_sources(&target)?;
     if sources.is_empty() {
         return Err(FathomError::new(
             ErrorCode::InvalidRequest,
-            format!("no readable SerializedFiles at {}", target.display()),
+            format!(
+                "no readable SerializedFiles at {} ({})",
+                target.display(),
+                collect_notes.join("; ")
+            ),
         ));
     }
     let subject_sha256 = if subject_sha256.is_empty() {
@@ -5297,7 +5461,7 @@ pub fn extract_unity_payloads(
     };
     let mut state = ExtractState {
         entries: Vec::new(),
-        notes: Vec::new(),
+        notes: collect_notes,
         written_bytes: 0,
     };
     let mut type_cache = TypeTreeCache::new(cache_dir);
