@@ -26,6 +26,18 @@
 //!   reconstructs per-binding curves, classified
 //!   position / rotation / euler / scale / float, beside
 //!   the legacy editor curves.
+//! - TextAsset (49) → the script bytes verbatim under
+//!   the asset's own name (the bundle reader's parse,
+//!   shared with `extract_unity_bundle`), plus a content
+//!   classification read from the bytes themselves:
+//!   `spine_json` (a JSON document whose `skeleton`
+//!   object carries the Spine version string — the
+//!   version is recorded), `moc3`, `json`, `text`, or
+//!   `binary`. An unparseable header falls back to the
+//!   raw object payload, recorded as such. This is the
+//!   leg that makes Spine skeleton/atlas data shipped
+//!   as TextAssets reachable by the Spine census tools,
+//!   which accept loose files only.
 //! - MonoBehaviour (114) → raw payload bytes always;
 //!   plus a type-tree-decoded JSON document where the
 //!   object's type carries a tree. Files shipped with
@@ -71,11 +83,13 @@ use crate::texture_codec::{ImagePlacement, TextureLayout, parse_texture2d_object
 use crate::unity::{
     ClipRaw, ExtractState, GenericBindingRow, MediaCursor, MuscleClipRaw, TypeTreeData,
     bundle_all_nodes, io_error, parse_animation_clip, parse_serialized_file_with_trees,
-    payload_slice, safe_file_name, walk_mb_candidates, write_budgeted, write_extracted,
+    parse_text_asset, payload_slice, safe_file_name, walk_mb_candidates, write_budgeted,
+    write_extracted,
 };
 
 const CLASS_TEXTURE_2D: i64 = 28;
 const CLASS_MESH: i64 = 43;
+const CLASS_TEXT_ASSET: i64 = 49;
 const CLASS_ANIMATION_CLIP: i64 = 74;
 const CLASS_MONO_BEHAVIOUR: i64 = 114;
 
@@ -1930,10 +1944,38 @@ fn class_name(class_id: i64) -> Option<&'static str> {
     match class_id {
         CLASS_TEXTURE_2D => Some("Texture2D"),
         CLASS_MESH => Some("Mesh"),
+        CLASS_TEXT_ASSET => Some("TextAsset"),
         CLASS_ANIMATION_CLIP => Some("AnimationClip"),
         CLASS_MONO_BEHAVIOUR => Some("MonoBehaviour"),
         _ => None,
     }
+}
+
+/// Classify a TextAsset's script bytes from the bytes
+/// themselves (never the asset name): the Spine-JSON
+/// shape first (a JSON document whose `skeleton` object
+/// carries the `spine` version string), then the moc3
+/// magic, then any other JSON document, then plain
+/// UTF-8 text without NUL bytes, else binary. Returns
+/// the kind and, for `spine_json`, the Spine version.
+fn text_asset_content(script: &[u8]) -> (&'static str, Option<String>) {
+    if script.starts_with(b"MOC3") {
+        return ("moc3", None);
+    }
+    if let Ok(document) = serde_json::from_slice::<Value>(script) {
+        let version = document
+            .get("skeleton")
+            .and_then(|skeleton| skeleton.get("spine"))
+            .and_then(|spine| spine.as_str());
+        return match version {
+            Some(version) => ("spine_json", Some(version.to_string())),
+            None => ("json", None),
+        };
+    }
+    if std::str::from_utf8(script).is_ok_and(|text| !text.contains('\0')) {
+        return ("text", None);
+    }
+    ("binary", None)
 }
 
 /// Extract the payload objects of one source into the
@@ -2243,15 +2285,69 @@ fn extract_payloads_from_source(
                 }
                 state.entries.push(entry);
             }
-            _ => unreachable!("class_name gate admits only the four classes"),
+            CLASS_TEXT_ASSET => {
+                let dir = out_dir.join("textassets").join(&file_stem);
+                std::fs::create_dir_all(&dir).map_err(|error| io_error("create", &dir, error))?;
+                let (file_name, data, form, name, content) =
+                    match parse_text_asset(slice, summary.little) {
+                        Some((name, script)) => {
+                            let content = text_asset_content(script);
+                            (
+                                safe_file_name(&name, &format!("textasset_{}", payload.path_id)),
+                                script,
+                                "text_asset_script",
+                                Some(name),
+                                Some(content),
+                            )
+                        }
+                        None => (
+                            format!("textasset_{}.bin", payload.path_id),
+                            slice,
+                            "raw_object",
+                            None,
+                            None,
+                        ),
+                    };
+                entry["payload_form"] = json!(form);
+                if form == "raw_object" {
+                    entry["reason"] = json!(
+                        "TextAsset header does not parse (m_Name / m_Script); raw object payload retained"
+                    );
+                }
+                if let Some(name) = &name {
+                    entry["name"] = json!(name);
+                }
+                if let Some((kind, spine_version)) = &content {
+                    entry["content"] = json!({ "kind": kind });
+                    if let Some(version) = spine_version {
+                        entry["content"]["spine_version"] = json!(version);
+                    }
+                }
+                match write_budgeted(state, &dir, &file_name, data)? {
+                    Some(digest) => {
+                        entry["bytes_written"] = json!(data.len());
+                        entry["file_written"] =
+                            json!(format!("textassets/{file_stem}/{file_name}"));
+                        entry["sha256"] = json!(digest);
+                        entry["status"] = json!("extracted");
+                    }
+                    None => {
+                        entry["status"] = json!("skipped_budget");
+                    }
+                }
+                state.entries.push(entry);
+            }
+            _ => unreachable!("class_name gate admits only the five classes"),
         }
     }
     Ok(())
 }
 
 /// Extract Unity payload objects (Texture2D → PNG,
-/// Mesh → OBJ, AnimationClip → curve document,
-/// MonoBehaviour → raw + typetree-decoded) from a
+/// Mesh → OBJ, TextAsset → script bytes verbatim with
+/// a content classification, AnimationClip → curve
+/// document, MonoBehaviour → raw + typetree-decoded)
+/// from a
 /// UnityFS bundle, a standalone SerializedFile, or a
 /// directory of them.
 pub fn extract_unity_payloads(
@@ -3138,6 +3234,139 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&decoded_path).unwrap()).unwrap();
         assert_eq!(decoded["value"]["m_Name"], "hi");
         assert_eq!(decoded["value"]["m_Items"], json!([10, 20, 30]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A TextAsset object payload: m_Name then
+    /// m_Script, both serialized byte fields.
+    fn text_asset_payload(name: &str, script: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        w_str(&mut out, name);
+        w_field_bytes(&mut out, script);
+        out
+    }
+
+    /// The Spine-JSON positive control: a minimal
+    /// Spine 4.2 document whose every byte is known by
+    /// construction here, so the extraction can be
+    /// checked against it two ways (byte equality and
+    /// an independently computed digest).
+    const SPINE_CONTROL_SCRIPT: &[u8] = br#"{"skeleton":{"hash":"a-tl-1-fixture","spine":"4.2.38","width":100.0,"height":200.0},"bones":[{"name":"root"}],"slots":[],"skins":[],"animations":{"idle":{"bones":{"root":{"translate":[{"time":0,"x":0,"y":0},{"time":1,"x":10,"y":0}]}}}}}"#;
+
+    const TEXT_CONTROL_SCRIPT: &[u8] = b"hello text asset\nsecond line\n";
+
+    /// A version-22 SerializedFile (little-endian)
+    /// with one type (TextAsset, empty tree) and three
+    /// TextAsset objects: the Spine control, a plain
+    /// text asset, and a header that does not parse.
+    fn build_textasset_sf() -> Vec<u8> {
+        let payloads: [(i64, Vec<u8>); 3] = [
+            (
+                2001,
+                text_asset_payload("fixture_spine.json", SPINE_CONTROL_SCRIPT),
+            ),
+            (2002, text_asset_payload("notes", TEXT_CONTROL_SCRIPT)),
+            (2003, vec![0xFF; 8]),
+        ];
+        let mut body: Vec<u8> = Vec::new();
+        body.extend_from_slice(b"2021.3.6f1\0");
+        body.extend_from_slice(&0_u32.to_le_bytes()); // script compat
+        body.push(1); // enableTypeTree
+        body.extend_from_slice(&1_u32.to_le_bytes()); // type count
+        body.extend_from_slice(&49_i32.to_le_bytes()); // TextAsset
+        body.push(0); // is_stripped
+        body.extend_from_slice(&0_i16.to_le_bytes()); // script index
+        body.extend_from_slice(&[0x22; 16]); // type hash
+        body.extend_from_slice(&0_u32.to_le_bytes()); // nodes
+        body.extend_from_slice(&0_u32.to_le_bytes()); // buffer
+        body.extend_from_slice(&0_i32.to_le_bytes()); // dependencies
+        body.extend_from_slice(&3_u32.to_le_bytes()); // object count
+        align4(&mut body);
+        let mut byte_start = 0_u64;
+        for (path_id, payload) in &payloads {
+            body.extend_from_slice(&path_id.to_le_bytes());
+            body.extend_from_slice(&byte_start.to_le_bytes());
+            body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            body.extend_from_slice(&0_u32.to_le_bytes()); // type index
+            byte_start += payload.len() as u64;
+        }
+        let total = 48 + body.len() + payloads.iter().map(|(_, p)| p.len()).sum::<usize>();
+        let data_offset = (48 + body.len()) as i64;
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&0_u32.to_be_bytes()); // legacy metadata size
+        out.extend_from_slice(&0_u32.to_be_bytes()); // legacy file size
+        out.extend_from_slice(&22_u32.to_be_bytes()); // version
+        out.extend_from_slice(&0_u32.to_be_bytes()); // legacy data offset
+        out.push(0); // little-endian
+        out.extend_from_slice(&[0; 3]);
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        out.extend_from_slice(&(total as i64).to_be_bytes());
+        out.extend_from_slice(&data_offset.to_be_bytes());
+        out.extend_from_slice(&0_i64.to_be_bytes());
+        out.extend_from_slice(&body);
+        for (_, payload) in &payloads {
+            out.extend_from_slice(payload);
+        }
+        assert_eq!(out.len(), total);
+        out
+    }
+
+    #[test]
+    fn tool_extracts_text_assets_with_spine_control() {
+        let sf = build_textasset_sf();
+        let (root, _value) = run_payload_tool("text-assets", &sf);
+        let manifest = manifest_at(&root);
+        assert_eq!(manifest["totals"]["entries"], 3, "manifest: {manifest}");
+        assert_eq!(manifest["totals"]["extracted"], 3, "manifest: {manifest}");
+        let entries: Vec<Value> = manifest["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["class"] == "TextAsset")
+            .cloned()
+            .collect();
+        assert_eq!(entries.len(), 3, "manifest: {manifest}");
+        let by_id = |path_id: i64| {
+            entries
+                .iter()
+                .find(|entry| entry["path_id"] == path_id)
+                .unwrap_or_else(|| panic!("no TextAsset entry for path_id {path_id}"))
+                .clone()
+        };
+
+        // Positive control: the planted Spine document
+        // comes back byte-for-byte, with the digest the
+        // test computes itself, classified from its own
+        // bytes with its version recorded.
+        let spine = by_id(2001);
+        assert_eq!(spine["status"], "extracted");
+        assert_eq!(spine["name"], "fixture_spine.json");
+        assert_eq!(spine["payload_form"], "text_asset_script");
+        assert_eq!(spine["content"]["kind"], "spine_json");
+        assert_eq!(spine["content"]["spine_version"], "4.2.38");
+        assert_eq!(spine["sha256"], sha256_hex(SPINE_CONTROL_SCRIPT));
+        let spine_path = root
+            .join("out")
+            .join(spine["file_written"].as_str().unwrap());
+        assert_eq!(std::fs::read(&spine_path).unwrap(), SPINE_CONTROL_SCRIPT);
+
+        let text = by_id(2002);
+        assert_eq!(text["status"], "extracted");
+        assert_eq!(text["content"]["kind"], "text");
+        assert_eq!(text["sha256"], sha256_hex(TEXT_CONTROL_SCRIPT));
+        let text_path = root
+            .join("out")
+            .join(text["file_written"].as_str().unwrap());
+        assert_eq!(std::fs::read(&text_path).unwrap(), TEXT_CONTROL_SCRIPT);
+
+        // The unparseable header falls back to the raw
+        // object payload, recorded as such — never a
+        // silent skip.
+        let raw = by_id(2003);
+        assert_eq!(raw["status"], "extracted");
+        assert_eq!(raw["payload_form"], "raw_object");
+        let raw_path = root.join("out").join(raw["file_written"].as_str().unwrap());
+        assert_eq!(std::fs::read(&raw_path).unwrap(), vec![0xFF; 8]);
         let _ = std::fs::remove_dir_all(&root);
     }
 

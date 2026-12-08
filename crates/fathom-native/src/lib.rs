@@ -1515,7 +1515,9 @@ pub fn register(registry: &mut Registry) {
             "Extract object-level Unity payloads from a UnityFS bundle, a standalone \
              SerializedFile, or a directory of them, into an output directory under \
              a target root, with a manifest: Texture2D decoded to PNG, Mesh emitted \
-             as deterministic OBJ with geometry facts, AnimationClip as a \
+             as deterministic OBJ with geometry facts, TextAsset script bytes \
+             verbatim with a content classification (Spine JSON named with its \
+             version), AnimationClip as a \
              fathom-animation-clip/1 curve document (legacy curves plus streamed / \
              dense / constant reconstruction), MonoBehaviour as raw bytes plus a \
              type-tree-decoded document where the type tree is present; unsupported \
