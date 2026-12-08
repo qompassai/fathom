@@ -11,8 +11,10 @@
 //! composes them into a scanner and adds the one claim
 //! that matters: a candidate is VERIFIED only when it
 //! actually decrypts the supplied pak (an encrypted
-//! index that verifies, or an encrypted entry whose
-//! decrypted bytes pass the pak's own SHA-1 gate).
+//! index that verifies, or an encrypted Zlib entry
+//! whose stored bytes pass the pak's SHA-1 gate and
+//! whose decrypted blocks inflate to the declared
+//! size).
 //! Anything else is a candidate — entropy is a hint,
 //! never a verdict.
 //!

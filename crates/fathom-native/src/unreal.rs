@@ -71,12 +71,18 @@
 //! encrypted index is trusted only after the decrypted
 //! plaintext's SHA-1 matches the footer (or, under the
 //! hash-over-ciphertext convention, after the stored
-//! hash verifies and the decryption parses), and an
-//! encrypted entry's content is claimed only after its
-//! decrypted stored bytes SHA-1-verify against the
-//! data-area header — the header itself is never
-//! encrypted. Without a key, encrypted entries are
-//! reported with a storage-integrity fact only. The
+//! hash verifies and the decryption parses). An
+//! encrypted entry's storage integrity is verified by
+//! SHA-1 over its stored bytes (ciphertext) against
+//! the data-area header — the header hash covers the
+//! stored span, never the plaintext — and its content
+//! is claimed only when the key is proven against the
+//! pak (by the index hash, or by an encrypted Zlib
+//! entry whose decrypted blocks inflate to the
+//! declared size) and the entry's own decrypted
+//! content verifies. Without a proven key, encrypted
+//! entries are reported with a storage-integrity fact
+//! only. The
 //! path-hash index is hash-verified and recorded, never
 //! decoded — paths come from the full directory index,
 //! which is exactly the level the estate's oracle
@@ -1043,11 +1049,15 @@ fn verified_aux_region(
 /// Whether `key` demonstrably decrypts the pak at
 /// `path`: an encrypted index whose decrypted plaintext
 /// verifies (hash or parse, per [`load_index`]'s keyed
-/// rules), or — when the index is plain — a first
-/// encrypted entry (bounded read) whose decrypted stored
-/// bytes SHA-1-verify against its data-area header. A
-/// plain pak with no encrypted content proves nothing
-/// and returns false, as does any read or parse failure:
+/// rules), or — when the index is plain — an encrypted
+/// Zlib entry that proves the key ([`entry_proves_key`]:
+/// its stored bytes SHA-1-verify against its data-area
+/// header and its decrypted blocks inflate to the
+/// declared size). A method-None entry cannot prove a
+/// key — its decryption has no checkable structure —
+/// so the scan continues past such entries. A plain
+/// pak with no encrypted content proves nothing and
+/// returns false, as does any read or parse failure:
 /// this is a verification oracle for the key-hunt
 /// scanner, so it fails closed.
 pub(crate) fn key_decrypts_pak(path: &Path, key: &[u8; 32]) -> bool {
@@ -1087,7 +1097,11 @@ pub(crate) fn key_decrypts_pak(path: &Path, key: &[u8; 32]) -> bool {
     let mut boundaries: Vec<u32> = files.iter().map(|(_, offset)| *offset).collect();
     boundaries.sort_unstable();
     boundaries.dedup();
+    let mut candidates = 0_usize;
     for (_, blob_offset) in &files {
+        if candidates >= 8 {
+            break;
+        }
         let start = *blob_offset as usize;
         let next = boundaries
             .iter()
@@ -1101,22 +1115,16 @@ pub(crate) fn key_decrypts_pak(path: &Path, key: &[u8; 32]) -> bool {
         let Ok(decoded) = decode_entry(segment) else {
             continue;
         };
-        let Ok(header) = parse_data_header(&mut reader, decoded.offset) else {
-            continue;
-        };
-        if !header.encrypted || decoded.compressed_size > 16_777_216 {
+        if !decoded.encrypted || decoded.compressed_size > 16_777_216 {
             continue;
         }
-        let effective: Vec<u64> = if decoded.block_sizes.is_empty() {
-            vec![decoded.compressed_size]
-        } else {
-            decoded.block_sizes.clone()
-        };
-        let data_start = decoded.offset + header.header_size;
-        return match sha1_of_decrypted(&mut reader, data_start, &effective, key) {
-            Ok(digest) => digest == header.sha1,
-            Err(_) => false,
-        };
+        if footer.method_name(decoded.method_index).as_deref() != Some("Zlib") {
+            continue;
+        }
+        candidates += 1;
+        if entry_proves_key(&mut reader, &decoded, key) {
+            return true;
+        }
     }
     false
 }
@@ -1173,24 +1181,73 @@ fn split_blocks<'a>(plain: &'a [u8], block_sizes: &[u64]) -> Vec<&'a [u8]> {
     blocks
 }
 
-/// SHA-1 over one encrypted entry's decrypted stored
-/// bytes, streamed block by block (the extraction gate:
-/// the digest must equal the data-area header's SHA-1
-/// over the plaintext before any payload is written).
-fn sha1_of_decrypted(
+/// Whether one encrypted entry proves `key` for its
+/// pak: the entry's stored bytes SHA-1-verify against
+/// the data-area header (the header hash covers the
+/// stored ciphertext span) and the decrypted Zlib
+/// blocks inflate to exactly the declared uncompressed
+/// size. Only a Zlib entry can prove a key this way —
+/// a stored (method-None) entry's decryption has no
+/// checkable structure, and an Oodle entry's proof
+/// would need the external decoder — so callers scan
+/// for a Zlib entry. Any disagreement or read failure
+/// is a non-proof: this fails closed.
+fn entry_proves_key(
     reader: &mut RegionReader,
-    data_start: u64,
-    block_sizes: &[u64],
+    decoded: &DecodedEntry,
     key: &[u8; 32],
-) -> Result<String, FathomError> {
-    let mut hasher = Sha1::new();
-    let mut at = data_start;
-    for size in block_sizes {
-        let block = read_stored_block(reader, at, *size, Some(key))?;
-        at += encrypted_span(*size);
-        hasher.update(&block);
+) -> bool {
+    if decoded.compressed_size > ENTRY_DECRYPT_BYTES_MAX {
+        return false;
     }
-    Ok(hex_bytes(&hasher.finalize()))
+    let Ok(header) = parse_entry_header(reader, decoded) else {
+        return false;
+    };
+    if !header.encrypted
+        || header.compressed_size != decoded.compressed_size
+        || header.uncompressed_size != decoded.uncompressed_size
+        || header.method_index != decoded.method_index
+    {
+        return false;
+    }
+    let data_start = decoded.offset + header.header_size;
+    match reader.sha1_range(data_start, decoded.compressed_size) {
+        Ok(digest) if digest == header.sha1 => {}
+        _ => return false,
+    }
+    let effective: Vec<u64> = if decoded.block_sizes.is_empty() {
+        vec![decoded.compressed_size]
+    } else {
+        decoded.block_sizes.clone()
+    };
+    let Ok(plain) = decrypted_entry_bytes(reader, data_start, &effective, key) else {
+        return false;
+    };
+    let blocks = split_blocks(&plain, &effective);
+    matches!(
+        zlib_blocks_verify(&blocks, decoded.uncompressed_size),
+        Ok(true)
+    )
+}
+
+/// Whether any entry proves `key` for the pak (see
+/// [`entry_proves_key`]): the scan considers encrypted
+/// Zlib entries only and stops after the first few
+/// candidates, so an unproven key costs a bounded
+/// number of entry reads.
+fn key_proven_by_entries<'a>(
+    reader: &mut RegionReader,
+    entries: impl Iterator<Item = &'a DecodedEntry>,
+    footer: &Footer,
+    key: &[u8; 32],
+) -> bool {
+    entries
+        .filter(|decoded| {
+            decoded.encrypted
+                && footer.method_name(decoded.method_index).as_deref() == Some("Zlib")
+        })
+        .take(8)
+        .any(|decoded| entry_proves_key(reader, decoded, key))
 }
 
 /// The full directory index, decoded: (path, blob offset)
@@ -1405,8 +1462,17 @@ fn decode_entry(segment: &[u8]) -> Result<DecodedEntry, FathomError> {
         for _ in 0..blocks {
             sizes.push(u64::from(cursor.read_u32()?));
         }
-        let sum: u64 = sizes.iter().sum();
-        (Some(coded_block_size), sizes, sum != compressed_size)
+        // The block list records unpadded block sizes.
+        // For an encrypted entry the encoded compressed
+        // size counts each block's AES-padded span, so
+        // the comparison is made in stored spans; for a
+        // plain entry the raw sum is the stored size.
+        let stored_sum: u64 = if encrypted {
+            sizes.iter().map(|size| encrypted_span(*size)).sum()
+        } else {
+            sizes.iter().sum()
+        };
+        (Some(coded_block_size), sizes, stored_sum != compressed_size)
     } else {
         // blocks <= 1 and not encrypted: no block sizes
         // are stored in the segment, so the recorded list
@@ -1811,6 +1877,27 @@ pub fn inspect_unreal_pak(
     let mut stored_total: u64 = 0;
     let mut uncompressed_total: u64 = 0;
     let mut unverifiable_methods: Vec<String> = Vec::new();
+    let mut content_failed_count: u64 = 0;
+    let mut unproven_count: u64 = 0;
+    // The key is a pak-level fact: it is proven by the
+    // encrypted index's own verification in load_index,
+    // or — for a plain index — by an encrypted Zlib
+    // entry whose content verifies under it. Entry
+    // content is claimed only under a proven key; an
+    // unproven key leaves every entry at its
+    // storage-integrity fact.
+    let key_proven = match key.as_ref() {
+        Some(candidate) => {
+            index_encrypted
+                || key_proven_by_entries(
+                    &mut reader,
+                    entries.iter().map(|(_, decoded)| decoded),
+                    &footer,
+                    candidate,
+                )
+        }
+        None => false,
+    };
     for (path_entry, decoded) in entries {
         match decoded.layout {
             "encoded_single_block" => layout_p_count += 1,
@@ -1879,65 +1966,78 @@ pub fn inspect_unreal_pak(
         let data_start = decoded.offset + header.header_size;
         if header.encrypted {
             encrypted_flagged_count += 1;
-            if let Some(key) = key.as_ref()
-                && decoded.compressed_size <= ENTRY_DECRYPT_BYTES_MAX
-            {
-                let effective: Vec<u64> = if decoded.block_sizes.is_empty() {
-                    vec![decoded.compressed_size]
-                } else {
-                    decoded.block_sizes.clone()
-                };
-                match decrypted_entry_bytes(&mut reader, data_start, &effective, key) {
-                    Ok(plain) => {
-                        let verified = hex_bytes(&Sha1::digest(&plain)) == header.sha1;
-                        row["stored_sha1_verified"] = json!(verified);
+            // Storage gate first, key or no key: the
+            // data-area header's SHA-1 covers the stored
+            // ciphertext span, so it verifies (or fails)
+            // exactly as for a plain entry.
+            match reader.sha1_range(data_start, decoded.compressed_size) {
+                Ok(digest) => {
+                    row["stored_sha1_verified"] = json!(digest == header.sha1);
+                }
+                Err(_) => {
+                    row["status"] = json!("unreadable");
+                    rows.push(row);
+                    continue;
+                }
+            }
+            if row["stored_sha1_verified"] == json!(false) {
+                row["status"] = json!("sha1_mismatch");
+                sha1_mismatch_count += 1;
+                rows.push(row);
+                continue;
+            }
+            examined += 1;
+            // The content fact needs a pak-proven key and
+            // an entry inside the in-memory decrypt bound;
+            // anything else stays at the storage fact,
+            // reported with the storage-only status (the
+            // stored bytes are hashed, never decrypted,
+            // never claimed as content — readers SPEC §4.5).
+            let mut content_checked = false;
+            if key_proven && decoded.compressed_size <= ENTRY_DECRYPT_BYTES_MAX {
+                if let Some(key) = key.as_ref() {
+                    let effective: Vec<u64> = if decoded.block_sizes.is_empty() {
+                        vec![decoded.compressed_size]
+                    } else {
+                        decoded.block_sizes.clone()
+                    };
+                    if let Ok(plain) =
+                        decrypted_entry_bytes(&mut reader, data_start, &effective, key)
+                    {
+                        content_checked = true;
                         row["decrypted"] = json!(true);
-                        if !verified {
-                            row["status"] = json!("sha1_mismatch");
-                            sha1_mismatch_count += 1;
-                            rows.push(row);
-                            continue;
-                        }
-                        examined += 1;
                         decrypted_count += 1;
-                        row["status"] = json!("verified");
                         match method_name.as_deref() {
                             Some("None") => {
                                 row["content_verified"] = json!(true);
                             }
                             Some("Zlib") => {
                                 let blocks = split_blocks(&plain, &effective);
-                                let ok = zlib_blocks_verify(&blocks, decoded.uncompressed_size)?;
+                                let ok =
+                                    zlib_blocks_verify(&blocks, decoded.uncompressed_size)?;
                                 row["content_verified"] = json!(ok);
+                                if !ok {
+                                    content_failed_count += 1;
+                                }
                             }
-                            Some(other) if !unverifiable_methods.contains(&other.to_string()) => {
+                            Some(other)
+                                if !unverifiable_methods.contains(&other.to_string()) =>
+                            {
                                 unverifiable_methods.push(other.to_string());
                             }
                             _ => {}
                         }
-                        rows.push(row);
-                        continue;
-                    }
-                    Err(_) => {
-                        row["status"] = json!("unreadable");
-                        rows.push(row);
-                        continue;
                     }
                 }
             }
-            // Storage integrity only (no key supplied, or the
-            // entry is over the in-memory decrypt bound): the
-            // stored bytes are hashed, never decrypted, never
-            // claimed as content (readers SPEC §4.5).
-            encrypted_count += 1;
-            match reader.sha1_range(data_start, decoded.compressed_size) {
-                Ok(digest) => {
-                    row["stored_sha1_verified"] = json!(digest == header.sha1);
-                    row["status"] = json!("encrypted");
-                    examined += 1;
-                }
-                Err(_) => {
-                    row["status"] = json!("unreadable");
+            if content_checked {
+                row["status"] = json!("verified");
+            } else {
+                row["status"] = json!("encrypted");
+                if key.is_some() && !key_proven {
+                    unproven_count += 1;
+                } else {
+                    encrypted_count += 1;
                 }
             }
             rows.push(row);
@@ -2028,6 +2128,7 @@ pub fn inspect_unreal_pak(
             .collect()
     };
     let record = json!({
+        "content_failed_entries": content_failed_count,
         "declared_entries": index.file_count,
         "deleted_entries": deleted_paths.len(),
         "decrypted_entries": decrypted_count,
@@ -2162,6 +2263,22 @@ pub fn inspect_unreal_pak(
             "entry integrity",
             format!(
                 "{sha1_mismatch_count} entries' stored bytes do not match the SHA-1 in their data-area headers"
+            ),
+        );
+    }
+    if content_failed_count > 0 {
+        evidence.add_unknown(
+            "entry contents",
+            format!(
+                "{content_failed_count} entries' stored bytes verify but their decrypted content does not (the Zlib streams do not inflate to the declared uncompressed size) under a proven key; the content itself is corrupt or misdeclared"
+            ),
+        );
+    }
+    if unproven_count > 0 {
+        evidence.add_unknown(
+            "entry contents",
+            format!(
+                "{unproven_count} of {total} entries are encrypted and the supplied encryption key could not be proven against this pak — neither the index nor any encrypted Zlib entry's content verifies under it; only their stored-byte integrity was checked"
             ),
         );
     }
@@ -2394,9 +2511,13 @@ fn write_payload(
 /// entry is cross-checked against its data-area header
 /// and SHA-1-verified before a byte is written.
 /// With an `encryption_key`, encrypted entries are
-/// decrypted and held to the same SHA-1 gate (over the
-/// decrypted stored bytes) before writing; without one
-/// they are recorded, never written. Entries in
+/// held to the same stored-bytes SHA-1 gate as plain
+/// entries and decrypted before writing — but only
+/// when the key is proven against the pak (by the
+/// index hash, or by an encrypted Zlib entry whose
+/// decrypted blocks inflate to the declared size);
+/// without a proven key they are recorded, never
+/// written. Entries in
 /// compression methods this lane does not decode are
 /// recorded, never written — the stored bytes are not
 /// the content. Oodle is decoded when the operator
@@ -2484,6 +2605,23 @@ pub fn extract_unreal_pak(
     let ooz_decoder = config.ooz_decoder.as_deref();
     let oodle_scratch =
         std::env::temp_dir().join(format!("pak-oodle-scratch-{}", std::process::id()));
+    // The key is a pak-level fact, as in the census:
+    // proven by the encrypted index's own verification,
+    // or — for a plain index — by an encrypted Zlib
+    // entry whose content verifies under it. Encrypted
+    // entries are written only under a proven key.
+    let key_proven = match key.as_ref() {
+        Some(candidate) => {
+            index_encrypted
+                || key_proven_by_entries(
+                    &mut reader,
+                    entries.iter().filter_map(|(_, decoded)| decoded.as_ref().ok()),
+                    &footer,
+                    candidate,
+                )
+        }
+        None => false,
+    };
     let entries_total = entries.len() + deleted_paths.len();
     let mut rows: Vec<Value> = Vec::with_capacity(entries_total);
     let mut counts: std::collections::BTreeMap<&str, u64> = Default::default();
@@ -2558,16 +2696,17 @@ pub fn extract_unreal_pak(
         let data_start = decoded.offset + header.header_size;
         let mut entry_key: Option<&[u8; 32]> = None;
         if header.encrypted {
-            let Some(candidate) = key.as_ref() else {
+            // An encrypted entry is written only under a
+            // pak-proven key, and only after its stored
+            // bytes SHA-1-verify against the data-area
+            // header (the header hash covers the stored
+            // ciphertext span). An unproven key is treated
+            // exactly like no key: recorded, never written.
+            let Some(candidate) = key.as_ref().filter(|_| key_proven) else {
                 finish(&mut rows, &mut counts, row, "encrypted");
                 continue;
             };
-            let effective: Vec<u64> = if decoded.block_sizes.is_empty() {
-                vec![decoded.compressed_size]
-            } else {
-                decoded.block_sizes.clone()
-            };
-            match sha1_of_decrypted(&mut reader, data_start, &effective, candidate) {
+            match reader.sha1_range(data_start, decoded.compressed_size) {
                 Ok(digest) if digest == header.sha1 => {
                     entry_key = Some(candidate);
                     row["decrypted"] = json!(true);
@@ -2679,7 +2818,7 @@ pub fn extract_unreal_pak(
             "payloads are written only after the entry's stored bytes SHA-1-verify against its data-area header"
         ),
         json!(
-            "encrypted entries are written only when an encryption_key was supplied and their decrypted stored bytes SHA-1-verified; otherwise they are recorded, never written"
+            "encrypted entries are written only when an encryption_key was supplied, the key was proven against the pak, and the entries' stored bytes SHA-1-verified; otherwise they are recorded, never written"
         ),
         json!(
             "compression methods other than None, Zlib and Oodle are recorded as unsupported_compression, never written: stored bytes are not the content; Oodle entries decode through the operator-configured ooz_decoder when one is set and are recorded as unsupported_compression when none is"
@@ -2908,16 +3047,53 @@ mod tests {
                     at += size;
                 }
                 cipher
+            } else if entry.encrypted {
+                // Flagged encrypted but built without a
+                // key: the on-disk layout still follows
+                // the format — each block occupies its
+                // AES-padded span (zero-filled here; the
+                // bytes are opaque to any reader without
+                // the key, which is all this mock claims).
+                let mut padded = Vec::new();
+                let mut at = 0_usize;
+                for size in &block_stored_sizes {
+                    let size = *size as usize;
+                    let mut block = stored[at..at + size].to_vec();
+                    block.resize(encrypted_span(size as u64) as usize, 0);
+                    padded.extend_from_slice(&block);
+                    at += size;
+                }
+                padded
             } else {
                 stored.clone()
             };
             let offset = out.len() as u64;
             header_at.push(out.len());
             out.extend_from_slice(&(offset as i64).to_le_bytes());
-            out.extend_from_slice(&(stored.len() as i64).to_le_bytes());
+            // The header's compressed size counts the
+            // on-disk stored span — except for method
+            // None, whose recorded size is the unpadded
+            // stored length: its padded tail is dead
+            // space no record covers (the corpus paks'
+            // headers agree with their indexes on this).
+            let comp_len = if entry.method == 0 {
+                stored.len()
+            } else {
+                file_bytes.len()
+            };
+            out.extend_from_slice(&(comp_len as i64).to_le_bytes());
             out.extend_from_slice(&(entry.content.len() as i64).to_le_bytes());
             out.extend_from_slice(&entry.method.to_le_bytes());
-            out.extend_from_slice(&Sha1::digest(&stored));
+            // The header SHA-1 covers the stored bytes:
+            // the full padded span for compressed
+            // entries; for method None, the first
+            // stored-length bytes (its hash scope is
+            // unpadded, per the corpus paks).
+            if entry.method == 0 {
+                out.extend_from_slice(&Sha1::digest(&file_bytes[..stored.len()]));
+            } else {
+                out.extend_from_slice(&Sha1::digest(&file_bytes));
+            }
             if entry.method != 0 {
                 out.extend_from_slice(&(block_stored_sizes.len() as i32).to_le_bytes());
                 let mut at = 0_u64;
@@ -2939,7 +3115,7 @@ mod tests {
             out.extend_from_slice(&file_bytes);
             entries.push((
                 offset,
-                stored.len() as u64,
+                comp_len as u64,
                 entry.content.len() as u64,
                 entry.method,
                 stored,
@@ -2951,7 +3127,7 @@ mod tests {
         let mut blob_offsets = Vec::new();
         for (index, entry) in specs.iter().enumerate() {
             blob_offsets.push(blob.len() as i32);
-            let (offset, comp, uncomp, method, _, _) = &entries[index];
+            let (offset, comp, uncomp, method, stored_bytes, _) = &entries[index];
             if entry.layout_p {
                 let mut bitfield =
                     (1_u32 << 23) | (1 << 6) | 63 | (1 << 31) | (1 << 30) | (1 << 29);
@@ -2998,8 +3174,10 @@ mod tests {
                         }
                     } else if entry.encrypted {
                         // An encrypted single-block entry
-                        // stores its one block size.
-                        blob.extend_from_slice(&(*comp as u32).to_le_bytes());
+                        // stores its one block size: the
+                        // unpadded stored length, never the
+                        // padded on-disk compressed size.
+                        blob.extend_from_slice(&(stored_bytes.len() as u32).to_le_bytes());
                     }
                 }
             }
@@ -3637,14 +3815,17 @@ mod tests {
         // segment. Bit 22 is the encrypted flag, not part
         // of the 16-bit block count — the count is 2, and
         // the two stored block sizes follow the sizes.
-        let segment = encoded_segment(1, 2, 32, true, &[4096, 9000, 100, 60, 40]);
+        // The encoded compressed size counts the padded
+        // stored spans: 64 + 48 = 112 for blocks of 60
+        // and 40 unpadded bytes.
+        let segment = encoded_segment(1, 2, 32, true, &[4096, 9000, 112, 60, 40]);
         let decoded = decode_entry(&segment).unwrap();
         assert_eq!(decoded.layout, "encoded_standard");
         assert_eq!(decoded.blocks, 2);
         assert!(decoded.encrypted);
         assert_eq!(decoded.offset, 4096);
         assert_eq!(decoded.uncompressed_size, 9000);
-        assert_eq!(decoded.compressed_size, 100);
+        assert_eq!(decoded.compressed_size, 112);
         assert_eq!(decoded.block_size, Some(65_536));
         assert_eq!(decoded.block_sizes, vec![60, 40]);
         assert!(!decoded.inconsistent);
@@ -3671,10 +3852,12 @@ mod tests {
     fn validation_encrypted_single_block_segment_reads_its_block_size() {
         // Derived fixture (GAP-3): an encrypted
         // single-block entry stores its one block size
-        // after the compressed size.
-        let segment = encoded_segment(1, 1, 32, true, &[2048, 3000, 77, 77]);
+        // after the compressed size. The compressed size
+        // is the block's padded span: 80 for 77 bytes.
+        let segment = encoded_segment(1, 1, 32, true, &[2048, 3000, 80, 77]);
         let decoded = decode_entry(&segment).unwrap();
         assert_eq!(decoded.blocks, 1);
+        assert_eq!(decoded.compressed_size, 80);
         assert_eq!(decoded.block_sizes, vec![77]);
         assert!(!decoded.inconsistent);
     }
@@ -3685,6 +3868,20 @@ mod tests {
         // stored block sizes do not sum to the compressed
         // size must decode as inconsistent, not verified.
         let segment = encoded_segment(1, 2, 32, true, &[4096, 9000, 100, 60, 30]);
+        let decoded = decode_entry(&segment).unwrap();
+        assert!(decoded.inconsistent);
+    }
+
+    #[test]
+    fn adversarial_encrypted_block_list_summing_unpadded_is_inconsistent() {
+        // Planted control for the stored-span rule: an
+        // encrypted entry whose block sizes sum to the
+        // compressed size only before AES padding (60 +
+        // 40 = 100) is misindexed — the encoded
+        // compressed size counts the padded spans
+        // (64 + 48 = 112). The pre-cure reader accepted
+        // this segment; the cured one must not.
+        let segment = encoded_segment(1, 2, 32, true, &[4096, 9000, 100, 60, 40]);
         let decoded = decode_entry(&segment).unwrap();
         assert!(decoded.inconsistent);
     }
@@ -4830,7 +5027,15 @@ mod tests {
     }
 
     #[test]
-    fn decryption_wrong_key_entries_fail_the_sha1_gate() {
+    fn decryption_wrong_key_entries_fail_the_content_gate() {
+        // Re-verdicted under the stored-bytes hash model:
+        // the header SHA-1 covers the stored ciphertext,
+        // which a wrong key does not change, so the entry
+        // still verifies at storage level. What the wrong
+        // key loses is the content claim: it cannot be
+        // proven against the pak, so the entry is
+        // reported storage-only and the census stays
+        // partial on the unproven key.
         let content: Vec<u8> = (0..2000_u32).map(|i| (i % 253) as u8).collect();
         let specs = vec![encrypted_spec("Game/", "a.uasset", &content, 1)];
         let built = build(
@@ -4847,11 +5052,56 @@ mod tests {
         let (root, value) = run_inspect_with("pak-dec-wrongentry", &built.bytes, Some(&wrong_hex));
         assert_eq!(value["status"], "partial");
         let rows = entry_rows(&value);
-        assert_eq!(rows[0]["status"], "sha1_mismatch");
-        assert_eq!(rows[0]["stored_sha1_verified"], false);
+        assert_eq!(rows[0]["status"], "encrypted");
+        assert_eq!(rows[0]["stored_sha1_verified"], true);
+        assert_eq!(rows[0]["decrypted"], false);
+        assert_eq!(rows[0]["content_verified"], Value::Null);
         let facts = pak_facts(&value);
         assert_eq!(facts["decrypted_entries"], 0);
-        assert_eq!(facts["sha1_mismatch_entries"], 1);
+        assert_eq!(facts["sha1_mismatch_entries"], 0);
+        fs::remove_dir_all(&root).ok();
+        // The same pak under the correct key verifies
+        // end to end: the proof, not the storage hash,
+        // is what the wrong key failed.
+        let (root, value) =
+            run_inspect_with("pak-dec-rightkey", &built.bytes, Some(&test_key_hex()));
+        assert_eq!(value["status"], "complete");
+        let rows = entry_rows(&value);
+        assert_eq!(rows[0]["status"], "verified");
+        assert_eq!(rows[0]["content_verified"], true);
+        assert_eq!(pak_facts(&value)["decrypted_entries"], 1);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_encrypted_entry_with_corrupted_stored_byte_fails_sha1() {
+        // Planted control for the stored-bytes gate: one
+        // flipped ciphertext byte in an encrypted entry
+        // must still fail the SHA-1 gate under the
+        // correct key — the storage-level cure is not a
+        // rubber stamp.
+        let content: Vec<u8> = (0..2000_u32).map(|i| (i % 253) as u8).collect();
+        let specs = vec![encrypted_spec("Game/", "a.uasset", &content, 1)];
+        let mut built = build(
+            &specs,
+            &Options {
+                encryption_key: Some(TEST_KEY),
+                ..Options::default()
+            },
+        );
+        // The data header is 48 fixed bytes + the block
+        // count + one (start, end) pair + the encrypted
+        // flag + the block-size field = 73 bytes; the
+        // stored span follows it.
+        let data_at = built.header_at[0] + 73;
+        built.bytes[data_at] ^= 0xFF;
+        let (root, value) =
+            run_inspect_with("pak-dec-corrupt", &built.bytes, Some(&test_key_hex()));
+        assert_eq!(value["status"], "partial");
+        let rows = entry_rows(&value);
+        assert_eq!(rows[0]["status"], "sha1_mismatch");
+        assert_eq!(rows[0]["stored_sha1_verified"], false);
+        assert_eq!(pak_facts(&value)["sha1_mismatch_entries"], 1);
         fs::remove_dir_all(&root).ok();
     }
 
