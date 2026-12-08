@@ -504,6 +504,119 @@ pub(crate) struct TypeTreeData {
     pub(crate) buffer: Vec<u8>,
 }
 
+/// One entry of a SerializedFile's referenced-type table
+/// (the managed-reference registry's type directory,
+/// file version >= 20): the identity strings a
+/// `ReferencedObject` value names inline, plus the
+/// referenced type's own type tree where the file ships
+/// one. Retained only on the tree path (payload rung).
+#[derive(Clone, Debug)]
+pub(crate) struct RefTypeData {
+    /// Retained for the record; the decoder keys on
+    /// the identity strings.
+    #[allow(dead_code)]
+    pub(crate) class_id: i32,
+    pub(crate) class_name: String,
+    pub(crate) name_space: String,
+    pub(crate) assembly_name: String,
+    pub(crate) tree: Option<TypeTreeData>,
+}
+
+/// Read the metadata sections that follow the object
+/// table — script types (version >= 11), externals, and
+/// the referenced-type table (version >= 20) — in the
+/// reference reader's order and field shapes
+/// (UnityPy 1.25.4 `SerializedFile` / `SerializedType`,
+/// the estate's ground-truth reader for this format).
+/// Only the referenced types are retained; the earlier
+/// sections are walked to reach them. Any structural
+/// surprise is an error the caller records; the sections
+/// before the object table are already consumed and are
+/// not affected by a failure here.
+fn read_ref_type_table(
+    cursor: &mut SfCursor,
+    version: u32,
+    enable_type_tree: bool,
+) -> Result<Vec<RefTypeData>, FathomError> {
+    const TABLE_ROWS_MAX: i32 = 1_000_000;
+    let bounded = |count: i32, what: &str| -> Result<i32, FathomError> {
+        if !(0..=TABLE_ROWS_MAX).contains(&count) {
+            return Err(mismatch(format!(
+                "serialized file declares {count} {what}, outside the bound"
+            )));
+        }
+        Ok(count)
+    };
+    if version >= 11 {
+        let script_count = bounded(cursor.read_i32()?, "script types")?;
+        for _ in 0..script_count {
+            cursor.read_i32()?; // local serialized file index
+            if version < 14 {
+                cursor.read_i32()?; // local identifier in file
+            } else {
+                cursor.align_stream();
+                cursor.read_i64()?; // local identifier in file
+            }
+        }
+    }
+    let external_count = bounded(cursor.read_i32()?, "externals")?;
+    for _ in 0..external_count {
+        if version >= 6 {
+            cursor.read_cstring()?; // temp-empty slot
+        }
+        if version >= 5 {
+            cursor.read_bytes(16)?; // guid
+            cursor.read_i32()?; // kind
+        }
+        cursor.read_cstring()?; // path
+    }
+    let ref_count = bounded(cursor.read_i32()?, "referenced types")?;
+    let mut ref_types = Vec::with_capacity(ref_count as usize);
+    for _ in 0..ref_count {
+        let class_id = cursor.read_i32()?;
+        if version >= 16 {
+            cursor.read_u8()?; // is stripped
+        }
+        let script_type_index = if version >= 17 {
+            cursor.read_i16()?
+        } else {
+            -1
+        };
+        if version >= 13 {
+            if script_type_index >= 0
+                || (version >= 16 && class_id == 114)
+                || (version < 16 && class_id < 0)
+            {
+                cursor.read_bytes(16)?; // script id
+            }
+            cursor.read_bytes(16)?; // old type hash
+        }
+        let (tree, class_name, name_space, assembly_name) = if enable_type_tree {
+            let tree = read_type_tree(cursor, version)?;
+            if version >= 21 {
+                (
+                    Some(tree),
+                    cursor.read_cstring()?,
+                    cursor.read_cstring()?,
+                    cursor.read_cstring()?,
+                )
+            } else {
+                (Some(tree), String::new(), String::new(), String::new())
+            }
+        } else {
+            (None, String::new(), String::new(), String::new())
+        };
+        ref_types.push(RefTypeData {
+            class_id,
+            class_name,
+            name_space,
+            assembly_name,
+            tree,
+        });
+    }
+    Ok(ref_types)
+}
+
 /// Parse the fixed node rows of a blob-form tree
 /// (24-byte rows, 32 with the version-19 ref-type
 /// hash) out of the raw node table bytes.
@@ -696,7 +809,7 @@ pub(crate) fn parse_serialized_file_capped(
     bytes: &[u8],
     payload_cap: usize,
 ) -> Result<SfSummary, FathomError> {
-    parse_serialized_file_impl(bytes, payload_cap, false).map(|(summary, _, _)| summary)
+    parse_serialized_file_impl(bytes, payload_cap, false).map(|(summary, _, _, _, _)| summary)
 }
 
 /// As `parse_serialized_file_capped`, additionally
@@ -705,10 +818,23 @@ pub(crate) fn parse_serialized_file_capped(
 /// trees vector is parallel to the type table: one
 /// entry per type row, `None` where the file carries
 /// no tree for that type.
+/// The tree-retaining parse result: the summary, the
+/// per-type trees (parallel to the type table), the
+/// file's enable-type-tree flag, its referenced-type
+/// table, and the reason that table could not be read
+/// where it could not.
+pub(crate) type ParsedTrees = (
+    SfSummary,
+    Vec<Option<TypeTreeData>>,
+    bool,
+    Vec<RefTypeData>,
+    Option<String>,
+);
+
 pub(crate) fn parse_serialized_file_with_trees(
     bytes: &[u8],
     payload_cap: usize,
-) -> Result<(SfSummary, Vec<Option<TypeTreeData>>, bool), FathomError> {
+) -> Result<ParsedTrees, FathomError> {
     parse_serialized_file_impl(bytes, payload_cap, true)
 }
 
@@ -716,7 +842,7 @@ fn parse_serialized_file_impl(
     bytes: &[u8],
     payload_cap: usize,
     want_trees: bool,
-) -> Result<(SfSummary, Vec<Option<TypeTreeData>>, bool), FathomError> {
+) -> Result<ParsedTrees, FathomError> {
     if bytes.len() < 16 {
         return Err(truncated("serialized file is shorter than its header"));
     }
@@ -909,6 +1035,20 @@ fn parse_serialized_file_impl(
             }));
         }
     }
+    // Referenced-type table (managed references): read
+    // only on the tree-retaining path and only where the
+    // format carries one (version >= 20). A failure here
+    // is recorded, not fatal — the census above stands;
+    // the payload rung refuses the affected values by
+    // name with this reason attached.
+    let (ref_types, ref_types_error) = if want_trees && version >= 20 {
+        match read_ref_type_table(&mut cursor, version, enable_type_tree) {
+            Ok(types) => (types, None),
+            Err(error) => (Vec::new(), Some(error.message.clone())),
+        }
+    } else {
+        (Vec::new(), None)
+    };
     let objects_by_class = json!(objects_by_class_map);
     Ok((
         SfSummary {
@@ -927,6 +1067,8 @@ fn parse_serialized_file_impl(
         },
         trees,
         enable_type_tree,
+        ref_types,
+        ref_types_error,
     ))
 }
 

@@ -65,10 +65,23 @@
 //!   which accept loose files only.
 //! - MonoBehaviour (114) → raw payload bytes always;
 //!   plus a type-tree-decoded JSON document where the
-//!   object's type carries a tree. Files shipped with
-//!   type trees disabled refuse the decoded leg by name
-//!   (`typetree_absent`); a decode that does not consume
-//!   the payload exactly refuses by name with the counts.
+//!   object's type carries a tree. Managed references
+//!   (`[SerializeReference]` registries) decode through
+//!   the file's own referenced-type table: the inline
+//!   identity (class / namespace / assembly) selects the
+//!   referenced type's tree, and a target the table does
+//!   not carry refuses by name. Files shipped with type
+//!   trees disabled refuse the decoded leg by name
+//!   (`typetree_absent`) — unless the caller names a
+//!   sibling type-tree cache (`typetree_cache_dir`), in
+//!   which case a tree-less object borrows the tree a
+//!   sibling file of the same title carries under the
+//!   same (class, type-hash) key, marked
+//!   `typetree_source: sibling_cache` on the entry; a
+//!   borrowed decode that does not consume the payload
+//!   exactly refuses by name (`typetree_borrowed_inexact`).
+//!   Any decode that does not consume the payload
+//!   exactly refuses by name with the counts.
 //!
 //! The type-tree value decoder follows the reference
 //! reader's semantics (UnityPy 1.25.2 `TypeTreeHelper`,
@@ -378,10 +391,12 @@ impl<'a> TtCursor<'a> {
 /// A type tree rebuilt from the flat node table: nodes
 /// keep their table order; `children` indexes into the
 /// same vector.
+#[derive(Clone)]
 struct TtTree {
     nodes: Vec<TtNode>,
 }
 
+#[derive(Clone)]
 struct TtNode {
     type_name: String,
     name: String,
@@ -410,30 +425,8 @@ fn build_tree(data: &TypeTreeData) -> Result<TtTree, String> {
             children: Vec::new(),
         });
     }
-    // Stack of open node indexes by level.
-    let mut stack: Vec<usize> = Vec::new();
-    for (index, raw) in data.nodes.iter().enumerate() {
-        let level = raw.level as usize;
-        if index == 0 {
-            if raw.level != 0 {
-                return Err("type tree root is not at level 0".to_string());
-            }
-            stack.push(0);
-            continue;
-        }
-        if level == 0 {
-            return Err("type tree carries a second level-0 node".to_string());
-        }
-        if level > stack.len() {
-            return Err(format!(
-                "type tree node {index} jumps to level {level} with no parent"
-            ));
-        }
-        stack.truncate(level);
-        let parent = *stack.last().ok_or("type tree stack underflow")?;
-        nodes[parent].children.push(index);
-        stack.push(index);
-    }
+    let levels: Vec<usize> = data.nodes.iter().map(|raw| raw.level as usize).collect();
+    link_tree_nodes(&mut nodes, &levels)?;
     Ok(TtTree { nodes })
 }
 
@@ -446,10 +439,23 @@ fn align_flagged(flags: i32) -> bool {
 /// payload exactly; any structural surprise is a named
 /// refusal (the caller records it; the raw bytes still
 /// land).
-fn decode_typetree_value(tree: &TtTree, payload: &[u8], little: bool) -> Result<Value, String> {
+/// The file's referenced-type table as the decoder
+/// consumes it: (class, namespace, assembly) -> the
+/// referenced type's built tree, or the reason its tree
+/// could not be built. A target absent from the map is
+/// absent from the file's table — both refuse by name.
+type RefTreeMap = std::collections::HashMap<(String, String, String), Result<TtTree, String>>;
+
+fn decode_typetree_value(
+    tree: &TtTree,
+    payload: &[u8],
+    little: bool,
+    refs: &RefTreeMap,
+) -> Result<Value, String> {
     let mut cursor = TtCursor::new(payload, little);
     let mut visits = 0_usize;
-    let value = decode_node(tree, 0, &mut cursor, 0, &mut visits)?;
+    let mut registry_seen = false;
+    let value = decode_node(tree, 0, &mut cursor, 0, &mut visits, refs, &mut registry_seen)?;
     if cursor.position != payload.len() {
         return Err(format!(
             "type-tree decode consumed {} of {} payload bytes",
@@ -466,6 +472,8 @@ fn decode_node(
     cursor: &mut TtCursor,
     depth: usize,
     visits: &mut usize,
+    refs: &RefTreeMap,
+    registry_seen: &mut bool,
 ) -> Result<Value, String> {
     *visits += 1;
     if *visits > TREE_VISITS_MAX {
@@ -475,7 +483,7 @@ fn decode_node(
         return Err("type-tree decode exceeds the depth bound".to_string());
     }
     let node = &tree.nodes[index];
-    let value = decode_node_value(tree, node, cursor, depth, visits)?;
+    let value = decode_node_value(tree, node, cursor, depth, visits, refs, registry_seen)?;
     if align_flagged(node.meta_flags) {
         cursor.align();
     }
@@ -488,6 +496,8 @@ fn decode_node_value(
     cursor: &mut TtCursor,
     depth: usize,
     visits: &mut usize,
+    refs: &RefTreeMap,
+    registry_seen: &mut bool,
 ) -> Result<Value, String> {
     let fail = |what: &str| format!("type-tree decode ran out of payload at {what}");
     match node.type_name.as_str() {
@@ -543,8 +553,8 @@ fn decode_node_value(
             let bytes = read_byte_block(cursor)?;
             Ok(byte_summary(&bytes))
         }
-        "ReferencedObject" | "ManagedReferencesRegistry" => {
-            Err("managed reference data is not decoded by this rung".to_string())
+        "ReferencedObject" => {
+            decode_referenced_object(tree, node, cursor, depth, visits, refs, registry_seen)
         }
         _ => {
             // Array field: the first child is the Array
@@ -552,26 +562,115 @@ fn decode_node_value(
             if let Some(array_index) = node.children.first().copied()
                 && tree.nodes[array_index].type_name == "Array"
             {
-                return decode_array(tree, node, array_index, cursor, depth, visits);
+                return decode_array(tree, node, array_index, cursor, depth, visits, refs, registry_seen);
             }
             if node.type_name == "pair" {
                 if node.children.len() != 2 {
                     return Err("pair node does not carry two children".to_string());
                 }
-                let first = decode_node(tree, node.children[0], cursor, depth + 1, visits)?;
-                let second = decode_node(tree, node.children[1], cursor, depth + 1, visits)?;
+                let first = decode_node(tree, node.children[0], cursor, depth + 1, visits, refs, registry_seen)?;
+                let second = decode_node(tree, node.children[1], cursor, depth + 1, visits, refs, registry_seen)?;
                 return Ok(json!([first, second]));
             }
-            // Class: children in tree order.
+            // Class: children in tree order. A
+            // ManagedReferencesRegistry node lands here
+            // too: it is class-shaped (a version word and
+            // the referenced-object vector), and its
+            // ReferencedObject children take the special
+            // case above. Only the FIRST registry in one
+            // object graph carries data — the registry is
+            // written once, at the root; the registry
+            // nodes nested classes declare are structural
+            // placeholders with no bytes in the stream
+            // (the reference reader's has_registry rule,
+            // measured on the Kotama dialogue-trigger
+            // population). A later registry is skipped
+            // whole: no bytes consumed, no key emitted.
             let mut object = Map::new();
             for child_index in &node.children {
                 let child = &tree.nodes[*child_index];
-                let child_value = decode_node(tree, *child_index, cursor, depth + 1, visits)?;
+                if child.type_name == "ManagedReferencesRegistry" {
+                    if *registry_seen {
+                        continue;
+                    }
+                    *registry_seen = true;
+                }
+                let child_value = decode_node(
+                    tree,
+                    *child_index,
+                    cursor,
+                    depth + 1,
+                    visits,
+                    refs,
+                    registry_seen,
+                )?;
                 object.insert(child.name.clone(), child_value);
             }
             Ok(Value::Object(object))
         }
     }
+}
+
+/// Decode one `ReferencedObject` value (a managed
+/// reference, `[SerializeReference]`): the inline `rid`
+/// and the `type` identity (class / namespace /
+/// assembly strings) decode as ordinary children; the
+/// `data` child is a placeholder whose layout is the
+/// referenced type's own tree, resolved through the
+/// file's referenced-type table. An empty class string
+/// is a null reference — no data bytes follow, and the
+/// value is JSON null. A target the table does not
+/// carry, or whose tree could not be built, refuses by
+/// name; the caller's exact-consumption gate still
+/// decides the object as a whole.
+fn decode_referenced_object(
+    tree: &TtTree,
+    node: &TtNode,
+    cursor: &mut TtCursor,
+    depth: usize,
+    visits: &mut usize,
+    refs: &RefTreeMap,
+    registry_seen: &mut bool,
+) -> Result<Value, String> {
+    let mut object = Map::new();
+    let mut type_key: Option<(String, String, String)> = None;
+    for child_index in &node.children {
+        let child = &tree.nodes[*child_index];
+        if child.type_name == "ReferencedObjectData" {
+            let Some(key) = &type_key else {
+                return Err("referenced object data precedes its type identity".to_string());
+            };
+            if key.0.is_empty() {
+                object.insert(child.name.clone(), Value::Null);
+                continue;
+            }
+            let Some(target) = refs.get(key) else {
+                return Err(format!(
+                    "managed reference target {} (namespace {}, assembly {}) is not in the file's referenced-type table",
+                    key.0, key.1, key.2
+                ));
+            };
+            let target = target
+                .as_ref()
+                .map_err(|error| format!("managed reference target {}: {error}", key.0))?;
+            let value = decode_node(target, 0, cursor, depth + 1, visits, refs, registry_seen)?;
+            object.insert(child.name.clone(), value);
+        } else {
+            let value = decode_node(tree, *child_index, cursor, depth + 1, visits, refs, registry_seen)?;
+            if child.type_name == "ReferencedManagedType" {
+                let field = |name: &str| {
+                    value
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string()
+                };
+                type_key = Some((field("class"), field("ns"), field("asm")));
+            }
+            object.insert(child.name.clone(), value);
+        }
+    }
+    Ok(Value::Object(object))
 }
 
 /// Read one length-prefixed byte block (i32 count +
@@ -604,6 +703,7 @@ fn byte_summary(bytes: &[u8]) -> Value {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn decode_array(
     tree: &TtTree,
     node: &TtNode,
@@ -611,6 +711,8 @@ fn decode_array(
     cursor: &mut TtCursor,
     depth: usize,
     visits: &mut usize,
+    refs: &RefTreeMap,
+    registry_seen: &mut bool,
 ) -> Result<Value, String> {
     let array_node = &tree.nodes[array_index];
     if array_node.children.len() != 2 {
@@ -642,7 +744,15 @@ fn decode_array(
     }
     let mut values = Vec::with_capacity(count);
     for _ in 0..count {
-        values.push(decode_node(tree, elem_index, cursor, depth + 1, visits)?);
+        values.push(decode_node(
+            tree,
+            elem_index,
+            cursor,
+            depth + 1,
+            visits,
+            refs,
+            registry_seen,
+        )?);
     }
     if align_flagged(array_node.meta_flags) {
         cursor.align();
@@ -2292,14 +2402,26 @@ fn parse_smr(
             else {
                 continue;
             };
-            if smr.mesh.0 == 0 && class_of.get(&smr.mesh.1) != Some(&CLASS_MESH) {
+            // A (0, 0) pointer is Unity's null PPtr: a
+            // null mesh, or a null bone slot in the
+            // binding table (stripped transforms ride as
+            // null slots in shipped tables — measured on
+            // the Kotama population, where 34 refused
+            // tables carried them). Null resolves
+            // trivially; every non-null in-file pointer
+            // must still resolve to the right class.
+            if smr.mesh != (0, 0)
+                && smr.mesh.0 == 0
+                && class_of.get(&smr.mesh.1) != Some(&CLASS_MESH)
+            {
                 continue;
             }
             if smr.mesh.0 < 0 || smr.mesh.0 > 4096 {
                 continue;
             }
             let bones_resolve = smr.bones.iter().all(|bone| {
-                bone.0 != 0
+                *bone == (0, 0)
+                    || bone.0 != 0
                     || matches!(
                         class_of.get(&bone.1),
                         Some(&CLASS_TRANSFORM) | Some(&CLASS_RECT_TRANSFORM)
@@ -2958,6 +3080,242 @@ fn text_asset_content(script: &[u8]) -> (&'static str, Option<String>) {
     }
     ("binary", None)
 }
+/// The decoded document for one MonoBehaviour value:
+/// serialise and write it beside the raw payload,
+/// returning the manifest `decoded` record. `borrowed`
+/// marks a decode carried by a sibling-cache tree
+/// (route 1) and records the provenance on the entry.
+fn write_decoded_document(
+    state: &mut ExtractState,
+    dir: &Path,
+    file_stem: &str,
+    path_id: i64,
+    root_type: &str,
+    value: Value,
+    borrowed: Option<&str>,
+) -> Result<Value, FathomError> {
+    let document = json!({
+        "format": "fathom-typetree-value/1",
+        "path_id": path_id,
+        "root_type": root_type,
+        "value": value,
+    });
+    let document_bytes = serde_json::to_vec_pretty(&document).map_err(|error| {
+        FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!("typetree document does not serialise: {error}"),
+        )
+    })?;
+    let decoded_name = format!("mb_{path_id}.json");
+    match write_budgeted(state, dir, &decoded_name, &document_bytes)? {
+        Some(digest) => {
+            let mut decoded = json!({
+                "file_written": format!("behaviours/{file_stem}/{decoded_name}"),
+                "sha256": digest,
+                "status": "extracted",
+            });
+            if let Some(type_hash) = borrowed {
+                decoded["type_hash"] = json!(type_hash);
+                decoded["typetree_source"] = json!("sibling_cache");
+            }
+            Ok(decoded)
+        }
+        None => Ok(json!({ "status": "skipped_budget" })),
+    }
+}
+
+/// Sibling type-tree cache (typetree recovery route 1):
+/// type trees keyed by (class_id, type_hash), shared by
+/// every source in one run and — where the caller names
+/// a cache directory — persisted across the runs of one
+/// title, so a tree-less file's objects can be decoded
+/// against a hash-matching sibling tree. A borrowed
+/// tree is a hypothesis: the decode must still consume
+/// the payload exactly, and a collision (two different
+/// trees under one key) keeps the first tree and is
+/// recorded in the run's notes, never silently resolved.
+struct TypeTreeCache {
+    dir: Option<PathBuf>,
+    memory: std::collections::HashMap<(i64, String), TtTree>,
+    notes: Vec<String>,
+}
+
+/// The canonical cache-entry document for one tree:
+/// the flat depth-first node table (type, name, meta
+/// flags, level) — enough to rebuild the tree exactly.
+fn tree_cache_document(tree: &TtTree, class_id: i64, type_hash: &str) -> Value {
+    fn walk(tree: &TtTree, index: usize, level: u32, out: &mut Vec<Value>) {
+        let node = &tree.nodes[index];
+        out.push(json!({
+            "level": level,
+            "meta_flags": node.meta_flags,
+            "name": node.name,
+            "type": node.type_name,
+        }));
+        for child in &node.children {
+            walk(tree, *child, level + 1, out);
+        }
+    }
+    let mut nodes = Vec::with_capacity(tree.nodes.len());
+    if !tree.nodes.is_empty() {
+        walk(tree, 0, 0, &mut nodes);
+    }
+    json!({
+        "class_id": class_id,
+        "format": "fathom-typetree-cache/1",
+        "nodes": nodes,
+        "type_hash": type_hash,
+    })
+}
+
+/// Rebuild a tree from its cache-entry document. The
+/// level table must form one rooted tree, exactly as
+/// `build_tree` requires of a file's own table.
+fn tree_from_cache_document(document: &Value) -> Result<TtTree, String> {
+    if document["format"] != "fathom-typetree-cache/1" {
+        return Err("cache entry is not a fathom-typetree-cache/1 document".to_string());
+    }
+    let rows = document["nodes"]
+        .as_array()
+        .ok_or("cache entry carries no node table")?;
+    if rows.is_empty() {
+        return Err("cache entry carries an empty node table".to_string());
+    }
+    let mut nodes: Vec<TtNode> = Vec::with_capacity(rows.len());
+    let mut levels: Vec<usize> = Vec::with_capacity(rows.len());
+    for row in rows {
+        nodes.push(TtNode {
+            type_name: row["type"].as_str().unwrap_or_default().to_string(),
+            name: row["name"].as_str().unwrap_or_default().to_string(),
+            meta_flags: row["meta_flags"].as_i64().unwrap_or(0) as i32,
+            children: Vec::new(),
+        });
+        levels.push(row["level"].as_u64().unwrap_or(0) as usize);
+    }
+    link_tree_nodes(&mut nodes, &levels)?;
+    Ok(TtTree { nodes })
+}
+
+/// Link a flat node table into a tree by its level
+/// column (the stack discipline `build_tree` applies to
+/// a file's own table, shared with the cache reader).
+fn link_tree_nodes(nodes: &mut [TtNode], levels: &[usize]) -> Result<(), String> {
+    let mut stack: Vec<usize> = Vec::new();
+    for (index, level) in levels.iter().enumerate() {
+        let level = *level;
+        if index == 0 {
+            if level != 0 {
+                return Err("type tree root is not at level 0".to_string());
+            }
+            stack.push(0);
+            continue;
+        }
+        if level == 0 {
+            return Err("type tree carries a second level-0 node".to_string());
+        }
+        if level > stack.len() {
+            return Err(format!(
+                "type tree node {index} jumps to level {level} with no parent"
+            ));
+        }
+        stack.truncate(level);
+        let parent = *stack.last().ok_or("type tree stack underflow")?;
+        nodes[parent].children.push(index);
+        stack.push(index);
+    }
+    Ok(())
+}
+
+impl TypeTreeCache {
+    fn new(dir: Option<PathBuf>) -> Self {
+        TypeTreeCache {
+            dir,
+            memory: std::collections::HashMap::new(),
+            notes: Vec::new(),
+        }
+    }
+
+    fn file_name(class_id: i64, type_hash: &str) -> String {
+        format!("{class_id}_{type_hash}.json")
+    }
+
+    /// Offer one file's own tree under its key. The
+    /// first tree under a key wins, in memory and on
+    /// disk alike; a differing second tree is a hash
+    /// collision and is recorded, never adopted.
+    fn offer(&mut self, class_id: i64, type_hash: &str, tree: &TtTree) {
+        let key = (class_id, type_hash.to_string());
+        let offered = tree_cache_document(tree, class_id, type_hash);
+        if let Some(existing) = self.memory.get(&key) {
+            if tree_cache_document(existing, class_id, type_hash) != offered {
+                self.notes.push(format!(
+                    "typetree cache collision for class {class_id} type hash {type_hash}: first tree kept"
+                ));
+            }
+            return;
+        }
+        if let Some(dir) = &self.dir {
+            let path = dir.join(Self::file_name(class_id, type_hash));
+            if path.exists() {
+                match std::fs::read_to_string(&path)
+                    .map_err(|error| error.to_string())
+                    .and_then(|text| {
+                        serde_json::from_str::<Value>(&text).map_err(|error| error.to_string())
+                    })
+                    .and_then(|document| tree_from_cache_document(&document).map(|t| (document, t)))
+                {
+                    Ok((document, loaded)) => {
+                        if document != offered {
+                            self.notes.push(format!(
+                                "typetree cache collision for class {class_id} type hash {type_hash}: first tree kept"
+                            ));
+                        }
+                        self.memory.insert(key, loaded);
+                    }
+                    Err(error) => {
+                        self.notes.push(format!(
+                            "typetree cache entry for class {class_id} type hash {type_hash} is unreadable ({error}); in-memory tree used for this run"
+                        ));
+                        self.memory.insert(key, tree.clone());
+                    }
+                }
+                return;
+            }
+            if std::fs::create_dir_all(dir).is_ok() {
+                let bytes = serde_json::to_vec_pretty(&offered).unwrap_or_default();
+                let _ = std::fs::write(&path, bytes);
+            }
+        }
+        self.memory.insert(key, tree.clone());
+    }
+
+    /// Borrow the tree held under a key, loading the
+    /// persisted entry on first use.
+    fn borrow(&mut self, class_id: i64, type_hash: &str) -> Option<TtTree> {
+        let key = (class_id, type_hash.to_string());
+        if let Some(tree) = self.memory.get(&key) {
+            return Some(tree.clone());
+        }
+        if let Some(dir) = &self.dir {
+            let path = dir.join(Self::file_name(class_id, type_hash));
+            let text = std::fs::read_to_string(&path).ok()?;
+            let document: Value = serde_json::from_str(&text).ok()?;
+            if document["class_id"].as_i64() != Some(class_id)
+                || document["type_hash"].as_str() != Some(type_hash)
+            {
+                self.notes.push(format!(
+                    "typetree cache entry {} does not carry its file name's key; not borrowed",
+                    path.display()
+                ));
+                return None;
+            }
+            let tree = tree_from_cache_document(&document).ok()?;
+            self.memory.insert(key, tree.clone());
+            return Some(tree);
+        }
+        None
+    }
+}
 
 /// Extract the payload objects of one source into the
 /// output tree, appending manifest entries to `state`.
@@ -2965,8 +3323,9 @@ fn extract_payloads_from_source(
     source: &PayloadSource,
     out_dir: &Path,
     state: &mut ExtractState,
+    type_cache: &mut TypeTreeCache,
 ) -> Result<(), FathomError> {
-    let (summary, trees, enable_type_tree) =
+    let (summary, trees, enable_type_tree, ref_types, ref_types_error) =
         match parse_serialized_file_with_trees(&source.bytes, UNITY_OBJECTS_MAX) {
             Ok(parsed) => parsed,
             Err(error) => {
@@ -2984,6 +3343,56 @@ fn extract_payloads_from_source(
             .unwrap_or("serialized"),
         "serialized",
     );
+    // The file's referenced-type table as the
+    // MonoBehaviour decoder consumes it (managed
+    // references). A table that could not be read leaves
+    // the map empty; values that need it refuse by name
+    // with the read failure attached where it is known.
+    let mut ref_trees: RefTreeMap = std::collections::HashMap::new();
+    for ref_type in &ref_types {
+        let key = (
+            ref_type.class_name.clone(),
+            ref_type.name_space.clone(),
+            ref_type.assembly_name.clone(),
+        );
+        let built = match &ref_type.tree {
+            Some(data) => build_tree(data),
+            None => Err(match &ref_types_error {
+                Some(reason) => {
+                    format!("the file's referenced-type table could not be read: {reason}")
+                }
+                None => "referenced type carries no type tree".to_string(),
+            }),
+        };
+        ref_trees.insert(key, built);
+    }
+    if let Some(reason) = &ref_types_error
+        && summary
+            .payloads
+            .iter()
+            .any(|payload| payload.class_id == CLASS_MONO_BEHAVIOUR)
+    {
+        state.notes.push(format!(
+            "{}: referenced-type table could not be read: {reason}",
+            source.display
+        ));
+    }
+    // Offer this file's own trees to the sibling cache
+    // (route 1) under their (class, type-hash) keys, so
+    // tree-less files of the same title can borrow them.
+    for (index, type_row) in summary.types.iter().enumerate() {
+        let (Some(class_id), Some(type_hash)) = (
+            type_row["class_id"].as_i64(),
+            type_row["type_hash"].as_str(),
+        ) else {
+            continue;
+        };
+        if let Some(Some(tree_data)) = trees.get(index)
+            && let Ok(built) = build_tree(tree_data)
+        {
+            type_cache.offer(class_id, type_hash, &built);
+        }
+    }
     let layout = summary
         .unity_version
         .as_deref()
@@ -3348,68 +3757,75 @@ fn extract_payloads_from_source(
                         continue;
                     }
                 }
-                // The decoded leg.
-                if !enable_type_tree {
-                    entry["decoded"] = json!({
-                        "reason": "typetree_absent: the file ships with type trees disabled",
-                        "status": "refused",
-                    });
-                    state.entries.push(entry);
-                    continue;
-                }
-                let tree_data = usize::try_from(payload.type_index)
-                    .ok()
+                // The decoded leg. The object's own tree
+                // carries the decode where the file ships
+                // one; a tree-less object borrows a
+                // hash-matching sibling tree from the
+                // cache (route 1) — a hypothesis the
+                // exact-consumption gate still decides.
+                let type_index = usize::try_from(payload.type_index).ok();
+                let tree_data = type_index
                     .and_then(|index| trees.get(index))
                     .and_then(|tree| tree.as_ref());
-                let Some(tree_data) = tree_data else {
-                    entry["decoded"] = json!({
-                        "reason": "typetree_absent: the object's type carries no type tree",
-                        "status": "refused",
+                if let Some(tree_data) = tree_data {
+                    let decoded = build_tree(tree_data).and_then(|tree| {
+                        decode_typetree_value(&tree, slice, summary.little, &ref_trees)
                     });
-                    state.entries.push(entry);
-                    continue;
-                };
-                let decoded = build_tree(tree_data)
-                    .and_then(|tree| decode_typetree_value(&tree, slice, summary.little));
-                match decoded {
-                    Ok(value) => {
-                        let document = json!({
-                            "format": "fathom-typetree-value/1",
-                            "path_id": payload.path_id,
-                            "root_type": tree_string(tree_data, tree_data.nodes[0].type_offset)
+                    entry["decoded"] = match decoded {
+                        Ok(value) => write_decoded_document(
+                            state,
+                            &dir,
+                            &file_stem,
+                            payload.path_id,
+                            &tree_string(tree_data, tree_data.nodes[0].type_offset)
                                 .unwrap_or_default(),
-                            "value": value,
-                        });
-                        let document_bytes =
-                            serde_json::to_vec_pretty(&document).map_err(|error| {
-                                FathomError::new(
-                                    ErrorCode::InvalidRequest,
-                                    format!("typetree document does not serialise: {error}"),
-                                )
-                            })?;
-                        let decoded_name = format!("mb_{}.json", payload.path_id);
-                        match write_budgeted(state, &dir, &decoded_name, &document_bytes)? {
-                            Some(digest) => {
-                                entry["decoded"] = json!({
-                                    "file_written": format!(
-                                        "behaviours/{file_stem}/{decoded_name}"
-                                    ),
-                                    "sha256": digest,
-                                    "status": "extracted",
-                                });
-                            }
-                            None => {
-                                entry["decoded"] = json!({ "status": "skipped_budget" });
-                            }
-                        }
-                    }
-                    Err(error) => {
-                        entry["decoded"] = json!({
+                            value,
+                            None,
+                        )?,
+                        Err(error) => json!({
                             "reason": error,
                             "status": "refused",
-                        });
-                    }
+                        }),
+                    };
+                    state.entries.push(entry);
+                    continue;
                 }
+                let type_hash = type_index
+                    .and_then(|index| summary.types.get(index))
+                    .and_then(|row| row["type_hash"].as_str())
+                    .map(str::to_string);
+                if let Some(hash) = &type_hash
+                    && let Some(borrowed) = type_cache.borrow(payload.class_id, hash)
+                {
+                    entry["decoded"] =
+                        match decode_typetree_value(&borrowed, slice, summary.little, &ref_trees) {
+                            Ok(value) => write_decoded_document(
+                                state,
+                                &dir,
+                                &file_stem,
+                                payload.path_id,
+                                &borrowed.nodes[0].type_name,
+                                value,
+                                Some(hash),
+                            )?,
+                            Err(error) => json!({
+                                "reason": format!("typetree_borrowed_inexact: {error}"),
+                                "status": "refused",
+                                "type_hash": hash,
+                            }),
+                        };
+                    state.entries.push(entry);
+                    continue;
+                }
+                entry["decoded"] = json!({
+                    "reason": if enable_type_tree {
+                        "typetree_absent: the object's type carries no type tree"
+                    } else {
+                        "typetree_absent: the file ships with type trees disabled"
+                    },
+                    "status": "refused",
+                    "type_hash": type_hash,
+                });
                 state.entries.push(entry);
             }
             CLASS_TEXT_ASSET => {
@@ -3703,6 +4119,22 @@ pub fn extract_unity_payloads(
 ) -> Result<Value, FathomError> {
     let target = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
     let out_dir = paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
+    // Optional sibling type-tree cache directory
+    // (typetree recovery route 1): validated like the
+    // output directory, shared across the sources of
+    // this run and persisted across the runs of a title.
+    let cache_dir = match args.get("typetree_cache_dir") {
+        Some(value) => {
+            let raw = value.as_str().ok_or_else(|| {
+                FathomError::new(
+                    ErrorCode::InvalidRequest,
+                    "typetree_cache_dir must be a string",
+                )
+            })?;
+            Some(paths::validate_output_dir(config, Path::new(raw))?)
+        }
+        None => None,
+    };
     // Retention subject: a single file target keeps the
     // file subject; a directory run keys retention on a
     // content digest of the sources it actually read.
@@ -3742,9 +4174,11 @@ pub fn extract_unity_payloads(
         notes: Vec::new(),
         written_bytes: 0,
     };
+    let mut type_cache = TypeTreeCache::new(cache_dir);
     for source in &sources {
-        extract_payloads_from_source(source, &out_dir, &mut state)?;
+        extract_payloads_from_source(source, &out_dir, &mut state, &mut type_cache)?;
     }
+    state.notes.extend(type_cache.notes.iter().cloned());
     let extracted = state
         .entries
         .iter()
@@ -4672,6 +5106,204 @@ mod tests {
         assert!(parse_smr(&smr_payload(false), true, &wrong).is_err());
     }
 
+    /// An SMR payload (2022 layout) whose binding
+    /// table carries a null bone slot and whose mesh
+    /// pointer is null — the shape the Kotama refusal
+    /// population carries.
+    fn smr_payload_nulls() -> Vec<u8> {
+        let mut out = Vec::new();
+        w_pptr(&mut out, 0, 23); // game object
+        out.extend_from_slice(&[1, 1, 1, 1, 0, 1, 1, 1, 3, 0, 0, 0]); // flags
+        w_u32(&mut out, 1); // rendering layer mask
+        w_i32(&mut out, 0); // priority
+        out.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF]); // lightmap pair
+        for value in [1.0_f32, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0] {
+            w_f32(&mut out, value); // tiling offsets
+        }
+        w_i32(&mut out, 0); // materials
+        out.extend_from_slice(&[0; 4]); // static batch info
+        w_pptr(&mut out, 0, 0); // static batch root
+        w_pptr(&mut out, 0, 0); // probe anchor
+        w_pptr(&mut out, 0, 0); // light probe volume override
+        w_i32(&mut out, 0); // sorting layer id
+        out.extend_from_slice(&[0; 4]); // sorting layer + order
+        w_i32(&mut out, 0); // quality
+        out.push(0); // update when offscreen
+        out.push(1); // motion flag
+        align4(&mut out);
+        w_pptr(&mut out, 0, 0); // mesh: null
+        w_i32(&mut out, 2); // bones
+        w_pptr(&mut out, 0, 0); // bone: null slot
+        w_pptr(&mut out, 0, 101); // bone: the Hero transform
+        w_i32(&mut out, 0); // blend shape weights
+        w_pptr(&mut out, 0, 0); // root bone: null
+        for value in [0.0_f32, 0.0, 0.0] {
+            w_f32(&mut out, value); // aabb center
+        }
+        for value in [1.0_f32, 1.0, 1.0] {
+            w_f32(&mut out, value); // aabb extent
+        }
+        out.push(0); // dirty aabb
+        align4(&mut out);
+        out
+    }
+
+    #[test]
+    fn smr_null_pointers_resolve() {
+        let mut class_of: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+        class_of.insert(101, CLASS_TRANSFORM);
+        let parsed = parse_smr(&smr_payload_nulls(), true, &class_of).unwrap();
+        assert_eq!(parsed.mesh, (0, 0));
+        assert_eq!(parsed.bones, vec![(0, 0), (0, 101)]);
+        assert_eq!(parsed.root_bone, (0, 0));
+        // A non-null bone resolving to a non-Transform
+        // still refuses: the null exemption is not a
+        // validation bypass.
+        let mut wrong: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+        wrong.insert(101, CLASS_MESH);
+        assert!(parse_smr(&smr_payload_nulls(), true, &wrong).is_err());
+    }
+
+    // -- managed references (typetree recovery) --
+
+    fn tt_node(type_name: &str, name: &str, children: Vec<usize>) -> TtNode {
+        TtNode {
+            type_name: type_name.to_string(),
+            name: name.to_string(),
+            meta_flags: 0,
+            children,
+        }
+    }
+
+    /// Root tree: a MonoBehaviour holding one
+    /// ReferencedObject field (rid + type + data).
+    fn ref_root_tree() -> TtTree {
+        TtTree {
+            nodes: vec![
+                tt_node("MonoBehaviour", "Base", vec![1]),
+                tt_node("ReferencedObject", "m_Ref", vec![2, 3, 7]),
+                tt_node("SInt64", "rid", vec![]),
+                tt_node("ReferencedManagedType", "type", vec![4, 5, 6]),
+                tt_node("string", "class", vec![]),
+                tt_node("string", "ns", vec![]),
+                tt_node("string", "asm", vec![]),
+                tt_node("ReferencedObjectData", "data", vec![]),
+            ],
+        }
+    }
+
+    fn ref_target_tree() -> TtTree {
+        TtTree {
+            nodes: vec![
+                tt_node("Widget", "Base", vec![1, 2]),
+                tt_node("int", "m_Count", vec![]),
+                tt_node("string", "m_Label", vec![]),
+            ],
+        }
+    }
+
+    fn w_tt_string(out: &mut Vec<u8>, text: &str) {
+        out.extend_from_slice(&(text.len() as i32).to_le_bytes());
+        out.extend_from_slice(text.as_bytes());
+        align4(out);
+    }
+
+    fn ref_payload(class: &str, with_data: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&42_i64.to_le_bytes()); // rid
+        w_tt_string(&mut out, class);
+        w_tt_string(&mut out, "");
+        w_tt_string(&mut out, "Asm");
+        if with_data {
+            out.extend_from_slice(&7_i32.to_le_bytes()); // m_Count
+            w_tt_string(&mut out, "x"); // m_Label
+        }
+        out
+    }
+
+    #[test]
+    fn managed_reference_decodes_through_ref_table() {
+        let mut refs = RefTreeMap::new();
+        refs.insert(
+            ("Widget".to_string(), String::new(), "Asm".to_string()),
+            Ok(ref_target_tree()),
+        );
+        let value =
+            decode_typetree_value(&ref_root_tree(), &ref_payload("Widget", true), true, &refs)
+                .unwrap();
+        assert_eq!(value["m_Ref"]["rid"], 42);
+        assert_eq!(value["m_Ref"]["type"]["class"], "Widget");
+        assert_eq!(value["m_Ref"]["data"]["m_Count"], 7);
+        assert_eq!(value["m_Ref"]["data"]["m_Label"], "x");
+        // A target the table does not carry refuses by
+        // name — never an approximate decode.
+        let error = decode_typetree_value(
+            &ref_root_tree(),
+            &ref_payload("Widget", true),
+            true,
+            &RefTreeMap::new(),
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("Widget") && error.contains("referenced-type table"),
+            "error: {error}"
+        );
+    }
+
+    #[test]
+    fn nested_registry_is_skipped_whole() {
+        // The stream carries the registry once, at the
+        // root; the referenced type's own tree also
+        // declares a registry node, but inside the data
+        // that node has no bytes and emits no key. The
+        // root tree here is the registry-carrying shape
+        // (registry_tree), the payload the registry
+        // payload, and the Widget tree carries the
+        // nested placeholder.
+        let root = TtTree {
+            nodes: vec![
+                tt_node("MonoBehaviour", "Base", vec![1]),
+                tt_node("ManagedReferencesRegistry", "references", vec![2, 3]),
+                tt_node("int", "version", vec![]),
+                tt_node("vector", "RefIds", vec![4]),
+                tt_node("Array", "Array", vec![5, 6]),
+                tt_node("int", "size", vec![]),
+                tt_node("ReferencedObject", "data", vec![7, 8, 12]),
+                tt_node("SInt64", "rid", vec![]),
+                tt_node("ReferencedManagedType", "type", vec![9, 10, 11]),
+                tt_node("string", "class", vec![]),
+                tt_node("string", "ns", vec![]),
+                tt_node("string", "asm", vec![]),
+                tt_node("ReferencedObjectData", "data", vec![]),
+            ],
+        };
+        // Array node carries the align-after flag.
+        let mut root = root;
+        root.nodes[4].meta_flags = 0x4001;
+        let mut target = ref_target_tree();
+        target.nodes[0].children.push(3);
+        target.nodes.push(tt_node("ManagedReferencesRegistry", "references", vec![4, 5]));
+        target.nodes.push(tt_node("int", "version", vec![]));
+        target.nodes.push(tt_node("vector", "RefIds", vec![]));
+        let mut refs = RefTreeMap::new();
+        refs.insert(
+            ("Widget".to_string(), String::new(), "Asm".to_string()),
+            Ok(target),
+        );
+        let value = decode_typetree_value(&root, &registry_payload(), true, &refs).unwrap();
+        let reference = &value["references"]["RefIds"][0];
+        assert_eq!(reference["data"]["m_Count"], 7);
+        assert!(reference["data"].get("references").is_none());
+    }
+
+    #[test]
+    fn managed_reference_null_class_is_null_data() {
+        let payload = ref_payload("", false);
+        let value =
+            decode_typetree_value(&ref_root_tree(), &payload, true, &RefTreeMap::new()).unwrap();
+        assert_eq!(value["m_Ref"]["data"], Value::Null);
+    }
+
     #[test]
     fn mesh_refusals_are_named() {
         // Position channel in a refused format.
@@ -4766,7 +5398,7 @@ mod tests {
     fn typetree_decode_round_trip() {
         let tree = build_tree(&fixture_tree()).unwrap();
         let payload = fixture_mb_payload();
-        let value = decode_typetree_value(&tree, &payload, true).unwrap();
+        let value = decode_typetree_value(&tree, &payload, true, &RefTreeMap::new()).unwrap();
         assert_eq!(value["m_Name"], "hi");
         assert_eq!(value["m_Value"], 2.5);
         assert_eq!(value["m_Flag"], true);
@@ -4778,11 +5410,19 @@ mod tests {
         let tree = build_tree(&fixture_tree()).unwrap();
         let payload = fixture_mb_payload();
         // Truncated: the last element is missing bytes.
-        assert!(decode_typetree_value(&tree, &payload[..payload.len() - 4], true).is_err());
+        assert!(
+            decode_typetree_value(
+                &tree,
+                &payload[..payload.len() - 4],
+                true,
+                &RefTreeMap::new()
+            )
+            .is_err()
+        );
         // Trailing garbage: consumption is not exact.
         let mut longer = payload.clone();
         longer.push(0);
-        assert!(decode_typetree_value(&tree, &longer, true).is_err());
+        assert!(decode_typetree_value(&tree, &longer, true, &RefTreeMap::new()).is_err());
     }
 
     // -- SerializedFile fixture + tool-level gates --
@@ -5140,6 +5780,302 @@ mod tests {
         }
         assert_eq!(out.len(), total);
         out
+    }
+
+    // -- tool-level typetree recovery gates --
+
+    fn spec_tree(specs: &[(&str, &str, u8, i32)]) -> TypeTreeData {
+        let mut tab = StrTab { buffer: Vec::new() };
+        let mut nodes = Vec::new();
+        for (type_name, name, level, meta) in specs {
+            nodes.push(crate::unity::TypeTreeNodeRaw {
+                version: 1,
+                level: *level,
+                is_array: false,
+                type_offset: tab.add(type_name),
+                name_offset: tab.add(name),
+                byte_size: -1,
+                index: 0,
+                meta_flags: *meta,
+            });
+        }
+        TypeTreeData {
+            nodes,
+            buffer: tab.buffer,
+        }
+    }
+
+    /// The registry-carrying MonoBehaviour tree of a
+    /// managed-reference script (measured shape, §1.3 of
+    /// the lane record): version word + RefIds vector of
+    /// ReferencedObject.
+    fn registry_tree() -> TypeTreeData {
+        spec_tree(&[
+            ("MonoBehaviour", "Base", 0, 0),
+            ("ManagedReferencesRegistry", "references", 1, 0),
+            ("int", "version", 2, 0),
+            ("vector", "RefIds", 2, 0),
+            ("Array", "Array", 3, 0x4001),
+            ("int", "size", 4, 0),
+            ("ReferencedObject", "data", 4, 0),
+            ("SInt64", "rid", 5, 0),
+            ("ReferencedManagedType", "type", 5, 0),
+            ("string", "class", 6, 0),
+            ("string", "ns", 6, 0),
+            ("string", "asm", 6, 0),
+            ("ReferencedObjectData", "data", 5, 0),
+        ])
+    }
+
+    fn widget_tree() -> TypeTreeData {
+        spec_tree(&[
+            ("Widget", "Base", 0, 0),
+            ("int", "m_Count", 1, 0),
+            ("string", "m_Label", 1, 0),
+        ])
+    }
+
+    fn registry_payload() -> Vec<u8> {
+        let mut out = Vec::new();
+        w_i32(&mut out, 2); // registry version
+        w_i32(&mut out, 1); // RefIds count
+        out.extend_from_slice(&42_i64.to_le_bytes()); // rid
+        w_tt_string(&mut out, "Widget");
+        w_tt_string(&mut out, "");
+        w_tt_string(&mut out, "Asm");
+        w_i32(&mut out, 7); // m_Count
+        w_tt_string(&mut out, "x"); // m_Label
+        align4(&mut out); // the Array node's align-after
+        out
+    }
+
+    fn sf_header(body: &[u8], payload_bytes: usize) -> Vec<u8> {
+        let total = 48 + body.len() + payload_bytes;
+        let data_offset = (48 + body.len()) as i64;
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(&22_u32.to_be_bytes());
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.push(0);
+        out.extend_from_slice(&[0; 3]);
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        out.extend_from_slice(&(total as i64).to_be_bytes());
+        out.extend_from_slice(&data_offset.to_be_bytes());
+        out.extend_from_slice(&0_i64.to_be_bytes());
+        out.extend_from_slice(body);
+        out
+    }
+
+    /// A version-22 SerializedFile whose single
+    /// MonoBehaviour carries a managed-reference
+    /// registry, with the referenced-type table written
+    /// after the object table (script types, externals,
+    /// then one ref type: Widget in Asm).
+    fn build_ref_sf() -> Vec<u8> {
+        let payload = registry_payload();
+        let mut body: Vec<u8> = Vec::new();
+        body.extend_from_slice(b"2022.3.62f3\0");
+        body.extend_from_slice(&0_u32.to_le_bytes()); // script compat
+        body.push(1); // enableTypeTree
+        body.extend_from_slice(&1_u32.to_le_bytes()); // type count
+        body.extend_from_slice(&114_i32.to_le_bytes());
+        body.push(0); // is_stripped
+        body.extend_from_slice(&0_i16.to_le_bytes()); // script index
+        body.extend_from_slice(&[0x11; 16]); // script id
+        body.extend_from_slice(&[0x22; 16]); // type hash
+        body.extend_from_slice(&tree_blob(&registry_tree()));
+        body.extend_from_slice(&0_i32.to_le_bytes()); // dependencies
+        body.extend_from_slice(&1_u32.to_le_bytes()); // object count
+        align4(&mut body);
+        body.extend_from_slice(&3001_i64.to_le_bytes());
+        body.extend_from_slice(&0_u64.to_le_bytes()); // byte start
+        body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        body.extend_from_slice(&0_i32.to_le_bytes()); // type index
+        body.extend_from_slice(&0_i32.to_le_bytes()); // script types
+        body.extend_from_slice(&0_i32.to_le_bytes()); // externals
+        body.extend_from_slice(&1_i32.to_le_bytes()); // ref types
+        body.extend_from_slice(&(-1_i32).to_le_bytes()); // ref class id
+        body.push(0); // is_stripped
+        body.extend_from_slice(&0_i16.to_le_bytes()); // script index
+        body.extend_from_slice(&[0x33; 16]); // script id
+        body.extend_from_slice(&[0x44; 16]); // old type hash
+        body.extend_from_slice(&tree_blob(&widget_tree()));
+        body.extend_from_slice(b"Widget\0");
+        body.extend_from_slice(b"\0");
+        body.extend_from_slice(b"Asm\0");
+        let mut out = sf_header(&body, payload.len());
+        out.extend_from_slice(&payload);
+        out
+    }
+
+    #[test]
+    fn tool_decodes_managed_reference_with_ref_table() {
+        let sf = build_ref_sf();
+        let (root, _value) = run_payload_tool("ref-table", &sf);
+        let manifest = manifest_at(&root);
+        let behaviour = entry_for(&manifest, "MonoBehaviour");
+        assert_eq!(
+            behaviour["decoded"]["status"], "extracted",
+            "manifest: {manifest}"
+        );
+        let decoded_path = root
+            .join("out")
+            .join(behaviour["decoded"]["file_written"].as_str().unwrap());
+        let decoded: Value =
+            serde_json::from_str(&std::fs::read_to_string(&decoded_path).unwrap()).unwrap();
+        let reference = &decoded["value"]["references"]["RefIds"][0];
+        assert_eq!(decoded["value"]["references"]["version"], 2);
+        assert_eq!(reference["rid"], 42);
+        assert_eq!(reference["type"]["class"], "Widget");
+        assert_eq!(reference["data"]["m_Count"], 7);
+        assert_eq!(reference["data"]["m_Label"], "x");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The payload SF of `build_payload_sf` with type
+    /// trees disabled: same type rows (same type hashes),
+    /// no tree blobs, no dependency lists.
+    fn build_treeless_sf(mb_payload: &[u8]) -> Vec<u8> {
+        let payloads: [(i64, i32, Vec<u8>); 4] = [
+            (1001, 0, mb_payload.to_vec()),
+            (1002, 1, mesh_payload(0, 0)),
+            (1003, 2, texture_payload()),
+            (1004, 3, clip_payload()),
+        ];
+        let mut body: Vec<u8> = Vec::new();
+        body.extend_from_slice(b"2021.3.6f1\0");
+        body.extend_from_slice(&0_u32.to_le_bytes()); // script compat
+        body.push(0); // enableTypeTree = 0
+        body.extend_from_slice(&4_u32.to_le_bytes()); // type count
+        for class_id in [114_i32, 43, 28, 74] {
+            body.extend_from_slice(&class_id.to_le_bytes());
+            body.push(0); // is_stripped
+            body.extend_from_slice(&0_i16.to_le_bytes()); // script index
+            if class_id == 114 {
+                body.extend_from_slice(&[0x11; 16]); // script id
+            }
+            body.extend_from_slice(&[0x22; 16]); // type hash
+        }
+        body.extend_from_slice(&4_u32.to_le_bytes()); // object count
+        align4(&mut body);
+        let mut byte_start = 0_u64;
+        for (path_id, type_index, payload) in &payloads {
+            body.extend_from_slice(&path_id.to_le_bytes());
+            body.extend_from_slice(&byte_start.to_le_bytes());
+            body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            body.extend_from_slice(&type_index.to_le_bytes());
+            byte_start += payload.len() as u64;
+        }
+        let payload_bytes: usize = payloads.iter().map(|(_, _, p)| p.len()).sum();
+        let mut out = sf_header(&body, payload_bytes);
+        for (_, _, payload) in &payloads {
+            out.extend_from_slice(payload);
+        }
+        out
+    }
+
+    fn run_tool_args(
+        root: &Path,
+        target: &Path,
+        out_dir: &Path,
+        cache_dir: Option<&Path>,
+    ) -> Value {
+        let config = Config::from_toml_str(&format!(
+            "state_dir = {:?}\ntarget_roots = [{:?}]\n",
+            root.join("state"),
+            root,
+        ))
+        .unwrap();
+        let mut args = json!({
+            "output_dir": out_dir.display().to_string(),
+            "target": target.display().to_string(),
+        });
+        if let Some(cache) = cache_dir {
+            args["typetree_cache_dir"] = json!(cache.display().to_string());
+        }
+        extract_unity_payloads(&Registry::new(), &config, &args).unwrap();
+        let text = std::fs::read_to_string(out_dir.join("manifest.json")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn sibling_tree_transplant_decodes_treeless_file() {
+        let root = std::env::temp_dir().join(format!(
+            "fathom-payload-test-{}-transplant",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let donor = root.join("donor.assets");
+        std::fs::write(&donor, build_payload_sf()).unwrap();
+        let recipient = root.join("recipient.assets");
+        std::fs::write(&recipient, build_treeless_sf(&fixture_mb_payload())).unwrap();
+        let cache = root.join("cache");
+
+        // Donor run populates the cache under the
+        // MonoBehaviour type hash (0x22 x 16).
+        let _ = run_tool_args(&root, &donor, &root.join("out-donor"), Some(&cache));
+        let entry_path = cache.join(format!("114_{}.json", "22".repeat(16)));
+        assert!(entry_path.exists(), "cache entry missing");
+
+        // Recipient run borrows the tree and decodes
+        // exactly, with the provenance on the entry.
+        let manifest = run_tool_args(&root, &recipient, &root.join("out-recipient"), Some(&cache));
+        let behaviour = entry_for(&manifest, "MonoBehaviour");
+        assert_eq!(
+            behaviour["decoded"]["status"], "extracted",
+            "manifest: {manifest}"
+        );
+        assert_eq!(behaviour["decoded"]["typetree_source"], "sibling_cache");
+        let decoded_path = root
+            .join("out-recipient")
+            .join(behaviour["decoded"]["file_written"].as_str().unwrap());
+        let decoded: Value =
+            serde_json::from_str(&std::fs::read_to_string(&decoded_path).unwrap()).unwrap();
+        assert_eq!(decoded["value"]["m_Name"], "hi");
+        assert_eq!(decoded["value"]["m_Items"], json!([10, 20, 30]));
+
+        // Negative control: an empty cache refuses by
+        // name, with the type hash recorded.
+        let fresh = root.join("cache-fresh");
+        let manifest = run_tool_args(
+            &root,
+            &recipient,
+            &root.join("out-recipient-fresh"),
+            Some(&fresh),
+        );
+        let behaviour = entry_for(&manifest, "MonoBehaviour");
+        assert_eq!(behaviour["decoded"]["status"], "refused");
+        assert!(
+            behaviour["decoded"]["reason"]
+                .as_str()
+                .unwrap()
+                .starts_with("typetree_absent"),
+            "decoded: {}",
+            behaviour["decoded"]
+        );
+        assert_eq!(behaviour["decoded"]["type_hash"], "22".repeat(16));
+
+        // Inexact control: a truncated payload against
+        // the borrowed tree refuses as a borrowed-tree
+        // failure, never an approximate decode.
+        let mut truncated = fixture_mb_payload();
+        truncated.truncate(truncated.len() - 4);
+        let bad = root.join("recipient-bad.assets");
+        std::fs::write(&bad, build_treeless_sf(&truncated)).unwrap();
+        let manifest = run_tool_args(&root, &bad, &root.join("out-bad"), Some(&cache));
+        let behaviour = entry_for(&manifest, "MonoBehaviour");
+        assert_eq!(behaviour["decoded"]["status"], "refused");
+        assert!(
+            behaviour["decoded"]["reason"]
+                .as_str()
+                .unwrap()
+                .starts_with("typetree_borrowed_inexact"),
+            "decoded: {}",
+            behaviour["decoded"]
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// GameObject fixture for the skin SF: one
