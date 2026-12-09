@@ -8693,7 +8693,7 @@ target_roots = [{:?}]
         media_i32(&mut payload, 1, true); // m_Channels
         media_i32(&mut payload, 44_100, true); // m_Frequency
         media_i32(&mut payload, 16, true); // m_BitsPerSample
-        media_f32(&mut payload, 0.000_0907, true); // m_Length
+        media_f32(&mut payload, 0.0000907, true); // m_Length
         media_bool(&mut payload, false); // m_IsTrackerFormat
         media_bool(&mut payload, false); // m_Ambisonic
         media_i32(&mut payload, 0, true); // m_SubsoundIndex

@@ -708,10 +708,10 @@ pub(crate) fn locate_vgmstream() -> Option<PathBuf> {
         roots.push(home.join(".work/seats/audio-decoders"));
         roots.push(home.join(".local/share/pax/audio-decoders"));
     }
-    if let Some(root) = decoders_root() {
-        if !roots.contains(&root) {
-            roots.push(root);
-        }
+    if let Some(root) = decoders_root()
+        && !roots.contains(&root)
+    {
+        roots.push(root);
     }
     roots.iter().find_map(|root| locate_vgmstream_cli(root))
 }

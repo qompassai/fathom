@@ -126,7 +126,7 @@ use fathom_core::evidence::{
 };
 use fathom_core::limits::{
     ARCHIVE_TARGET_BYTES_MAX, UNITY_ARM_EXTRACT_BYTES_MAX, UNITY_BUNDLE_TARGET_BYTES_MAX,
-    UNITY_OBJECTS_MAX, UNITY_PAYLOAD_OBJECTS_MAX,
+    UNITY_PAYLOAD_OBJECTS_MAX,
 };
 use fathom_core::paths;
 use fathom_core::proof;
@@ -3596,8 +3596,9 @@ fn build_packed_curves(
         let range_start = lane_cursor;
         let range_end = lane_cursor + lanes;
         lane_cursor = range_end;
-        for lane in range_start..range_end.min(streamed_end) {
-            consumed_lanes[lane] = true;
+        let take = range_end.min(streamed_end).saturating_sub(range_start);
+        for consumed in consumed_lanes.iter_mut().skip(range_start).take(take) {
+            *consumed = true;
         }
         let (resolved_suffix, candidate_fulls) = resolver
             .map(|resolver| resolver.resolve(binding.path))
@@ -3624,7 +3625,8 @@ fn build_packed_curves(
             // without a key at a union time holds its
             // previous value; lanes of one binding share
             // frames in practice).
-            let mut per_lane: Vec<Vec<(f32, f32, f32, f32, f32)>> = vec![Vec::new(); lanes];
+            type LaneKeys = Vec<(f32, f32, f32, f32, f32)>;
+            let mut per_lane: Vec<LaneKeys> = vec![Vec::new(); lanes];
             for (time, keys) in frames {
                 let time = if *time == -f32::MAX {
                     start_time
@@ -4770,7 +4772,7 @@ fn extract_payloads_from_source(
                 };
                 let emit = match emit_mesh_obj(
                     &mesh,
-                    resource.as_ref().map(|bytes| bytes.as_slice()),
+                    resource.as_deref(),
                     summary.little,
                 ) {
                     Ok(emit) => emit,

@@ -346,6 +346,7 @@ fn find_magic_payload(value: &Value) -> Option<Vec<u8>> {
 /// wrong length, non-hex digits — refuses by name; a
 /// byte-wise decode of the hex would byte-swap the value
 /// and is never what a consumer wants.
+#[cfg(test)]
 fn float_from_r4_hex(hex: &str) -> XResult<f32> {
     if hex.len() != 8 {
         return Err(refusal("r4 hex length", hex.to_string()));
@@ -357,6 +358,7 @@ fn float_from_r4_hex(hex: &str) -> XResult<f32> {
 
 /// Recover an `f64` from its `@r8` canonical encoding;
 /// the same bit-pattern rule as `float_from_r4_hex`.
+#[cfg(test)]
 fn float_from_r8_hex(hex: &str) -> XResult<f64> {
     if hex.len() != 16 {
         return Err(refusal("r8 hex length", hex.to_string()));
@@ -4946,7 +4948,7 @@ mod tests {
         for text in ["Thing", "Game", "Asm"] {
             data.extend_from_slice(&i32::try_from(text.len()).unwrap().to_le_bytes());
             data.extend_from_slice(text.as_bytes());
-            while data.len() % 4 != 0 {
+            while !data.len().is_multiple_of(4) {
                 data.push(0);
             }
         }
@@ -4990,7 +4992,7 @@ mod tests {
         let push_str = |data: &mut Vec<u8>, text: &str| {
             data.extend_from_slice(&i32::try_from(text.len()).unwrap().to_le_bytes());
             data.extend_from_slice(text.as_bytes());
-            while data.len() % 4 != 0 {
+            while !data.len().is_multiple_of(4) {
                 data.push(0);
             }
         };
