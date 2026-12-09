@@ -49,6 +49,8 @@ use fathom_core::proof;
 use fathom_core::registry::{Registry, require_str};
 use serde_json::{Value, json};
 
+use crate::usmap::{UsmapSchema, ZenWalker};
+
 type Result<T> = std::result::Result<T, FathomError>;
 
 const SUMMARY_BYTES_MAX: u64 = 268_435_456; // 256 MiB read cap for one package.
@@ -1848,6 +1850,182 @@ fn census_zen_payload(bytes: &[u8], names: &[String], export: &PayloadExport) ->
     Value::Object(entry)
 }
 
+/// An operator-supplied `.usmap` schema, loaded and parsed
+/// whole: a schema that does not parse refuses the call,
+/// never partially applies.
+struct LoadedSchema {
+    /// The parsed schema.
+    schema: UsmapSchema,
+    /// SHA-256 of the schema file, for the census record.
+    sha256: String,
+    /// Caller-supplied export-name -> class-name overrides.
+    overrides: std::collections::BTreeMap<String, String>,
+}
+
+/// Load and parse the optional `schema` argument. Absent
+/// argument = no schema (the census is then byte-identical
+/// to the schema-less front-end). A present-but-invalid
+/// schema argument, an unreadable file, or an unparsable
+/// schema refuses the whole call by name.
+fn load_schema(config: &Config, args: &Value) -> Result<Option<LoadedSchema>> {
+    let Some(raw_path) = args.get("schema") else {
+        return Ok(None);
+    };
+    let raw_path = raw_path.as_str().ok_or_else(|| {
+        FathomError::new(
+            ErrorCode::InvalidRequest,
+            "schema argument must be a string path",
+        )
+    })?;
+    let path = paths::validate_target(config, Path::new(raw_path))?;
+    let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
+    let sha256 = subject.sha256.clone();
+    let bytes = std::fs::read(&path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactIntegrityMismatch,
+            format!("cannot read usmap schema: {error}"),
+        )
+    })?;
+    let schema = crate::usmap::parse_usmap(&bytes).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactIntegrityMismatch,
+            format!("usmap schema refused: {error}"),
+        )
+    })?;
+    let mut overrides = std::collections::BTreeMap::new();
+    if let Some(raw_overrides) = args.get("class_overrides") {
+        let table = raw_overrides.as_object().ok_or_else(|| {
+            FathomError::new(
+                ErrorCode::InvalidRequest,
+                "class_overrides argument must be an object of string to string",
+            )
+        })?;
+        for (export_name, class_name) in table {
+            let class_name = class_name.as_str().ok_or_else(|| {
+                FathomError::new(
+                    ErrorCode::InvalidRequest,
+                    "class_overrides values must be strings",
+                )
+            })?;
+            overrides.insert(export_name.clone(), class_name.to_string());
+        }
+    }
+    Ok(Some(LoadedSchema {
+        schema,
+        sha256,
+        overrides,
+    }))
+}
+
+/// Resolve one export's schema class, in precedence order:
+/// a caller override, the export-map class when it names a
+/// schema struct, or the longest schema struct name that
+/// prefixes the export name (at a `_` boundary or whole).
+/// Returns the class and its source, or `None`.
+fn resolve_schema_class(
+    schema: &UsmapSchema,
+    overrides: &std::collections::BTreeMap<String, String>,
+    export: &ZenExport,
+) -> Option<(String, &'static str)> {
+    if let Some(class) = overrides.get(&export.payload.name) {
+        if schema.has_struct(class) {
+            return Some((class.clone(), "caller"));
+        }
+        return None;
+    }
+    let export_map_class = &export.payload.class;
+    if !export_map_class.starts_with("script_import:")
+        && export_map_class != "None"
+        && schema.has_struct(export_map_class)
+    {
+        return Some((export_map_class.clone(), "export_map"));
+    }
+    let mut best: Option<&str> = None;
+    for candidate in schema.struct_names() {
+        let name = &export.payload.name;
+        let matches = name == candidate
+            || name.strip_prefix(candidate).is_some_and(|rest| {
+                rest.len() > 1
+                    && rest.starts_with('_')
+                    && rest[1..].chars().all(|ch| ch.is_ascii_digit())
+            });
+        if matches && best.is_none_or(|current| candidate.len() > current.len()) {
+            best = Some(candidate);
+        }
+    }
+    best.map(|class| (class.to_string(), "name_prefix"))
+}
+
+/// Attempt the schema decode of one unversioned entry,
+/// mutating it in place. Decoded entries gain `properties`,
+/// `schema_class`, `class_source` and the native-tail count;
+/// refused entries stay `not_decoded` and gain a named
+/// `decode_refusal`. Returns the outcome class for the
+/// per-class split: ("decoded" | "refused" | "unresolved",
+/// class name when one was resolved).
+fn apply_schema_decode(
+    bytes: &[u8],
+    walker: &mut ZenWalker<'_>,
+    loaded: &LoadedSchema,
+    export: &ZenExport,
+    entry: &mut Value,
+) -> (String, Option<String>) {
+    let Some(object) = entry.as_object_mut() else {
+        return ("unresolved".to_string(), None);
+    };
+    let Some((class, source)) = resolve_schema_class(&loaded.schema, &loaded.overrides, export)
+    else {
+        object.insert(
+            "decode_refusal".to_string(),
+            json!("class_unresolved: no schema class candidate for this export"),
+        );
+        return ("unresolved".to_string(), None);
+    };
+    object.insert("schema_class".to_string(), json!(class));
+    object.insert("class_source".to_string(), json!(source));
+    let range = usize::try_from(export.payload.serial_offset)
+        .ok()
+        .and_then(|start| {
+            start
+                .checked_add(export.payload.serial_size as usize)
+                .map(|end| (start, end))
+        })
+        .filter(|(_, end)| *end <= bytes.len());
+    let Some((start, end)) = range else {
+        object.insert(
+            "decode_refusal".to_string(),
+            json!("schema_mismatch: export serial range is outside the package"),
+        );
+        return ("refused".to_string(), Some(class));
+    };
+    match walker.decode(&bytes[start..end], &class) {
+        Ok(decoded) => {
+            object.insert("status".to_string(), json!("decoded"));
+            object.insert("properties".to_string(), decoded.properties);
+            object.insert(
+                "native_trailing_bytes".to_string(),
+                json!(decoded.trailing_bytes),
+            );
+            object.insert(
+                "note".to_string(),
+                json!(
+                    "unversioned property stream decoded against the supplied \
+                     .usmap schema; bytes after the property stream are the \
+                     class's native serialization, counted not decoded"
+                ),
+            );
+            ("decoded".to_string(), Some(class))
+        }
+        Err(error) => {
+            object.insert(
+                "decode_refusal".to_string(),
+                json!(format!("schema_mismatch: {error}")),
+            );
+            ("refused".to_string(), Some(class))
+        }
+    }
+}
+
 pub fn census_zen_package(
     _registry: &Registry,
     config: &Config,
@@ -1881,6 +2059,13 @@ pub fn census_zen_package(
             )
         }
     })?;
+    let loaded_schema = load_schema(config, args)?;
+    let mut walker = loaded_schema
+        .as_ref()
+        .map(|loaded| ZenWalker::new(&loaded.schema, &summary.names));
+    let mut schema_class_split: std::collections::BTreeMap<String, (u64, u64)> =
+        std::collections::BTreeMap::new();
+    let mut schema_unresolved: u64 = 0;
     let mut status_counts: std::collections::BTreeMap<String, u64> =
         std::collections::BTreeMap::new();
     let mut kind_counts: std::collections::BTreeMap<String, u64> =
@@ -1910,6 +2095,24 @@ pub fn census_zen_package(
                 "template_index".to_string(),
                 json!(format!("{:016x}", export.template_index)),
             );
+        }
+        if let (Some(loaded), Some(walker)) = (&loaded_schema, &mut walker) {
+            let is_unversioned =
+                entry.get("kind").and_then(Value::as_str) == Some("unversioned_properties");
+            let is_not_decoded = entry.get("status").and_then(Value::as_str) == Some("not_decoded");
+            if is_unversioned && is_not_decoded {
+                let (outcome, class) =
+                    apply_schema_decode(&bytes, walker, loaded, export, &mut entry);
+                match (outcome.as_str(), class) {
+                    ("decoded", Some(class)) => {
+                        schema_class_split.entry(class).or_insert((0, 0)).0 += 1;
+                    }
+                    ("refused", Some(class)) => {
+                        schema_class_split.entry(class).or_insert((0, 0)).1 += 1;
+                    }
+                    _ => schema_unresolved += 1,
+                }
+            }
         }
         let status = entry
             .get("status")
@@ -1970,6 +2173,41 @@ pub fn census_zen_package(
             "target_sha256": sha256,
         }),
     ));
+    if let Some(loaded) = &loaded_schema {
+        let class_split: serde_json::Map<String, Value> = schema_class_split
+            .iter()
+            .map(|(class, (decoded, refused))| {
+                (
+                    class.clone(),
+                    json!({"decoded": decoded, "refused": refused}),
+                )
+            })
+            .collect();
+        let decoded_total: u64 = schema_class_split
+            .values()
+            .map(|(decoded, _)| decoded)
+            .sum();
+        let refused_total: u64 = schema_class_split
+            .values()
+            .map(|(_, refused)| refused)
+            .sum();
+        evidence.add_finding(Finding::new(
+            "schema",
+            Confidence::Observed,
+            json!({
+                "class_split": class_split,
+                "decoded_total": decoded_total,
+                "refused_total": refused_total,
+                "schema_engine_version": loaded.schema.engine_version,
+                "schema_enums": loaded.schema.enums.len(),
+                "schema_names": loaded.schema.names.len(),
+                "schema_sha256": loaded.sha256,
+                "schema_structs": loaded.schema.structs.len(),
+                "schema_version": loaded.schema.version,
+                "unresolved_total": schema_unresolved,
+            }),
+        ));
+    }
     evidence.add_finding(Finding::new(
         "exports",
         Confidence::Observed,
@@ -1979,13 +2217,24 @@ pub fn census_zen_package(
             "total": summary.exports.len(),
         }),
     ));
-    evidence.add_unknown(
-        "unversioned property streams",
-        "Zen export payloads in the corpus title are unversioned property streams; \
-         decoding them needs the class schema (a .usmap-class artefact), which is \
-         external to the package and not in hand — payloads are classified and \
-         counted, not decoded",
-    );
+    if loaded_schema.is_some() {
+        evidence.add_unknown(
+            "unversioned property stream residue",
+            "with the supplied schema, unversioned streams decode per export; \
+             exports with no schema class candidate stay not_decoded (named per \
+             export as class_unresolved), refused decodes carry a named \
+             schema_mismatch, and bytes after each property stream are the \
+             class's native serialization, counted not decoded",
+        );
+    } else {
+        evidence.add_unknown(
+            "unversioned property streams",
+            "Zen export payloads in the corpus title are unversioned property streams; \
+             decoding them needs the class schema (a .usmap-class artefact), which is \
+             external to the package and not in hand — payloads are classified and \
+             counted, not decoded",
+        );
+    }
     evidence.add_unknown(
         "script-import class indices",
         "export class/super/template indices that are script imports are reported \
@@ -2224,6 +2473,136 @@ mod zen_tests {
         let entry = census_zen_payload(&bytes, &summary.names, &payload_export);
         assert_eq!(entry["kind"], json!("external"));
         assert_eq!(entry["status"], json!("not_decoded"));
+    }
+
+    /// A minimal `.usmap` (version 3, uncompressed) defining
+    /// struct ZenFixture { SocketName: Name, Rate: Float };
+    /// `first_type` replaces SocketName's type byte so the
+    /// corrupted-schema control can poison it.
+    fn build_usmap_fixture(first_type: u8) -> Vec<u8> {
+        let names: [&str; 4] = ["None", "ZenFixture", "SocketName", "Rate"];
+        let mut body: Vec<u8> = Vec::new();
+        body.extend_from_slice(&(names.len() as u32).to_le_bytes());
+        for name in names {
+            body.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            body.extend_from_slice(name.as_bytes());
+        }
+        body.extend_from_slice(&0u32.to_le_bytes()); // no enums
+        body.extend_from_slice(&1u32.to_le_bytes()); // one struct
+        body.extend_from_slice(&1i32.to_le_bytes()); // name: ZenFixture
+        body.extend_from_slice(&(-1i32).to_le_bytes()); // super: none
+        body.extend_from_slice(&2u16.to_le_bytes()); // prop count
+        body.extend_from_slice(&2u16.to_le_bytes()); // serialized count
+        body.extend_from_slice(&0u16.to_le_bytes()); // slot 0
+        body.push(1); // array dim
+        body.extend_from_slice(&2i32.to_le_bytes()); // SocketName
+        body.push(first_type);
+        body.extend_from_slice(&1u16.to_le_bytes()); // slot 1
+        body.push(1);
+        body.extend_from_slice(&3i32.to_le_bytes()); // Rate
+        body.push(3); // FloatProperty
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&0x30C4u16.to_le_bytes());
+        out.push(3); // version
+        out.extend_from_slice(&0i32.to_le_bytes()); // no versioning
+        out.push(0); // compression: none
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out
+    }
+
+    /// An unversioned ZenFixture stream: one fragment (two
+    /// values, last), SocketName = package name 2 ("Rate"),
+    /// Rate = 2.5, and the corpus 4-byte trailer.
+    fn unversioned_payload() -> Vec<u8> {
+        let mut payload: Vec<u8> = Vec::new();
+        payload.extend_from_slice(&0x0500u16.to_le_bytes());
+        payload.extend_from_slice(&2u32.to_le_bytes());
+        payload.extend_from_slice(&0u32.to_le_bytes());
+        payload.extend_from_slice(&2.5f32.to_le_bytes());
+        payload.extend_from_slice(&[0; 4]);
+        payload
+    }
+
+    fn loaded_fixture(first_type: u8) -> LoadedSchema {
+        let schema =
+            crate::usmap::parse_usmap(&build_usmap_fixture(first_type)).expect("schema parses");
+        LoadedSchema {
+            schema,
+            sha256: "fixture".to_string(),
+            overrides: std::collections::BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn validation_schema_decodes_unversioned_payload() {
+        let bytes = build_zen(&unversioned_payload());
+        let summary = parse_zen_summary(&bytes).expect("fixture parses");
+        let mut entry = census_zen_payload(&bytes, &summary.names, &summary.exports[0].payload);
+        assert_eq!(entry["status"], json!("not_decoded"));
+        let loaded = loaded_fixture(5);
+        let mut walker = ZenWalker::new(&loaded.schema, &summary.names);
+        let (outcome, class) = apply_schema_decode(
+            &bytes,
+            &mut walker,
+            &loaded,
+            &summary.exports[0],
+            &mut entry,
+        );
+        assert_eq!(outcome, "decoded");
+        assert_eq!(class.as_deref(), Some("ZenFixture"));
+        assert_eq!(entry["status"], json!("decoded"));
+        assert_eq!(entry["class_source"], json!("name_prefix"));
+        assert_eq!(entry["properties"][0]["name"], json!("SocketName"));
+        assert_eq!(entry["properties"][0]["value"], json!("Rate"));
+        assert_eq!(entry["properties"][1]["value"], json!(2.5));
+        assert_eq!(entry["native_trailing_bytes"], json!(4));
+    }
+
+    #[test]
+    fn adversarial_corrupted_schema_type_is_named_refusal() {
+        // SocketName's type byte poisoned to VerseFunction
+        // (36), which has no unversioned reader: the decode
+        // must refuse by name, never partially decode.
+        let bytes = build_zen(&unversioned_payload());
+        let summary = parse_zen_summary(&bytes).expect("fixture parses");
+        let mut entry = census_zen_payload(&bytes, &summary.names, &summary.exports[0].payload);
+        let loaded = loaded_fixture(36);
+        let mut walker = ZenWalker::new(&loaded.schema, &summary.names);
+        let (outcome, _) = apply_schema_decode(
+            &bytes,
+            &mut walker,
+            &loaded,
+            &summary.exports[0],
+            &mut entry,
+        );
+        assert_eq!(outcome, "refused");
+        assert_eq!(entry["status"], json!("not_decoded"));
+        let refusal = entry["decode_refusal"].as_str().expect("refusal named");
+        assert!(refusal.starts_with("schema_mismatch:"), "{refusal}");
+    }
+
+    #[test]
+    fn adversarial_unresolvable_class_is_named() {
+        let bytes = build_zen(&unversioned_payload());
+        let summary = parse_zen_summary(&bytes).expect("fixture parses");
+        let mut entry = census_zen_payload(&bytes, &summary.names, &summary.exports[0].payload);
+        // A schema with no ZenFixture struct at all.
+        let mut loaded = loaded_fixture(5);
+        loaded.schema.structs.clear();
+        let mut walker = ZenWalker::new(&loaded.schema, &summary.names);
+        let (outcome, class) = apply_schema_decode(
+            &bytes,
+            &mut walker,
+            &loaded,
+            &summary.exports[0],
+            &mut entry,
+        );
+        assert_eq!(outcome, "unresolved");
+        assert_eq!(class, None);
+        let refusal = entry["decode_refusal"].as_str().expect("refusal named");
+        assert!(refusal.starts_with("class_unresolved:"), "{refusal}");
     }
 }
 
