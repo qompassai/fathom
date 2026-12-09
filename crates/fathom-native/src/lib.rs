@@ -2319,6 +2319,21 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "census_uasset",
+            ToolClass::Read,
+            "unreal",
+            "Census one Unreal .uasset package's export payloads (UE5 layout): \
+             per-export tagged property streams in the complete-type-name form \
+             with scalar, name, enum, object-index, scalar-array and known-layout \
+             struct values decoded, AssetImportData JSON-string payloads validated, \
+             native payload tails counted per export, and MetaData maps counted \
+             as a named residue",
+            target_schema(),
+        ),
+        Arc::new(uasset::census_uasset),
+    );
+    registry.register(
+        descriptor(
             "inspect_unreal_pak",
             ToolClass::Read,
             "unreal",
