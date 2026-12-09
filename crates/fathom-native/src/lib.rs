@@ -2160,6 +2160,39 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "extract_godot_pck",
+            ToolClass::Observe,
+            "godot",
+            "Extract the files of a Godot PCK archive (formats 1-4) into an \
+             output directory under a target root, with a manifest: every \
+             entry's content is verified against the directory MD5 before \
+             it is written and a mismatch is refused; entry paths are \
+             confined to the output directory. With the optional entry \
+             argument, only that one entry is extracted. Encrypted entries \
+             extract only with the optional encryption_key; removal, \
+             delta, and sparse-bundle entries carry no content in the pack",
+            target_and(
+                json!({
+                    "entry": {
+                        "type": "string",
+                        "description": "Optional single entry path to extract, exactly as named in the archive directory",
+                    },
+                    "encryption_key": {
+                        "type": "string",
+                        "description": "Optional Godot script encryption key: 64 hexadecimal characters (0x prefix accepted)",
+                    },
+                    "output_dir": {
+                        "type": "string",
+                        "description": "Output directory under a configured target root",
+                    },
+                }),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(godot::extract_godot_pck),
+    );
+    registry.register(
+        descriptor(
             "inspect_gpu_code_object",
             ToolClass::Read,
             "gpu",

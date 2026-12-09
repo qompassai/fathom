@@ -34,15 +34,21 @@
 //! derivation is not established by any source this
 //! reader is built on, so that combination is reported,
 //! never decrypted (readers SPEC §3.2).
+//!
+//! Extraction (`extract_godot_pck`) reuses this parse and
+//! writes only content that verifies against the
+//! directory MD5 — a mismatch is refused, never written —
+//! with entry paths confined to the caller's output
+//! directory and a manifest retained as proof.
 
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::aes;
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
 use fathom_core::evidence::{Confidence, Evidence, Finding, sha256_hex, subject_for_file};
-use fathom_core::limits::PCK_ENTRIES_MAX;
+use fathom_core::limits::{GAME_EXTRACT_BYTES_MAX, PCK_ENTRIES_MAX};
 use fathom_core::paths;
 use fathom_core::proof;
 use fathom_core::registry::{Registry, optional_str, require_str};
@@ -946,6 +952,343 @@ pub fn inspect_godot_pck(
     Ok(evidence.to_value())
 }
 
+/// Reduce an archive entry path to a confined relative
+/// path: no absolute roots, no `..` components (entry
+/// paths come from the archive's own directory —
+/// untrusted input). Backslashes count as separators. A
+/// leading `res://` prefix names the pack itself as the
+/// resource root, so it is stripped before confinement;
+/// what remains must still confine.
+fn safe_entry_relpath(entry: &str) -> Option<PathBuf> {
+    let entry = entry.strip_prefix("res://").unwrap_or(entry);
+    if entry.is_empty() || entry.starts_with('/') || entry.starts_with('\\') {
+        return None;
+    }
+    let mut out = PathBuf::new();
+    for part in entry.split(['/', '\\']) {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." {
+            return None;
+        }
+        out.push(part);
+    }
+    if out.as_os_str().is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+/// Write bytes atomically (temp file + rename) under a
+/// directory the caller named.
+fn write_atomic(destination: &Path, bytes: &[u8]) -> Result<(), FathomError> {
+    if let Some(parent) = destination.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| {
+            FathomError::new(
+                ErrorCode::TargetUnavailable,
+                format!("cannot create {}: {error}", parent.display()),
+            )
+        })?;
+    }
+    let temp = destination.with_extension("part");
+    std::fs::write(&temp, bytes).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot write {}: {error}", temp.display()),
+        )
+    })?;
+    std::fs::rename(&temp, destination).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot rename to {}: {error}", destination.display()),
+        )
+    })
+}
+
+/// One entry's content, or the manifest status naming why
+/// it cannot be extracted. Content is returned only after
+/// it verifies against the directory MD5: directly for a
+/// plain entry, inside [`decrypt_entry`] (which checks
+/// both MD5s) for an encrypted one. The status vocabulary
+/// matches the census rows of [`entry_row`].
+fn extract_entry_content(
+    bytes: &[u8],
+    archive: &PckArchive,
+    entry: &PckEntry,
+    key: Option<&[u8; 32]>,
+) -> Result<Vec<u8>, &'static str> {
+    if entry.encrypted() {
+        let Some(key) = key else {
+            return Err("encrypted");
+        };
+        return decrypt_entry(bytes, archive, entry, key).map_err(|_| "decryption_failed");
+    }
+    if entry.removal() {
+        return Err("removal");
+    }
+    if archive.sparse_bundle {
+        return Err("sparse_bundle");
+    }
+    if archive.format_version >= 4 && entry.delta() {
+        return Err("delta");
+    }
+    let data = extract(bytes, archive, entry).map_err(|_| "unreadable")?;
+    if md5_digest(data) != entry.md5 {
+        return Err("md5_mismatch");
+    }
+    Ok(data.to_vec())
+}
+
+/// Extract the selected entries of one parsed archive
+/// under `budget` total written bytes. Returns one
+/// manifest row per selected entry; a file is written
+/// only for content verified against the directory MD5,
+/// and entry paths are confined to `output_dir` (see
+/// [`safe_entry_relpath`]).
+fn extract_entries(
+    bytes: &[u8],
+    archive: &PckArchive,
+    key: Option<&[u8; 32]>,
+    output_dir: &Path,
+    only_entry: Option<&str>,
+    budget: u64,
+) -> Vec<Value> {
+    let mut rows = Vec::new();
+    let mut spent: u64 = 0;
+    for entry in &archive.entries {
+        if only_entry.is_some_and(|wanted| entry.path != wanted) {
+            continue;
+        }
+        let mut row = json!({
+            "bytes": 0,
+            "declared_bytes": entry.size,
+            "md5": hex_bytes(&entry.md5),
+            "md5_verified": Value::Null,
+            "path": entry.path,
+            "sha256": Value::Null,
+            "status": "unread",
+        });
+        let Some(rel) = safe_entry_relpath(&entry.path) else {
+            row["status"] = json!("refused_path");
+            rows.push(row);
+            continue;
+        };
+        let content = match extract_entry_content(bytes, archive, entry, key) {
+            Ok(content) => content,
+            Err(status) => {
+                row["status"] = json!(status);
+                rows.push(row);
+                continue;
+            }
+        };
+        if spent + content.len() as u64 > budget {
+            row["status"] = json!("skipped_budget");
+            rows.push(row);
+            continue;
+        }
+        match write_atomic(&output_dir.join(&rel), &content) {
+            Ok(()) => {
+                spent += content.len() as u64;
+                row["bytes"] = json!(content.len());
+                row["md5_verified"] = json!(true);
+                row["sha256"] = json!(sha256_hex(&content));
+                row["status"] = json!("extracted");
+            }
+            Err(_) => {
+                row["status"] = json!("unreadable");
+            }
+        }
+        rows.push(row);
+    }
+    rows
+}
+
+/// How many manifest rows carry `status`.
+fn count_status(rows: &[Value], status: &str) -> usize {
+    rows.iter().filter(|row| row["status"] == status).count()
+}
+
+/// The manifest totals block for one extraction run.
+fn extract_totals(rows: &[Value]) -> Value {
+    let bytes_written: u64 = rows
+        .iter()
+        .map(|row| row["bytes"].as_u64().unwrap_or(0))
+        .sum();
+    json!({
+        "bytes_written": bytes_written,
+        "decryption_failed": count_status(rows, "decryption_failed"),
+        "delta": count_status(rows, "delta"),
+        "encrypted": count_status(rows, "encrypted"),
+        "entries": rows.len(),
+        "extracted": count_status(rows, "extracted"),
+        "md5_mismatch": count_status(rows, "md5_mismatch"),
+        "refused_path": count_status(rows, "refused_path"),
+        "removal": count_status(rows, "removal"),
+        "skipped_budget": count_status(rows, "skipped_budget"),
+        "sparse_bundle": count_status(rows, "sparse_bundle"),
+        "unreadable": count_status(rows, "unreadable"),
+    })
+}
+
+/// Extract one Godot PCK archive's files to a caller-named
+/// output directory with a manifest. Reuses the census
+/// reader's parse exactly, so extraction can never disagree
+/// with the census about what an archive declares. Every
+/// entry's content is verified against the directory MD5
+/// before it is written; a mismatch is refused, never
+/// written. With the optional `entry` argument, only that
+/// one entry is extracted. An encrypted directory ends the
+/// run with an empty manifest and the refusal named in the
+/// envelope, exactly as the census reports it.
+pub fn extract_godot_pck(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let output_dir =
+        paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
+    let key = match optional_str(args, "encryption_key") {
+        Some(text) => Some(parse_script_key(text)?),
+        None => None,
+    };
+    let only_entry = optional_str(args, "entry");
+    let subject = subject_for_file(&path)?;
+    let subject_sha256 = subject.sha256.clone();
+    let bytes = std::fs::read(&path).map_err(|e| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot read target: {e}"),
+        )
+    })?;
+    let archive = parse_pck_with_key(&bytes, key.as_ref())?;
+    let directory_unreadable = archive.directory_encrypted && !archive.directory_decrypted;
+    if let Some(wanted) = only_entry
+        && !directory_unreadable
+        && !archive.entries.iter().any(|entry| entry.path == wanted)
+    {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!("entry {wanted} is not in the archive directory"),
+        ));
+    }
+    let rows = extract_entries(
+        &bytes,
+        &archive,
+        key.as_ref(),
+        &output_dir,
+        only_entry,
+        GAME_EXTRACT_BYTES_MAX,
+    );
+    let totals = extract_totals(&rows);
+    let bytes_written = totals["bytes_written"].as_u64().unwrap_or(0);
+    let extracted = count_status(&rows, "extracted");
+    let manifest = json!({
+        "container": path.file_name().map(|name| name.to_string_lossy().into_owned()),
+        "engine_major": archive.engine_major,
+        "engine_minor": archive.engine_minor,
+        "engine_patch": archive.engine_patch,
+        "entries": rows,
+        "format_version": archive.format_version,
+        "notes": [
+            "content is verified against the directory MD5 before it is written; a mismatch is refused, never written",
+            "removal, delta, and sparse-bundle entries carry no content in this pack; encrypted entries extract only with the caller's encryption_key",
+        ],
+        "target": path.display().to_string(),
+        "target_sha256": subject_sha256,
+        "tool": "extract_godot_pck",
+        "totals": totals,
+    });
+    write_atomic(
+        &output_dir.join("manifest.json"),
+        serde_json::to_string_pretty(&manifest)
+            .unwrap_or_default()
+            .as_bytes(),
+    )?;
+    let (digest, retention_note) =
+        match proof::retain_export(config, &subject_sha256, "godot_pck_extract", &manifest) {
+            Ok(digest) => (Some(digest), None),
+            Err(error) => (None, Some(error.message)),
+        };
+    let mut evidence = Evidence::new("extract_godot_pck", "godot");
+    evidence.subject = Some(subject);
+    evidence.add_finding(Finding::new(
+        "godot_pck_extract",
+        Confidence::Observed,
+        json!({
+            "bytes_written": bytes_written,
+            "entries": rows.len(),
+            "export_digest": digest,
+            "extracted": extracted,
+            "format_version": archive.format_version,
+            "output_dir": output_dir.display().to_string(),
+        }),
+    ));
+    evidence.add_finding(Finding::new(
+        "entries",
+        Confidence::Observed,
+        json!({"entries": rows, "returned": rows.len(), "total": rows.len()}),
+    ));
+    if let Some(note) = retention_note {
+        evidence.add_unknown(
+            "retention",
+            format!(
+                "retention failed ({note}); the extraction facts stand, but no proof can bind this run"
+            ),
+        );
+    }
+    if directory_unreadable {
+        evidence.add_unknown(
+            "directory",
+            if archive.directory_salt {
+                "pack directory is encrypted (pack flag 0x1) in the format-4 \
+                 sparse-salt layout; that layout's decryption is \
+                 NOT-IMPLEMENTED — nothing was extracted"
+            } else {
+                "pack directory is encrypted (pack flag 0x1); the entry \
+                 inventory was not established — no PCK encryption key was \
+                 supplied, so nothing was extracted"
+            },
+        );
+    }
+    if count_status(&rows, "encrypted") > 0 {
+        evidence.add_unknown(
+            "entry contents",
+            format!(
+                "{} entries are encrypted and were not extracted — no PCK \
+                 encryption key was supplied",
+                count_status(&rows, "encrypted"),
+            ),
+        );
+    }
+    if count_status(&rows, "decryption_failed") > 0 {
+        evidence.add_unknown(
+            "entry decryption",
+            format!(
+                "{} entries failed decryption or its integrity checks under \
+                 the supplied key; they were not written",
+                count_status(&rows, "decryption_failed"),
+            ),
+        );
+    }
+    if count_status(&rows, "md5_mismatch") > 0 {
+        evidence.add_unknown(
+            "entry integrity",
+            format!(
+                "{} entries' stored bytes do not match the MD5 declared in \
+                 the directory; they were refused, not written",
+                count_status(&rows, "md5_mismatch"),
+            ),
+        );
+    }
+    evidence.coverage.examined = rows.len() as u64;
+    evidence.coverage.total = archive.entries.len() as u64;
+    evidence.coverage.exhaustive = rows.len() == archive.entries.len();
+    Ok(evidence.to_value())
+}
+
 /// Retain one census document under the subject's
 /// `archive_census` export (readers SPEC §2.5). Returns the
 /// export digest on success, or a note for the envelope's
@@ -1536,6 +1879,263 @@ mod tests {
         }
         let value = inspect_godot_pck(&Registry::new(), &config, &args).unwrap();
         (root, value)
+    }
+
+    /// Run `extract_godot_pck` over a pack written into a
+    /// fresh test root; returns the root, the output
+    /// directory, and the tool result.
+    fn run_extract_result(
+        test_name: &str,
+        bytes: &[u8],
+        extra_args: Value,
+    ) -> (PathBuf, PathBuf, Result<Value, FathomError>) {
+        let root = std::env::temp_dir().join(format!(
+            "fathom-native-test-{}-{test_name}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let pack = root.join("game.pck");
+        fs::write(&pack, bytes).unwrap();
+        let out = root.join("out");
+        let config = Config::from_toml_str(&format!(
+            "state_dir = {:?}\ntarget_roots = [{:?}]\n",
+            root.join("state"),
+            root,
+        ))
+        .unwrap();
+        let mut args = json!({
+            "output_dir": out.display().to_string(),
+            "target": pack.display().to_string(),
+        });
+        if let Value::Object(extra) = extra_args {
+            for (key, value) in extra {
+                args[key] = value;
+            }
+        }
+        let value = extract_godot_pck(&Registry::new(), &config, &args);
+        (root, out, value)
+    }
+
+    fn run_extract(test_name: &str, bytes: &[u8], extra_args: Value) -> (PathBuf, PathBuf, Value) {
+        let (root, out, value) = run_extract_result(test_name, bytes, extra_args);
+        (root, out, value.unwrap())
+    }
+
+    fn extract_facts(value: &Value) -> &Value {
+        &value["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|finding| finding["kind"] == "godot_pck_extract")
+            .expect("godot_pck_extract finding")["facts"]
+    }
+
+    #[test]
+    fn extract_v1_pack_writes_byte_exact_files() {
+        let (bytes, _) = build_pack(
+            1,
+            0,
+            &[
+                ("res://data/a.txt", b"hello pack", 0),
+                ("res://b.bin", &[1_u8, 2, 3, 4][..], 0),
+            ],
+        );
+        let (_root, out, value) = run_extract("extract-v1", &bytes, json!({}));
+        assert_eq!(fs::read(out.join("data/a.txt")).unwrap(), b"hello pack");
+        assert_eq!(fs::read(out.join("b.bin")).unwrap(), [1_u8, 2, 3, 4]);
+        let facts = extract_facts(&value);
+        assert_eq!(facts["extracted"], 2);
+        assert_eq!(facts["bytes_written"], 14);
+        let rows = entry_rows(&value);
+        assert!(rows.iter().all(|row| row["status"] == "extracted"));
+        assert!(rows.iter().all(|row| row["md5_verified"] == true));
+        let manifest: Value =
+            serde_json::from_slice(&fs::read(out.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(manifest["totals"]["extracted"], 2);
+        assert_eq!(manifest["format_version"], 1);
+    }
+
+    #[test]
+    fn extract_v4_pack_writes_byte_exact_files() {
+        let (bytes, _) = build_pack(
+            4,
+            0,
+            &[
+                ("res://scenes/main.tscn", b"[gd_scene]", 0),
+                ("res://icon.svg", b"<svg/>", 0),
+            ],
+        );
+        let (_root, out, value) = run_extract("extract-v4", &bytes, json!({}));
+        assert_eq!(
+            fs::read(out.join("scenes/main.tscn")).unwrap(),
+            b"[gd_scene]"
+        );
+        assert_eq!(fs::read(out.join("icon.svg")).unwrap(), b"<svg/>");
+        assert_eq!(extract_facts(&value)["extracted"], 2);
+        assert_eq!(extract_facts(&value)["format_version"], 4);
+    }
+
+    #[test]
+    fn extract_single_entry_writes_only_that_entry() {
+        let (bytes, _) = build_pack(
+            2,
+            0,
+            &[("res://a.txt", b"first", 0), ("res://b.txt", b"second", 0)],
+        );
+        let (_root, out, value) =
+            run_extract("extract-single", &bytes, json!({"entry": "res://b.txt"}));
+        assert_eq!(fs::read(out.join("b.txt")).unwrap(), b"second");
+        assert!(!out.join("a.txt").exists());
+        assert_eq!(extract_facts(&value)["entries"], 1);
+        assert_eq!(extract_facts(&value)["extracted"], 1);
+    }
+
+    #[test]
+    fn extract_encrypted_entry_with_key_writes_plaintext() {
+        let (bytes, _) = build_pack_full(
+            2,
+            0,
+            &[("res://secret.txt", b"classified", ENTRY_FLAG_ENCRYPTED)],
+            Some(&TEST_KEY),
+            false,
+            true,
+        );
+        let (_root, out, value) = run_extract(
+            "extract-encrypted",
+            &bytes,
+            json!({"encryption_key": test_key_hex()}),
+        );
+        assert_eq!(fs::read(out.join("secret.txt")).unwrap(), b"classified");
+        assert_eq!(extract_facts(&value)["extracted"], 1);
+    }
+
+    #[test]
+    fn extract_encrypted_directory_without_key_extracts_nothing() {
+        let (bytes, _) = build_pack_full(
+            2,
+            PACK_FLAG_DIRECTORY_ENCRYPTED,
+            &[("res://a.txt", b"hi", 0)],
+            Some(&TEST_KEY),
+            true,
+            false,
+        );
+        let (_root, out, value) = run_extract("extract-enc-dir", &bytes, json!({}));
+        assert_eq!(extract_facts(&value)["extracted"], 0);
+        assert!(!out.join("a.txt").exists());
+        assert!(
+            value["unknowns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|unknown| unknown["aspect"] == "directory")
+        );
+    }
+
+    #[test]
+    fn extract_truncated_pack_errors_and_writes_nothing() {
+        let (bytes, _) = build_pack(1, 0, &[("res://a.txt", b"data", 0)]);
+        let truncated = &bytes[..bytes.len() / 2];
+        let (_root, out, result) = run_extract_result("extract-truncated", truncated, json!({}));
+        assert!(result.is_err());
+        assert!(!out.join("a.txt").exists());
+    }
+
+    #[test]
+    fn extract_bad_magic_errors() {
+        let (mut bytes, _) = build_pack(1, 0, &[("res://a.txt", b"data", 0)]);
+        bytes[0] = b'X';
+        let (_root, _out, result) = run_extract_result("extract-bad-magic", &bytes, json!({}));
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn extract_overlapping_offset_with_wrong_md5_is_refused() {
+        // Entry b's stored-offset field is rewritten to
+        // point at entry a's bytes: the bytes present are
+        // not the bytes b's directory MD5 describes, so b
+        // is refused and never written.
+        let (mut bytes, positions) = build_pack(
+            1,
+            0,
+            &[("res://a.txt", b"AAAA", 0), ("res://b.txt", b"BBBB", 0)],
+        );
+        let a_offset =
+            u64::from_le_bytes(bytes[positions[0]..positions[0] + 8].try_into().unwrap());
+        bytes[positions[1]..positions[1] + 8].copy_from_slice(&a_offset.to_le_bytes());
+        let (_root, out, value) = run_extract("extract-overlap", &bytes, json!({}));
+        assert_eq!(fs::read(out.join("a.txt")).unwrap(), b"AAAA");
+        assert!(!out.join("b.txt").exists());
+        let rows = entry_rows(&value);
+        let b_row = rows
+            .iter()
+            .find(|row| row["path"] == "res://b.txt")
+            .unwrap();
+        assert_eq!(b_row["status"], "md5_mismatch");
+        assert_eq!(extract_facts(&value)["extracted"], 1);
+    }
+
+    #[test]
+    fn extract_path_traversal_entries_are_refused() {
+        let (bytes, _) = build_pack(
+            1,
+            0,
+            &[
+                ("../escape.txt", b"x", 0),
+                ("a/../../escape2.txt", b"y", 0),
+                ("/abs.txt", b"z", 0),
+                ("..\\win.txt", b"w", 0),
+                ("res://../escape3.txt", b"v", 0),
+            ],
+        );
+        let (root, out, value) = run_extract("extract-traversal", &bytes, json!({}));
+        let rows = entry_rows(&value);
+        assert_eq!(rows.len(), 5);
+        assert!(rows.iter().all(|row| row["status"] == "refused_path"));
+        assert_eq!(extract_facts(&value)["extracted"], 0);
+        // Nothing escaped: the only file in the output
+        // directory is the manifest, and no sibling of the
+        // output directory appeared in the test root.
+        let written: Vec<String> = fs::read_dir(&out)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(written, ["manifest.json"]);
+        assert!(!root.join("escape.txt").exists());
+        assert!(!root.join("escape2.txt").exists());
+        assert!(!root.join("escape3.txt").exists());
+    }
+
+    #[test]
+    fn extract_budget_skips_entries_past_the_bound() {
+        let (bytes, _) = build_pack(
+            1,
+            0,
+            &[("res://a.txt", b"12345", 0), ("res://b.txt", b"67890", 0)],
+        );
+        let archive = parse_pck(&bytes).unwrap();
+        let out = std::env::temp_dir().join(format!(
+            "fathom-native-test-{}-extract-budget",
+            std::process::id()
+        ));
+        fs::create_dir_all(&out).unwrap();
+        let rows = extract_entries(&bytes, &archive, None, &out, None, 5);
+        assert_eq!(rows[0]["status"], "extracted");
+        assert_eq!(rows[1]["status"], "skipped_budget");
+        assert!(out.join("a.txt").exists());
+        assert!(!out.join("b.txt").exists());
+    }
+
+    #[test]
+    fn extract_missing_named_entry_errors() {
+        let (bytes, _) = build_pack(1, 0, &[("res://a.txt", b"data", 0)]);
+        let (_root, out, result) = run_extract_result(
+            "extract-missing",
+            &bytes,
+            json!({"entry": "res://nope.txt"}),
+        );
+        let error = result.unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
+        assert!(!out.join("a.txt").exists());
     }
 
     fn pack_facts(value: &Value) -> &Value {

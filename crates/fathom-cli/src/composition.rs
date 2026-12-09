@@ -357,6 +357,14 @@ mod tests {
         // recorded as 259). The landed count here is
         // re-measured mechanically at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 260);
+        // 261 at the Godot PCK extraction rung landing,
+        // 2026-12-09: +1 for extract_godot_pck (the extraction
+        // half of the inspect_godot_pck rung: MD5-verified,
+        // path-confined extraction into a caller-named output
+        // directory with a manifest; pre-extraction corpus
+        // census gap G-3). The landed count here is
+        // re-measured mechanically at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 261);
     }
 }
