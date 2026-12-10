@@ -136,9 +136,17 @@ impl Registry {
         self.tools.len()
     }
 
-    /// Dispatch one call: policy first, availability second,
-    /// handler last. Missing coverage is never fabricated.
-    pub fn call(&self, config: &Config, name: &str, args: &Value) -> Result<Value, FathomError> {
+    /// The refusal stages of dispatch, without execution: the
+    /// unknown-tool, policy, and availability decisions, plus
+    /// census-view argument validation — every way [`Registry::call`]
+    /// can refuse a call before its handler runs, in the same
+    /// order and with the same errors. The MCP Tasks surface
+    /// (fathom-mcp) runs this before creating a task, so a call
+    /// the registry would refuse synchronously is refused
+    /// synchronously there too and never becomes a task
+    /// (refusal parity). `call` itself runs it first, so the two
+    /// can never drift.
+    pub fn preflight(&self, config: &Config, name: &str, args: &Value) -> Result<(), FathomError> {
         let tool = self.tools.get(name).ok_or_else(|| {
             FathomError::new(ErrorCode::InvalidRequest, format!("unknown tool: {name}"))
                 .with_remediation("Call tools/list for the complete catalog.")
@@ -155,21 +163,30 @@ impl Registry {
                 format!("tool '{name}' is unavailable: {reason}"),
             )),
             Availability::Available => {
-                let handler = tool
-                    .handler
-                    .as_ref()
-                    .expect("available tools always carry a handler");
                 // Census view arguments are validated before the
                 // handler runs, so a malformed view request fails
                 // fast and never spends a census.
-                let view = CensusView::parse(name, args)?;
-                let value = handler(self, config, args)?;
-                Ok(match view {
-                    Some(view) => view.apply(value),
-                    None => value,
-                })
+                CensusView::parse(name, args)?;
+                Ok(())
             }
         }
+    }
+
+    /// Dispatch one call: policy first, availability second,
+    /// handler last. Missing coverage is never fabricated.
+    pub fn call(&self, config: &Config, name: &str, args: &Value) -> Result<Value, FathomError> {
+        self.preflight(config, name, args)?;
+        let tool = self.tools.get(name).expect("preflight passed");
+        let handler = tool
+            .handler
+            .as_ref()
+            .expect("available tools always carry a handler");
+        let view = CensusView::parse(name, args)?;
+        let value = handler(self, config, args)?;
+        Ok(match view {
+            Some(view) => view.apply(value),
+            None => value,
+        })
     }
 }
 
