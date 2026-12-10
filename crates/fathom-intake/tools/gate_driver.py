@@ -33,6 +33,14 @@ def check(name, ok, detail=""):
 
 def run(cmd, env_extra=None, timeout=1200):
     env = dict(os.environ)
+    # The driver's own FATHOM_INTAKE_FLAKE_DIR knob must not leak
+    # into the screened binary's environment: the binary maps
+    # every FATHOM_INTAKE_* variable onto a config key and
+    # refuses the unknown key `flake_dir` at config load, which
+    # refuses the run before any screening happens (no run
+    # record, exit 2). The flake dir reaches the binary as the
+    # --closure-flake-dir argument instead.
+    env.pop("FATHOM_INTAKE_FLAKE_DIR", None)
     if env_extra:
         env.update(env_extra)
     proc = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout)
@@ -63,7 +71,22 @@ def screen(decl_path, state_dir, extra=None):
     return proc, record
 
 
+# A run refused before it starts produces no record. Dependent
+# checks must report FAIL against an empty item, not crash on
+# the None record.
+NULL_ITEM = {
+    "path": "",
+    "checks": [],
+    "verdict": {},
+    "levels": [{"extraction": None, "extracted": [], "listing_source": None}],
+    "outcome": None,
+    "refusal": {"details": {"reason_code": None}},
+}
+
+
 def item_by_suffix(record, suffix):
+    if record is None:
+        return NULL_ITEM
     for item in record["items"]:
         if item["path"].endswith(suffix):
             return item
@@ -126,8 +149,8 @@ def main():
     check("models: safetensors verdict maps model_gate rc", gate_mapping_ok(rc_st, item_by_suffix(record, "weights-clean.safetensors")), f"gate rc={rc_st}")
     check("models: clean pickle verdict maps model_gate rc", gate_mapping_ok(rc_pkl_clean, item_by_suffix(record, "checkpoint-clean.pkl")), f"gate rc={rc_pkl_clean}")
     check("models: hostile pickle verdict maps model_gate rc", gate_mapping_ok(rc_pkl_hostile, item_by_suffix(record, "checkpoint-hostile.pkl")), f"gate rc={rc_pkl_hostile}")
-    stat = record["stat_card"]
-    check("models: stat card counts", stat["items_in"] == 6 and stat["items_blocked"] >= 2 and stat["model_scans"] == 6, json.dumps(stat))
+    stat = record["stat_card"] if record is not None else {}
+    check("models: stat card counts", stat.get("items_in") == 6 and stat.get("items_blocked", 0) >= 2 and stat.get("model_scans") == 6, json.dumps(stat))
 
     # ---------- archives declaration ----------
     decl = declare(archives, os.path.join(WORK, "decl-archives.txt"))
