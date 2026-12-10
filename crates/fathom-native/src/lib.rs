@@ -50,6 +50,7 @@ pub mod layout;
 pub mod lzma1;
 pub mod mesh;
 pub mod mpab;
+pub mod mvconvert;
 pub mod mvmz;
 pub mod nwjs;
 pub mod pgmmv;
@@ -1492,6 +1493,78 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(mvmz::extract_rpgmaker_mv_images),
+    );
+    registry.register(
+        descriptor(
+            "convert_mv_desktop",
+            ToolClass::Execute,
+            "rpgmaker",
+            "Convert an RPG Maker MV holding (www/ layout) to a runnable Linux build: the NW.js runtime of the holding's own generation (version read from its lib/libnw.so; the tarball is fetched once, cached, and its SHA-256 recorded), the payload copied beside it, and the cure-set applied to the copies only (the exec bit on nw; the PT_GNU_STACK execute flag cleared on libnode.so, which modern glibc otherwise refuses to dlopen). Writes build-manifest.json. The holding is never modified or executed in place; root-layout MZ holdings are refused",
+            target_and(
+                json!({
+                    "output_dir": {"type": "string", "description": "Output directory under a configured target root"},
+                    "nw_version": {"type": "string", "description": "Optional NW.js version override (X.Y.Z); default is the version read from the holding's lib/libnw.so"},
+                    "cache_dir": {"type": "string", "description": "Optional runtime-tarball cache directory under a configured target root; default is an mv-convert-cache sibling of output_dir"},
+                }),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(mvconvert::convert_mv_desktop),
+    );
+    registry.register(
+        descriptor(
+            "verify_mv_desktop",
+            ToolClass::Execute,
+            "rpgmaker",
+            "Verify a converted MV desktop build against the vendor build: both run under Xvfb, muted, and title and first-map screenshots are captured twice per build and pixel-compared (ImageMagick AE at 5% fuzz, minima over the capture pairs; PASS is title AE <= 0.1% and first-map AE <= 0.5% of pixels). Writes verify-report.json and fails on a FAIL verdict. Executes copies of the holding's payload, under the named-exception discipline of the C-12 probe",
+            target_and(
+                json!({
+                    "build_dir": {"type": "string", "description": "The converted runtime directory (the runtime/ tree from convert_mv_desktop), under a configured target root"},
+                    "app_dir": {"type": "string", "description": "The converted app directory (the runtime/app tree from convert_mv_desktop), under a configured target root"},
+                    "output_dir": {"type": "string", "description": "Output directory under a configured target root"},
+                    "display": {"type": "string", "description": "Optional X display for Xvfb (default :98)"},
+                    "newgame_x": {"type": "integer", "description": "Optional root-coordinate X of the New Game click (default 640, the 816x624 canvas centred in the 1280x800 display)"},
+                    "newgame_y": {"type": "integer", "description": "Optional root-coordinate Y of the New Game click (default 463)"},
+                }),
+                &["app_dir", "build_dir", "output_dir"],
+            ),
+        ),
+        Arc::new(mvconvert::verify_mv_desktop),
+    );
+    registry.register(
+        descriptor(
+            "transcode_mv_audio",
+            ToolClass::Execute,
+            "rpgmaker",
+            "Transcode an MV holding's encrypted audio tree for the Android route: every audio/**/*.rpgmvo under the target www/ tree is decrypted with the holding's own System.json key (held in memory only, never recorded), verified as OGG, transcoded to M4A/AAC with ffmpeg, and re-encrypted to .rpgmvm. transcode-manifest.json carries per-file SHA-256s and durations; a deterministic sampled audit (round-trip byte-identity, duration drift <= 0.15 s) must pass with every cue transcoded, or the tool fails",
+            target_and(
+                json!({
+                    "output_dir": {"type": "string", "description": "Output directory under a configured target root"},
+                    "bitrate": {"type": "string", "description": "Optional AAC bitrate (default 128k)"},
+                    "sample_audit": {"type": "integer", "minimum": 0, "description": "Optional audit sample size (default 12)"},
+                }),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(mvconvert::transcode_mv_audio),
+    );
+    registry.register(
+        descriptor(
+            "convert_mv_android",
+            ToolClass::Execute,
+            "rpgmaker",
+            "Convert an RPG Maker MV holding to a booting Android build: Cordova wrap with the audio tree transformed (.rpgmvo replaced by the .rpgmvm tree from transcode_mv_audio), debug APK build, install and cold boot on a seat-confined AVD (muted, -no-audio), the title-to-first-screen tap path with foreground checkpoints that fail the run loudly, and logcat swept for 'Failed to load: audio'. android-run-report.json is written into the seat (output_dir); the seat also holds the work tree, logs, screenshots, and AVD home",
+            target_and(
+                json!({
+                    "output_dir": {"type": "string", "description": "The seat directory, under a configured target root"},
+                    "rpgmvm_dir": {"type": "string", "description": "The rpgmvm/ tree from transcode_mv_audio, under a configured target root"},
+                    "appid": {"type": "string", "description": "Optional Cordova application id (default ai.qompass.c12convert)"},
+                    "gradle_dist": {"type": "string", "description": "Optional Gradle distribution directory (its bin/ leads PATH; primo's system gradle is a broken shim)"},
+                }),
+                &["output_dir", "rpgmvm_dir"],
+            ),
+        ),
+        Arc::new(mvconvert::convert_mv_android),
     );
     registry.register(
         descriptor(

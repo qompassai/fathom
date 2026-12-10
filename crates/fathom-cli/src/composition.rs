@@ -365,6 +365,21 @@ mod tests {
         // census gap G-3). The landed count here is
         // re-measured mechanically at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 261);
+        // 266 at the MV conversion rung, 2026-12-09: +4 for
+        // convert_mv_desktop, verify_mv_desktop,
+        // transcode_mv_audio, and convert_mv_android (the
+        // C-12 holdings-conversion programme graduated from
+        // standalone tooling to a rung on the Owner's
+        // ruling; both routes re-proven against the MCQ
+        // specimen in the rung's own gate battery).
+        // Correction, recorded at this rung: the base this
+        // branch measures is 262, not the 261 the line above
+        // asserts — the uasset rung's census_uasset (row 9,
+        // 62a5e8b) landed on main without its ledger entry,
+        // leaving the count stale by one until this
+        // re-measurement. The landed count here is
+        // re-measured mechanically at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 266);
     }
 }
