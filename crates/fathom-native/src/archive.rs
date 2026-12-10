@@ -2412,7 +2412,15 @@ mod tests {
     }
 
     fn parse_bytes(bytes: &[u8]) -> Result<ZipArchive, FathomError> {
-        let path = temp_file("parse", bytes);
+        // A unique tag per call: the temp dir is per-tag,
+        // and parallel tests sharing one would race on the
+        // fixture path.
+        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let tag = format!(
+            "zipparse{}",
+            COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        );
+        let path = temp_file(&tag, bytes);
         let mut file = File::open(&path).unwrap();
         let len = bytes.len() as u64;
         let result = parse_zip(&mut file, len);
