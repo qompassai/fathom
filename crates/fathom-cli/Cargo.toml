@@ -26,3 +26,8 @@ fathom-video = { version = "0.2.0", path = "../fathom-video" }
 fathom-web = { version = "0.2.0", path = "../fathom-web" }
 serde_json.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+# The Apps protocol proof (tests/apps.rs) drives FathomServer::get_info
+# through the rmcp ServerHandler trait; same fleet pin as fathom-mcp.
+rmcp = { version = "=3.8.0", default-features = false, features = ["server", "transport-streamable-http-server"] }

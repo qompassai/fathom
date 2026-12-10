@@ -16,12 +16,18 @@
 //!   refusal, `-32022` naming the supported versions; the
 //!   connection and the process stay up, so a probe can continue
 //!   with modern frames
+//! - `resources/list` forwards (params-normalized, like the
+//!   other reads) and `resources/read` forwards once its `uri`
+//!   is shape-checked — a missing or non-string `uri` is refused
+//!   here with `-32602` (`resources/read requires a uri`); the
+//!   handler owns the unknown-URI refusal
 //! - unknown methods → `-32601` with the baseline's
 //!   `method not found: {method}` text; an id with no method →
 //!   the baseline's `-32600`; only `server/discover`, `ping`,
-//!   `tools/list`, name-validated `tools/call`, and the Tasks
-//!   extension's `tasks/get` / `tasks/update` / `tasks/cancel`
-//!   frames are forwarded to the SDK
+//!   `tools/list`, `resources/list`, name-validated
+//!   `tools/call`, uri-validated `resources/read`, and the
+//!   Tasks extension's `tasks/get` / `tasks/update` /
+//!   `tasks/cancel` frames are forwarded to the SDK
 //! - notifications (no `id`) and non-object frames are dropped
 //!   silently, exactly as the baseline dropped them (its core
 //!   keyed every response off `id`)
@@ -185,7 +191,13 @@ fn classify(line: &[u8]) -> Action {
                 .map_or(Value::Null, |v| Value::String(v.to_string()));
             Action::Respond(unsupported_version_frame(id, requested))
         }
-        "server/discover" | "ping" | "tools/list" => Action::Forward(normalize_params(value)),
+        "server/discover" | "ping" | "tools/list" | "resources/list" => {
+            Action::Forward(normalize_params(value))
+        }
+        "resources/read" => match validate_read(object) {
+            Ok(()) => Action::Forward(value),
+            Err(message) => Action::Respond(error_frame(id, INVALID_PARAMS, &message)),
+        },
         // The Tasks extension's methods (SEP-2663) forward
         // untouched, like `tools/call`: their params are the
         // SDK's typed envelope's to parse.
@@ -228,6 +240,20 @@ fn validate_call(object: &serde_json::Map<String, Value>) -> Result<(), String> 
     match name {
         Some(_) => Ok(()),
         None => Err("invalid params: tools/call needs a name".to_string()),
+    }
+}
+
+/// Shape-check a `resources/read` frame: a string `uri` must be
+/// present. Unknown URIs are the handler's refusal, not the
+/// guard's — the guard only owns the shape.
+fn validate_read(object: &serde_json::Map<String, Value>) -> Result<(), String> {
+    let uri = object
+        .get("params")
+        .and_then(|p| p.get("uri"))
+        .and_then(Value::as_str);
+    match uri {
+        Some(_) => Ok(()),
+        None => Err("resources/read requires a uri".to_string()),
     }
 }
 
@@ -410,10 +436,13 @@ mod tests {
 
     #[test]
     fn adversarial_unknown_method_names_the_method() {
-        match classify_str("{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"resources/list\"}") {
+        match classify_str("{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"resources/subscribe\"}") {
             Action::Respond(f) => {
                 assert_eq!(f["error"]["code"], METHOD_NOT_FOUND);
-                assert_eq!(f["error"]["message"], "method not found: resources/list");
+                assert_eq!(
+                    f["error"]["message"],
+                    "method not found: resources/subscribe"
+                );
             }
             other => panic!("expected respond, got {other:?}"),
         }
@@ -453,6 +482,24 @@ mod tests {
     }
 
     #[test]
+    fn adversarial_uri_less_reads_get_the_guard_params_error() {
+        for frame in [
+            "{\"id\":1,\"method\":\"resources/read\",\"params\":{}}",
+            "{\"id\":1,\"method\":\"resources/read\"}",
+            "{\"id\":1,\"method\":\"resources/read\",\"params\":{\"uri\":7}}",
+            "{\"id\":1,\"method\":\"resources/read\",\"params\":\"nope\"}",
+        ] {
+            match classify_str(frame) {
+                Action::Respond(f) => {
+                    assert_eq!(f["error"]["code"], INVALID_PARAMS);
+                    assert_eq!(f["error"]["message"], "resources/read requires a uri");
+                }
+                other => panic!("expected respond for {frame}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn framing_errors_match_the_baseline() {
         match classify_str("this is not json") {
             Action::Respond(f) => {
@@ -489,6 +536,8 @@ mod tests {
             "{\"id\":2,\"method\":\"tools/list\",\"params\":{\"_meta\":{}}}",
             "{\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"session_info\",\"arguments\":{},\"_meta\":{}}}",
             "{\"id\":4,\"method\":\"ping\"}",
+            "{\"id\":5,\"method\":\"resources/list\",\"params\":{\"_meta\":{}}}",
+            "{\"id\":6,\"method\":\"resources/read\",\"params\":{\"uri\":\"ui://fathom/surface-index\",\"_meta\":{}}}",
         ] {
             match classify_str(frame) {
                 Action::Forward(_) => {}

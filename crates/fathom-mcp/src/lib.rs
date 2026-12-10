@@ -7,6 +7,7 @@
 //! and no `structuredContent`.
 #![forbid(unsafe_code)]
 
+pub mod app;
 pub mod guard;
 pub mod http;
 pub mod server;

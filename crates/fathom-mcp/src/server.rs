@@ -32,6 +32,13 @@
 //! `tasks/cancel` cancels cooperatively. A client that does not
 //! declare the extension keeps the synchronous behaviour exactly.
 //!
+//! Apps surface (SEP-1865): `get_info` advertises
+//! `io.modelcontextprotocol/ui` and enables resources; the one
+//! `ui://fathom/surface-index` resource (see `app.rs`) renders
+//! the launched profile's catalog census at read time and is
+//! linked from the `session_info` tool definition. No tool
+//! result changes shape or content for any client.
+//!
 //! Tool advertisement: the launched profile's catalog is
 //! listed, including its unavailable tools (SPEC §4; profiles
 //! are D-910 — the full profile lists the complete catalog). The baseline's
@@ -47,13 +54,16 @@ use std::sync::Arc;
 
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, ContentBlock,
-    CreateTaskResult, GetTaskParams, GetTaskResult, Implementation, InitializeResult,
-    ListToolsResult, MetaObject, PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
-    TaskPayload, Tool, ToolAnnotations, UpdateTaskParams,
+    CreateTaskResult, ExtensionCapabilities, GetTaskParams, GetTaskResult, Implementation,
+    InitializeResult, ListResourcesResult, ListToolsResult, MetaObject, PaginatedRequestParams,
+    ProtocolVersion, ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult,
+    ResourceContents, ServerCapabilities, TaskPayload, Tool, ToolAnnotations, UpdateTaskParams,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
+
+use crate::app;
 
 use fathom_core::config::Config;
 use fathom_core::policy::ToolClass;
@@ -185,6 +195,13 @@ fn descriptor_to_tool(descriptor: &ToolDescriptor) -> Tool {
         Some(false),
     ));
     let mut meta = serde_json::Map::new();
+    if descriptor.name == "session_info" {
+        // The Apps link (SEP-1865): the surface index renders
+        // this tool's catalog facts, so its definition carries
+        // `_meta.ui.resourceUri`. Results are untouched — the
+        // degradation rule is structural (see `app.rs`).
+        meta.insert("ui".to_string(), app::tool_ui_value());
+    }
     meta.insert(
         "fathom".to_string(),
         json!({
@@ -220,10 +237,21 @@ impl ServerHandler for FathomServer {
         server_info.version = fathom_core::VERSION.to_string();
         let mut info = InitializeResult::default();
         info.protocol_version = ProtocolVersion::V_2026_07_28;
-        info.capabilities = ServerCapabilities::builder()
+        let mut capabilities = ServerCapabilities::builder()
             .enable_tools()
             .enable_tasks()
+            .enable_resources()
             .build();
+        // SEP-1865 beside SEP-2663: MERGE the Apps advertisement
+        // into the extensions map the builder produced (which
+        // already carries the Tasks extension) — never replace
+        // the map, or the tasks entry is wiped (the ache
+        // signer-session defect class).
+        capabilities
+            .extensions
+            .get_or_insert_with(ExtensionCapabilities::new)
+            .insert(app::UI_EXTENSION_ID.to_string(), app::extension_settings());
+        info.capabilities = capabilities;
         info.server_info = server_info;
         info
     }
@@ -246,6 +274,44 @@ impl ServerHandler for FathomServer {
                 .collect(),
             ..Default::default()
         })
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(ListResourcesResult {
+            resources: vec![app::index_resource()],
+            ..Default::default()
+        })
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        if request.uri != app::INDEX_URI {
+            return Err(ErrorData::invalid_params(
+                format!("unknown resource: {}", request.uri),
+                None,
+            ));
+        }
+        // Render at read time from the live registry. The render
+        // is a pure in-memory census (see `app.rs` for the
+        // bound), so it runs inline rather than on a blocking
+        // thread.
+        let html = app::render_index(&self.config, &self.registry);
+        Ok(
+            ReadResourceResult::new(vec![ResourceContents::TextResourceContents {
+                uri: app::INDEX_URI.to_string(),
+                mime_type: Some(app::APP_MIME_TYPE.to_string()),
+                text: html,
+                meta: Some(app::resource_ui_meta()),
+            }])
+            .into(),
+        )
     }
 
     async fn call_tool(
