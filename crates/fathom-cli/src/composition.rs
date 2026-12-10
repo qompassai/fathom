@@ -53,6 +53,7 @@ mod tests {
             "intake_verify_declaration",
             "scan_gguf_artifact",
             "scan_model_artifact",
+            "scan_serve_verdict",
             "session_info",
             "spec_record",
             "verify_evidence_bundle",
@@ -411,6 +412,17 @@ mod tests {
         // landing (its failure printed left: 271 against
         // a placeholder assertion before this
         // correction), not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 271);
+        // 272 at the serve-verdict landing on main,
+        // 2026-12-10: +1 for scan_serve_verdict (the P-11
+        // serve-preflight census + A2A verdict exchange,
+        // pulled forward by the Owner's MCPxA2A ruling,
+        // 2026-12-09; BLOCH origin_lane=qompassai,
+        // content_label=sfw). Composed onto main 2f7f8e7
+        // by cherry-pick of a95f80c (the branch's own count
+        // line recorded this as its 209 on the shared
+        // 73e4dee base); the merged count here is
+        // re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 272);
     }
 }
