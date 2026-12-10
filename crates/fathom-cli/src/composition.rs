@@ -8,12 +8,14 @@ use fathom_core::profile::ToolProfile;
 use fathom_core::registry::Registry;
 
 use crate::core_tools;
+use crate::intake_tools;
 
 /// Build the registry for one launch: core tools plus every
 /// provider, filtered to `profile`.
 pub fn build_registry(profile: &ToolProfile) -> Registry {
     let mut registry = Registry::new();
     core_tools::register(&mut registry);
+    intake_tools::register(&mut registry);
     fathom_art::register(&mut registry);
     fathom_js::register(&mut registry);
     fathom_managed::register(&mut registry);
@@ -45,6 +47,10 @@ mod tests {
             "compare_artifacts",
             "delete_reconstruction_proof",
             "export_evidence_bundle",
+            "intake_declare",
+            "intake_preflight",
+            "intake_screen",
+            "intake_verify_declaration",
             "scan_gguf_artifact",
             "scan_model_artifact",
             "session_info",
@@ -365,6 +371,16 @@ mod tests {
         // census gap G-3). The landed count here is
         // re-measured mechanically at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 261);
+        // 265 at the corpus-screen intake fold landing,
+        // 2026-12-09: +4 for intake_declare,
+        // intake_verify_declaration, intake_preflight, and
+        // intake_screen (the corpus-screening pipeline folded
+        // into fathom as the fathom-intake module on the core
+        // spine, beside the scan_gguf_artifact /
+        // scan_model_artifact intake gates; Owner ruling,
+        // Matt, 2026-12-09). The landed count here is
+        // re-measured mechanically at this landing, not carried
+        // forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 265);
     }
 }

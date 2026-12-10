@@ -10,6 +10,7 @@
 
 mod composition;
 mod core_tools;
+mod intake_tools;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

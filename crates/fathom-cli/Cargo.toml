@@ -16,6 +16,7 @@ clap.workspace = true
 fathom-a2a = { version = "0.2.0", path = "../fathom-a2a" }
 fathom-art = { version = "0.2.0", path = "../fathom-art" }
 fathom-core = { version = "0.2.0", path = "../fathom-core" }
+fathom-intake = { version = "0.2.0", path = "../fathom-intake" }
 fathom-js = { version = "0.2.0", path = "../fathom-js" }
 fathom-managed = { version = "0.2.0", path = "../fathom-managed" }
 fathom-mcp-server = { version = "0.2.0", path = "../fathom-mcp" }
