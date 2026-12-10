@@ -19,8 +19,9 @@
 //! - unknown methods → `-32601` with the baseline's
 //!   `method not found: {method}` text; an id with no method →
 //!   the baseline's `-32600`; only `server/discover`, `ping`,
-//!   `tools/list`, and name-validated `tools/call` frames are
-//!   forwarded to the SDK
+//!   `tools/list`, name-validated `tools/call`, and the Tasks
+//!   extension's `tasks/get` / `tasks/update` / `tasks/cancel`
+//!   frames are forwarded to the SDK
 //! - notifications (no `id`) and non-object frames are dropped
 //!   silently, exactly as the baseline dropped them (its core
 //!   keyed every response off `id`)
@@ -185,6 +186,10 @@ fn classify(line: &[u8]) -> Action {
             Action::Respond(unsupported_version_frame(id, requested))
         }
         "server/discover" | "ping" | "tools/list" => Action::Forward(normalize_params(value)),
+        // The Tasks extension's methods (SEP-2663) forward
+        // untouched, like `tools/call`: their params are the
+        // SDK's typed envelope's to parse.
+        "tasks/get" | "tasks/update" | "tasks/cancel" => Action::Forward(value),
         "tools/call" => match validate_call(object) {
             Ok(()) => Action::Forward(value),
             Err(message) => Action::Respond(error_frame(id, INVALID_PARAMS, &message)),
@@ -504,5 +509,34 @@ mod tests {
             Action::Forward(f) => assert_eq!(f["params"]["arguments"], json!("nope")),
             other => panic!("expected forward, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn tasks_frames_forward_verbatim() {
+        // SEP-2663: the Tasks extension's methods reach the SDK
+        // untouched (their params are the SDK's to parse) —
+        // without this, every task poll dies at the front door
+        // as an unknown method.
+        for frame in [
+            "{\"id\":5,\"method\":\"tasks/get\",\"params\":{\"taskId\":\"task-1-1\",\"_meta\":{}}}",
+            "{\"id\":6,\"method\":\"tasks/update\",\"params\":{\"taskId\":\"task-1-1\",\"inputResponses\":{}}}",
+            "{\"id\":7,\"method\":\"tasks/cancel\",\"params\":{\"taskId\":\"task-1-1\"}}",
+        ] {
+            match classify_str(frame) {
+                Action::Forward(f) => {
+                    let original: Value = serde_json::from_str(frame).unwrap();
+                    assert_eq!(f, original, "tasks frames forward verbatim");
+                }
+                other => panic!("expected forward for {frame}, got {other:?}"),
+            }
+        }
+        // A notification-shaped tasks frame is still a
+        // notification: dropped unanswered, never executed.
+        assert_eq!(
+            classify_str(
+                "{\"jsonrpc\":\"2.0\",\"method\":\"tasks/cancel\",\"params\":{\"taskId\":\"task-1-1\"}}"
+            ),
+            Action::Drop
+        );
     }
 }
