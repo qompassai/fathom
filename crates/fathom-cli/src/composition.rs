@@ -372,24 +372,45 @@ mod tests {
         // re-measured mechanically at this landing, not
         // carried forward by arithmetic.
         // 262 at the loose-.uasset rung landing (commit
-        // 62a5e8b, ancestor of this branch's 8f6f697 base):
-        // +1 for census_uasset, registered in fathom-native
-        // without a composition ledger entry at the time. The
-        // miss is pre-existing, not fold-caused: the
-        // base-control run on pristine 8f6f697 (2026-12-10,
-        // brokered, job-id fathom-intake-fold-cure) measured
-        // the base registry at 262 against the stale 261
-        // assertion above and failed on exactly that delta.
-        // 266 at the corpus-screen intake fold landing,
-        // 2026-12-09: +4 for intake_declare,
-        // intake_verify_declaration, intake_preflight, and
-        // intake_screen (the corpus-screening pipeline folded
-        // into fathom as the fathom-intake module on the core
-        // spine, beside the scan_gguf_artifact /
+        // 62a5e8b): +1 for census_uasset, registered in
+        // fathom-native without a composition ledger entry
+        // at the time. The miss is pre-existing, not caused
+        // by any later rung: the base-control run on
+        // pristine 8f6f697 (2026-12-10, brokered, job-id
+        // fathom-intake-fold-cure) measured the base
+        // registry at 262 against the stale 261 assertion
+        // above and failed on exactly that delta. (The MV
+        // conversion rung recorded the same correction
+        // independently on its own branch.)
+        // 266 at the MV conversion rung, 2026-12-09: +4 for
+        // convert_mv_desktop, verify_mv_desktop,
+        // transcode_mv_audio, and convert_mv_android (the
+        // C-12 holdings-conversion programme graduated from
+        // standalone tooling to a rung on the Owner's
+        // ruling; both routes re-proven against the MCQ
+        // specimen in the rung's own gate battery).
+        // 267 at the C-12 landing on main, 2026-12-10: main
+        // had advanced past the rung's 8b50802 base by the
+        // Zen (IoStore) front-end (+1 for
+        // census_zen_package, READINESS row 2, landed in
+        // d39a7dc) before that merge, and the C-12 landing
+        // re-measured the merged tree mechanically (the
+        // composition test's own failure printed left: 267
+        // against the carried 266 before its correction).
+        // +4 more at the corpus-screen intake fold:
+        // intake_declare, intake_verify_declaration,
+        // intake_preflight, and intake_screen (the
+        // corpus-screening pipeline folded into fathom as
+        // the fathom-intake module on the core spine,
+        // beside the scan_gguf_artifact /
         // scan_model_artifact intake gates; Owner ruling,
-        // Matt, 2026-12-09). 266 = 262 + 4, re-measured
-        // mechanically at this landing (the fold branch
-        // builds 266), not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 266);
+        // Matt, 2026-12-09).
+        // 271 at the intake fold landing on main,
+        // 2026-12-10: the merged tree's registry build,
+        // counted mechanically by this test at this
+        // landing (its failure printed left: 271 against
+        // a placeholder assertion before this
+        // correction), not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 271);
     }
 }
