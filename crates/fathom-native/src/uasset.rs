@@ -1462,7 +1462,6 @@ pub fn census_uasset(_registry: &Registry, config: &Config, args: &Value) -> Res
     Ok(evidence.to_value())
 }
 
-
 // =====================================================================
 // Zen (IoStore) package front-end — `census_zen_package`
 // (zen-package/1).
@@ -1688,10 +1687,7 @@ fn parse_zen_summary(bytes: &[u8]) -> Result<ZenSummary> {
         return Err(bad());
     }
     let name_map_trailer_bytes = offsets[0] - pos;
-    let package_base = names
-        .get(name_index as usize)
-        .ok_or_else(bad)?
-        .clone();
+    let package_base = names.get(name_index as usize).ok_or_else(bad)?.clone();
     let package_name = if name_number > 0 {
         format!("{package_base}_{}", name_number - 1)
     } else {
@@ -1728,10 +1724,7 @@ fn parse_zen_summary(bytes: &[u8]) -> Result<ZenSummary> {
         let base = offsets[2] + index * ZEN_EXPORT_ENTRY_BYTES;
         let object_index = read_u32_at(bytes, base + 16)?;
         let object_number = read_u32_at(bytes, base + 20)?;
-        let object_base = names
-            .get(object_index as usize)
-            .ok_or_else(bad)?
-            .clone();
+        let object_base = names.get(object_index as usize).ok_or_else(bad)?.clone();
         let name = if object_number > 0 {
             format!("{object_base}_{}", object_number - 1)
         } else {
@@ -1787,7 +1780,8 @@ fn parse_zen_summary(bytes: &[u8]) -> Result<ZenSummary> {
     if bundle_bytes % ZEN_BUNDLE_ENTRY_BYTES != 0 {
         return Err(bad());
     }
-    let mut bundle_entries: Vec<(u32, u32)> = Vec::with_capacity(bundle_bytes / ZEN_BUNDLE_ENTRY_BYTES);
+    let mut bundle_entries: Vec<(u32, u32)> =
+        Vec::with_capacity(bundle_bytes / ZEN_BUNDLE_ENTRY_BYTES);
     for index in 0..bundle_bytes / ZEN_BUNDLE_ENTRY_BYTES {
         let base = offsets[3] + index * ZEN_BUNDLE_ENTRY_BYTES;
         let export_index = read_u32_at(bytes, base)?;
@@ -2050,11 +2044,7 @@ fn apply_schema_decode(
     }
 }
 
-pub fn census_zen_package(
-    _registry: &Registry,
-    config: &Config,
-    args: &Value,
-) -> Result<Value> {
+pub fn census_zen_package(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
     let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
     let sha256 = subject.sha256.clone();
@@ -2360,7 +2350,13 @@ mod zen_tests {
         out.extend_from_slice(&0x8000_2200u32.to_le_bytes()); // package flags
         out.extend_from_slice(&0u32.to_le_bytes()); // field 20
         for offset in [
-            name_map_end, name_map_end, export_map_at, bundle_at, graph_at, graph_at, graph_at,
+            name_map_end,
+            name_map_end,
+            export_map_at,
+            bundle_at,
+            graph_at,
+            graph_at,
+            graph_at,
         ] {
             out.extend_from_slice(&(offset as u32).to_le_bytes());
         }
