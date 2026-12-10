@@ -371,16 +371,25 @@ mod tests {
         // census gap G-3). The landed count here is
         // re-measured mechanically at this landing, not
         // carried forward by arithmetic.
-        // 265 at the corpus-screen intake fold landing,
+        // 262 at the loose-.uasset rung landing (commit
+        // 62a5e8b, ancestor of this branch's 8f6f697 base):
+        // +1 for census_uasset, registered in fathom-native
+        // without a composition ledger entry at the time. The
+        // miss is pre-existing, not fold-caused: the
+        // base-control run on pristine 8f6f697 (2026-12-10,
+        // brokered, job-id fathom-intake-fold-cure) measured
+        // the base registry at 262 against the stale 261
+        // assertion above and failed on exactly that delta.
+        // 266 at the corpus-screen intake fold landing,
         // 2026-12-09: +4 for intake_declare,
         // intake_verify_declaration, intake_preflight, and
         // intake_screen (the corpus-screening pipeline folded
         // into fathom as the fathom-intake module on the core
         // spine, beside the scan_gguf_artifact /
         // scan_model_artifact intake gates; Owner ruling,
-        // Matt, 2026-12-09). The landed count here is
-        // re-measured mechanically at this landing, not carried
-        // forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 265);
+        // Matt, 2026-12-09). 266 = 262 + 4, re-measured
+        // mechanically at this landing (the fold branch
+        // builds 266), not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 266);
     }
 }
