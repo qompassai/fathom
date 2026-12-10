@@ -23,6 +23,7 @@ use fathom_core::proof::{self, ClaimClass, Resolution};
 use fathom_core::registry::{
     Registry, descriptor, empty_schema, optional_str, require_str, session_info,
 };
+use fathom_core::serve_verdict;
 
 /// Register the core tools.
 pub fn register(registry: &mut Registry) {
@@ -70,6 +71,26 @@ pub fn register(registry: &mut Registry) {
             }),
         ),
         Arc::new(compare_artifacts),
+    );
+    registry.register(
+        descriptor(
+            "scan_serve_verdict",
+            ToolClass::Read,
+            "core",
+            "Census one serve-verdict artefact (serve-gate/1, PREVENTION P-11):              classify the run VALID or INVALID under P-5 (absent, stale, malformed,              or declared-INVALID artefacts all classify INVALID, each with its              reason class), returning the artefact by reference plus its sha256.              The same census core serves the A2A verdict exchange.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "max_age_s": {"type": "integer", "minimum": 0,
+                        "description": "Freshness bound in seconds: a verdict older than this classifies INVALID (stale)"},
+                    "path": {"type": "string",
+                        "description": "Path to the verdict artefact, under a configured target root"},
+                },
+                "required": ["path"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(scan_serve_verdict),
     );
     registry.register(
         descriptor(
@@ -180,6 +201,38 @@ fn compare_artifacts(_: &Registry, config: &Config, args: &Value) -> Result<Valu
             "identical_bytes": a.sha256 == b.sha256,
             "size_delta_bytes": b.size_bytes as i64 - a.size_bytes as i64,
         }),
+    ));
+    Ok(evidence.to_value())
+}
+
+/// The MCP face of the serve-verdict census. Classification
+/// is the shared core's (fathom_core::serve_verdict); an absent
+/// or refused path is a census result, not a tool error (P-5).
+fn scan_serve_verdict(_: &Registry, config: &Config, args: &Value) -> Result<Value, FathomError> {
+    let target = Path::new(require_str(args, "path")?);
+    let max_age_s = match args.get("max_age_s") {
+        None | Some(Value::Null) => None,
+        Some(number) => Some(number.as_i64().filter(|age| *age >= 0).ok_or_else(|| {
+            FathomError::new(
+                ErrorCode::InvalidRequest,
+                "argument 'max_age_s' must be a non-negative integer",
+            )
+        })?),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0);
+    let census =
+        serve_verdict::census_serve_verdict_contained(&config.target_roots, target, max_age_s, now);
+    let mut evidence = Evidence::new("scan_serve_verdict", "core");
+    evidence.coverage.examined = 1;
+    evidence.coverage.total = 1;
+    evidence.coverage.exhaustive = true;
+    evidence.add_finding(Finding::new(
+        "serve_verdict",
+        Confidence::Observed,
+        serde_json::to_value(&census).unwrap_or_else(|_| json!({})),
     ));
     Ok(evidence.to_value())
 }

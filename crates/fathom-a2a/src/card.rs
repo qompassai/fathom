@@ -25,6 +25,11 @@ pub struct CardParams {
     pub organization: String,
     pub url: String,
     pub version: String,
+    /// The A2A verdict-exchange base URL, when this card is
+    /// built for the HTTP launch that actually serves it. A
+    /// card for a stdio launch leaves this None: the card must
+    /// not advertise an endpoint that does not exist.
+    pub a2a_interface_url: Option<String>,
 }
 
 /// Load an Ed25519 signing key from a file holding the base64 of
@@ -80,6 +85,9 @@ pub fn build_card(
         "defaultOutputModes": ["application/json"],
         "skills": skills,
     });
+    if let Some(a2a_url) = &params.a2a_interface_url {
+        card["supportedInterfaces"] = json!([crate::tasks::supported_interface(a2a_url)]);
+    }
     match signing_key {
         Some(key) => {
             let canonical = canonicalize(&card)?;
@@ -164,6 +172,7 @@ mod tests {
             organization: "Qompass AI".to_string(),
             url: "http://127.0.0.1:8731".to_string(),
             version: "0.1.0".to_string(),
+            a2a_interface_url: None,
         }
     }
 
@@ -197,6 +206,23 @@ mod tests {
     fn validation_unsigned_card_says_so() {
         let card = build_card(&params(), &[], None).unwrap();
         assert_eq!(card["signature"]["alg"], "none");
+    }
+
+    #[test]
+    fn validation_a2a_interface_declared_only_when_served() {
+        let card = build_card(&params(), &[], None).unwrap();
+        assert!(card.get("supportedInterfaces").is_none());
+        let mut served = params();
+        served.a2a_interface_url = Some("http://127.0.0.1:8731/a2a/v1".to_string());
+        let card = build_card(&served, &[], None).unwrap();
+        assert_eq!(
+            card["supportedInterfaces"][0]["protocolBinding"],
+            "HTTP+JSON"
+        );
+        assert_eq!(
+            card["supportedInterfaces"][0]["url"],
+            "http://127.0.0.1:8731/a2a/v1"
+        );
     }
 
     #[test]

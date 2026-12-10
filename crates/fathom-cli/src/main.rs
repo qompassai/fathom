@@ -93,7 +93,7 @@ fn run(cli: Cli) -> Result<(), FathomError> {
     let registry = composition::build_registry(&config.tool_profile);
     match cli.command {
         Command::Card { url } => {
-            let card = build_card(&config, &registry, url.as_deref())?;
+            let card = build_card(&config, &registry, url.as_deref(), None)?;
             println!(
                 "{}",
                 serde_json::to_string_pretty(&card).unwrap_or_default()
@@ -148,6 +148,7 @@ fn build_card(
     config: &Config,
     registry: &Registry,
     url: Option<&str>,
+    a2a_interface_url: Option<String>,
 ) -> Result<Value, FathomError> {
     let signing = match &config.signing_key_file {
         Some(path) => Some(fathom_a2a::load_signing_key(path)?),
@@ -161,6 +162,7 @@ fn build_card(
             .map(str::to_string)
             .unwrap_or_else(|| format!("http://{}", config.http_bind)),
         version: fathom_core::VERSION.to_string(),
+        a2a_interface_url,
     };
     fathom_a2a::build_card(&params, &registry.descriptors(), signing.as_ref())
 }
@@ -204,9 +206,11 @@ fn serve_http(config: Config, registry: Registry) -> Result<(), FathomError> {
         )
     })?;
     runtime.block_on(async move {
-        let card = build_card(&config, &registry, None)?;
+        let a2a_url = format!("http://{}/a2a/v1", config.http_bind);
+        let card = build_card(&config, &registry, None, Some(a2a_url))?;
+        let config = Arc::new(config);
         let state = Arc::new(fathom_mcp_server::http::HttpState {
-            config: Arc::new(config),
+            config: Arc::clone(&config),
             registry: Arc::new(registry),
         });
         let address = state.config.http_bind;
@@ -216,7 +220,9 @@ fn serve_http(config: Config, registry: Registry) -> Result<(), FathomError> {
                 format!("cannot bind {address}: {e}"),
             )
         })?;
-        let app = fathom_mcp_server::http::router(state).merge(fathom_a2a::card::card_router(card));
+        let app = fathom_mcp_server::http::router(state)
+            .merge(fathom_a2a::card::card_router(card))
+            .merge(fathom_a2a::verdict_router(config));
         axum::serve(listener, app).await.map_err(|e| {
             FathomError::new(
                 ErrorCode::ExecutionFailure,

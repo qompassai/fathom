@@ -45,6 +45,7 @@ mod tests {
             "compare_artifacts",
             "delete_reconstruction_proof",
             "export_evidence_bundle",
+            "scan_serve_verdict",
             "session_info",
             "spec_record",
             "verify_evidence_bundle",
@@ -134,6 +135,10 @@ mod tests {
         // blob-set decryptor generalizing the W12 construction
         // recovery; BLOCH origin_lane=ntranch, content_label=sfw
         // mechanism).
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 208);
+        // 209 at the serve-verdict integration landing, 2026-12-09:
+        // +1 for scan_serve_verdict (the P-11 serve-preflight
+        // census, pulled forward by the Owner's MCPxA2A ruling;
+        // BLOCH origin_lane=qompassai, content_label=sfw).
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 209);
     }
 }
