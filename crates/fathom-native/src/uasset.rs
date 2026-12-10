@@ -840,7 +840,12 @@ fn parse_payload_summary(bytes: &[u8]) -> Result<PayloadSummary> {
     {
         return Err(bad());
     }
-    let neighbours = [depends_offset, total_header_size, import_offset, export_offset];
+    let neighbours = [
+        depends_offset,
+        total_header_size,
+        import_offset,
+        export_offset,
+    ];
     let import_stride =
         derive_stride(import_offset, import_count, &neighbours, 28, 64).unwrap_or(28);
     let imports = if import_count > 0 {
@@ -848,8 +853,8 @@ fn parse_payload_summary(bytes: &[u8]) -> Result<PayloadSummary> {
     } else {
         Vec::new()
     };
-    let export_stride = derive_stride(export_offset, export_count, &neighbours, 44, 200)
-        .ok_or_else(bad)?;
+    let export_stride =
+        derive_stride(export_offset, export_count, &neighbours, 44, 200).ok_or_else(bad)?;
     let mut export_names: Vec<String> = Vec::new();
     let mut rows: Vec<(i32, i64, i64)> = Vec::new();
     for index in 0..export_count {
@@ -900,7 +905,11 @@ impl<'a> PayloadCursor<'a> {
         if start > end || end > bytes.len() {
             return Err(bad());
         }
-        Ok(PayloadCursor { bytes, end, pos: start })
+        Ok(PayloadCursor {
+            bytes,
+            end,
+            pos: start,
+        })
     }
 
     fn remaining(&self) -> usize {
@@ -1054,8 +1063,22 @@ fn decode_raw_struct(struct_name: &str, bytes: &[u8]) -> Option<Value> {
         ("Quat", 32) | ("Vector4", 32) => Some(json!(f64s(bytes))),
         ("Guid", 16) => Some(json!(format!(
             "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-            bytes[3], bytes[2], bytes[1], bytes[0], bytes[7], bytes[6], bytes[5], bytes[4],
-            bytes[11], bytes[10], bytes[9], bytes[8], bytes[15], bytes[14], bytes[13], bytes[12]
+            bytes[3],
+            bytes[2],
+            bytes[1],
+            bytes[0],
+            bytes[7],
+            bytes[6],
+            bytes[5],
+            bytes[4],
+            bytes[11],
+            bytes[10],
+            bytes[9],
+            bytes[8],
+            bytes[15],
+            bytes[14],
+            bytes[13],
+            bytes[12]
         ))),
         _ => None,
     }
@@ -1250,7 +1273,11 @@ fn census_payload(bytes: &[u8], names: &[String], export: &PayloadExport) -> Val
     }
     let range = usize::try_from(export.serial_offset)
         .ok()
-        .and_then(|start| start.checked_add(export.serial_size as usize).map(|end| (start, end)))
+        .and_then(|start| {
+            start
+                .checked_add(export.serial_size as usize)
+                .map(|end| (start, end))
+        })
         .filter(|(_, end)| *end <= bytes.len());
     let Some((start, end)) = range else {
         entry.insert("kind".to_string(), json!("external"));
@@ -1281,16 +1308,17 @@ fn census_payload(bytes: &[u8], names: &[String], export: &PayloadExport) -> Val
             }
         };
         if let Ok(text) = cursor.fstring()
-            && let Ok(document) = serde_json::from_str::<Value>(&text) {
-                let keys: Vec<String> = document
-                    .as_object()
-                    .map(|map| map.keys().cloned().collect())
-                    .unwrap_or_default();
-                entry.insert("kind".to_string(), json!("json_string"));
-                entry.insert("status".to_string(), json!("decoded"));
-                entry.insert("json_keys".to_string(), json!(keys));
-                entry.insert("document".to_string(), document);
-                return finish(entry);
+            && let Ok(document) = serde_json::from_str::<Value>(&text)
+        {
+            let keys: Vec<String> = document
+                .as_object()
+                .map(|map| map.keys().cloned().collect())
+                .unwrap_or_default();
+            entry.insert("kind".to_string(), json!("json_string"));
+            entry.insert("status".to_string(), json!("decoded"));
+            entry.insert("json_keys".to_string(), json!(keys));
+            entry.insert("document".to_string(), document);
+            return finish(entry);
         }
         entry.insert("kind".to_string(), json!("json_string"));
         entry.insert("status".to_string(), json!("partial"));
@@ -1323,11 +1351,7 @@ fn census_payload(bytes: &[u8], names: &[String], export: &PayloadExport) -> Val
     finish(entry)
 }
 
-pub fn census_uasset(
-    _registry: &Registry,
-    config: &Config,
-    args: &Value,
-) -> Result<Value> {
+pub fn census_uasset(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
     let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
     let sha256 = subject.sha256.clone();
@@ -1612,8 +1636,7 @@ mod payload_tests {
             .copy_from_slice(&(export_offset as i32).to_le_bytes());
         out[import_offset_at..import_offset_at + 4]
             .copy_from_slice(&(import_offset as i32).to_le_bytes());
-        out[depends_at..depends_at + 4]
-            .copy_from_slice(&(total_header_size as i32).to_le_bytes());
+        out[depends_at..depends_at + 4].copy_from_slice(&(total_header_size as i32).to_le_bytes());
         BuiltPkg {
             bytes: out,
             export0_at: serial0,

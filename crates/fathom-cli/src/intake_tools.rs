@@ -229,7 +229,10 @@ fn intake_declare(_: &Registry, config: &Config, args: &Value) -> Result<Value, 
         std::fs::create_dir_all(parent).map_err(|e| {
             FathomError::new(
                 ErrorCode::ArtifactOperationFailed,
-                format!("cannot create declaration directory {}: {e}", parent.display()),
+                format!(
+                    "cannot create declaration directory {}: {e}",
+                    parent.display()
+                ),
             )
         })?;
     }

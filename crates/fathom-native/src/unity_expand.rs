@@ -314,9 +314,14 @@ fn find_magic_payload(value: &Value) -> Option<Vec<u8>> {
                     .iter()
                     .all(|item| item.as_u64().is_some_and(|byte| byte <= 255))
             {
-                let bytes: Vec<u8> =
-                    items.iter().map(|item| item.as_u64().unwrap_or(0) as u8).collect();
-                if RAW_PAYLOAD_MAGICS.iter().any(|magic| bytes.starts_with(magic)) {
+                let bytes: Vec<u8> = items
+                    .iter()
+                    .map(|item| item.as_u64().unwrap_or(0) as u8)
+                    .collect();
+                if RAW_PAYLOAD_MAGICS
+                    .iter()
+                    .any(|magic| bytes.starts_with(magic))
+                {
                     return Some(bytes);
                 }
             }
@@ -328,7 +333,9 @@ fn find_magic_payload(value: &Value) -> Option<Vec<u8>> {
                     .filter_map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok())
                     .collect::<Vec<u8>>();
                 if bytes.len() * 2 == hex.len()
-                    && RAW_PAYLOAD_MAGICS.iter().any(|magic| bytes.starts_with(magic))
+                    && RAW_PAYLOAD_MAGICS
+                        .iter()
+                        .any(|magic| bytes.starts_with(magic))
                 {
                     return Some(bytes);
                 }
@@ -3505,9 +3512,7 @@ pub fn expand_unity_monobehaviours(
                     record.insert("status".to_string(), json!("decoded"));
                     record.insert("consumed".to_string(), json!(data.len()));
                     record.insert("digest".to_string(), json!(value_digest(&value)));
-                    if value_samples_open
-                        && value_samples.len() < DECODED_VALUES_RETAINED_MAX
-                    {
+                    if value_samples_open && value_samples.len() < DECODED_VALUES_RETAINED_MAX {
                         let sample = json!({
                             "file": source.key,
                             "path_id": payload.path_id,
@@ -3872,10 +3877,7 @@ mod tests {
     /// without the magic is not retained.
     #[test]
     fn validation_magic_payload_finder() {
-        let moc: Vec<Value> = b"MOC3\x05rest"
-            .iter()
-            .map(|byte| json!(*byte))
-            .collect();
+        let moc: Vec<Value> = b"MOC3\x05rest".iter().map(|byte| json!(*byte)).collect();
         let value = json!({"_bytes": moc, "name": "model"});
         let found = find_magic_payload(&value).expect("magic payload found");
         assert_eq!(&found[..4], b"MOC3");
@@ -4129,7 +4131,6 @@ mod tests {
         assert_eq!(error.construct, "byte consumption mismatch");
         assert_eq!(error.detail, "consumed 4 of 5");
     }
-
 
     #[test]
     fn validation_decode_large_array_within_budget() {
@@ -5179,4 +5180,3 @@ mod tests {
         assert_eq!(error.construct, "byte consumption mismatch");
     }
 }
-

@@ -559,7 +559,15 @@ fn decode_typetree_value(
     let mut cursor = TtCursor::new(payload, little);
     let mut visits = 0_usize;
     let mut registry_seen = false;
-    let value = decode_node(tree, 0, &mut cursor, 0, &mut visits, refs, &mut registry_seen)?;
+    let value = decode_node(
+        tree,
+        0,
+        &mut cursor,
+        0,
+        &mut visits,
+        refs,
+        &mut registry_seen,
+    )?;
     if cursor.position != payload.len() {
         return Err(format!(
             "type-tree decode consumed {} of {} payload bytes",
@@ -666,14 +674,39 @@ fn decode_node_value(
             if let Some(array_index) = node.children.first().copied()
                 && tree.nodes[array_index].type_name == "Array"
             {
-                return decode_array(tree, node, array_index, cursor, depth, visits, refs, registry_seen);
+                return decode_array(
+                    tree,
+                    node,
+                    array_index,
+                    cursor,
+                    depth,
+                    visits,
+                    refs,
+                    registry_seen,
+                );
             }
             if node.type_name == "pair" {
                 if node.children.len() != 2 {
                     return Err("pair node does not carry two children".to_string());
                 }
-                let first = decode_node(tree, node.children[0], cursor, depth + 1, visits, refs, registry_seen)?;
-                let second = decode_node(tree, node.children[1], cursor, depth + 1, visits, refs, registry_seen)?;
+                let first = decode_node(
+                    tree,
+                    node.children[0],
+                    cursor,
+                    depth + 1,
+                    visits,
+                    refs,
+                    registry_seen,
+                )?;
+                let second = decode_node(
+                    tree,
+                    node.children[1],
+                    cursor,
+                    depth + 1,
+                    visits,
+                    refs,
+                    registry_seen,
+                )?;
                 return Ok(json!([first, second]));
             }
             // Class: children in tree order. A
@@ -760,7 +793,15 @@ fn decode_referenced_object(
             let value = decode_node(target, 0, cursor, depth + 1, visits, refs, registry_seen)?;
             object.insert(child.name.clone(), value);
         } else {
-            let value = decode_node(tree, *child_index, cursor, depth + 1, visits, refs, registry_seen)?;
+            let value = decode_node(
+                tree,
+                *child_index,
+                cursor,
+                depth + 1,
+                visits,
+                refs,
+                registry_seen,
+            )?;
             if child.type_name == "ReferencedManagedType" {
                 let field = |name: &str| {
                     value
@@ -4770,11 +4811,7 @@ fn extract_payloads_from_source(
                 } else {
                     None
                 };
-                let emit = match emit_mesh_obj(
-                    &mesh,
-                    resource.as_deref(),
-                    summary.little,
-                ) {
+                let emit = match emit_mesh_obj(&mesh, resource.as_deref(), summary.little) {
                     Ok(emit) => emit,
                     Err(error) => {
                         entry["reason"] = json!(error);
@@ -5582,7 +5619,13 @@ pub fn extract_unity_payloads(
     let mut type_cache = TypeTreeCache::new(cache_dir);
     let mut arm_written: u64 = 0;
     for source in &sources {
-        extract_payloads_from_source(source, &out_dir, &mut state, &mut type_cache, &mut arm_written)?;
+        extract_payloads_from_source(
+            source,
+            &out_dir,
+            &mut state,
+            &mut type_cache,
+            &mut arm_written,
+        )?;
     }
     state.notes.extend(type_cache.notes.iter().cloned());
     let extracted = state
@@ -7054,7 +7097,11 @@ mod tests {
         root.nodes[4].meta_flags = 0x4001;
         let mut target = ref_target_tree();
         target.nodes[0].children.push(3);
-        target.nodes.push(tt_node("ManagedReferencesRegistry", "references", vec![4, 5]));
+        target.nodes.push(tt_node(
+            "ManagedReferencesRegistry",
+            "references",
+            vec![4, 5],
+        ));
         target.nodes.push(tt_node("int", "version", vec![]));
         target.nodes.push(tt_node("vector", "RefIds", vec![]));
         let mut refs = RefTreeMap::new();

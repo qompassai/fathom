@@ -397,9 +397,9 @@ fn parse_binary_catalog(buf: &[u8]) -> Result<Value> {
     let init_objects = reader.u32_at(24)?;
     let build_hash_offset = reader.u32_at(28)?;
 
-    let locator_id = reader.string_auto(id_offset)?.ok_or_else(|| {
-        mismatch("binary catalog locator id string is null".to_string())
-    })?;
+    let locator_id = reader
+        .string_auto(id_offset)?
+        .ok_or_else(|| mismatch("binary catalog locator id string is null".to_string()))?;
     let build_result_hash = reader.string_auto(build_hash_offset)?;
 
     let mut resource_providers: Vec<Value> = Vec::new();
@@ -432,9 +432,9 @@ fn parse_binary_catalog(buf: &[u8]) -> Result<Value> {
         let at = keys_offset as usize + 8 * i;
         let key_object = reader.u32_at(at)?;
         let location_set = reader.u32_at(at + 4)?;
-        let key = reader.object_at(key_object)?.ok_or_else(|| {
-            mismatch(format!("binary catalog key {i} has a null key object"))
-        })?;
+        let key = reader
+            .object_at(key_object)?
+            .ok_or_else(|| mismatch(format!("binary catalog key {i} has a null key object")))?;
         let location_ids = reader.value_array_u32(location_set, "key location set")?;
         worklist.extend(location_ids.iter().copied());
         key_rows.push((key["type"].clone(), key["data"].clone(), location_ids));
@@ -465,8 +465,12 @@ fn parse_binary_catalog(buf: &[u8]) -> Result<Value> {
             None => Value::Null,
         };
         let location = RawLocation {
-            primary_key: reader.string_sep(primary_key_offset, '/')?.unwrap_or_default(),
-            internal_id: reader.string_sep(internal_id_offset, '/')?.unwrap_or_default(),
+            primary_key: reader
+                .string_sep(primary_key_offset, '/')?
+                .unwrap_or_default(),
+            internal_id: reader
+                .string_sep(internal_id_offset, '/')?
+                .unwrap_or_default(),
             provider: reader.string_sep(provider_offset, '.')?.unwrap_or_default(),
             resource_type: reader.type_at(type_id)?,
             dependency_ids: dependency_ids.clone(),
@@ -491,8 +495,7 @@ fn parse_binary_catalog(buf: &[u8]) -> Result<Value> {
     let mut by_resource_type: BTreeMap<String, u64> = BTreeMap::new();
     for location in locations.values() {
         *by_provider.entry(location.provider.clone()).or_insert(0) += 1;
-        let class = location
-            .resource_type["class"]
+        let class = location.resource_type["class"]
             .as_str()
             .unwrap_or("")
             .to_string();
@@ -549,13 +552,16 @@ impl<'a> Cursor<'a> {
     }
 
     fn take(&mut self, len: usize, what: &str) -> Result<&'a [u8]> {
-        let slice = self.buf.get(self.pos..self.pos.saturating_add(len)).ok_or_else(|| {
-            mismatch(format!(
-                "JSON catalog {what}: read of {len} bytes at {} exceeds the {}-byte buffer",
-                self.pos,
-                self.buf.len()
-            ))
-        })?;
+        let slice = self
+            .buf
+            .get(self.pos..self.pos.saturating_add(len))
+            .ok_or_else(|| {
+                mismatch(format!(
+                    "JSON catalog {what}: read of {len} bytes at {} exceeds the {}-byte buffer",
+                    self.pos,
+                    self.buf.len()
+                ))
+            })?;
         self.pos += len;
         Ok(slice)
     }
@@ -602,9 +608,8 @@ impl<'a> Cursor<'a> {
     fn bw_string(&mut self, what: &str) -> Result<String> {
         let len = self.varint(what)?;
         let bytes = self.take(len, what)?;
-        String::from_utf8(bytes.to_vec()).map_err(|_| {
-            mismatch(format!("JSON catalog {what}: string is not valid UTF-8"))
-        })
+        String::from_utf8(bytes.to_vec())
+            .map_err(|_| mismatch(format!("JSON catalog {what}: string is not valid UTF-8")))
     }
 
     fn finish(&self, what: &str) -> Result<()> {
@@ -621,25 +626,28 @@ impl<'a> Cursor<'a> {
 
 fn json_str<'a>(object: &'a Value, field: &str) -> Result<&'a str> {
     object[field].as_str().ok_or_else(|| {
-        mismatch(format!("JSON catalog field {field} is missing or not a string"))
+        mismatch(format!(
+            "JSON catalog field {field} is missing or not a string"
+        ))
     })
 }
 
 fn json_buffer(object: &Value, field: &str) -> Result<Vec<u8>> {
     let text = json_str(object, field)?;
-    base64::engine::general_purpose::STANDARD.decode(text).map_err(|error| {
-        mismatch(format!("JSON catalog field {field} is not valid base64: {error}"))
-    })
+    base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .map_err(|error| {
+            mismatch(format!(
+                "JSON catalog field {field} is not valid base64: {error}"
+            ))
+        })
 }
 
 /// One extra-data object at `offset` in the 1.x extra-data
 /// buffer: a prefix byte, assembly and class strings, an
 /// int32 payload byte length, and the payload.
 fn json_extra_object(buf: &[u8], offset: usize) -> Result<Value> {
-    let mut cursor = Cursor {
-        buf,
-        pos: offset,
-    };
+    let mut cursor = Cursor { buf, pos: offset };
     let prefix_byte = cursor.u8("extra data prefix")?;
     let assembly = cursor.bw_string("extra data assembly name")?;
     let class = cursor.bw_string("extra data class name")?;
@@ -685,7 +693,9 @@ fn json_extra_object(buf: &[u8], offset: usize) -> Result<Value> {
 /// document.
 fn parse_json_catalog(text: &str) -> Result<Value> {
     let root: Value = serde_json::from_str(text).map_err(|error| {
-        mismatch(format!("catalog is neither a version-2 binary catalog nor a JSON catalog ({error})"))
+        mismatch(format!(
+            "catalog is neither a version-2 binary catalog nor a JSON catalog ({error})"
+        ))
     })?;
     let locator_id = json_str(&root, "m_LocatorId")?.to_string();
     let build_result_hash = json_str(&root, "m_BuildResultHash")?.to_string();
@@ -714,19 +724,25 @@ fn parse_json_catalog(text: &str) -> Result<Value> {
 
     let internal_ids: Vec<String> = root["m_InternalIds"]
         .as_array()
-        .ok_or_else(|| mismatch("JSON catalog m_InternalIds is missing or not an array".to_string()))?
+        .ok_or_else(|| {
+            mismatch("JSON catalog m_InternalIds is missing or not an array".to_string())
+        })?
         .iter()
         .map(|v| v.as_str().unwrap_or("").to_string())
         .collect();
     let provider_ids: Vec<String> = root["m_ProviderIds"]
         .as_array()
-        .ok_or_else(|| mismatch("JSON catalog m_ProviderIds is missing or not an array".to_string()))?
+        .ok_or_else(|| {
+            mismatch("JSON catalog m_ProviderIds is missing or not an array".to_string())
+        })?
         .iter()
         .map(|v| v.as_str().unwrap_or("").to_string())
         .collect();
     let resource_types: Vec<Value> = root["m_resourceTypes"]
         .as_array()
-        .ok_or_else(|| mismatch("JSON catalog m_resourceTypes is missing or not an array".to_string()))?
+        .ok_or_else(|| {
+            mismatch("JSON catalog m_resourceTypes is missing or not an array".to_string())
+        })?
         .iter()
         .map(|t| {
             json!({
@@ -753,7 +769,9 @@ fn parse_json_catalog(text: &str) -> Result<Value> {
     let mut cursor = Cursor::new(&key_buf);
     let key_count = cursor.i32("key count")?;
     if key_count < 0 {
-        return Err(mismatch(format!("JSON catalog key count is negative: {key_count}")));
+        return Err(mismatch(format!(
+            "JSON catalog key count is negative: {key_count}"
+        )));
     }
     let mut keys: Vec<Value> = Vec::with_capacity(key_count as usize);
     let mut key_types: Vec<String> = Vec::with_capacity(key_count as usize);
@@ -771,9 +789,8 @@ fn parse_json_catalog(text: &str) -> Result<Value> {
                 }
                 let bytes = cursor.take(len as usize, "key bytes")?;
                 let text = if tag == 0 {
-                    String::from_utf8(bytes.to_vec()).map_err(|_| {
-                        mismatch(format!("JSON catalog key {i} is not valid UTF-8"))
-                    })?
+                    String::from_utf8(bytes.to_vec())
+                        .map_err(|_| mismatch(format!("JSON catalog key {i} is not valid UTF-8")))?
                 } else {
                     if len % 2 != 0 {
                         return Err(mismatch(format!(
@@ -792,8 +809,14 @@ fn parse_json_catalog(text: &str) -> Result<Value> {
                 };
                 (json!(text), "System.String".to_string())
             }
-            2 => (json!(cursor.u16("key uint16")?), "System.UInt16".to_string()),
-            3 => (json!(cursor.u32("key uint32")?), "System.UInt32".to_string()),
+            2 => (
+                json!(cursor.u16("key uint16")?),
+                "System.UInt16".to_string(),
+            ),
+            3 => (
+                json!(cursor.u32("key uint32")?),
+                "System.UInt32".to_string(),
+            ),
             4 => (json!(cursor.i32("key int32")?), "System.Int32".to_string()),
             5 => {
                 let len = cursor.u8("key hash128 length")?;
@@ -814,8 +837,14 @@ fn parse_json_catalog(text: &str) -> Result<Value> {
                         u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
                         u16::from_le_bytes([bytes[4], bytes[5]]),
                         u16::from_le_bytes([bytes[6], bytes[7]]),
-                        bytes[8], bytes[9], bytes[10], bytes[11],
-                        bytes[12], bytes[13], bytes[14], bytes[15],
+                        bytes[8],
+                        bytes[9],
+                        bytes[10],
+                        bytes[11],
+                        bytes[12],
+                        bytes[13],
+                        bytes[14],
+                        bytes[15],
                     )
                 } else {
                     String::from_utf8(bytes.to_vec()).map_err(|_| {
@@ -831,12 +860,16 @@ fn parse_json_catalog(text: &str) -> Result<Value> {
                 let assembly_bytes =
                     cursor.take(usize::from(assembly_len), "key object assembly")?;
                 let assembly = String::from_utf8(assembly_bytes.to_vec()).map_err(|_| {
-                    mismatch(format!("JSON catalog key {i} object assembly is not valid UTF-8"))
+                    mismatch(format!(
+                        "JSON catalog key {i} object assembly is not valid UTF-8"
+                    ))
                 })?;
                 let class_len = cursor.u8("key object class length")?;
                 let class_bytes = cursor.take(usize::from(class_len), "key object class")?;
                 let class = String::from_utf8(class_bytes.to_vec()).map_err(|_| {
-                    mismatch(format!("JSON catalog key {i} object class is not valid UTF-8"))
+                    mismatch(format!(
+                        "JSON catalog key {i} object class is not valid UTF-8"
+                    ))
                 })?;
                 let payload_len = cursor.i32("key object payload length")?;
                 if payload_len < 0 {
@@ -858,7 +891,9 @@ fn parse_json_catalog(text: &str) -> Result<Value> {
                     .map(|c| u16::from_le_bytes([c[0], c[1]]))
                     .collect();
                 let text = String::from_utf16(&units).map_err(|_| {
-                    mismatch(format!("JSON catalog key {i} object payload is not valid UTF-16"))
+                    mismatch(format!(
+                        "JSON catalog key {i} object payload is not valid UTF-16"
+                    ))
                 })?;
                 let data: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!(text));
                 (
@@ -919,7 +954,9 @@ fn parse_json_catalog(text: &str) -> Result<Value> {
     let mut cursor = Cursor::new(&entry_buf);
     let entry_count = cursor.i32("entry count")?;
     if entry_count < 0 {
-        return Err(mismatch(format!("JSON catalog entry count is negative: {entry_count}")));
+        return Err(mismatch(format!(
+            "JSON catalog entry count is negative: {entry_count}"
+        )));
     }
     let mut entries: Vec<[i32; 7]> = Vec::with_capacity(entry_count as usize);
     for _ in 0..entry_count {
@@ -938,8 +975,15 @@ fn parse_json_catalog(text: &str) -> Result<Value> {
     let mut by_provider: BTreeMap<String, u64> = BTreeMap::new();
     let mut by_resource_type: BTreeMap<String, u64> = BTreeMap::new();
     for (index, record) in entries.iter().enumerate() {
-        let [internal_id_index, provider_index, dependency_key_index, dependency_key_hash, extra_offset, primary_key_index, resource_type_index] =
-            *record;
+        let [
+            internal_id_index,
+            provider_index,
+            dependency_key_index,
+            dependency_key_hash,
+            extra_offset,
+            primary_key_index,
+            resource_type_index,
+        ] = *record;
         let checked = |value: i32, bound: usize, what: &str| -> Result<usize> {
             if value < 0 || value as usize >= bound {
                 return Err(mismatch(format!(
@@ -948,9 +992,13 @@ fn parse_json_catalog(text: &str) -> Result<Value> {
             }
             Ok(value as usize)
         };
-        let internal_id = internal_ids[checked(internal_id_index, internal_ids.len(), "internal-id")?].clone();
-        let provider = provider_ids[checked(provider_index, provider_ids.len(), "provider")?].clone();
-        let resource_type = resource_types[checked(resource_type_index, resource_types.len(), "resource-type")?].clone();
+        let internal_id =
+            internal_ids[checked(internal_id_index, internal_ids.len(), "internal-id")?].clone();
+        let provider =
+            provider_ids[checked(provider_index, provider_ids.len(), "provider")?].clone();
+        let resource_type = resource_types
+            [checked(resource_type_index, resource_types.len(), "resource-type")?]
+        .clone();
         let primary_key = keys[checked(primary_key_index, keys.len(), "primary-key")?].clone();
         let (dependency_key, dependencies) = if dependency_key_index < 0 {
             (Value::Null, Vec::new())
@@ -1044,7 +1092,10 @@ pub fn census_addressables(_registry: &Registry, config: &Config, args: &Value) 
     let subject = subject_for_file_with_bound(&catalog_path, CATALOG_BYTES_MAX).ok();
     let target_sha256 = subject.as_ref().map(|entry| entry.sha256.clone());
     let bytes = std::fs::read(&catalog_path).map_err(|error| {
-        mismatch(format!("cannot read catalog {}: {error}", catalog_path.display()))
+        mismatch(format!(
+            "cannot read catalog {}: {error}",
+            catalog_path.display()
+        ))
     })?;
     if bytes.len() as u64 > CATALOG_BYTES_MAX {
         return Err(mismatch(format!(
@@ -1237,12 +1288,16 @@ mod tests {
             "Unity.ResourceManager, Version=0.0.0.0",
             "UnityEngine.ResourceManagement.ResourceProviders.AssetBundleRequestOptions",
         );
-        let texture_type = b.w_type("UnityEngine.CoreModule, Version=0.0.0.0", "UnityEngine.Texture2D");
+        let texture_type = b.w_type(
+            "UnityEngine.CoreModule, Version=0.0.0.0",
+            "UnityEngine.Texture2D",
+        );
         let bundle_resource_type = b.w_type(
             "Unity.ResourceManager, Version=0.0.0.0",
             "UnityEngine.ResourceManagement.ResourceProviders.IAssetBundleResource",
         );
-        let instance_id = b.w_string("UnityEngine.ResourceManagement.ResourceProviders.InstanceProvider");
+        let instance_id =
+            b.w_string("UnityEngine.ResourceManagement.ResourceProviders.InstanceProvider");
         let instance_type = b.w_type(
             "Unity.ResourceManager, Version=0.0.0.0",
             "UnityEngine.ResourceManagement.ResourceProviders.InstanceProvider",
@@ -1260,7 +1315,8 @@ mod tests {
         b.w_u32(scene_id);
         b.w_u32(scene_type);
         b.w_u32(NULL_ID);
-        let bundle_provider_id = b.w_string("UnityEngine.ResourceManagement.ResourceProviders.AssetBundleProvider");
+        let bundle_provider_id =
+            b.w_string("UnityEngine.ResourceManagement.ResourceProviders.AssetBundleProvider");
         let bundle_provider_type = b.w_type(
             "Unity.ResourceManager, Version=0.0.0.0",
             "UnityEngine.ResourceManagement.ResourceProviders.AssetBundleProvider",
@@ -1382,7 +1438,10 @@ mod tests {
             "UnityEngine.ResourceManagement.ResourceProviders.AssetBundleProvider"
         );
         // The label key covers both locations.
-        assert_eq!(document["keys"][1]["locations"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            document["keys"][1]["locations"].as_array().unwrap().len(),
+            2
+        );
     }
 
     #[test]
@@ -1422,10 +1481,7 @@ mod tests {
 
         let mut entry_buf = Vec::new();
         entry_buf.extend_from_slice(&2i32.to_le_bytes());
-        for record in [
-            [0i32, 0, 1, 4242, -1, 0, 0],
-            [1, 1, -1, 0, 0, 1, 1],
-        ] {
+        for record in [[0i32, 0, 1, 4242, -1, 0, 0], [1, 1, -1, 0, 0, 1, 1]] {
             for field in record {
                 entry_buf.extend_from_slice(&field.to_le_bytes());
             }
@@ -1442,7 +1498,8 @@ mod tests {
 
         let mut extra_buf = Vec::new();
         extra_buf.push(7);
-        let assembly = "Unity.ResourceManager, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null";
+        let assembly =
+            "Unity.ResourceManager, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null";
         extra_buf.push(assembly.len() as u8);
         extra_buf.extend_from_slice(assembly.as_bytes());
         let class = "UnityEngine.ResourceManagement.ResourceProviders.AssetBundleRequestOptions";
@@ -1496,7 +1553,10 @@ mod tests {
         assert_eq!(asset["dependency_key_hash"], 4242);
         assert_eq!(asset["extra"], Value::Null);
         let bundle = &document["locations"][1];
-        assert_eq!(bundle["extra"]["data"]["m_Hash"], "0123456789abcdef0123456789abcdef");
+        assert_eq!(
+            bundle["extra"]["data"]["m_Hash"],
+            "0123456789abcdef0123456789abcdef"
+        );
         assert_eq!(bundle["extra"]["data"]["m_Crc"], 77);
         assert_eq!(
             bundle["extra"]["type"]["class"],
@@ -1521,17 +1581,15 @@ mod tests {
     fn json_catalog_with_buffers(key_buf: &[u8], bucket_buf: &[u8]) -> String {
         let mut entry_buf = Vec::new();
         entry_buf.extend_from_slice(&2i32.to_le_bytes());
-        for record in [
-            [0i32, 0, 8, 4242, -1, 1, 0],
-            [1, 1, -1, 0, 0, 8, 1],
-        ] {
+        for record in [[0i32, 0, 8, 4242, -1, 1, 0], [1, 1, -1, 0, 0, 8, 1]] {
             for field in record {
                 entry_buf.extend_from_slice(&field.to_le_bytes());
             }
         }
         let mut extra_buf = Vec::new();
         extra_buf.push(7);
-        let assembly = "Unity.ResourceManager, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null";
+        let assembly =
+            "Unity.ResourceManager, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null";
         extra_buf.push(assembly.len() as u8);
         extra_buf.extend_from_slice(assembly.as_bytes());
         let class = "UnityEngine.ResourceManagement.ResourceProviders.AssetBundleRequestOptions";

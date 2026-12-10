@@ -30,18 +30,18 @@
 //! (format / version) or fails is listed in `refused_or_failed`
 //! with its outcome, never silently dropped and never counted.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
-use fathom_core::evidence::{subject_for_file_with_bound, Confidence, Evidence, Finding};
+use fathom_core::evidence::{Confidence, Evidence, Finding, subject_for_file_with_bound};
 use fathom_core::limits::ARCHIVE_TARGET_BYTES_MAX;
 use fathom_core::paths;
-use fathom_core::registry::{require_str, Registry};
+use fathom_core::registry::{Registry, require_str};
 
-use crate::spine::{census_value, parse_spine_json, Outcome};
+use crate::spine::{Outcome, census_value, parse_spine_json};
 
 /// The timeline sections the vocabulary reports, in report order.
 pub const VOCABULARY_SECTIONS: &[&str] = &[

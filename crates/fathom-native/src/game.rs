@@ -623,9 +623,7 @@ fn reader_support_note(kind: &str) -> Option<&'static str> {
         "7z" => Some(
             "no fathom reader: inspect_archive_container refuses 7z by name — its LZMA/LZMA2 + BCJ filter stack is not implemented (TOOLING-GAP-MSD-1)",
         ),
-        "asar" => {
-            Some("no fathom reader; the archive is inventoried as a file only")
-        }
+        "asar" => Some("no fathom reader; the archive is inventoried as a file only"),
         "rar" => Some(
             "container and stored entries are censused and stored entries extracted with CRC-32 verification (inspect_rar_archive / extract_rar_archive); compressed entries are refused as rar_codec_unsupported — the codec is a separate clean-room programme (TOOLING-GAP-MSD-1, MSD-RAR-SPIKE)",
         ),

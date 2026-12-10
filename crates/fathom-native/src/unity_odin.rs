@@ -117,7 +117,9 @@ impl OdinReader<'_> {
         let wide = self.byte()? != 0;
         let count = self.i32()?;
         if count < 0 {
-            return Err(format!("odin string declares a negative char count {count}"));
+            return Err(format!(
+                "odin string declares a negative char count {count}"
+            ));
         }
         let count = count as usize;
         if wide {
@@ -128,8 +130,7 @@ impl OdinReader<'_> {
                 .iter()
                 .map(|pair| u16::from_le_bytes(*pair))
                 .collect();
-            String::from_utf16(&units)
-                .map_err(|_| "odin string is not valid UTF-16".to_string())
+            String::from_utf16(&units).map_err(|_| "odin string is not valid UTF-16".to_string())
         } else {
             let raw = self.take(count)?;
             Ok(raw.iter().map(|byte| *byte as char).collect())
@@ -162,7 +163,9 @@ impl OdinReader<'_> {
                     .ok_or_else(|| format!("odin type id {id} used before registration"))
             }
             46 => Ok(None),
-            other => Err(format!("odin node start carries entry byte {other}, not a type entry")),
+            other => Err(format!(
+                "odin node start carries entry byte {other}, not a type entry"
+            )),
         }
     }
 
@@ -210,7 +213,9 @@ impl OdinReader<'_> {
                 Ok((name, json!({"@extref": {"id": id}})))
             }
             47 | 48 => Err("odin type entry appears outside a node start".to_string()),
-            5 | 7 | 49 => Err(format!("odin stream marker {tag} appears where an entry was expected")),
+            5 | 7 | 49 => Err(format!(
+                "odin stream marker {tag} appears where an entry was expected"
+            )),
             0 => Err("odin stream holds the invalid entry byte 0".to_string()),
             15..=45 => {
                 let name = if tag % 2 == 1 { named(self)? } else { None };
@@ -322,8 +327,12 @@ impl OdinReader<'_> {
             5 => Ok(json!(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))),
             6 => Ok(json!(self.i64()?)),
             7 => Ok(json!(u64::from_le_bytes(self.take(8)?.try_into().unwrap()))),
-            8 => Ok(json!({"@r4": format!("{:08x}", f32::from_le_bytes(self.take(4)?.try_into().unwrap()).to_bits())})),
-            9 => Ok(json!({"@r8": format!("{:016x}", f64::from_le_bytes(self.take(8)?.try_into().unwrap()).to_bits())})),
+            8 => Ok(
+                json!({"@r4": format!("{:08x}", f32::from_le_bytes(self.take(4)?.try_into().unwrap()).to_bits())}),
+            ),
+            9 => Ok(
+                json!({"@r8": format!("{:016x}", f64::from_le_bytes(self.take(8)?.try_into().unwrap()).to_bits())}),
+            ),
             10 => Ok(json!({"@decimal": hex_encode(self.take(16)?)})),
             11 => Ok(json!(u16::from_le_bytes(self.take(2)?.try_into().unwrap()))),
             12 => Ok(Value::String(self.string_value()?)),
@@ -396,7 +405,8 @@ mod tests {
         out.extend_from_slice(b"comparer");
         out.push(47);
         out.extend_from_slice(&77_i32.to_le_bytes());
-        let comparer = "System.Collections.Generic.GenericEqualityComparer`1[[System.String, mscorlib]]";
+        let comparer =
+            "System.Collections.Generic.GenericEqualityComparer`1[[System.String, mscorlib]]";
         out.push(0);
         out.extend_from_slice(&(comparer.len() as i32).to_le_bytes());
         out.extend_from_slice(comparer.as_bytes());

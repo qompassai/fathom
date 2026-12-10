@@ -1192,11 +1192,7 @@ fn split_blocks<'a>(plain: &'a [u8], block_sizes: &[u64]) -> Vec<&'a [u8]> {
 /// would need the external decoder — so callers scan
 /// for a Zlib entry. Any disagreement or read failure
 /// is a non-proof: this fails closed.
-fn entry_proves_key(
-    reader: &mut RegionReader,
-    decoded: &DecodedEntry,
-    key: &[u8; 32],
-) -> bool {
+fn entry_proves_key(reader: &mut RegionReader, decoded: &DecodedEntry, key: &[u8; 32]) -> bool {
     if decoded.compressed_size > ENTRY_DECRYPT_BYTES_MAX {
         return false;
     }
@@ -1243,8 +1239,7 @@ fn key_proven_by_entries<'a>(
 ) -> bool {
     entries
         .filter(|decoded| {
-            decoded.encrypted
-                && footer.method_name(decoded.method_index).as_deref() == Some("Zlib")
+            decoded.encrypted && footer.method_name(decoded.method_index).as_deref() == Some("Zlib")
         })
         .take(8)
         .any(|decoded| entry_proves_key(reader, decoded, key))
@@ -2003,9 +1998,7 @@ pub fn inspect_unreal_pak(
                 } else {
                     decoded.block_sizes.clone()
                 };
-                if let Ok(plain) =
-                    decrypted_entry_bytes(&mut reader, data_start, &effective, key)
-                {
+                if let Ok(plain) = decrypted_entry_bytes(&mut reader, data_start, &effective, key) {
                     content_checked = true;
                     row["decrypted"] = json!(true);
                     decrypted_count += 1;
@@ -2015,16 +2008,13 @@ pub fn inspect_unreal_pak(
                         }
                         Some("Zlib") => {
                             let blocks = split_blocks(&plain, &effective);
-                            let ok =
-                                zlib_blocks_verify(&blocks, decoded.uncompressed_size)?;
+                            let ok = zlib_blocks_verify(&blocks, decoded.uncompressed_size)?;
                             row["content_verified"] = json!(ok);
                             if !ok {
                                 content_failed_count += 1;
                             }
                         }
-                        Some(other)
-                            if !unverifiable_methods.contains(&other.to_string()) =>
-                        {
+                        Some(other) if !unverifiable_methods.contains(&other.to_string()) => {
                             unverifiable_methods.push(other.to_string());
                         }
                         _ => {}
@@ -2616,7 +2606,9 @@ pub fn extract_unreal_pak(
             index_encrypted
                 || key_proven_by_entries(
                     &mut reader,
-                    entries.iter().filter_map(|(_, decoded)| decoded.as_ref().ok()),
+                    entries
+                        .iter()
+                        .filter_map(|(_, decoded)| decoded.as_ref().ok()),
                     &footer,
                     candidate,
                 )

@@ -23,14 +23,14 @@ use std::path::Path;
 
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
-use fathom_core::evidence::{subject_for_file_with_bound, Confidence, Evidence, Finding};
+use fathom_core::evidence::{Confidence, Evidence, Finding, subject_for_file_with_bound};
 use fathom_core::limits::{
     ARCHIVE_TARGET_BYTES_MAX, FBX_DEPTH_MAX, FBX_NODES_MAX, GLTF_BYTES_MAX, GLTF_ITEMS_MAX,
 };
 use fathom_core::paths;
 use fathom_core::proof;
-use fathom_core::registry::{require_str, Registry};
-use serde_json::{json, Value};
+use fathom_core::registry::{Registry, require_str};
+use serde_json::{Value, json};
 
 type Result<T> = std::result::Result<T, FathomError>;
 
@@ -676,7 +676,7 @@ fn decode_indices(document: &Value, bin: &[u8], accessor_index: usize) -> Result
             other => {
                 return Err(mismatch(format!(
                     "accessor {accessor_index} componentType {other} cannot index"
-                )))
+                )));
             }
         };
         out.push(v);

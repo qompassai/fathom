@@ -971,18 +971,32 @@ fn parse_deformers(
     if offsets.len() <= ROTATION_BASE_ANGLES_ENTRY {
         return None;
     }
-    let ids = read_id_table(bytes, offsets[DEFORMER_IDS_ENTRY], deformer_count, "deformer").ok()?;
+    let ids = read_id_table(
+        bytes,
+        offsets[DEFORMER_IDS_ENTRY],
+        deformer_count,
+        "deformer",
+    )
+    .ok()?;
     let types = read_i32_array(bytes, offsets[DEFORMER_TYPES_ENTRY], deformer_count).ok()?;
     let parent_parts =
         read_i32_array(bytes, offsets[DEFORMER_PARENT_PART_ENTRY], deformer_count).ok()?;
-    let parent_deformers =
-        read_i32_array(bytes, offsets[DEFORMER_PARENT_DEFORMER_ENTRY], deformer_count).ok()?;
+    let parent_deformers = read_i32_array(
+        bytes,
+        offsets[DEFORMER_PARENT_DEFORMER_ENTRY],
+        deformer_count,
+    )
+    .ok()?;
     let warp_rows = read_i32_array(bytes, offsets[WARP_ROWS_ENTRY], warp_count).ok()?;
     let warp_cols = read_i32_array(bytes, offsets[WARP_COLS_ENTRY], warp_count).ok()?;
     let warp_keyforms =
         read_i32_array(bytes, offsets[WARP_KEYFORM_COUNTS_ENTRY], warp_count).ok()?;
-    let rotation_keyforms =
-        read_i32_array(bytes, offsets[ROTATION_KEYFORM_COUNTS_ENTRY], rotation_count).ok()?;
+    let rotation_keyforms = read_i32_array(
+        bytes,
+        offsets[ROTATION_KEYFORM_COUNTS_ENTRY],
+        rotation_count,
+    )
+    .ok()?;
     let base_angles =
         read_f32_array(bytes, offsets[ROTATION_BASE_ANGLES_ENTRY], rotation_count).ok()?;
     if types.iter().filter(|t| **t == 0).count() as u32 != warp_count
@@ -1096,8 +1110,7 @@ fn parse_parameter_bindings(
         return None;
     }
     let total32 = u32::try_from(total).ok()?;
-    let targets =
-        read_i32_array(bytes, offsets[BINDING_TARGET_INDICES_ENTRY], total32).ok()?;
+    let targets = read_i32_array(bytes, offsets[BINDING_TARGET_INDICES_ENTRY], total32).ok()?;
     let keyform_begins =
         read_i32_array(bytes, offsets[BINDING_KEYFORM_BEGINS_ENTRY], total32).ok()?;
     let key_counts = read_i32_array(bytes, offsets[BINDING_KEY_COUNTS_ENTRY], total32).ok()?;
@@ -1579,8 +1592,7 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
     } else {
         -1
     };
-    let parameter_bindings =
-        parse_parameter_bindings(bytes, &offsets, parameters, bindings_total);
+    let parameter_bindings = parse_parameter_bindings(bytes, &offsets, parameters, bindings_total);
     let section_map_rows = section_map(bytes, &offsets);
     let mut geometry = parse_geometry(
         bytes,
@@ -2816,12 +2828,10 @@ mod tests {
             }
             out
         };
-        let i32v = |values: &[i32]| -> Vec<u8> {
-            values.iter().flat_map(|v| v.to_le_bytes()).collect()
-        };
-        let f32v = |values: &[f32]| -> Vec<u8> {
-            values.iter().flat_map(|v| v.to_le_bytes()).collect()
-        };
+        let i32v =
+            |values: &[i32]| -> Vec<u8> { values.iter().flat_map(|v| v.to_le_bytes()).collect() };
+        let f32v =
+            |values: &[f32]| -> Vec<u8> { values.iter().flat_map(|v| v.to_le_bytes()).collect() };
         place(DEFORMER_IDS_ENTRY, &ids(&["DeformerWarp", "DeformerRot"]));
         place(DEFORMER_TYPES_ENTRY, &i32v(&[0, 1]));
         place(DEFORMER_PARENT_PART_ENTRY, &i32v(&[0, -1]));
@@ -2845,16 +2855,16 @@ mod tests {
         for chunk in &chunks {
             bytes.extend_from_slice(chunk);
         }
-        let deformers = parse_deformers(&bytes, &offsets, 2, 1, 1, 1)
-            .expect("deformer table validates");
+        let deformers =
+            parse_deformers(&bytes, &offsets, 2, 1, 1, 1).expect("deformer table validates");
         assert_eq!(deformers.len(), 2);
         assert_eq!(deformers[0].kind, "warp");
         assert_eq!(deformers[0].grid_rows, Some(2));
         assert_eq!(deformers[0].grid_cols, Some(3));
         assert_eq!(deformers[1].kind, "rotation");
         assert_eq!(deformers[1].base_angle, Some(1.5));
-        let bindings = parse_parameter_bindings(&bytes, &offsets, 2, 2)
-            .expect("binding table validates");
+        let bindings =
+            parse_parameter_bindings(&bytes, &offsets, 2, 2).expect("binding table validates");
         assert_eq!(bindings[0]["bindings"][0]["key_count"], json!(2));
         assert_eq!(bindings[1]["bindings"][0]["key_count"], json!(3));
         // Planted error 1: declared total disagrees.

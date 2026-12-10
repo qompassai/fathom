@@ -2050,7 +2050,8 @@ mod tests {
         extract_iostore_chunks(&Registry::new(), &config, &args).unwrap();
         let rows = manifest_rows(&out);
         assert!(
-            rows.iter().all(|row| row["status"] == json!("hash_mismatch")),
+            rows.iter()
+                .all(|row| row["status"] == json!("hash_mismatch")),
             "{rows:?}"
         );
         let _ = std::fs::remove_dir_all(&root);
@@ -2072,7 +2073,8 @@ mod tests {
         extract_iostore_chunks(&Registry::new(), &config, &args).unwrap();
         let rows = manifest_rows(&out);
         assert!(
-            rows.iter().all(|row| row["status"] == json!("hash_mismatch")),
+            rows.iter()
+                .all(|row| row["status"] == json!("hash_mismatch")),
             "{rows:?}"
         );
         let _ = std::fs::remove_dir_all(&root);

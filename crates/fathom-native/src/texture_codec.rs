@@ -4358,8 +4358,7 @@ mod tests {
     /// the modern layout, plus its resource bytes.
     fn streamed_fixture() -> (Vec<u8>, Vec<u8>) {
         let image = vec![0_u8; 32];
-        let payload =
-            synthetic_object(TextureLayout::Modern22, 10, 8, 8, 1, &[], true);
+        let payload = synthetic_object(TextureLayout::Modern22, 10, 8, 8, 1, &[], true);
         let mut resource = vec![0_u8; 64];
         resource.extend_from_slice(&image);
         (payload, resource)
@@ -4380,8 +4379,7 @@ mod tests {
         let mut grouped = payload.clone();
         grouped[48..52].copy_from_slice(&3_i32.to_le_bytes());
         grouped.splice(52..52, b"abc\0".iter().copied());
-        let object =
-            parse_texture2d_object(&grouped, true, TextureLayout::Modern22).unwrap();
+        let object = parse_texture2d_object(&grouped, true, TextureLayout::Modern22).unwrap();
         match &object.placement {
             ImagePlacement::Streamed { offset, size, path } => {
                 assert_eq!(*offset, 64);
@@ -4412,10 +4410,8 @@ mod tests {
         // Modern22 fixture but under the no-group-string
         // tail. The structural walk must land on the same
         // stream fields (offset 64, size 32, the .resS path).
-        let payload =
-            synthetic_object(TextureLayout::Modern21, 10, 8, 8, 1, &[], true);
-        let object =
-            parse_texture2d_object(&payload, true, TextureLayout::Modern21).unwrap();
+        let payload = synthetic_object(TextureLayout::Modern21, 10, 8, 8, 1, &[], true);
+        let object = parse_texture2d_object(&payload, true, TextureLayout::Modern21).unwrap();
         assert_eq!(object.layout, TextureLayout::Modern21);
         match &object.placement {
             ImagePlacement::Streamed { offset, size, path } => {
@@ -4432,10 +4428,8 @@ mod tests {
         // An inline (non-streamed) 2022.1 texture: the
         // image bytes ride in the payload itself.
         let image = vec![0_u8; 32];
-        let payload =
-            synthetic_object(TextureLayout::Modern21, 10, 8, 8, 1, &image, false);
-        let object =
-            parse_texture2d_object(&payload, true, TextureLayout::Modern21).unwrap();
+        let payload = synthetic_object(TextureLayout::Modern21, 10, 8, 8, 1, &image, false);
+        let object = parse_texture2d_object(&payload, true, TextureLayout::Modern21).unwrap();
         match &object.placement {
             ImagePlacement::Inline(bytes) => assert_eq!(bytes, &image),
             other => panic!("expected inline placement, got {other:?}"),
@@ -4450,8 +4444,7 @@ mod tests {
         // string this era does not carry — must NOT parse.
         // This is the exact misparse that decoded 0/326 on
         // the 2022.1.23f1 holding before the era split.
-        let payload =
-            synthetic_object(TextureLayout::Modern21, 10, 8, 8, 1, &[], true);
+        let payload = synthetic_object(TextureLayout::Modern21, 10, 8, 8, 1, &[], true);
         assert!(parse_texture2d_object(&payload, true, TextureLayout::Modern22).is_err());
     }
 
@@ -4476,11 +4469,9 @@ mod tests {
         // claims 4096 bytes the payload does not carry.
         // The refusal must name the platform blob, never
         // decode garbage or panic.
-        let mut payload =
-            synthetic_object(TextureLayout::Modern21, 10, 8, 8, 1, &[], true);
+        let mut payload = synthetic_object(TextureLayout::Modern21, 10, 8, 8, 1, &[], true);
         payload[92..96].copy_from_slice(&4096_i32.to_le_bytes());
-        let err = parse_texture2d_object(&payload, true, TextureLayout::Modern21)
-            .unwrap_err();
+        let err = parse_texture2d_object(&payload, true, TextureLayout::Modern21).unwrap_err();
         assert_eq!(err.to_string(), "truncated: platform blob");
     }
 
@@ -4525,8 +4516,7 @@ mod tests {
         // old `.assets`-only walk skipped: an inline
         // texture under each name must decode.
         let image = vec![0_u8; 32];
-        let payload =
-            synthetic_object(TextureLayout::Modern22, 10, 8, 8, 1, &image, false);
+        let payload = synthetic_object(TextureLayout::Modern22, 10, 8, 8, 1, &image, false);
         let sf = build_sf22_with_texture(&payload);
         let root = std::env::temp_dir().join(format!(
             "fathom-texture-descent-{}-level-src",
@@ -4619,8 +4609,7 @@ mod tests {
         // shaped bytes is a resource stream, not a source:
         // it must not be parsed as a SerializedFile.
         let image = vec![0_u8; 32];
-        let payload =
-            synthetic_object(TextureLayout::Modern22, 10, 8, 8, 1, &image, false);
+        let payload = synthetic_object(TextureLayout::Modern22, 10, 8, 8, 1, &image, false);
         let sf = build_sf22_with_texture(&payload);
         let bundle = build_bundle_uncompressed(&[("CAB-test", 0, &sf)]);
         let root = std::env::temp_dir().join(format!(

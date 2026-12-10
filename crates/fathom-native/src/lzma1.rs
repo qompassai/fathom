@@ -209,7 +209,11 @@ pub fn decode_unity_block(stored: &[u8], uncompressed_size: usize) -> Result<Vec
         let match_index = state * pos_states + pos_state;
         if rc.bit(&mut is_match[match_index])? == 0 {
             // Literal.
-            let prev = if out.is_empty() { 0 } else { *out.last().unwrap() };
+            let prev = if out.is_empty() {
+                0
+            } else {
+                *out.last().unwrap()
+            };
             let lit_ctx = ((out.len() & lp_mask) << lc)
                 | if lc == 0 {
                     0
@@ -268,10 +272,9 @@ pub fn decode_unity_block(stored: &[u8], uncompressed_size: usize) -> Result<Vec
                 let long_index = state * pos_states + pos_state;
                 if rc.bit(&mut is_rep_long[long_index])? == 0 {
                     // Short rep: one byte from rep0.
-                    let index = out
-                        .len()
-                        .checked_sub(rep0 as usize + 1)
-                        .ok_or_else(|| "lzma short rep reaches before the output start".to_string())?;
+                    let index = out.len().checked_sub(rep0 as usize + 1).ok_or_else(|| {
+                        "lzma short rep reaches before the output start".to_string()
+                    })?;
                     out.push(out[index]);
                     state = if state < 7 { 9 } else { 11 };
                     continue;
@@ -334,9 +337,7 @@ fn copy_match(
         ));
     }
     if out.len() + length > uncompressed_size {
-        return Err(
-            "lzma match overruns the declared uncompressed size".to_string(),
-        );
+        return Err("lzma match overruns the declared uncompressed size".to_string());
     }
     let start = out.len() - distance;
     for i in 0..length {
@@ -514,7 +515,8 @@ mod tests {
 
     /// Python-lzma (liblzma) raw LZMA1, preset 6, wrapped
     /// in the Unity block header (props 0x5D, dict 1<<23).
-    const HELLO_BLOCK: &str = "5d0000800000341949ee8de9560ae7799a19124542e3bba2402b221195c320a79f2afffffdfd5000";
+    const HELLO_BLOCK: &str =
+        "5d0000800000341949ee8de9560ae7799a19124542e3bba2402b221195c320a79f2afffffdfd5000";
     const RUN_BLOCK: &str = "5d0000800000006ffdffffa3b7ff473e481572396151b89228e6a38607f9eecdd4ab94d2467cf39c3214717afbe2bffffd504000";
 
     #[test]

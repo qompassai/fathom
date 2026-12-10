@@ -373,7 +373,10 @@ fn parse_fsb5_sample_headers(
 /// the banks plus file-level limitations; a file whose
 /// first bank does not parse is an error, a later
 /// inconsistency is Partial evidence.
-pub(crate) fn parse_fsb5_banks(file: &mut File, file_len: u64) -> Result<(Vec<Fsb5Bank>, Vec<String>)> {
+pub(crate) fn parse_fsb5_banks(
+    file: &mut File,
+    file_len: u64,
+) -> Result<(Vec<Fsb5Bank>, Vec<String>)> {
     let mut banks: Vec<Fsb5Bank> = Vec::new();
     let mut file_limitations: Vec<String> = Vec::new();
     let mut offset = 0u64;

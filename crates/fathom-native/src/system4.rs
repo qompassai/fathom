@@ -3456,10 +3456,7 @@ mod afa_fill_tests {
         build_afa_index_fixture_for(&fixture_entries(), flip_b_bit)
     }
 
-    fn build_afa_index_fixture_for(
-        entries: &[FixtureEntry],
-        flip_b_bit: Option<usize>,
-    ) -> Vec<u8> {
+    fn build_afa_index_fixture_for(entries: &[FixtureEntry], flip_b_bit: Option<usize>) -> Vec<u8> {
         let table: Vec<u32> = (0..100u32).map(|i| (i * 37 + 11) % 256).collect();
         let mut stream_b = BitWriter::new();
         stream_b.write_bit(0);
@@ -3507,9 +3504,7 @@ mod afa_fill_tests {
             vec![0xAF, 0x3B, 0x3B, 0x94, 0xF1, 0xDE, 0xDE],
             vec![0xAA],
         ];
-        for (i, (got, (codes, lo, hi, off, size))) in
-            index.entries.iter().zip(&want).enumerate()
-        {
+        for (i, (got, (codes, lo, hi, off, size))) in index.entries.iter().zip(&want).enumerate() {
             assert_eq!(&got.name_codes, codes);
             assert_eq!(got.name, want_names[i], "entry {i} decoded name");
             assert_eq!(got.filetime_lo, *lo);

@@ -74,8 +74,8 @@ use fathom_core::proof;
 use fathom_core::registry::{Registry, require_str};
 
 use crate::iostore::{
-    ChunkOutcome, Toc, container_encrypted, extract_one_chunk, hex_lower, load_subject,
-    parse_toc, read_toc_bytes, write_atomic,
+    ChunkOutcome, Toc, container_encrypted, extract_one_chunk, hex_lower, load_subject, parse_toc,
+    read_toc_bytes, write_atomic,
 };
 
 type Result<T> = std::result::Result<T, FathomError>;
@@ -355,10 +355,7 @@ fn parse_zen_candidate(
         ));
     }
     if continuations.len() != 1 {
-        return Err(format!(
-            "continuation candidates: {}",
-            continuations.len()
-        ));
+        return Err(format!("continuation candidates: {}", continuations.len()));
     }
     let continuation = continuations[0].0;
     if !(fields.export_offset - fields.import_offset).is_multiple_of(8) {
@@ -520,8 +517,7 @@ fn parse_zen_package(bytes: &[u8]) -> std::result::Result<ZenPackage, String> {
     let mut last_error = String::new();
     for summary_size in [52usize, 44] {
         for cell_pad in [0usize, 8] {
-            match parse_zen_candidate(bytes, summary_size, has_versioning_info, cell_pad, &fields)
-            {
+            match parse_zen_candidate(bytes, summary_size, has_versioning_info, cell_pad, &fields) {
                 Ok(package) => return Ok(package),
                 Err(error) => last_error = error,
             }
@@ -669,8 +665,7 @@ fn export_json(
         match parse_curve_float(chunk, export, package.header_size) {
             Ok(keys) => {
                 *curve_key_count += keys.len() as u64;
-                row["curve_keys"] =
-                    Value::Array(keys.iter().map(curve_key_json).collect());
+                row["curve_keys"] = Value::Array(keys.iter().map(curve_key_json).collect());
             }
             Err(reason) => {
                 row["curve_refusal"] = json!(reason);
@@ -706,7 +701,9 @@ fn load_script_objects(
         .find(|chunk| chunk.id[11] == CHUNK_TYPE_SCRIPT_OBJECTS)
         .ok_or("the global container has no ScriptObjects chunk")?;
     if spent.saturating_add(chunk.uncompressed_length) > GAME_EXTRACT_BYTES_MAX {
-        return Err("the extraction budget is exhausted before the ScriptObjects chunk".to_string());
+        return Err(
+            "the extraction budget is exhausted before the ScriptObjects chunk".to_string(),
+        );
     }
     let ucas_path = global_path.with_extension("ucas");
     let ucas_len = std::fs::metadata(&ucas_path)
@@ -885,8 +882,7 @@ pub fn extract_unreal_cooked_values(
                                 directory_disagreements += 1;
                             }
                         }
-                        let mut export_rows: Vec<Value> =
-                            Vec::with_capacity(package.exports.len());
+                        let mut export_rows: Vec<Value> = Vec::with_capacity(package.exports.len());
                         let mut package_error: Option<String> = None;
                         for export in &package.exports {
                             match export_json(
@@ -980,7 +976,10 @@ pub fn extract_unreal_cooked_values(
             format!("cooked-values serialisation failed: {error}"),
         )
     })?;
-    write_atomic(&output_dir.join("cooked-values.json"), document_json.as_bytes())?;
+    write_atomic(
+        &output_dir.join("cooked-values.json"),
+        document_json.as_bytes(),
+    )?;
     let (digest, retention_note) =
         match proof::retain_export(config, &subject_sha256, "ue_cooked_values", &document) {
             Ok(digest) => (Some(digest), None),
@@ -1201,8 +1200,14 @@ mod tests {
         assert_eq!(package.exports.len(), 1);
         let table = script_objects("CurveFloat");
         let mut count = 0;
-        let row = export_json(&bytes, &package, &package.exports[0], Some(&table), &mut count)
-            .expect("export row must build");
+        let row = export_json(
+            &bytes,
+            &package,
+            &package.exports[0],
+            Some(&table),
+            &mut count,
+        )
+        .expect("export row must build");
         assert_eq!(row["name"], json!("MyCurve"));
         assert_eq!(row["class_name"], json!("CurveFloat"));
         assert_eq!(count, 2);
@@ -1235,8 +1240,14 @@ mod tests {
         let package = parse_zen_package(&bytes).expect("package must close");
         let table = script_objects("BodySetup");
         let mut count = 0;
-        let row = export_json(&bytes, &package, &package.exports[0], Some(&table), &mut count)
-            .expect("export row must build");
+        let row = export_json(
+            &bytes,
+            &package,
+            &package.exports[0],
+            Some(&table),
+            &mut count,
+        )
+        .expect("export row must build");
         assert_eq!(row["class_name"], json!("BodySetup"));
         assert!(row.get("curve_keys").is_none());
         assert!(row.get("curve_refusal").is_none());

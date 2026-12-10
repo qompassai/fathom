@@ -93,8 +93,7 @@ fn mismatch(message: impl Into<String>) -> FathomError {
 }
 
 fn unsupported(message: impl Into<String>) -> FathomError {
-    FathomError::new(ErrorCode::UnsupportedTarget, message.into())
-        .with_target("archive container")
+    FathomError::new(ErrorCode::UnsupportedTarget, message.into()).with_target("archive container")
 }
 
 fn truncated(message: impl Into<String>) -> FathomError {
@@ -102,13 +101,11 @@ fn truncated(message: impl Into<String>) -> FathomError {
 }
 
 fn resource(message: impl Into<String>) -> FathomError {
-    FathomError::new(ErrorCode::ResourceConstraint, message.into())
-        .with_target("archive container")
+    FathomError::new(ErrorCode::ResourceConstraint, message.into()).with_target("archive container")
 }
 
 fn unavailable(message: impl Into<String>) -> FathomError {
-    FathomError::new(ErrorCode::TargetUnavailable, message.into())
-        .with_target("archive container")
+    FathomError::new(ErrorCode::TargetUnavailable, message.into()).with_target("archive container")
 }
 
 /// The container formats this rung recognises by signature.
@@ -967,7 +964,10 @@ fn find_eocd(file: &mut File, file_len: u64) -> Result<(u64, Vec<u8>), FathomErr
         if tail[i..i + 4] == SIG_EOCD.to_le_bytes() {
             let comment_len = u64::from(u16_at(&tail, i + 20));
             if tail_start + i as u64 + EOCD_BYTES + comment_len == file_len {
-                return Ok((tail_start + i as u64, tail[i..i + EOCD_BYTES as usize].to_vec()));
+                return Ok((
+                    tail_start + i as u64,
+                    tail[i..i + EOCD_BYTES as usize].to_vec(),
+                ));
             }
         }
         at -= 1;
@@ -1080,7 +1080,12 @@ pub fn parse_zip(file: &mut File, file_len: u64) -> Result<ZipArchive, FathomErr
         }
         let zip64_eocd_offset = u64_at(&locator, 8);
         let mut record = [0_u8; 56];
-        read_exact_at(file, zip64_eocd_offset, &mut record, "zip64 end of central directory")?;
+        read_exact_at(
+            file,
+            zip64_eocd_offset,
+            &mut record,
+            "zip64 end of central directory",
+        )?;
         if u32_at(&record, 0) != SIG_ZIP64_EOCD {
             return Err(mismatch(
                 "zip64 end of central directory signature is absent at the locator's offset",
@@ -1104,7 +1109,9 @@ pub fn parse_zip(file: &mut File, file_len: u64) -> Result<ZipArchive, FathomErr
         .checked_add(cd_size)
         .filter(|end| *end <= file_len)
         .ok_or_else(|| {
-            truncated("zip central directory overruns the file (its declared size runs past the end)")
+            truncated(
+                "zip central directory overruns the file (its declared size runs past the end)",
+            )
         })?;
     let mut entries: Vec<ZipEntry> = Vec::with_capacity(entries_total as usize);
     let mut position = cd_offset;
@@ -1139,7 +1146,12 @@ pub fn parse_zip(file: &mut File, file_len: u64) -> Result<ZipArchive, FathomErr
             )));
         }
         let mut variable = vec![0_u8; variable_len as usize];
-        read_exact_at(file, variable_start, &mut variable, "central directory entry name")?;
+        read_exact_at(
+            file,
+            variable_start,
+            &mut variable,
+            "central directory entry name",
+        )?;
         let name_bytes = &variable[..name_len as usize];
         let extra = &variable[name_len as usize..(name_len + extra_len) as usize];
         zip64_extra(
@@ -1253,9 +1265,9 @@ fn decode_entry<W: Write>(
     let mut produced: u64 = 0;
     let mut buffer = [0_u8; CHUNK_BYTES];
     let check_chunk = |chunk: &[u8],
-                           produced: &mut u64,
-                           crc: &mut Crc32,
-                           out: &mut W|
+                       produced: &mut u64,
+                       crc: &mut Crc32,
+                       out: &mut W|
      -> Result<(), FathomError> {
         *produced = produced
             .checked_add(chunk.len() as u64)
@@ -1274,9 +1286,9 @@ fn decode_entry<W: Write>(
         0 => {
             let mut source = (&*file).take(entry.compressed_size);
             loop {
-                let read = source
-                    .read(&mut buffer)
-                    .map_err(|error| unavailable(format!("cannot read entry '{}': {error}", entry.name)))?;
+                let read = source.read(&mut buffer).map_err(|error| {
+                    unavailable(format!("cannot read entry '{}': {error}", entry.name))
+                })?;
                 if read == 0 {
                     break;
                 }
@@ -1368,9 +1380,8 @@ fn write_entry(
     destination: &Path,
 ) -> Result<(u64, String), FathomError> {
     if let Some(parent) = destination.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| {
-            unavailable(format!("cannot create {}: {error}", parent.display()))
-        })?;
+        std::fs::create_dir_all(parent)
+            .map_err(|error| unavailable(format!("cannot create {}: {error}", parent.display())))?;
     }
     let temp = destination.with_extension("part");
     let mut sink = std::fs::File::create(&temp)
@@ -1518,25 +1529,17 @@ fn extract_zip_files(
 /// The census body shared by `inspect_zip_archive` and
 /// `inspect_archive_container` (which delegates here for
 /// ZIP after its signature check).
-fn census_zip(
-    tool: &'static str,
-    config: &Config,
-    path: &Path,
-) -> Result<Value, FathomError> {
+fn census_zip(tool: &'static str, config: &Config, path: &Path) -> Result<Value, FathomError> {
     let subject = subject_for_file_with_bound(path, ZIP_TARGET_BYTES_MAX)?;
     let subject_sha256 = subject.sha256.clone();
     let file_len = subject.size_bytes;
-    let mut file = File::open(path)
-        .map_err(|error| unavailable(format!("cannot open target: {error}")))?;
+    let mut file =
+        File::open(path).map_err(|error| unavailable(format!("cannot open target: {error}")))?;
     let archive = parse_zip(&mut file, file_len)?;
     let file_count = archive.entries.iter().filter(|e| !e.directory).count();
     let dir_count = archive.entries.len() - file_count;
     let total_stored: u64 = archive.entries.iter().map(|e| e.compressed_size).sum();
-    let total_declared: u64 = archive
-        .entries
-        .iter()
-        .map(|e| e.uncompressed_size)
-        .sum();
+    let total_declared: u64 = archive.entries.iter().map(|e| e.uncompressed_size).sum();
     let rows: Vec<Value> = archive
         .entries
         .iter()
@@ -1630,8 +1633,8 @@ pub fn inspect_archive_container(
     args: &Value,
 ) -> Result<Value, FathomError> {
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
-    let mut file = File::open(&path)
-        .map_err(|error| unavailable(format!("cannot open target: {error}")))?;
+    let mut file =
+        File::open(&path).map_err(|error| unavailable(format!("cannot open target: {error}")))?;
     let mut head = [0_u8; 8];
     let read = file
         .read(&mut head)
@@ -1671,15 +1674,11 @@ pub fn extract_zip_archive(
     let subject = subject_for_file_with_bound(&path, ZIP_TARGET_BYTES_MAX)?;
     let subject_sha256 = subject.sha256.clone();
     let file_len = subject.size_bytes;
-    let mut file = File::open(&path)
-        .map_err(|error| unavailable(format!("cannot open target: {error}")))?;
+    let mut file =
+        File::open(&path).map_err(|error| unavailable(format!("cannot open target: {error}")))?;
     let archive = parse_zip(&mut file, file_len)?;
     let rows = extract_zip_files(&mut file, &archive, &output_dir, GAME_EXTRACT_BYTES_MAX);
-    let count_status = |status: &str| {
-        rows.iter()
-            .filter(|row| row["status"] == status)
-            .count()
-    };
+    let count_status = |status: &str| rows.iter().filter(|row| row["status"] == status).count();
     let extracted = count_status("extracted");
     let bytes_written: u64 = rows
         .iter()
@@ -2401,10 +2400,7 @@ mod tests {
     }
 
     fn temp_file(tag: &str, bytes: &[u8]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "fathom-archive-{tag}-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("fathom-archive-{tag}-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("fixture.zip");
         fs::write(&path, bytes).unwrap();

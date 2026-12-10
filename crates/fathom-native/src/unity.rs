@@ -3696,11 +3696,10 @@ pub(crate) fn unityfs_directory(
     let stored = read(info_offset, stored_len)?;
     let info_bytes = match compression {
         0 => stored,
-        1 => crate::lzma1::decode_unity_block(
-            &stored,
-            header.uncompressed_blocks_info_size as usize,
-        )
-        .map_err(|error| mismatch(format!("blocks info LZMA does not decode: {error}")))?,
+        1 => {
+            crate::lzma1::decode_unity_block(&stored, header.uncompressed_blocks_info_size as usize)
+                .map_err(|error| mismatch(format!("blocks info LZMA does not decode: {error}")))?
+        }
         _ => lz4_flex::block::decompress(&stored, header.uncompressed_blocks_info_size as usize)
             .map_err(|error| mismatch(format!("blocks info does not decompress: {error}")))?,
     };
@@ -5578,7 +5577,6 @@ pub fn extract_unity_media_objects(
     Ok(evidence.to_value())
 }
 
-
 /// Facts read back from a decoded WAV artifact: format
 /// tag, channels, sample rate, bits per sample, and the
 /// per-channel sample count derived from the data chunk.
@@ -5597,12 +5595,8 @@ fn decoded_wav_facts(bytes: &[u8]) -> Option<Value> {
     let mut position = 12usize;
     while position + 8 <= bytes.len() {
         let id = bytes.get(position..position + 4)?;
-        let size = u32::from_le_bytes(
-            bytes
-                .get(position + 4..position + 8)?
-                .try_into()
-                .ok()?,
-        ) as usize;
+        let size =
+            u32::from_le_bytes(bytes.get(position + 4..position + 8)?.try_into().ok()?) as usize;
         let body = bytes.get(position + 8..position + 8 + size)?;
         match id {
             b"fmt " => {
@@ -5819,10 +5813,7 @@ pub fn extract_unity_audio_clips(
                 let parsed = File::open(&raw_path)
                     .map_err(|error| io_error("open", &raw_path, error))
                     .and_then(|mut file| {
-                        crate::audio_re::parse_fsb5_banks(
-                            &mut file,
-                            stream_bytes.len() as u64,
-                        )
+                        crate::audio_re::parse_fsb5_banks(&mut file, stream_bytes.len() as u64)
                     });
                 match parsed {
                     Ok((banks, limitations)) => {
@@ -5838,13 +5829,15 @@ pub fn extract_unity_audio_clips(
                                 let mut decode_status = "not_attempted";
                                 if sub.data_size == 0 {
                                     decode_status = "decode_failed";
-                                    row["decode_note"] =
-                                        json!("stream size is zero or its data offset is inconsistent");
+                                    row["decode_note"] = json!(
+                                        "stream size is zero or its data offset is inconsistent"
+                                    );
                                 } else if let Some((tag, bits)) =
                                     crate::audio_re::fsb5_pcm_format(bank.codec)
                                 {
-                                    let start = usize::try_from(row["data_offset"].as_u64().unwrap_or(0))
-                                        .unwrap_or(usize::MAX);
+                                    let start =
+                                        usize::try_from(row["data_offset"].as_u64().unwrap_or(0))
+                                            .unwrap_or(usize::MAX);
                                     let end = start.saturating_add(sub.data_size as usize);
                                     match stream_bytes.get(start..end) {
                                         Some(pcm) => {
@@ -5865,10 +5858,11 @@ pub fn extract_unity_audio_clips(
                                             match write_budgeted(&mut state, &dir, &name, &wav)? {
                                                 Some(digest) => {
                                                     let facts = decoded_wav_facts(&wav);
-                                                    let verified = facts.as_ref().is_some_and(|facts| {
-                                                        facts["samples_per_channel"].as_u64()
-                                                            == Some(sub.num_samples)
-                                                    });
+                                                    let verified =
+                                                        facts.as_ref().is_some_and(|facts| {
+                                                            facts["samples_per_channel"].as_u64()
+                                                                == Some(sub.num_samples)
+                                                        });
                                                     row["decoded_artifact"] = json!({
                                                         "bytes": wav.len(),
                                                         "kind": "decoded-pcm",
@@ -5890,8 +5884,9 @@ pub fn extract_unity_audio_clips(
                                         }
                                         None => {
                                             decode_status = "decode_failed";
-                                            row["decode_note"] =
-                                                json!("subsound data range lies outside the stream bytes");
+                                            row["decode_note"] = json!(
+                                                "subsound data range lies outside the stream bytes"
+                                            );
                                         }
                                     }
                                 } else if let Some(cli) = &decoder {
@@ -5935,10 +5930,11 @@ pub fn extract_unity_audio_clips(
                                                 Ok(bytes) => {
                                                     state.written_bytes += bytes.len() as u64;
                                                     let facts = decoded_wav_facts(&bytes);
-                                                    let verified = facts.as_ref().is_some_and(|facts| {
-                                                        facts["samples_per_channel"].as_u64()
-                                                            == Some(sub.num_samples)
-                                                    });
+                                                    let verified =
+                                                        facts.as_ref().is_some_and(|facts| {
+                                                            facts["samples_per_channel"].as_u64()
+                                                                == Some(sub.num_samples)
+                                                        });
                                                     row["decoded_artifact"] = json!({
                                                         "bytes": bytes.len(),
                                                         "kind": "vgmstream-decoded",
@@ -7252,11 +7248,7 @@ mod tests {
         // Corrupt the first type's chunk size (+4): the tag
         // and version still match, so the reader must refuse
         // by name instead of resynchronising.
-        let at = sf
-            .windows(4)
-            .position(|w| w == b"mhtt")
-            .unwrap()
-            - 4;
+        let at = sf.windows(4).position(|w| w == b"mhtt").unwrap() - 4;
         let size = u32::from_le_bytes(sf[at..at + 4].try_into().unwrap());
         sf[at..at + 4].copy_from_slice(&(size + 4).to_le_bytes());
         let error = parse_serialized_file(&sf).err().unwrap();
@@ -8730,10 +8722,8 @@ target_roots = [{:?}]
     }
 
     fn audio_clip_manifest(dir: &Path) -> Value {
-        serde_json::from_str(
-            &fs::read_to_string(dir.join("out").join("manifest.json")).unwrap(),
-        )
-        .unwrap()
+        serde_json::from_str(&fs::read_to_string(dir.join("out").join("manifest.json")).unwrap())
+            .unwrap()
     }
 
     #[test]

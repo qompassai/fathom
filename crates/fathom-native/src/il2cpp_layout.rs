@@ -269,11 +269,7 @@ fn infer_v39_layout(sections: &[Section]) -> Result<(V39Layout, V39Sizes), Strin
         &[GENERIC_CONTAINER_SIZE],
     )?;
     let image_def = v39_stride("image definitions", sections[20], &[IMAGE_DEF_SIZE_V39])?;
-    let attr_range = v39_stride(
-        "attribute data ranges",
-        sections[25],
-        &[ATTR_RANGE_SIZE],
-    )?;
+    let attr_range = v39_stride("attribute data ranges", sections[25], &[ATTR_RANGE_SIZE])?;
     let layout = V39Layout {
         type_def_wide: type_def == TYPE_DEF_SIZE_V39_WIDE,
         field_classic: field_def == FIELD_DEF_SIZE,
@@ -507,11 +503,9 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
         // reads, whatever its record sizes imply.
         for sec in &sections {
             if sec.offset + sec.size > bytes.len() {
-                return Err(
-                    "metadata version 39 layout cannot be inferred: a header \
+                return Err("metadata version 39 layout cannot be inferred: a header \
                      section overruns the file"
-                        .to_string(),
-                );
+                    .to_string());
             }
         }
         let mut spans: Vec<(usize, usize)> = sections
@@ -521,11 +515,9 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
             .collect();
         spans.sort_unstable();
         if spans.windows(2).any(|w| w[1].0 < w[0].1) {
-            return Err(
-                "metadata version 39 layout cannot be inferred: the header \
+            return Err("metadata version 39 layout cannot be inferred: the header \
                  sections overlap"
-                    .to_string(),
-            );
+                .to_string());
         }
     }
     for (name, sec, record) in [
@@ -589,8 +581,7 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
             // +26/+30 and their counts at +62/+58, the
             // bitfield at +74. The remaining starts and
             // counts and the token (+78) are not consumed.
-            let name_index =
-                u32_at(bytes, at).ok_or("metadata truncated in type definitions")?;
+            let name_index = u32_at(bytes, at).ok_or("metadata truncated in type definitions")?;
             let namespace_index =
                 u32_at(bytes, at + 4).ok_or("metadata truncated in type definitions")?;
             check_string_index(name_index, "type definition")?;
@@ -620,8 +611,7 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
             // (+10), the generic container half (+14), the
             // remaining starts and the token (+72) are not
             // consumed.
-            let name_index =
-                u32_at(bytes, at).ok_or("metadata truncated in type definitions")?;
+            let name_index = u32_at(bytes, at).ok_or("metadata truncated in type definitions")?;
             let namespace_index =
                 u32_at(bytes, at + 4).ok_or("metadata truncated in type definitions")?;
             check_string_index(name_index, "type definition")?;
@@ -668,8 +658,7 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
     let mut fields = Vec::with_capacity(fields_sec.size / field_def_size);
     for i in 0..fields_sec.size / field_def_size {
         let at = fields_sec.offset + i * field_def_size;
-        let name_index =
-            u32_at(bytes, at).ok_or("metadata truncated in field definitions")?;
+        let name_index = u32_at(bytes, at).ok_or("metadata truncated in field definitions")?;
         check_string_index(name_index, "field definition")?;
         if v39 && !layout39.field_classic {
             // The packed record: a 16-bit type index at
@@ -699,8 +688,7 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
             // The name index is not consumed, but at
             // version 39 it is part of the layout's
             // arithmetic and is heap-checked like the rest.
-            let name_index =
-                u32_at(bytes, at).ok_or("metadata truncated in method definitions")?;
+            let name_index = u32_at(bytes, at).ok_or("metadata truncated in method definitions")?;
             check_string_index(name_index, "method definition")?;
         }
         methods.push(MethodRec {
@@ -709,9 +697,7 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
             // sub-layouts; the records differ in size, not
             // in this field).
             declaring_type: if v39 {
-                i32::from(
-                    u16_at(bytes, at + 4).ok_or("metadata truncated in method definitions")?,
-                )
+                i32::from(u16_at(bytes, at + 4).ok_or("metadata truncated in method definitions")?)
             } else {
                 i32_at(bytes, at + 4).ok_or("metadata truncated in method definitions")?
             },
@@ -731,7 +717,9 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
     // The containers' (start, argc) ranges, kept at
     // version 39 for the layout validation below.
     let mut container_ranges: Vec<(i32, i32)> = Vec::new();
-    if generic_containers_sec.size.is_multiple_of(generic_container_size)
+    if generic_containers_sec
+        .size
+        .is_multiple_of(generic_container_size)
         && generic_containers_sec.offset + generic_containers_sec.size <= bytes.len()
     {
         for i in 0..generic_containers_sec.size / generic_container_size {
@@ -770,8 +758,7 @@ fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
             // The packed record (both sub-layouts): a
             // 16-bit type range at +8/+10 and the attribute
             // range at +28/+32.
-            let name_index =
-                u32_at(bytes, at).ok_or("metadata truncated in image definitions")?;
+            let name_index = u32_at(bytes, at).ok_or("metadata truncated in image definitions")?;
             check_string_index(name_index, "image definition")?;
             images.push(ImageRec {
                 name: string_at(name_index),
@@ -2259,10 +2246,9 @@ mod tests {
             methods.extend_from_slice(&row);
         }
         let mut type_defs = Vec::new();
-        for (name, ns, field_start, field_count) in [
-            (n_attr, n_ns, -1_i32, 0_u16),
-            (n_holder, n_empty, 0, 1),
-        ] {
+        for (name, ns, field_start, field_count) in
+            [(n_attr, n_ns, -1_i32, 0_u16), (n_holder, n_empty, 0, 1)]
+        {
             let mut row = vec![0u8; TYPE_DEF_SIZE];
             row[0..4].copy_from_slice(&name.to_le_bytes());
             row[4..8].copy_from_slice(&ns.to_le_bytes());
@@ -2359,7 +2345,9 @@ mod tests {
         // its bitfield carries the is-enum bit.
         let mut type_defs = Vec::new();
         for (name, ns, byval, parent, fstart, fcount, mstart, mcount, bitfield) in [
-            (n_attr, n_unity, 10_i32, -1_i32, -1_i32, 0_u16, 0_i32, 2_u16, 0_u32),
+            (
+                n_attr, n_unity, 10_i32, -1_i32, -1_i32, 0_u16, 0_i32, 2_u16, 0_u32,
+            ),
             (n_holder, n_empty, 11, -1, 0, 1, 2, 0, 0),
             (n_enum, n_system, 12, 13, -1, 0, 2, 0, 0),
             (n_my_enum, n_empty, 14, 15, 1, 1, 2, 0, 0xC13),
@@ -2500,7 +2488,9 @@ mod tests {
         // +26, +62, +30, +58, +74).
         let mut type_defs = Vec::new();
         for (index, (name, ns, byval, parent, fstart, fcount, mstart, mcount, bitfield)) in [
-            (n_attr, n_unity, 10_i32, -1_i32, -1_i32, 0_u16, 0_i32, 2_u16, 0_u32),
+            (
+                n_attr, n_unity, 10_i32, -1_i32, -1_i32, 0_u16, 0_i32, 2_u16, 0_u32,
+            ),
             (n_holder, n_empty, 11, -1, 0, 1, 2, 0, 0),
             (n_enum, n_system, 12, 13, -1, 0, 2, 0, 0),
             (n_my_enum, n_empty, 14, 15, 1, 1, 2, 0, 0xC13),
@@ -2720,8 +2710,7 @@ mod tests {
         // longer sum to the header count.
         let mut corrupted = bytes.clone();
         let type_def_at = 380 + 1 + 2 * METHOD_DEF_SIZE_V39;
-        corrupted[type_def_at + 52..type_def_at + 54]
-            .copy_from_slice(&3_u16.to_le_bytes());
+        corrupted[type_def_at + 52..type_def_at + 54].copy_from_slice(&3_u16.to_le_bytes());
         let error = match parse_metadata(&corrupted) {
             Ok(_) => panic!("an over-claiming type definition must refuse"),
             Err(error) => error,

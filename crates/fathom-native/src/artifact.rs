@@ -480,15 +480,22 @@ mod tests {
         let target = root.join("sample.bin");
         fs::write(&target, bytes).unwrap();
         let value = inspect_file(&target).unwrap();
-        let classification =
-            value["findings"][0]["facts"]["classification"].as_str().unwrap().to_string();
+        let classification = value["findings"][0]["facts"]["classification"]
+            .as_str()
+            .unwrap()
+            .to_string();
         fs::remove_dir_all(&root).ok();
         classification
     }
 
     #[test]
     fn validation_footer45_pak_classifies_as_unreal_pak() {
-        let content: Vec<u8> = b"hello footer45 world".iter().cycle().take(80).cloned().collect();
+        let content: Vec<u8> = b"hello footer45 world"
+            .iter()
+            .cycle()
+            .take(80)
+            .cloned()
+            .collect();
         let bytes = build_footer45_fixture(&content);
         assert!(bytes.len() >= PAK_FOOTER_BYTES);
         assert_eq!(classify_written("footer45", &bytes), "Unreal pak");
@@ -537,14 +544,20 @@ mod tests {
         let size_at = bytes.len() - 28;
         let lying = i64::from_le_bytes(bytes[size_at..size_at + 8].try_into().unwrap()) + 1;
         bytes[size_at..size_at + 8].copy_from_slice(&lying.to_le_bytes());
-        assert_ne!(classify_written("footer45-lying-span", &bytes), "Unreal pak");
+        assert_ne!(
+            classify_written("footer45-lying-span", &bytes),
+            "Unreal pak"
+        );
     }
 
     #[test]
     fn adversarial_truncated_footer45_does_not_classify() {
         let bytes = build_footer45_fixture(b"hello footer45 world, truncated");
         let truncated = &bytes[..bytes.len() - 20];
-        assert_ne!(classify_written("footer45-truncated", truncated), "Unreal pak");
+        assert_ne!(
+            classify_written("footer45-truncated", truncated),
+            "Unreal pak"
+        );
     }
 
     #[test]
