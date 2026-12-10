@@ -1769,6 +1769,9 @@ mod tests {
             gguf_radar: None,
             ghidra_headless: None,
             http_bind: "127.0.0.1:8731".parse().unwrap(),
+            intake_closure_dir: std::path::PathBuf::from(
+                fathom_core::config::DEFAULT_INTAKE_CLOSURE_DIR,
+            ),
             model_gate: None,
             ooz_decoder,
             signing_key_file: None,

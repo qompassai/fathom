@@ -25,6 +25,15 @@ pub const DEFAULT_GGUF_RADAR: &str = "/opt/gguf-radar/bin/gguf-radar";
 /// under /opt (placement rule, 2026-12-08).
 pub const DEFAULT_MODEL_GATE: &str = "/opt/model-gate/bin/model_gate.py";
 
+/// Default tool-closure directory for the intake module
+/// (fathom-intake): the locked Nix closure flake the screening
+/// pipeline realises offline before any corpus-born content is
+/// listed or extracted, installed under /opt with the server
+/// (placement rule, 2026-12-08). An operator config naming
+/// another directory replaces it; the intake tools fail closed
+/// when the closure cannot be realised.
+pub const DEFAULT_INTAKE_CLOSURE_DIR: &str = "/opt/fathom/config/closure";
+
 /// Raw config as written on disk. Unknown fields are denied so a
 /// typo is a startup failure, not a silent loss of a safety rule.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -42,6 +51,10 @@ pub struct ConfigFile {
     pub ghidra_headless: Option<PathBuf>,
     /// Bind address for the HTTP transports.
     pub http_bind: Option<String>,
+    /// Explicit path to the intake module's tool-closure flake
+    /// directory. Absent resolves to the /opt install of record
+    /// ([`DEFAULT_INTAKE_CLOSURE_DIR`]).
+    pub intake_closure_dir: Option<PathBuf>,
     /// Explicit path to model_gate.py, the model-artefact
     /// intake gate the scan tools drive. Absent resolves to the
     /// /opt install of record ([`DEFAULT_MODEL_GATE`]).
@@ -233,6 +246,7 @@ pub struct Config {
     pub gguf_radar: Option<PathBuf>,
     pub ghidra_headless: Option<PathBuf>,
     pub http_bind: SocketAddr,
+    pub intake_closure_dir: PathBuf,
     pub model_gate: Option<PathBuf>,
     pub ooz_decoder: Option<PathBuf>,
     pub signing_key_file: Option<PathBuf>,
@@ -324,6 +338,9 @@ impl Config {
                 .or_else(|| Some(PathBuf::from(DEFAULT_GGUF_RADAR))),
             ghidra_headless: form.ghidra_headless,
             http_bind,
+            intake_closure_dir: form
+                .intake_closure_dir
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_INTAKE_CLOSURE_DIR)),
             model_gate: form
                 .model_gate
                 .or_else(|| Some(PathBuf::from(DEFAULT_MODEL_GATE))),
@@ -371,6 +388,7 @@ impl Config {
             gguf_radar: Some(PathBuf::from(DEFAULT_GGUF_RADAR)),
             ghidra_headless: None,
             http_bind: DEFAULT_HTTP_BIND.parse().expect("constant binds"),
+            intake_closure_dir: PathBuf::from(DEFAULT_INTAKE_CLOSURE_DIR),
             model_gate: Some(PathBuf::from(DEFAULT_MODEL_GATE)),
             ooz_decoder: None,
             signing_key_file: None,
