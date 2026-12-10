@@ -49,6 +49,8 @@ use fathom_core::proof;
 use fathom_core::registry::{Registry, require_str};
 use serde_json::{Value, json};
 
+use crate::usmap::{UsmapSchema, ZenWalker};
+
 type Result<T> = std::result::Result<T, FathomError>;
 
 const SUMMARY_BYTES_MAX: u64 = 268_435_456; // 256 MiB read cap for one package.
@@ -1434,6 +1436,1174 @@ pub fn census_uasset(
         );
     }
     Ok(evidence.to_value())
+}
+
+
+// =====================================================================
+// Zen (IoStore) package front-end — `census_zen_package`
+// (zen-package/1).
+//
+// Adjudication of record (item29-three §(a)): TSYOFT's cooked
+// packages and business_girl_unreal's loose packages do NOT
+// share one rung — they share one export-data core under two
+// package front-ends. This section is the Zen front-end: an
+// offset-table-first header (no package tag; a legacy package
+// fed here is refused and routed to `census_uasset`), the name
+// map, the export map and the export-bundle walk, producing
+// the same `PayloadExport` rows the payload rung consumes, so
+// Zen exports reach the shared serialized-property layer.
+//
+// Proven layout (re-derived from corpus bytes, TSYOFT seat;
+// twin-checked against an independent stdlib re-read):
+//   [0]  u32 summary bitfield (0 in every corpus sample; a
+//        nonzero bitfield — versioning info present — is
+//        refused by name, not guessed past)
+//   [4]  u32 header size (all header sections end here)
+//   [8]  FMappedName package name (u32 index, u32 number)
+//   [16] u32 package flags
+//   [20] u32 summary field not yet identified (reported raw)
+//   [24] seven u32 section offsets, nondecreasing:
+//        name map end / section A / imported-package-id list /
+//        export map / export-bundle entries / graph data /
+//        dependency-bundle data; the header size closes the
+//        last section
+//   [52] u32 name count
+//   [56] u32 name-map string bytes (byte total, wide names
+//        counted at two bytes per character)
+// Name map (at byte 68, immediately after an 8-byte prefix
+// whose content this rung does not interpret): one u64 hash
+// per name (skipped, not verified), then one BIG-ENDIAN u16
+// length per name (bit 0x8000 = the name is stored UTF-16LE;
+// the low 15 bits are the character count), then the name
+// bytes concatenated with no separators. The string byte
+// total must equal the header's field at [56] exactly.
+// Export map entries are 72 bytes: u64 cooked serial offset
+// (relative to the header end), u64 cooked serial size,
+// FMappedName object name, u64 outer index, u64 class /
+// super / template package-object indices (script imports
+// appear as hashes and are reported raw, never reversed),
+// u64 public export hash, u32 object flags, 4 tail bytes.
+// Bundle entries are 8 bytes: u32 export index, u32 command
+// type (0 = create, 1 = serialize in every corpus sample).
+//
+// Payload finding (firsthand, this lane): this title's Zen
+// export payloads are UNVERSIONED property streams, not
+// tagged streams — the tagged walker of the shared core
+// cannot open them (a SkeletalMeshSocket export's payload is
+// two mapped-name values back to back, with no tag headers).
+// An export the core cannot open as a tag stream at all is
+// therefore classified `unversioned_properties` /
+// `not_decoded`: decoding it needs the class schema, which
+// is external to the package (a .usmap-class artefact the
+// holding does not carry). A payload the core opens and
+// terminates exactly still decodes through the shared core
+// unchanged. Residues named, not routed around.
+// =====================================================================
+
+/// Fixed-size Zen summary prefix, in bytes.
+const ZEN_FIXED_HEADER_BYTES: usize = 60;
+/// The name map starts this far into the file (fixed header
+/// plus an 8-byte prefix this rung does not interpret).
+const ZEN_NAME_MAP_OFFSET: usize = 68;
+/// One Zen export-map entry, in bytes.
+const ZEN_EXPORT_ENTRY_BYTES: usize = 72;
+/// One Zen export-bundle entry, in bytes.
+const ZEN_BUNDLE_ENTRY_BYTES: usize = 8;
+/// Hard cap on the Zen name map (bounded work by design).
+const ZEN_NAMES_MAX: u32 = 1_000_000;
+/// Hard cap on the Zen export map.
+const ZEN_EXPORTS_MAX: u32 = 1_000_000;
+
+/// Read one little-endian u32 at `at`, refusing out-of-range.
+fn read_u32_at(bytes: &[u8], at: usize) -> Result<u32> {
+    let slice = bytes.get(at..at + 4).ok_or_else(bad)?;
+    Ok(u32::from_le_bytes(slice.try_into().map_err(|_| bad())?))
+}
+
+/// Read one little-endian u64 at `at`, refusing out-of-range.
+fn read_u64_at(bytes: &[u8], at: usize) -> Result<u64> {
+    let slice = bytes.get(at..at + 8).ok_or_else(bad)?;
+    Ok(u64::from_le_bytes(slice.try_into().map_err(|_| bad())?))
+}
+
+/// One Zen export-map row, with its shared-core payload view.
+struct ZenExport {
+    /// Raw class package-object index (a script-import hash
+    /// when it is not an export index or the null index).
+    class_index: u64,
+    /// Raw object flags.
+    object_flags: u32,
+    /// Raw outer package-object index (u64::MAX = package).
+    outer_index: u64,
+    /// The shared-core view of this export.
+    payload: PayloadExport,
+    /// Raw public export hash.
+    public_export_hash: u64,
+    /// Raw super package-object index.
+    super_index: u64,
+    /// Raw template package-object index.
+    template_index: u64,
+}
+
+/// The Zen summary facts the front-end produces.
+struct ZenSummary {
+    /// Export-bundle entries as (export index, command type).
+    bundle_entries: Vec<(u32, u32)>,
+    /// Dependency-bundle section size in bytes (not decoded).
+    dependency_bundle_bytes: usize,
+    /// Export rows in map order.
+    exports: Vec<ZenExport>,
+    /// The unidentified summary field at offset 20, raw.
+    field_20: u32,
+    /// Graph-data section size in bytes (not decoded).
+    graph_data_bytes: usize,
+    /// Total header size; export data starts here.
+    header_size: u32,
+    /// Bytes between the last section offset and the header
+    /// size (a 4-byte trailer in every corpus sample).
+    header_trailer_bytes: usize,
+    /// Imported-package-id list entries (8 bytes each).
+    imported_package_id_count: usize,
+    /// Bytes between the name strings and the name-map
+    /// section end (counted, not decoded).
+    name_map_trailer_bytes: usize,
+    /// The decoded name map, in index order.
+    names: Vec<String>,
+    /// Package flags, raw.
+    package_flags: u32,
+    /// The package's own name, resolved through the name map.
+    package_name: String,
+    /// Section A size in bytes (empty in every corpus
+    /// sample; counted, not decoded).
+    section_a_bytes: usize,
+}
+
+/// Parse and validate a Zen package header under the proven
+/// zen-package/1 layout. A legacy package is refused with a
+/// routing error; any other layout violation is refused, not
+/// guessed past.
+fn parse_zen_summary(bytes: &[u8]) -> Result<ZenSummary> {
+    if bytes.len() >= 4 && read_u32_at(bytes, 0)? == UASSET_MAGIC {
+        return Err(FathomError::new(
+            ErrorCode::UnsupportedTarget,
+            "target is a legacy package (FPackageFileSummary) — route to census_uasset",
+        ));
+    }
+    if bytes.len() < ZEN_FIXED_HEADER_BYTES {
+        return Err(bad());
+    }
+    let bitfield = read_u32_at(bytes, 0)?;
+    if bitfield != 0 {
+        return Err(FathomError::new(
+            ErrorCode::UnsupportedTarget,
+            "Zen package summary bitfield is nonzero (versioning info present); \
+             this front-end covers the bitfield-0 layout only",
+        ));
+    }
+    let header_size = read_u32_at(bytes, 4)?;
+    if (header_size as usize) < ZEN_FIXED_HEADER_BYTES || header_size as usize > bytes.len() {
+        return Err(bad());
+    }
+    let name_index = read_u32_at(bytes, 8)?;
+    let name_number = read_u32_at(bytes, 12)?;
+    let package_flags = read_u32_at(bytes, 16)?;
+    let field_20 = read_u32_at(bytes, 20)?;
+    let mut offsets = [0usize; 7];
+    for (slot, offset) in offsets.iter_mut().enumerate() {
+        *offset = read_u32_at(bytes, 24 + slot * 4)? as usize;
+    }
+    if offsets.windows(2).any(|pair| pair[0] > pair[1])
+        || offsets[6] > header_size as usize
+        || offsets[0] < ZEN_NAME_MAP_OFFSET
+    {
+        return Err(bad());
+    }
+    let name_count = read_u32_at(bytes, 52)?;
+    let name_string_bytes = read_u32_at(bytes, 56)?;
+    if name_count > ZEN_NAMES_MAX {
+        return Err(bad());
+    }
+    let name_count = name_count as usize;
+    // Name map: u64 hashes (skipped), big-endian u16 lengths,
+    // then the concatenated name bytes.
+    let lengths_at = ZEN_NAME_MAP_OFFSET
+        .checked_add(8 * name_count)
+        .ok_or_else(bad)?;
+    let strings_at = lengths_at.checked_add(2 * name_count).ok_or_else(bad)?;
+    if strings_at > offsets[0] {
+        return Err(bad());
+    }
+    let mut names: Vec<String> = Vec::with_capacity(name_count);
+    let mut pos = strings_at;
+    let mut total_bytes: usize = 0;
+    for index in 0..name_count {
+        let raw = bytes
+            .get(lengths_at + index * 2..lengths_at + index * 2 + 2)
+            .ok_or_else(bad)?;
+        let raw_len = u16::from_be_bytes([raw[0], raw[1]]);
+        let wide = raw_len & 0x8000 != 0;
+        let chars = (raw_len & 0x7FFF) as usize;
+        let byte_len = if wide { chars * 2 } else { chars };
+        let slice = bytes.get(pos..pos + byte_len).ok_or_else(bad)?;
+        let name = if wide {
+            let units: Vec<u16> = slice
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                .collect();
+            String::from_utf16(&units).map_err(|_| bad())?
+        } else {
+            String::from_utf8(slice.to_vec()).map_err(|_| bad())?
+        };
+        names.push(name);
+        pos += byte_len;
+        total_bytes += byte_len;
+    }
+    if total_bytes != name_string_bytes as usize || pos > offsets[0] {
+        return Err(bad());
+    }
+    let name_map_trailer_bytes = offsets[0] - pos;
+    let package_base = names
+        .get(name_index as usize)
+        .ok_or_else(bad)?
+        .clone();
+    let package_name = if name_number > 0 {
+        format!("{package_base}_{}", name_number - 1)
+    } else {
+        package_base
+    };
+    // Imported-package-id list: 8-byte units, counted only.
+    let id_list_bytes = offsets[2] - offsets[1];
+    if id_list_bytes % 8 != 0 {
+        return Err(bad());
+    }
+    let imported_package_id_count = id_list_bytes / 8;
+    // Export map.
+    let export_map_bytes = offsets[3] - offsets[2];
+    if export_map_bytes % ZEN_EXPORT_ENTRY_BYTES != 0 {
+        return Err(bad());
+    }
+    let export_count = export_map_bytes / ZEN_EXPORT_ENTRY_BYTES;
+    if export_count > ZEN_EXPORTS_MAX as usize {
+        return Err(bad());
+    }
+    struct RawExport {
+        class_index: u64,
+        name: String,
+        outer_index: u64,
+        public_export_hash: u64,
+        serial_offset: i64,
+        serial_size: i64,
+        super_index: u64,
+        template_index: u64,
+        object_flags: u32,
+    }
+    let mut raw_exports: Vec<RawExport> = Vec::with_capacity(export_count);
+    for index in 0..export_count {
+        let base = offsets[2] + index * ZEN_EXPORT_ENTRY_BYTES;
+        let object_index = read_u32_at(bytes, base + 16)?;
+        let object_number = read_u32_at(bytes, base + 20)?;
+        let object_base = names
+            .get(object_index as usize)
+            .ok_or_else(bad)?
+            .clone();
+        let name = if object_number > 0 {
+            format!("{object_base}_{}", object_number - 1)
+        } else {
+            object_base
+        };
+        let cooked_offset = read_u64_at(bytes, base)?;
+        let cooked_size = read_u64_at(bytes, base + 8)?;
+        let serial_offset = (header_size as i64)
+            .checked_add(i64::try_from(cooked_offset).map_err(|_| bad())?)
+            .ok_or_else(bad)?;
+        raw_exports.push(RawExport {
+            class_index: read_u64_at(bytes, base + 32)?,
+            name,
+            outer_index: read_u64_at(bytes, base + 24)?,
+            public_export_hash: read_u64_at(bytes, base + 56)?,
+            serial_offset,
+            serial_size: i64::try_from(cooked_size).map_err(|_| bad())?,
+            super_index: read_u64_at(bytes, base + 40)?,
+            template_index: read_u64_at(bytes, base + 48)?,
+            object_flags: read_u32_at(bytes, base + 64)?,
+        });
+    }
+    let export_names: Vec<String> = raw_exports.iter().map(|raw| raw.name.clone()).collect();
+    let mut exports: Vec<ZenExport> = Vec::with_capacity(export_count);
+    for raw in raw_exports {
+        let class = if raw.class_index == u64::MAX {
+            "None".to_string()
+        } else if let Some(class_name) = usize::try_from(raw.class_index)
+            .ok()
+            .and_then(|at| export_names.get(at))
+        {
+            class_name.clone()
+        } else {
+            format!("script_import:{:016x}", raw.class_index)
+        };
+        exports.push(ZenExport {
+            class_index: raw.class_index,
+            object_flags: raw.object_flags,
+            outer_index: raw.outer_index,
+            payload: PayloadExport {
+                class,
+                name: raw.name,
+                serial_offset: raw.serial_offset,
+                serial_size: raw.serial_size,
+            },
+            public_export_hash: raw.public_export_hash,
+            super_index: raw.super_index,
+            template_index: raw.template_index,
+        });
+    }
+    // Export-bundle entries.
+    let bundle_bytes = offsets[4] - offsets[3];
+    if bundle_bytes % ZEN_BUNDLE_ENTRY_BYTES != 0 {
+        return Err(bad());
+    }
+    let mut bundle_entries: Vec<(u32, u32)> = Vec::with_capacity(bundle_bytes / ZEN_BUNDLE_ENTRY_BYTES);
+    for index in 0..bundle_bytes / ZEN_BUNDLE_ENTRY_BYTES {
+        let base = offsets[3] + index * ZEN_BUNDLE_ENTRY_BYTES;
+        let export_index = read_u32_at(bytes, base)?;
+        let command_type = read_u32_at(bytes, base + 4)?;
+        if export_index as usize >= export_count {
+            return Err(bad());
+        }
+        bundle_entries.push((export_index, command_type));
+    }
+    Ok(ZenSummary {
+        bundle_entries,
+        dependency_bundle_bytes: offsets[6] - offsets[5],
+        exports,
+        field_20,
+        graph_data_bytes: offsets[5] - offsets[4],
+        header_size,
+        header_trailer_bytes: header_size as usize - offsets[6],
+        imported_package_id_count,
+        name_map_trailer_bytes,
+        names,
+        package_flags,
+        package_name,
+        section_a_bytes: offsets[1] - offsets[0],
+    })
+}
+
+/// Decode one Zen export's payload into its census entry,
+/// through the shared export-data core. An export the core
+/// cannot open as a tagged stream at all (no property
+/// decoded, no terminator) is reclassified as an unversioned
+/// property stream — the Zen payload form whose schema is
+/// external to the package — never left wearing junk tags.
+fn census_zen_payload(bytes: &[u8], names: &[String], export: &PayloadExport) -> Value {
+    let entry = census_payload(bytes, names, export);
+    let is_tagged = entry.get("kind").and_then(Value::as_str) == Some("tagged_properties");
+    let props_empty = entry
+        .get("properties")
+        .and_then(Value::as_array)
+        .is_some_and(|props| props.is_empty());
+    let status = entry.get("status").and_then(Value::as_str).unwrap_or("");
+    // A payload whose first word is zero cannot be a tagged
+    // stream with properties: the walker's first tag index
+    // would be 0, which in a Zen name map is an ordinary name
+    // (the map is hash-ordered; `None` sits at its own index),
+    // so any tag read from a zero lead word is an artefact of
+    // the unversioned stream's header, not a property. The one
+    // exception is a stream the core terminated with zero
+    // properties — the empty-stream form, which is genuine.
+    let range = usize::try_from(export.serial_offset)
+        .ok()
+        .and_then(|start| {
+            start
+                .checked_add(export.serial_size as usize)
+                .map(|end| (start, end))
+        })
+        .filter(|(_, end)| *end <= bytes.len());
+    let lead_is_zero_word = range.is_some_and(|(start, _)| {
+        export.serial_size >= 4 && bytes[start..start + 4] == [0, 0, 0, 0]
+    });
+    let unopened_tag_stream = is_tagged
+        && ((status == "partial" && props_empty)
+            || (lead_is_zero_word && !(status == "decoded" && props_empty)));
+    if !unopened_tag_stream {
+        return entry;
+    }
+    let mut entry = serde_json::Map::new();
+    entry.insert("class".to_string(), json!(export.class));
+    entry.insert("name".to_string(), json!(export.name));
+    entry.insert("serial_offset".to_string(), json!(export.serial_offset));
+    entry.insert("serial_size".to_string(), json!(export.serial_size));
+    entry.insert("kind".to_string(), json!("unversioned_properties"));
+    entry.insert("status".to_string(), json!("not_decoded"));
+    entry.insert(
+        "note".to_string(),
+        json!(
+            "payload is an unversioned property stream; its class schema is \
+             external to the package and no schema artefact is in hand"
+        ),
+    );
+    entry.insert(
+        "native_trailing_bytes".to_string(),
+        json!(export.serial_size),
+    );
+    Value::Object(entry)
+}
+
+/// An operator-supplied `.usmap` schema, loaded and parsed
+/// whole: a schema that does not parse refuses the call,
+/// never partially applies.
+struct LoadedSchema {
+    /// The parsed schema.
+    schema: UsmapSchema,
+    /// SHA-256 of the schema file, for the census record.
+    sha256: String,
+    /// Caller-supplied export-name -> class-name overrides.
+    overrides: std::collections::BTreeMap<String, String>,
+}
+
+/// Load and parse the optional `schema` argument. Absent
+/// argument = no schema (the census is then byte-identical
+/// to the schema-less front-end). A present-but-invalid
+/// schema argument, an unreadable file, or an unparsable
+/// schema refuses the whole call by name.
+fn load_schema(config: &Config, args: &Value) -> Result<Option<LoadedSchema>> {
+    let Some(raw_path) = args.get("schema") else {
+        return Ok(None);
+    };
+    let raw_path = raw_path.as_str().ok_or_else(|| {
+        FathomError::new(
+            ErrorCode::InvalidRequest,
+            "schema argument must be a string path",
+        )
+    })?;
+    let path = paths::validate_target(config, Path::new(raw_path))?;
+    let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
+    let sha256 = subject.sha256.clone();
+    let bytes = std::fs::read(&path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactIntegrityMismatch,
+            format!("cannot read usmap schema: {error}"),
+        )
+    })?;
+    let schema = crate::usmap::parse_usmap(&bytes).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactIntegrityMismatch,
+            format!("usmap schema refused: {error}"),
+        )
+    })?;
+    let mut overrides = std::collections::BTreeMap::new();
+    if let Some(raw_overrides) = args.get("class_overrides") {
+        let table = raw_overrides.as_object().ok_or_else(|| {
+            FathomError::new(
+                ErrorCode::InvalidRequest,
+                "class_overrides argument must be an object of string to string",
+            )
+        })?;
+        for (export_name, class_name) in table {
+            let class_name = class_name.as_str().ok_or_else(|| {
+                FathomError::new(
+                    ErrorCode::InvalidRequest,
+                    "class_overrides values must be strings",
+                )
+            })?;
+            overrides.insert(export_name.clone(), class_name.to_string());
+        }
+    }
+    Ok(Some(LoadedSchema {
+        schema,
+        sha256,
+        overrides,
+    }))
+}
+
+/// Resolve one export's schema class, in precedence order:
+/// a caller override, the export-map class when it names a
+/// schema struct, or the longest schema struct name that
+/// prefixes the export name (at a `_` boundary or whole).
+/// Returns the class and its source, or `None`.
+fn resolve_schema_class(
+    schema: &UsmapSchema,
+    overrides: &std::collections::BTreeMap<String, String>,
+    export: &ZenExport,
+) -> Option<(String, &'static str)> {
+    if let Some(class) = overrides.get(&export.payload.name) {
+        if schema.has_struct(class) {
+            return Some((class.clone(), "caller"));
+        }
+        return None;
+    }
+    let export_map_class = &export.payload.class;
+    if !export_map_class.starts_with("script_import:")
+        && export_map_class != "None"
+        && schema.has_struct(export_map_class)
+    {
+        return Some((export_map_class.clone(), "export_map"));
+    }
+    let mut best: Option<&str> = None;
+    for candidate in schema.struct_names() {
+        let name = &export.payload.name;
+        let matches = name == candidate
+            || name.strip_prefix(candidate).is_some_and(|rest| {
+                rest.len() > 1
+                    && rest.starts_with('_')
+                    && rest[1..].chars().all(|ch| ch.is_ascii_digit())
+            });
+        if matches && best.is_none_or(|current| candidate.len() > current.len()) {
+            best = Some(candidate);
+        }
+    }
+    best.map(|class| (class.to_string(), "name_prefix"))
+}
+
+/// Attempt the schema decode of one unversioned entry,
+/// mutating it in place. Decoded entries gain `properties`,
+/// `schema_class`, `class_source` and the native-tail count;
+/// refused entries stay `not_decoded` and gain a named
+/// `decode_refusal`. Returns the outcome class for the
+/// per-class split: ("decoded" | "refused" | "unresolved",
+/// class name when one was resolved).
+fn apply_schema_decode(
+    bytes: &[u8],
+    walker: &mut ZenWalker<'_>,
+    loaded: &LoadedSchema,
+    export: &ZenExport,
+    entry: &mut Value,
+) -> (String, Option<String>) {
+    let Some(object) = entry.as_object_mut() else {
+        return ("unresolved".to_string(), None);
+    };
+    let Some((class, source)) = resolve_schema_class(&loaded.schema, &loaded.overrides, export)
+    else {
+        object.insert(
+            "decode_refusal".to_string(),
+            json!("class_unresolved: no schema class candidate for this export"),
+        );
+        return ("unresolved".to_string(), None);
+    };
+    object.insert("schema_class".to_string(), json!(class));
+    object.insert("class_source".to_string(), json!(source));
+    let range = usize::try_from(export.payload.serial_offset)
+        .ok()
+        .and_then(|start| {
+            start
+                .checked_add(export.payload.serial_size as usize)
+                .map(|end| (start, end))
+        })
+        .filter(|(_, end)| *end <= bytes.len());
+    let Some((start, end)) = range else {
+        object.insert(
+            "decode_refusal".to_string(),
+            json!("schema_mismatch: export serial range is outside the package"),
+        );
+        return ("refused".to_string(), Some(class));
+    };
+    match walker.decode(&bytes[start..end], &class) {
+        Ok(decoded) => {
+            object.insert("status".to_string(), json!("decoded"));
+            object.insert("properties".to_string(), decoded.properties);
+            object.insert(
+                "native_trailing_bytes".to_string(),
+                json!(decoded.trailing_bytes),
+            );
+            object.insert(
+                "note".to_string(),
+                json!(
+                    "unversioned property stream decoded against the supplied \
+                     .usmap schema; bytes after the property stream are the \
+                     class's native serialization, counted not decoded"
+                ),
+            );
+            ("decoded".to_string(), Some(class))
+        }
+        Err(error) => {
+            object.insert(
+                "decode_refusal".to_string(),
+                json!(format!("schema_mismatch: {error}")),
+            );
+            ("refused".to_string(), Some(class))
+        }
+    }
+}
+
+pub fn census_zen_package(
+    _registry: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value> {
+    let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
+    let sha256 = subject.sha256.clone();
+    let package_bytes = subject.size_bytes;
+    let mut evidence = Evidence::new("census_zen_package", "unreal_zen_package");
+    evidence.subject = Some(subject);
+    if package_bytes > SUMMARY_BYTES_MAX {
+        return Err(FathomError::new(
+            ErrorCode::ResourceConstraint,
+            format!("zen package exceeds the {SUMMARY_BYTES_MAX}-byte read cap"),
+        ));
+    }
+    let bytes = std::fs::read(&path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactIntegrityMismatch,
+            format!("cannot read zen package: {error}"),
+        )
+    })?;
+    let summary = parse_zen_summary(&bytes).map_err(|error| {
+        if error.code == ErrorCode::UnsupportedTarget {
+            error
+        } else {
+            FathomError::new(
+                ErrorCode::ArtifactIntegrityMismatch,
+                "zen package header does not validate under the proven zen-package/1 layout",
+            )
+        }
+    })?;
+    let loaded_schema = load_schema(config, args)?;
+    let mut walker = loaded_schema
+        .as_ref()
+        .map(|loaded| ZenWalker::new(&loaded.schema, &summary.names));
+    let mut schema_class_split: std::collections::BTreeMap<String, (u64, u64)> =
+        std::collections::BTreeMap::new();
+    let mut schema_unresolved: u64 = 0;
+    let mut status_counts: std::collections::BTreeMap<String, u64> =
+        std::collections::BTreeMap::new();
+    let mut kind_counts: std::collections::BTreeMap<String, u64> =
+        std::collections::BTreeMap::new();
+    let mut entries: Vec<Value> = Vec::new();
+    for export in &summary.exports {
+        let mut entry = census_zen_payload(&bytes, &summary.names, &export.payload);
+        if let Some(object) = entry.as_object_mut() {
+            object.insert(
+                "class_index".to_string(),
+                json!(format!("{:016x}", export.class_index)),
+            );
+            object.insert("object_flags".to_string(), json!(export.object_flags));
+            object.insert(
+                "outer_index".to_string(),
+                json!(format!("{:016x}", export.outer_index)),
+            );
+            object.insert(
+                "public_export_hash".to_string(),
+                json!(format!("{:016x}", export.public_export_hash)),
+            );
+            object.insert(
+                "super_index".to_string(),
+                json!(format!("{:016x}", export.super_index)),
+            );
+            object.insert(
+                "template_index".to_string(),
+                json!(format!("{:016x}", export.template_index)),
+            );
+        }
+        if let (Some(loaded), Some(walker)) = (&loaded_schema, &mut walker) {
+            let is_unversioned =
+                entry.get("kind").and_then(Value::as_str) == Some("unversioned_properties");
+            let is_not_decoded = entry.get("status").and_then(Value::as_str) == Some("not_decoded");
+            if is_unversioned && is_not_decoded {
+                let (outcome, class) =
+                    apply_schema_decode(&bytes, walker, loaded, export, &mut entry);
+                match (outcome.as_str(), class) {
+                    ("decoded", Some(class)) => {
+                        schema_class_split.entry(class).or_insert((0, 0)).0 += 1;
+                    }
+                    ("refused", Some(class)) => {
+                        schema_class_split.entry(class).or_insert((0, 0)).1 += 1;
+                    }
+                    _ => schema_unresolved += 1,
+                }
+            }
+        }
+        let status = entry
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown")
+            .to_string();
+        let kind = entry
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown")
+            .to_string();
+        *status_counts.entry(status).or_insert(0) += 1;
+        *kind_counts.entry(kind).or_insert(0) += 1;
+        if entries.len() < UASSET_LISTED_MAX {
+            entries.push(entry);
+        }
+    }
+    let mut bundle_command_counts: std::collections::BTreeMap<String, u64> =
+        std::collections::BTreeMap::new();
+    for (_, command_type) in &summary.bundle_entries {
+        *bundle_command_counts
+            .entry(command_type.to_string())
+            .or_insert(0) += 1;
+    }
+    let document = json!({
+        "exports": entries,
+        "kind_counts": kind_counts,
+        "status_counts": status_counts,
+    });
+    let (digest, retention_note) =
+        match proof::retain_export(config, &sha256, "zen_package_census", &document) {
+            Ok(digest) => (Some(digest), None),
+            Err(error) => (None, Some(error.message)),
+        };
+    evidence.add_finding(Finding::new(
+        "zen_package",
+        Confidence::Observed,
+        json!({
+            "bundle_command_counts": bundle_command_counts,
+            "bundle_entry_count": summary.bundle_entries.len(),
+            "dependency_bundle_bytes": summary.dependency_bundle_bytes,
+            "export_digest": digest,
+            "exports_listed": entries.len(),
+            "exports_total": summary.exports.len(),
+            "field_20": summary.field_20,
+            "format": "Unreal Zen (IoStore) package (zen-package/1)",
+            "graph_data_bytes": summary.graph_data_bytes,
+            "header_size": summary.header_size,
+            "header_trailer_bytes": summary.header_trailer_bytes,
+            "imported_package_id_count": summary.imported_package_id_count,
+            "kind_counts": document["kind_counts"],
+            "name_count": summary.names.len(),
+            "name_map_trailer_bytes": summary.name_map_trailer_bytes,
+            "package_flags": summary.package_flags,
+            "package_name": summary.package_name,
+            "section_a_bytes": summary.section_a_bytes,
+            "status_counts": document["status_counts"],
+            "target_sha256": sha256,
+        }),
+    ));
+    if let Some(loaded) = &loaded_schema {
+        let class_split: serde_json::Map<String, Value> = schema_class_split
+            .iter()
+            .map(|(class, (decoded, refused))| {
+                (
+                    class.clone(),
+                    json!({"decoded": decoded, "refused": refused}),
+                )
+            })
+            .collect();
+        let decoded_total: u64 = schema_class_split
+            .values()
+            .map(|(decoded, _)| decoded)
+            .sum();
+        let refused_total: u64 = schema_class_split
+            .values()
+            .map(|(_, refused)| refused)
+            .sum();
+        evidence.add_finding(Finding::new(
+            "schema",
+            Confidence::Observed,
+            json!({
+                "class_split": class_split,
+                "decoded_total": decoded_total,
+                "refused_total": refused_total,
+                "schema_engine_version": loaded.schema.engine_version,
+                "schema_enums": loaded.schema.enums.len(),
+                "schema_names": loaded.schema.names.len(),
+                "schema_sha256": loaded.sha256,
+                "schema_structs": loaded.schema.structs.len(),
+                "schema_version": loaded.schema.version,
+                "unresolved_total": schema_unresolved,
+            }),
+        ));
+    }
+    evidence.add_finding(Finding::new(
+        "exports",
+        Confidence::Observed,
+        json!({
+            "entries": entries,
+            "returned": entries.len(),
+            "total": summary.exports.len(),
+        }),
+    ));
+    if loaded_schema.is_some() {
+        evidence.add_unknown(
+            "unversioned property stream residue",
+            "with the supplied schema, unversioned streams decode per export; \
+             exports with no schema class candidate stay not_decoded (named per \
+             export as class_unresolved), refused decodes carry a named \
+             schema_mismatch, and bytes after each property stream are the \
+             class's native serialization, counted not decoded",
+        );
+    } else {
+        evidence.add_unknown(
+            "unversioned property streams",
+            "Zen export payloads in the corpus title are unversioned property streams; \
+             decoding them needs the class schema (a .usmap-class artefact), which is \
+             external to the package and not in hand — payloads are classified and \
+             counted, not decoded",
+        );
+    }
+    evidence.add_unknown(
+        "script-import class indices",
+        "export class/super/template indices that are script imports are reported \
+         as raw hashes; reversing them needs a script-object hash dictionary, \
+         not built at this rung",
+    );
+    evidence.add_unknown(
+        "unidentified header regions",
+        "summary field 20, section A, the name-map trailer, the graph-data and \
+         dependency-bundle sections and the header trailer are counted in bytes, \
+         not decoded at this rung",
+    );
+    if let Some(note) = retention_note {
+        evidence.add_unknown(
+            "retention",
+            format!(
+                "census retention failed ({note}); the census facts stand, but no proof can bind this run"
+            ),
+        );
+    }
+    Ok(evidence.to_value())
+}
+
+#[cfg(test)]
+mod zen_tests {
+    use super::*;
+
+    /// Build a Zen package in the proven zen-package/1
+    /// layout: six names (one stored UTF-16LE), one imported
+    /// package id, one export carrying the given payload, and
+    /// a create + serialize bundle pair.
+    fn build_zen(payload: &[u8]) -> Vec<u8> {
+        // Name indices.
+        const PATH: usize = 3;
+        const SHORT: usize = 4;
+        let names: [&str; 7] = [
+            "ab1",
+            "FloatProperty",
+            "Rate",
+            "/Game/Test/ZenFixture",
+            "ZenFixture",
+            "Café",
+            "None",
+        ];
+        // Name map: zero hashes, big-endian lengths, bytes.
+        let mut name_map: Vec<u8> = vec![0; 8]; // uninterpreted prefix
+        name_map.extend_from_slice(&[0; 7 * 8]); // hashes (skipped)
+        let mut string_bytes: Vec<u8> = Vec::new();
+        for name in names {
+            let wide = name.chars().any(|ch| ch as u32 > 0x7F);
+            let chars = name.chars().count() as u16;
+            let stored = if wide { chars | 0x8000 } else { chars };
+            name_map.extend_from_slice(&stored.to_be_bytes());
+            if wide {
+                for unit in name.encode_utf16() {
+                    string_bytes.extend_from_slice(&unit.to_le_bytes());
+                }
+            } else {
+                string_bytes.extend_from_slice(name.as_bytes());
+            }
+        }
+        name_map.extend_from_slice(&string_bytes);
+        let name_string_total = string_bytes.len() as u32;
+        name_map.extend_from_slice(&[0; 3]); // name-map trailer
+        // Sections after the name map.
+        let mut sections: Vec<u8> = Vec::new();
+        sections.extend_from_slice(&[0xAA; 8]); // one imported package id
+        // Export map entry (72 bytes).
+        let mut entry: Vec<u8> = Vec::new();
+        entry.extend_from_slice(&0u64.to_le_bytes()); // cooked offset
+        entry.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+        entry.extend_from_slice(&(SHORT as u32).to_le_bytes());
+        entry.extend_from_slice(&0u32.to_le_bytes()); // name number
+        entry.extend_from_slice(&u64::MAX.to_le_bytes()); // outer
+        entry.extend_from_slice(&0x5b93_bca7_96d1_fa6fu64.to_le_bytes()); // class hash
+        entry.extend_from_slice(&u64::MAX.to_le_bytes()); // super
+        entry.extend_from_slice(&0x6bfa_d34a_c8b1_f6d0u64.to_le_bytes()); // template
+        entry.extend_from_slice(&0xea44_b717_c46c_8030u64.to_le_bytes()); // public hash
+        entry.extend_from_slice(&8u32.to_le_bytes()); // object flags
+        entry.extend_from_slice(&[0; 4]); // tail
+        sections.extend_from_slice(&entry);
+        // Bundle entries: create + serialize for export 0.
+        sections.extend_from_slice(&0u32.to_le_bytes());
+        sections.extend_from_slice(&0u32.to_le_bytes());
+        sections.extend_from_slice(&0u32.to_le_bytes());
+        sections.extend_from_slice(&1u32.to_le_bytes());
+        // Header (offsets patched below).
+        let name_map_end = ZEN_NAME_MAP_OFFSET + name_map.len() - 8;
+        let imported_at = name_map_end;
+        let export_map_at = imported_at + 8;
+        let bundle_at = export_map_at + ZEN_EXPORT_ENTRY_BYTES;
+        let graph_at = bundle_at + 16;
+        let header_size = graph_at + 4; // 4-byte header trailer
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&0u32.to_le_bytes()); // bitfield
+        out.extend_from_slice(&(header_size as u32).to_le_bytes());
+        out.extend_from_slice(&(PATH as u32).to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes()); // name number
+        out.extend_from_slice(&0x8000_2200u32.to_le_bytes()); // package flags
+        out.extend_from_slice(&0u32.to_le_bytes()); // field 20
+        for offset in [
+            name_map_end, name_map_end, export_map_at, bundle_at, graph_at, graph_at, graph_at,
+        ] {
+            out.extend_from_slice(&(offset as u32).to_le_bytes());
+        }
+        out.extend_from_slice(&(names.len() as u32).to_le_bytes());
+        out.extend_from_slice(&name_string_total.to_le_bytes());
+        debug_assert_eq!(out.len(), ZEN_FIXED_HEADER_BYTES);
+        out.extend_from_slice(&name_map);
+        debug_assert_eq!(out.len(), name_map_end);
+        out.extend_from_slice(&sections);
+        out.extend_from_slice(&[0; 4]); // header trailer
+        debug_assert_eq!(out.len(), header_size);
+        out.extend_from_slice(payload);
+        out
+    }
+
+    /// A tagged payload carrying FloatProperty Rate = 2.5.
+    fn tagged_payload() -> Vec<u8> {
+        let mut payload: Vec<u8> = vec![0]; // prefix byte
+        payload.extend_from_slice(&2i32.to_le_bytes()); // FName Rate
+        payload.extend_from_slice(&0i32.to_le_bytes());
+        payload.extend_from_slice(&1i32.to_le_bytes()); // FName FloatProperty
+        payload.extend_from_slice(&0i32.to_le_bytes());
+        payload.extend_from_slice(&0i32.to_le_bytes()); // tree inner count
+        payload.extend_from_slice(&4i32.to_le_bytes()); // size
+        payload.push(0); // post-size byte
+        payload.extend_from_slice(&2.5f32.to_le_bytes());
+        payload.extend_from_slice(&6i32.to_le_bytes()); // FName None (index 6)
+        payload.extend_from_slice(&0i32.to_le_bytes());
+        payload
+    }
+
+    #[test]
+    fn validation_zen_header_and_names_decode() {
+        let bytes = build_zen(&tagged_payload());
+        let summary = parse_zen_summary(&bytes).expect("fixture parses");
+        assert_eq!(summary.package_name, "/Game/Test/ZenFixture");
+        assert_eq!(summary.names.len(), 7);
+        assert_eq!(summary.names[0], "ab1");
+        assert_eq!(summary.names[5], "Café");
+        assert_eq!(summary.imported_package_id_count, 1);
+        assert_eq!(summary.bundle_entries, vec![(0, 0), (0, 1)]);
+        assert_eq!(summary.exports.len(), 1);
+        assert_eq!(summary.exports[0].payload.name, "ZenFixture");
+        assert_eq!(
+            summary.exports[0].payload.serial_offset,
+            summary.header_size as i64
+        );
+        assert_eq!(summary.name_map_trailer_bytes, 3);
+        assert_eq!(summary.header_trailer_bytes, 4);
+    }
+
+    #[test]
+    fn validation_tagged_payload_decodes_through_shared_core() {
+        let bytes = build_zen(&tagged_payload());
+        let summary = parse_zen_summary(&bytes).expect("fixture parses");
+        let entry = census_zen_payload(&bytes, &summary.names, &summary.exports[0].payload);
+        assert_eq!(entry["kind"], json!("tagged_properties"));
+        assert_eq!(entry["status"], json!("decoded"));
+        assert_eq!(entry["properties"][0]["name"], json!("Rate"));
+        assert_eq!(entry["properties"][0]["value"], json!(2.5));
+    }
+
+    #[test]
+    fn adversarial_legacy_package_is_routed_not_misread() {
+        let mut bytes = vec![0; 128];
+        bytes[0..4].copy_from_slice(&UASSET_MAGIC.to_le_bytes());
+        let error = match parse_zen_summary(&bytes) {
+            Ok(_) => panic!("legacy must refuse"),
+            Err(error) => error,
+        };
+        assert_eq!(error.code, ErrorCode::UnsupportedTarget);
+    }
+
+    #[test]
+    fn adversarial_garbage_is_refused() {
+        let bytes = vec![0xABu8; 256];
+        assert!(parse_zen_summary(&bytes).is_err());
+        let short = vec![0u8; 32];
+        assert!(parse_zen_summary(&short).is_err());
+    }
+
+    #[test]
+    fn adversarial_name_count_bomb_is_refused() {
+        let mut bytes = build_zen(&tagged_payload());
+        bytes[52..56].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(parse_zen_summary(&bytes).is_err());
+    }
+
+    #[test]
+    fn adversarial_unversioned_payload_is_classified_not_tagged() {
+        // First tag's name index (200) is outside the name map:
+        // the shared core cannot open this as a tag stream.
+        let mut payload: Vec<u8> = vec![0; 24];
+        payload[1..5].copy_from_slice(&200i32.to_le_bytes());
+        let bytes = build_zen(&payload);
+        let summary = parse_zen_summary(&bytes).expect("fixture parses");
+        let entry = census_zen_payload(&bytes, &summary.names, &summary.exports[0].payload);
+        assert_eq!(entry["kind"], json!("unversioned_properties"));
+        assert_eq!(entry["status"], json!("not_decoded"));
+    }
+
+    #[test]
+    fn adversarial_zero_lead_junk_tag_is_classified_not_tagged() {
+        // Mirrors the corpus mechanism: a zero lead word makes
+        // the walker read a tag named after name-map index 0
+        // (an ordinary name in a Zen map) and decode junk
+        // before failing. The entry must not wear those tags.
+        let mut payload: Vec<u8> = vec![0; 5]; // zero lead word + one
+        payload.extend_from_slice(&1i32.to_le_bytes()); // tree: FloatProperty
+        payload.extend_from_slice(&0i32.to_le_bytes());
+        payload.extend_from_slice(&0i32.to_le_bytes()); // inner count
+        payload.extend_from_slice(&4i32.to_le_bytes()); // size
+        payload.push(0); // post-size byte
+        payload.extend_from_slice(&1.5f32.to_le_bytes());
+        payload.extend_from_slice(&[0; 8]); // walker reads index 0 again, then EOF
+        let bytes = build_zen(&payload);
+        let summary = parse_zen_summary(&bytes).expect("fixture parses");
+        let entry = census_zen_payload(&bytes, &summary.names, &summary.exports[0].payload);
+        assert_eq!(entry["kind"], json!("unversioned_properties"));
+        assert_eq!(entry["status"], json!("not_decoded"));
+    }
+
+    #[test]
+    fn adversarial_external_serial_range_is_named() {
+        let mut payload_export = PayloadExport {
+            class: "script_import:0000000000000000".to_string(),
+            name: "ZenFixture".to_string(),
+            serial_offset: 1_000_000,
+            serial_size: 64,
+        };
+        let bytes = build_zen(&tagged_payload());
+        let summary = parse_zen_summary(&bytes).expect("fixture parses");
+        payload_export.serial_offset = summary.header_size as i64 + 1_000_000;
+        let entry = census_zen_payload(&bytes, &summary.names, &payload_export);
+        assert_eq!(entry["kind"], json!("external"));
+        assert_eq!(entry["status"], json!("not_decoded"));
+    }
+
+    /// A minimal `.usmap` (version 3, uncompressed) defining
+    /// struct ZenFixture { SocketName: Name, Rate: Float };
+    /// `first_type` replaces SocketName's type byte so the
+    /// corrupted-schema control can poison it.
+    fn build_usmap_fixture(first_type: u8) -> Vec<u8> {
+        let names: [&str; 4] = ["None", "ZenFixture", "SocketName", "Rate"];
+        let mut body: Vec<u8> = Vec::new();
+        body.extend_from_slice(&(names.len() as u32).to_le_bytes());
+        for name in names {
+            body.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            body.extend_from_slice(name.as_bytes());
+        }
+        body.extend_from_slice(&0u32.to_le_bytes()); // no enums
+        body.extend_from_slice(&1u32.to_le_bytes()); // one struct
+        body.extend_from_slice(&1i32.to_le_bytes()); // name: ZenFixture
+        body.extend_from_slice(&(-1i32).to_le_bytes()); // super: none
+        body.extend_from_slice(&2u16.to_le_bytes()); // prop count
+        body.extend_from_slice(&2u16.to_le_bytes()); // serialized count
+        body.extend_from_slice(&0u16.to_le_bytes()); // slot 0
+        body.push(1); // array dim
+        body.extend_from_slice(&2i32.to_le_bytes()); // SocketName
+        body.push(first_type);
+        body.extend_from_slice(&1u16.to_le_bytes()); // slot 1
+        body.push(1);
+        body.extend_from_slice(&3i32.to_le_bytes()); // Rate
+        body.push(3); // FloatProperty
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&0x30C4u16.to_le_bytes());
+        out.push(3); // version
+        out.extend_from_slice(&0i32.to_le_bytes()); // no versioning
+        out.push(0); // compression: none
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out
+    }
+
+    /// An unversioned ZenFixture stream: one fragment (two
+    /// values, last), SocketName = package name 2 ("Rate"),
+    /// Rate = 2.5, and the corpus 4-byte trailer.
+    fn unversioned_payload() -> Vec<u8> {
+        let mut payload: Vec<u8> = Vec::new();
+        payload.extend_from_slice(&0x0500u16.to_le_bytes());
+        payload.extend_from_slice(&2u32.to_le_bytes());
+        payload.extend_from_slice(&0u32.to_le_bytes());
+        payload.extend_from_slice(&2.5f32.to_le_bytes());
+        payload.extend_from_slice(&[0; 4]);
+        payload
+    }
+
+    fn loaded_fixture(first_type: u8) -> LoadedSchema {
+        let schema =
+            crate::usmap::parse_usmap(&build_usmap_fixture(first_type)).expect("schema parses");
+        LoadedSchema {
+            schema,
+            sha256: "fixture".to_string(),
+            overrides: std::collections::BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn validation_schema_decodes_unversioned_payload() {
+        let bytes = build_zen(&unversioned_payload());
+        let summary = parse_zen_summary(&bytes).expect("fixture parses");
+        let mut entry = census_zen_payload(&bytes, &summary.names, &summary.exports[0].payload);
+        assert_eq!(entry["status"], json!("not_decoded"));
+        let loaded = loaded_fixture(5);
+        let mut walker = ZenWalker::new(&loaded.schema, &summary.names);
+        let (outcome, class) = apply_schema_decode(
+            &bytes,
+            &mut walker,
+            &loaded,
+            &summary.exports[0],
+            &mut entry,
+        );
+        assert_eq!(outcome, "decoded");
+        assert_eq!(class.as_deref(), Some("ZenFixture"));
+        assert_eq!(entry["status"], json!("decoded"));
+        assert_eq!(entry["class_source"], json!("name_prefix"));
+        assert_eq!(entry["properties"][0]["name"], json!("SocketName"));
+        assert_eq!(entry["properties"][0]["value"], json!("Rate"));
+        assert_eq!(entry["properties"][1]["value"], json!(2.5));
+        assert_eq!(entry["native_trailing_bytes"], json!(4));
+    }
+
+    #[test]
+    fn adversarial_corrupted_schema_type_is_named_refusal() {
+        // SocketName's type byte poisoned to VerseFunction
+        // (36), which has no unversioned reader: the decode
+        // must refuse by name, never partially decode.
+        let bytes = build_zen(&unversioned_payload());
+        let summary = parse_zen_summary(&bytes).expect("fixture parses");
+        let mut entry = census_zen_payload(&bytes, &summary.names, &summary.exports[0].payload);
+        let loaded = loaded_fixture(36);
+        let mut walker = ZenWalker::new(&loaded.schema, &summary.names);
+        let (outcome, _) = apply_schema_decode(
+            &bytes,
+            &mut walker,
+            &loaded,
+            &summary.exports[0],
+            &mut entry,
+        );
+        assert_eq!(outcome, "refused");
+        assert_eq!(entry["status"], json!("not_decoded"));
+        let refusal = entry["decode_refusal"].as_str().expect("refusal named");
+        assert!(refusal.starts_with("schema_mismatch:"), "{refusal}");
+    }
+
+    #[test]
+    fn adversarial_unresolvable_class_is_named() {
+        let bytes = build_zen(&unversioned_payload());
+        let summary = parse_zen_summary(&bytes).expect("fixture parses");
+        let mut entry = census_zen_payload(&bytes, &summary.names, &summary.exports[0].payload);
+        // A schema with no ZenFixture struct at all.
+        let mut loaded = loaded_fixture(5);
+        loaded.schema.structs.clear();
+        let mut walker = ZenWalker::new(&loaded.schema, &summary.names);
+        let (outcome, class) = apply_schema_decode(
+            &bytes,
+            &mut walker,
+            &loaded,
+            &summary.exports[0],
+            &mut entry,
+        );
+        assert_eq!(outcome, "unresolved");
+        assert_eq!(class, None);
+        let refusal = entry["decode_refusal"].as_str().expect("refusal named");
+        assert!(refusal.starts_with("class_unresolved:"), "{refusal}");
+    }
 }
 
 #[cfg(test)]

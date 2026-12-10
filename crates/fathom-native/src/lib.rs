@@ -77,6 +77,7 @@ pub mod unity_expand;
 pub mod unity_odin;
 pub mod unity_payload;
 pub mod unreal;
+pub mod usmap;
 pub mod vrm;
 pub mod vrm_census;
 pub mod web;
@@ -2331,6 +2332,34 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(uasset::census_uasset),
+    );
+    registry.register(
+        descriptor(
+            "census_zen_package",
+            ToolClass::Read,
+            "unreal",
+            "Census one Unreal Zen (IoStore) package (zen-package/1): the \
+             offset-table-first header, the name map (big-endian length \
+             table, UTF-16-flagged names), the export map and the \
+             export-bundle walk, feeding the shared export-data core — \
+             tagged property streams decode through the same payload \
+             rung as census_uasset; unversioned property streams are \
+             classified and counted when no schema is given, and \
+             decoded against an operator-supplied .usmap schema \
+             (optional `schema` path, optional `class_overrides` map of \
+             export name to schema class) when one is: a schema that \
+             does not parse refuses the whole call, and a payload that \
+             disagrees with the schema is a named schema_mismatch \
+             refusal, never a partial decode",
+            target_and(
+                json!({
+                    "schema": {"type": "string", "description": "Optional .usmap schema path under a configured target root; enables unversioned-stream decoding"},
+                    "class_overrides": {"type": "object", "description": "Optional map of export name to schema class name, taking precedence over export-map and name-prefix class resolution", "additionalProperties": {"type": "string"}},
+                }),
+                &[],
+            ),
+        ),
+        Arc::new(uasset::census_zen_package),
     );
     registry.register(
         descriptor(
