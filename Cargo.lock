@@ -727,6 +727,7 @@ dependencies = [
  "fathom-a2a",
  "fathom-art",
  "fathom-core",
+ "fathom-intake",
  "fathom-js",
  "fathom-managed",
  "fathom-mcp-server",
@@ -748,6 +749,10 @@ dependencies = [
  "sha2 0.11.0",
  "toml",
 ]
+
+[[package]]
+name = "fathom-intake"
+version = "0.2.0"
 
 [[package]]
 name = "fathom-js"
