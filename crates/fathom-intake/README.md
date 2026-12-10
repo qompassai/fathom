@@ -1,0 +1,109 @@
+# fathom-intake — fathom's corpus-screening intake module
+
+The screening front door for held corpus items, folded into
+fathom as a module by Owner ruling (Matt, 2026-12-09). Before
+the fold this code was the standalone corpus-screen tranche-1
+build (`~/workspace/corpus-screen-20261209/build/`; programme
+design of record: `~/workspace/corpus-screen-20261209/DESIGN.md`).
+The module route follows the estate's jibe pattern — a
+capability becomes a module inside an existing member rather
+than a new fleet member — so no separate product name is
+adopted: the module is fathom's, its tools are fathom tools
+(`intake_declare`, `intake_verify_declaration`, `intake_screen`,
+`intake_preflight` in the core profile), and its by-hand
+surface is the `fathom-intake` binary in this crate.
+
+## What this is
+
+- **Stage 0 — declaration.** No run exists outside an
+  operator-authored corpus declaration (`corpus-declaration/1`:
+  path + sha256 per item, provenance, named consumer).
+  `declare` builds one over a directory only after two
+  independent enumerations of the root agree.
+- **Stage 1 — intake.** Hash verification against the
+  declaration (a mismatch is a whole-item refusal), real type
+  from content (never the name), hard-excluded model
+  repositories blocked by name/origin *before* any scan, model
+  files scanned by the gates of record (gguf-radar for GGUF,
+  model-gate for other model artefacts; exit-code law 0 clean /
+  2 suspicious-or-malicious / 1 error, and every non-answer is
+  fail-closed).
+- **Stage 2 — static screening.** The filename injection
+  screen (instruction-shaped names are findings, never
+  instructions), ZIP central-directory census in-process, and —
+  for every container class — listing and budgeted extraction
+  **only inside the sandbox**: bubblewrap (`--unshare-all`,
+  corpus read-only, scrubbed env, no network) inside a
+  systemd-user scope with cgroup bounds, tools exclusively
+  from a locked Nix closure realised offline with
+  `sandbox-fallback false` pinned on every invocation. There
+  is no code path that degrades to unsandboxed execution;
+  preflight failure is a named refusal.
+
+Verdicts are evidence envelopes (code / category / message /
+remediation / details) in the `SCREEN_*` namespace —
+malware/integrity screening verdicts for the declared use,
+disjoint from any content-determination vocabulary. The
+declaration format and record-type strings are formats of
+record and keep their original names across the fold.
+Promotion and consumer handoff are tranche 2.
+
+## Usage
+
+By hand (this crate's binary, over the same code paths as the
+tools):
+
+```
+fathom-intake declare --root DIR --out FILE [--origin-class CLASS] [--origin-name TEXT] [--consumer TEXT]
+fathom-intake verify-declaration FILE
+fathom-intake screen --declaration FILE [--state-dir DIR] [--closure-flake-dir DIR] [--config FILE]
+fathom-intake preflight
+```
+
+Exit codes: 0 = every item cleared · 1 = at least one HELD ·
+2 = at least one BLOCKED or REFUSED, or the run itself refused.
+
+Configuration: flags > `FATHOM_INTAKE_*` env > flat
+`key = value` file at
+`$XDG_CONFIG_HOME/fathom-intake/config.toml` > defaults.
+State (run records, quarantine) lives under
+`$XDG_DATA_HOME/fathom-intake/` (XDG, rootless). The
+tool-closure flake is `flake.nix` in this crate directory; at
+install time it lives at `/opt/fathom/config/closure` (the
+config default). Through the MCP tools, state and the closure
+come from the fathom server's own configuration (the server
+state dir's `intake/` subtree and the `intake_closure_dir`
+config key).
+
+## Acceptance battery
+
+`tools/gate_run.sh` (run on primo, broker-wrapped) builds the
+module binary from the workspace, runs the crate's full test
+suite, generates the fixture set, and drives the acceptance
+checks in `tools/gate_driver.py` against the built binary.
+
+## Named deviation (carried from the standalone build)
+
+`bsdtar` (libarchive) is not in the tranche-1 closure: no T1
+script invokes it (7z lists and peels every T1 container
+class), and on the reference host its store output was the one
+closure member not realised — realising it would first require
+re-realising the GC'd stdenv bootstrap chain. It rejoins the
+closure when that chain is provisioned.
+
+## Known tranche-1 limits (honest labels, per the design)
+
+- ONNX and other weakly-signable formats are not
+  content-sniffed; they verdict HELD as TYPE_UNKNOWN rather
+  than guess.
+- Non-ZIP encrypted containers are refused as unexaminable at
+  the container level (ZIP encrypted members are refused by
+  name from the central directory).
+- Tar symlink members are caught by the listing when the
+  listing tool reports them, and otherwise by the
+  listing/extraction census cross-check — either way the item
+  is HELD, never clean.
+- Static screening cannot clear packed/self-decrypting native
+  code or environment-keyed behaviour; that is the dynamic
+  tranche's job, and tranche-1 verdicts say only what the
+  static core actually examined.

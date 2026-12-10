@@ -14,6 +14,7 @@ members = [
     "crates/fathom-art",
     "crates/fathom-cli",
     "crates/fathom-core",
+    "crates/fathom-intake",
     "crates/fathom-js",
     "crates/fathom-managed",
     "crates/fathom-mcp",

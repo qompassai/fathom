@@ -1,0 +1,30 @@
+# fathom-intake — fathom's corpus-screening intake module.
+#
+# Folded into the fathom workspace by Owner ruling (Matt,
+# 2026-12-09) from the standalone corpus-screen tranche-1 build
+# (~/workspace/corpus-screen-20261209/build/). The module route
+# follows the estate's jibe pattern: a capability becomes a
+# module inside an existing member rather than a new fleet
+# member, and no separate product name is adopted.
+[package]
+name = "fathom-intake"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Fathom intake module: declaration + intake + static screening for held corpus items, with sandboxed archive extraction. Nothing corpus-born executes unsandboxed."
+publish = false
+
+# Zero external dependencies by design: the screening pipeline
+# must build and run from a locked, offline closure, and every
+# byte it parses is treated as hostile — a small, auditable
+# dependency tree (none) is a security property here, not a
+# preference. (Carried from the standalone build unchanged.)
+
+[lib]
+name = "fathom_intake"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fathom-intake"
+path = "src/main.rs"
