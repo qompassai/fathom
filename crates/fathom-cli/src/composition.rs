@@ -380,6 +380,16 @@ mod tests {
         // re-measurement. The landed count here is
         // re-measured mechanically at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 266);
+        // 267 at the C-12 landing on main, 2026-12-10: main
+        // had advanced past the rung's 8b50802 base by the
+        // Zen (IoStore) front-end (census_zen_package,
+        // READINESS row 2, landed in d39a7dc) before this
+        // merge, so the merged tree measures one more than
+        // the rung branch's 266. Re-measured mechanically
+        // at this landing (the composition test's own
+        // failure printed left: 267 against the carried
+        // 266 before this correction), not carried forward
+        // by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 267);
     }
 }
