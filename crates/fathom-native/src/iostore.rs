@@ -20,6 +20,23 @@
 //!   offset 32 whose bit 0 is set exactly when the chunk
 //!   has at least one compressed block (verified on every
 //!   chunk of five held containers, 50,000+ chunks).
+//! - The legacy chunk hash is taken over the chunk's
+//!   uncompressed payload and stored in the first 20
+//!   bytes of the 32-byte field (the remaining 12 bytes
+//!   are zero in every measured container): SHA-1 at
+//!   versions 2 and 3, the first 20 bytes of the BLAKE3
+//!   at versions 5 and 6. Measured 2026-12-09 against
+//!   held containers: Breeders of the Nephelym v3 (8/8
+//!   chunks across its global and optional containers,
+//!   stored and Oodle paths, SHA-1), HypnoGen v5 and
+//!   Guns-Demons v6 (globals plus 8-chunk samples of
+//!   their main containers, BLAKE3). Version 2 rests on
+//!   the same UE4-era writer as version 3; its held
+//!   container (Deluded) was not mounted for the
+//!   measurement. Before this measurement the rung
+//!   verified every version with BLAKE3, so legacy
+//!   extraction recorded `hash_mismatch` on every chunk
+//!   of a version 2/3 container and wrote nothing.
 //! - A container whose flags carry the Signed bit (4)
 //!   stores an extra section between the compression
 //!   method names and the directory index: a 1,028-byte
@@ -85,18 +102,21 @@
 //! - Directory index: `directory index size` bytes. Only
 //!   the mount-point FString at its head is decoded; the
 //!   entries are hashed and are not interpreted.
-//! - Chunk metas: 24 bytes per chunk — the chunk's FIoHash
-//!   (20 bytes: BLAKE3 of the chunk's uncompressed payload,
-//!   truncated) and a flags word whose bit 0 is set exactly
-//!   when the chunk has at least one compressed block
-//!   (verified on all 3,871 corpus chunks).
+//! - Chunk metas (version 8): 24 bytes per chunk — the
+//!   chunk's FIoHash (20 bytes: BLAKE3 of the chunk's
+//!   uncompressed payload, truncated) and a flags word
+//!   whose bit 0 is set exactly when the chunk has at
+//!   least one compressed block (verified on all 3,871
+//!   corpus chunks).
 //!
 //! A chunk's blocks are the consecutive blocks (in `.ucas`
 //! order) whose uncompressed sizes sum exactly to the
 //! chunk's declared uncompressed length, taking chunks in
 //! uncompressed-offset order. Extraction verifies every
-//! chunk's BLAKE3 hash against its TOC meta before writing
-//! it — the pak extractor's verify-before-write discipline.
+//! chunk's hash against its TOC meta before writing it
+//! (SHA-1 at versions 2 and 3, BLAKE3 at versions 5, 6
+//! and 8) — the pak extractor's verify-before-write
+//! discipline.
 //!
 //! Compression routes: stored blocks copy through; `Zlib`
 //! and `Gzip` inflate natively (flate2); `LZ4` decodes
@@ -1461,9 +1481,29 @@ pub(crate) enum ChunkOutcome {
     Written(Vec<u8>),
 }
 
+/// The hash algorithm a TOC version's chunk metas
+/// carry, for diagnostics: versions 2 and 3 (UE4-era
+/// writers) store the chunk's SHA-1; versions 5, 6 and
+/// 8 store the first 20 bytes of its BLAKE3. Measured
+/// against held containers 2026-12-09 (see the module
+/// header).
+fn chunk_hash_name(version: u32) -> &'static str {
+    if version <= 3 { "SHA-1" } else { "BLAKE3" }
+}
+
+/// Whether `payload` hashes to the TOC meta's 20-byte
+/// chunk hash under the algorithm `version` selects.
+fn chunk_hash_matches(version: u32, payload: &[u8], expected: &[u8; 20]) -> bool {
+    if version <= 3 {
+        <sha1::Sha1 as sha1::Digest>::digest(payload).as_slice() == expected.as_slice()
+    } else {
+        blake3::hash(payload).as_bytes()[..20] == expected[..]
+    }
+}
+
 /// Decode and hash-verify one chunk. Structural problems
 /// (a serialized range past the `.ucas` end, a payload
-/// whose length or BLAKE3 hash contradicts the TOC) are
+/// whose length or hash contradicts the TOC) are
 /// recorded outcomes; decoder failures are errors the
 /// caller records as `decode_failed`.
 pub(crate) fn extract_one_chunk(
@@ -1516,10 +1556,13 @@ pub(crate) fn extract_one_chunk(
             ),
         ));
     }
-    if blake3::hash(&payload).as_bytes()[..20] != chunk.hash[..] {
+    if !chunk_hash_matches(toc.header.version, &payload, &chunk.hash) {
         return Ok(ChunkOutcome::Recorded(
             "hash_mismatch",
-            "the decoded payload's BLAKE3 hash does not match the TOC chunk meta".to_string(),
+            format!(
+                "the decoded payload's {} hash does not match the TOC chunk meta",
+                chunk_hash_name(toc.header.version)
+            ),
         ));
     }
     Ok(ChunkOutcome::Written(payload))
@@ -1630,6 +1673,91 @@ mod tests {
     fn zlib_fixture() -> Fixture {
         let payload_b: Vec<u8> = (0u8..40).map(|value| value ^ 0x5A).collect();
         build_fixture("Zlib", zlib_compress(&payload_b), 9)
+    }
+
+    fn sha1_of(payload: &[u8]) -> [u8; 20] {
+        let digest = <sha1::Sha1 as sha1::Digest>::digest(payload);
+        let mut out = [0u8; 20];
+        out.copy_from_slice(digest.as_slice());
+        out
+    }
+
+    fn blake3_of(payload: &[u8]) -> [u8; 20] {
+        let digest = blake3::hash(payload);
+        let mut out = [0u8; 20];
+        out.copy_from_slice(&digest.as_bytes()[..20]);
+        out
+    }
+
+    /// A legacy (pre-version-8) two-chunk container with
+    /// the same shape as `build_fixture`'s: chunk A stored
+    /// (20 bytes), chunk B zlib-compressed (40 bytes), a
+    /// one-entry method table, a 14-byte mount-point-only
+    /// directory index, and 33-byte chunk metas whose
+    /// 20-byte hash field is filled by `hash_of`, followed
+    /// by 12 zero bytes and the flags byte. A version 5
+    /// fixture carries a one-word hash-lookup table (the
+    /// perfect-hash section); a version 3 fixture carries
+    /// none.
+    fn build_legacy_fixture(version: u32, hash_of: fn(&[u8]) -> [u8; 20]) -> Fixture {
+        let payload_a: Vec<u8> = (0u8..20).collect();
+        let payload_b: Vec<u8> = (0u8..40).map(|value| value ^ 0x5A).collect();
+        let block_b = zlib_compress(&payload_b);
+        let mut ucas = payload_a.clone();
+        ucas.extend_from_slice(&block_b);
+        let lookup_count: u32 = if version >= 5 { 1 } else { 0 };
+        let mut utoc = vec![0u8; HEADER_BYTES as usize];
+        utoc[0..16].copy_from_slice(UTOC_MAGIC);
+        let word = |utoc: &mut Vec<u8>, at: usize, value: u32| {
+            utoc[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        };
+        word(&mut utoc, 16, version);
+        word(&mut utoc, 20, HEADER_BYTES as u32);
+        word(&mut utoc, 24, 2);
+        word(&mut utoc, 28, 2);
+        word(&mut utoc, 32, 12);
+        word(&mut utoc, 36, 1);
+        word(&mut utoc, 40, 32);
+        word(&mut utoc, 44, 16);
+        word(&mut utoc, 48, 14);
+        word(&mut utoc, 52, 1);
+        utoc[56..64].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        word(&mut utoc, 80, 9);
+        word(&mut utoc, 84, lookup_count);
+        let mut id_a = [0xA0u8; 12];
+        id_a[11] = 1;
+        let mut id_b = [0xB0u8; 12];
+        id_b[11] = 2;
+        utoc.extend_from_slice(&id_a);
+        utoc.extend_from_slice(&id_b);
+        utoc.extend_from_slice(&be40(0));
+        utoc.extend_from_slice(&be40(20));
+        utoc.extend_from_slice(&be40(32));
+        utoc.extend_from_slice(&be40(40));
+        if lookup_count > 0 {
+            utoc.extend_from_slice(&u32::MAX.to_le_bytes());
+        }
+        utoc.extend_from_slice(&block_entry(0, 20, 20, 0));
+        utoc.extend_from_slice(&block_entry(20, block_b.len() as u32, 40, 1));
+        let mut name = [0u8; 32];
+        name[..4].copy_from_slice(b"Zlib");
+        utoc.extend_from_slice(&name);
+        utoc.extend_from_slice(&10i32.to_le_bytes());
+        utoc.extend_from_slice(b"../../../\0");
+        // Legacy chunk metas: 20-byte hash, 12 zero bytes,
+        // flags byte (bit 0 = has a compressed block).
+        utoc.extend_from_slice(&hash_of(&payload_a));
+        utoc.extend_from_slice(&[0u8; 12]);
+        utoc.push(0);
+        utoc.extend_from_slice(&hash_of(&payload_b));
+        utoc.extend_from_slice(&[0u8; 12]);
+        utoc.push(1);
+        Fixture {
+            payload_a,
+            payload_b,
+            ucas,
+            utoc,
+        }
     }
 
     fn test_config(root: &Path, ooz_decoder: Option<PathBuf>) -> Config {
@@ -1852,6 +1980,122 @@ mod tests {
         id_b[11] = 2;
         let b = std::fs::read(out.join(format!("{}.chunk", hex_lower(&id_b)))).unwrap();
         assert_eq!(b, fixture.payload_b);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn validation_extract_v3_sha1_chunks_written() {
+        // The Breeders measurement: a version 3 writer
+        // stores SHA-1 chunk hashes. Both chunks verify
+        // and are written byte-exact.
+        let fixture = build_legacy_fixture(3, sha1_of);
+        let root = test_root("extract-v3");
+        let (utoc, out) = seed_container(&root, &fixture);
+        let config = test_config(&root, None);
+        let args = json!({
+            "output_dir": out.display().to_string(),
+            "target": utoc.display().to_string(),
+        });
+        extract_iostore_chunks(&Registry::new(), &config, &args).unwrap();
+        let rows = manifest_rows(&out);
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|row| row["status"] == json!("written")));
+        let mut id_a = [0xA0u8; 12];
+        id_a[11] = 1;
+        let a = std::fs::read(out.join(format!("{}.chunk", hex_lower(&id_a)))).unwrap();
+        assert_eq!(a, fixture.payload_a);
+        let mut id_b = [0xB0u8; 12];
+        id_b[11] = 2;
+        let b = std::fs::read(out.join(format!("{}.chunk", hex_lower(&id_b)))).unwrap();
+        assert_eq!(b, fixture.payload_b);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn validation_extract_v5_blake3_chunks_written() {
+        // The HypnoGen/Guns-Demons measurement: version 5
+        // and 6 writers store BLAKE3 chunk hashes in the
+        // legacy 33-byte meta.
+        let fixture = build_legacy_fixture(5, blake3_of);
+        let root = test_root("extract-v5");
+        let (utoc, out) = seed_container(&root, &fixture);
+        let config = test_config(&root, None);
+        let args = json!({
+            "output_dir": out.display().to_string(),
+            "target": utoc.display().to_string(),
+        });
+        extract_iostore_chunks(&Registry::new(), &config, &args).unwrap();
+        let rows = manifest_rows(&out);
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|row| row["status"] == json!("written")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adversarial_v3_blake3_meta_is_hash_mismatch() {
+        // A version 3 container whose metas carry BLAKE3
+        // hashes (the pre-fix reader's assumption) must
+        // fail closed: recorded, never written.
+        let fixture = build_legacy_fixture(3, blake3_of);
+        let root = test_root("extract-v3-wrong-hash");
+        let (utoc, out) = seed_container(&root, &fixture);
+        let config = test_config(&root, None);
+        let args = json!({
+            "output_dir": out.display().to_string(),
+            "target": utoc.display().to_string(),
+        });
+        extract_iostore_chunks(&Registry::new(), &config, &args).unwrap();
+        let rows = manifest_rows(&out);
+        assert!(
+            rows.iter().all(|row| row["status"] == json!("hash_mismatch")),
+            "{rows:?}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adversarial_v5_sha1_meta_is_hash_mismatch() {
+        // The boundary from the other side: a version 5
+        // container whose metas carry SHA-1 hashes must
+        // fail closed under the BLAKE3 rule.
+        let fixture = build_legacy_fixture(5, sha1_of);
+        let root = test_root("extract-v5-wrong-hash");
+        let (utoc, out) = seed_container(&root, &fixture);
+        let config = test_config(&root, None);
+        let args = json!({
+            "output_dir": out.display().to_string(),
+            "target": utoc.display().to_string(),
+        });
+        extract_iostore_chunks(&Registry::new(), &config, &args).unwrap();
+        let rows = manifest_rows(&out);
+        assert!(
+            rows.iter().all(|row| row["status"] == json!("hash_mismatch")),
+            "{rows:?}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adversarial_v3_corrupt_payload_is_hash_mismatch() {
+        // One flipped byte in the stored chunk's `.ucas`
+        // bytes: chunk A fails its SHA-1 check and is not
+        // written; the intact chunk B still verifies.
+        let mut fixture = build_legacy_fixture(3, sha1_of);
+        fixture.ucas[0] ^= 0xFF;
+        let root = test_root("extract-v3-corrupt");
+        let (utoc, out) = seed_container(&root, &fixture);
+        let config = test_config(&root, None);
+        let args = json!({
+            "output_dir": out.display().to_string(),
+            "target": utoc.display().to_string(),
+        });
+        extract_iostore_chunks(&Registry::new(), &config, &args).unwrap();
+        let rows = manifest_rows(&out);
+        assert_eq!(rows[0]["status"], json!("hash_mismatch"));
+        assert_eq!(rows[1]["status"], json!("written"));
+        let mut id_a = [0xA0u8; 12];
+        id_a[11] = 1;
+        assert!(!out.join(format!("{}.chunk", hex_lower(&id_a))).exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
