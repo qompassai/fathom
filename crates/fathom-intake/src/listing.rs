@@ -66,7 +66,16 @@ pub fn parse_7z_slt(text: &str) -> Vec<MemberFact> {
         let packed: Option<u64> = get("Packed Size").and_then(|v| v.trim().parse().ok());
         let encrypted = matches!(get("Encrypted"), Some("+"));
         let attributes = get("Attributes").unwrap_or("");
-        let folder = matches!(get("Folder"), Some("+"));
+        // Directory members under 7zz: the 'D' bit of the
+        // Windows-style `Attributes` string (files carry e.g.
+        // "A"), or a leading 'd' in the unix-mode rendering -
+        // the same rendering whose leading 'l' marks symlinks
+        // below. (The `Folder` key above is the p7zip dialect;
+        // 7zz 26.x omits it, which is how the ihsa-remake
+        // specimen's 62 directory entries parsed as files.)
+        let folder = matches!(get("Folder"), Some("+"))
+            || attributes.contains('D')
+            || attributes.starts_with('d');
         // 7z reports tar symlink members with Attributes starting
         // 'l' in the unix-mode rendering, and zip symlinks via the
         // external-attributes high bits rendered as a mode string;
@@ -185,6 +194,36 @@ Attributes = A
         assert_eq!(members[0].uncompressed_bytes, 123);
         assert!(!members[0].encrypted);
         assert!(members[1].encrypted);
+    }
+
+    #[test]
+    fn parses_slt_7zz_dir_attributes() {
+        // 7zz 26.x omits the `Folder` key entirely in -slt
+        // output; directory members carry only `Attributes = D`.
+        // Regression fixture from the ihsa-remake specimen: with
+        // the p7zip-era Folder-only test, all 62 directory
+        // entries parsed as files and the census cross-check
+        // fired CENSUS_MISMATCH (535 listed vs 473 extracted).
+        let text = "\
+Path = pack.7z
+Type = 7z
+
+Path = dir
+Size = 0
+Packed Size = 0
+Attributes = D
+Encrypted = -
+
+Path = dir/file.txt
+Size = 123
+Packed Size = 100
+Attributes = A
+Encrypted = -
+";
+        let members = parse_7z_slt(text);
+        assert_eq!(members.len(), 2);
+        assert!(members[0].is_dir);
+        assert!(!members[1].is_dir);
     }
 
     #[test]
