@@ -1,6 +1,6 @@
 //! Archive listing facts: the common member table the verdict
 //! logic consumes, whatever produced the listing (the in-process
-//! ZIP central-directory parser, or `7z l -slt` run inside the
+//! ZIP central-directory parser, or `7zz l -slt` run inside the
 //! sandbox for the other container classes).
 
 use crate::zipcd::ZipMember;
@@ -11,6 +11,13 @@ pub struct MemberFact {
     /// Member name as recorded (lossy UTF-8; the raw bytes are in
     /// the level evidence where the producer has them).
     pub name: String,
+    /// The member name's raw bytes, exactly as the archive stores
+    /// them. Security checks (the path-escape screen) run on these
+    /// bytes, never on the lossy rendering: the rendering escapes
+    /// non-ASCII bytes as literal `\uXX` text, which manufactured
+    /// phantom leading backslashes — and so phantom escapes — for
+    /// every non-UTF-8 name (CP932 ZIP members, 2026-12-11).
+    pub name_bytes: Vec<u8>,
     pub uncompressed_bytes: u64,
     pub compressed_bytes: Option<u64>,
     pub encrypted: bool,
@@ -22,6 +29,7 @@ impl From<&ZipMember> for MemberFact {
     fn from(member: &ZipMember) -> Self {
         MemberFact {
             name: member.name_lossy(),
+            name_bytes: member.name.clone(),
             uncompressed_bytes: member.uncompressed_bytes,
             compressed_bytes: Some(member.compressed_bytes),
             encrypted: member.encrypted,
@@ -31,7 +39,7 @@ impl From<&ZipMember> for MemberFact {
     }
 }
 
-/// Parse `7z l -slt` output into member facts.
+/// Parse `7zz l -slt` output into member facts.
 ///
 /// The `-slt` form is a sequence of key = value blocks separated by
 /// blank lines; archive-level blocks (Path = the archive itself)
@@ -68,6 +76,7 @@ pub fn parse_7z_slt(text: &str) -> Vec<MemberFact> {
         let is_symlink = attributes.starts_with('l');
         members.push(MemberFact {
             name: path.to_string(),
+            name_bytes: path.as_bytes().to_vec(),
             uncompressed_bytes: size,
             compressed_bytes: packed,
             encrypted,

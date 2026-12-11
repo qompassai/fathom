@@ -46,9 +46,9 @@ const HOST_GRACE_SECONDS: u64 = 30;
 /// allowlist; anything else does not exist inside the sandbox.
 pub const CLOSURE_TOOLS: &[&str] = &[
     "bash",
-    "7z",
+    "7zz",
     // "bsdtar" is deliberately absent in tranche 1: no T1 script
-    // invokes it (7z lists and peels every T1 container class),
+    // invokes it (7zz lists and peels every T1 container class),
     // and its store output is the one unrealised closure member
     // on the reference host — see flake.nix and the crate README.
     "sha256sum",
@@ -348,6 +348,9 @@ impl Sandbox {
             "--setenv".to_string(),
             "HOME".to_string(),
             "/home/sandbox".to_string(),
+            "--setenv".to_string(),
+            "LC_ALL".to_string(),
+            "C.UTF-8".to_string(),
             "--ro-bind".to_string(),
             self.closure_path.to_string_lossy().into_owned(),
             "/tools".to_string(),
@@ -401,7 +404,7 @@ impl Sandbox {
 pub fn listing_script() -> &'static str {
     "#!/tools/bin/bash\n\
      set -u\n\
-     /tools/bin/7z l -slt -- /item.bin > /out/listing.txt 2> /out/listing.err\n\
+     /tools/bin/7zz l -slt -- /item.bin > /out/listing.txt 2> /out/listing.err\n\
      echo $? > /out/listing.rc\n"
 }
 
@@ -414,7 +417,7 @@ pub fn extraction_script() -> &'static str {
     "#!/tools/bin/bash\n\
      set -u\n\
      /tools/bin/mkdir -p /out/quarantine\n\
-     /tools/bin/7z x -y -o/out/quarantine -- /item.bin > /out/extract.log 2> /out/extract.err\n\
+     /tools/bin/7zz x -y -o/out/quarantine -- /item.bin > /out/extract.log 2> /out/extract.err\n\
      echo $? > /out/extract.rc\n\
      cd /out/quarantine && /tools/bin/find . -type f -print0 | LC_ALL=C /tools/bin/sort -z | /tools/bin/xargs -0 -r /tools/bin/sha256sum > /out/members.sha256 2> /out/members.err\n\
      echo $? > /out/members.rc\n"

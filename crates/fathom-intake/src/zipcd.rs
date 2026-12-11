@@ -279,8 +279,15 @@ pub fn parse_central_directory(
     Ok(members)
 }
 
-/// Path-escape classification for one member name (bytes). Returns a
-/// static reason when the name would escape an extraction root.
+/// Path-escape classification for one member name (raw bytes, as
+/// the archive stores them). Returns a static reason when the name
+/// would escape an extraction root.
+///
+/// The check runs on the raw bytes, never on a decoded or lossy
+/// rendering: the lossy rendering escapes non-ASCII bytes as
+/// literal `\uXX` text, so a CP932 name's rendering *starts* with
+/// a backslash and every non-UTF-8 member was misread as an
+/// absolute path (the goblin-master false positive, 2026-12-11).
 pub fn path_escape_reason(name: &[u8]) -> Option<&'static str> {
     if name.is_empty() {
         return Some("empty member name");
@@ -292,12 +299,81 @@ pub fn path_escape_reason(name: &[u8]) -> Option<&'static str> {
         return Some("drive-absolute member path");
     }
     // Component-wise `..` check over both separator spellings.
-    for component in name.split(|&b| b == b'/' || b == b'\\') {
+    for component in split_components(name) {
         if component == b".." {
             return Some("parent-directory component in member path");
         }
     }
     None
+}
+
+/// Split a member name into path components on '/' and '\\'.
+///
+/// The split is encoding-aware. A name that is not valid UTF-8 is
+/// scanned as CP932 (the encoding of the estate's non-UTF-8 ZIP
+/// population) when it is well-formed CP932: there, byte 0x5C can
+/// be the trail byte of a two-byte character (U+30BD is
+/// 0x83 0x5C) and must not be read as a separator — reading it as
+/// one manufactures phantom `..` components out of ordinary
+/// Japanese names. Bytes 0x2F ('/') and 0x2E ('.') can never be
+/// CP932 trail bytes (trails are 0x40..=0x7E and 0x80..=0xFC), so
+/// the '/'-separated checks — the separators that can actually
+/// escape an extraction root on this platform — are exact under
+/// either reading. A name that does not scan as well-formed
+/// CP932 falls back to the plain byte split (fail-closed).
+fn split_components(name: &[u8]) -> Vec<&[u8]> {
+    if std::str::from_utf8(name).is_ok() || !scans_as_cp932(name) {
+        return name.split(|&b| b == b'/' || b == b'\\').collect();
+    }
+    let mut components = Vec::new();
+    let mut start = 0;
+    let mut i = 0;
+    while i < name.len() {
+        let b = name[i];
+        if is_cp932_lead(b) && i + 1 < name.len() {
+            i += 2; // lead + trail: both are component content
+            continue;
+        }
+        if b == b'/' || b == b'\\' {
+            components.push(&name[start..i]);
+            i += 1;
+            start = i;
+            continue;
+        }
+        i += 1;
+    }
+    components.push(&name[start..]);
+    components
+}
+
+fn is_cp932_lead(b: u8) -> bool {
+    (0x81..=0x9F).contains(&b) || (0xE0..=0xFC).contains(&b)
+}
+
+fn is_cp932_trail(b: u8) -> bool {
+    (0x40..=0x7E).contains(&b) || (0x80..=0xFC).contains(&b)
+}
+
+/// Whether the whole name scans as well-formed CP932: every lead
+/// byte is followed by a trail byte, and every other byte is in
+/// the single-byte ranges (ASCII 0x00..=0x7F, halfwidth katakana
+/// 0xA1..=0xDF).
+fn scans_as_cp932(name: &[u8]) -> bool {
+    let mut i = 0;
+    while i < name.len() {
+        let b = name[i];
+        if is_cp932_lead(b) {
+            if i + 1 >= name.len() || !is_cp932_trail(name[i + 1]) {
+                return false;
+            }
+            i += 2;
+        } else if b <= 0x7F || (0xA1..=0xDF).contains(&b) {
+            i += 1;
+        } else {
+            return false; // 0x80, 0xA0, 0xFD..=0xFF are unassigned
+        }
+    }
+    true
 }
 
 #[cfg(test)]
@@ -397,6 +473,61 @@ mod tests {
         assert!(path_escape_reason(b"C:\\evil").is_some());
         assert!(path_escape_reason(b"a/b/c.txt").is_none());
         assert!(path_escape_reason(b"..hidden/file").is_none());
+    }
+
+    #[test]
+    fn cp932_names_are_not_escapes() {
+        // The goblin-master specimen's shape: a CP932 root
+        // directory (first bytes 96 DA 8E 97 ...) over ordinary
+        // members. The pre-cure check ran on the lossy rendering,
+        // whose leading `\u96` escape read as an absolute path.
+        let mut root_file: Vec<u8> = vec![
+            0x96, 0xDA, 0x8E, 0x97, 0x82, 0xB9, 0x82, 0xBD, 0x96, 0xDA, 0x96, 0x40,
+        ];
+        root_file.extend_from_slice(b"/data/file.bin");
+        assert!(path_escape_reason(&root_file).is_none());
+        // A pure-CP932 name with no ASCII at all.
+        assert!(path_escape_reason(&[0x96, 0xDA, 0x8E, 0x97, 0x82, 0xB9]).is_none());
+    }
+
+    #[test]
+    fn cp932_trail_byte_backslash_is_not_a_separator() {
+        // U+30BD in CP932 is 0x83 0x5C: the 0x5C is a trail byte,
+        // not a separator, so the component it belongs to is one
+        // component even with ".." appended to it.
+        let mut name: Vec<u8> = vec![0x83, 0x5C];
+        name.extend_from_slice(b"../x");
+        // name is <U+30BD>../x as bytes: components are
+        // "<U+30BD>.." and "x" under the CP932-aware split.
+        assert!(path_escape_reason(&name).is_none());
+        // But a genuine `..` component after that character, over
+        // a real '/' separator, still refuses.
+        let mut evil: Vec<u8> = vec![0x83, 0x5C];
+        evil.extend_from_slice(b"/../evil");
+        assert!(path_escape_reason(&evil).is_some());
+    }
+
+    #[test]
+    fn cp932_genuine_escapes_still_refuse() {
+        // CP932 directory, then genuine '/'-separated parents.
+        let mut slash: Vec<u8> = vec![0x96, 0xDA];
+        slash.extend_from_slice(b"/../../evil");
+        assert!(path_escape_reason(&slash).is_some());
+        // CP932 character, then genuine single-byte backslash
+        // separators (the scanner is not inside a pair there).
+        let mut backslash: Vec<u8> = vec![0x96, 0xDA];
+        backslash.extend_from_slice(b"\\..\\evil");
+        assert!(path_escape_reason(&backslash).is_some());
+    }
+
+    #[test]
+    fn non_cp932_non_utf8_falls_back_fail_closed() {
+        // A dangling CP932 lead byte at the end: not well-formed
+        // CP932, so the plain byte split applies and the `..`
+        // component refuses.
+        assert!(path_escape_reason(b"a\\..\\b\x82").is_some());
+        // 0xE9 followed by '/' is not a CP932 pair either.
+        assert!(path_escape_reason(b"\xE9/../evil").is_some());
     }
 
     #[test]

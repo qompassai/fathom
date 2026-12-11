@@ -605,7 +605,7 @@ fn screen_archive(
 
     let mut escape_findings = Vec::new();
     for member in &members {
-        if let Some(reason) = path_escape_reason(member.name.as_bytes()) {
+        if let Some(reason) = path_escape_reason(&member.name_bytes) {
             let mut entry = Json::obj();
             entry.put("name", Json::from(member.name.clone()));
             entry.put("reason", Json::from(reason));

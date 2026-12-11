@@ -85,11 +85,20 @@ checks in `tools/gate_driver.py` against the built binary.
 ## Named deviation (carried from the standalone build)
 
 `bsdtar` (libarchive) is not in the tranche-1 closure: no T1
-script invokes it (7z lists and peels every T1 container
+script invokes it (7zz lists and peels every T1 container
 class), and on the reference host its store output was the one
 closure member not realised — realising it would first require
 re-realising the GC'd stdenv bootstrap chain. It rejoins the
 closure when that chain is provisioned.
+
+The opener itself changed on 2026-12-11 (archive cure): the
+closure carried `pkgs.p7zip`, whose build cannot open RAR5
+archives and whose codec set predates the 7z ARM64 BCJ filter;
+it now carries upstream 7-Zip (`pkgs._7zz`, binary `7zz`),
+which opens and decodes both, and renders member names as
+UTF-8 regardless of locale. The sandbox additionally pins
+`LC_ALL=C.UTF-8` so no in-sandbox tool lossy-substitutes
+non-ASCII member names.
 
 ## Known tranche-1 limits (honest labels, per the design)
 
