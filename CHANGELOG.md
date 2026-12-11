@@ -1,5 +1,10 @@
 # Changelog — fathom
 
+## Unreleased
+
+- Fleet shape cure (2026-12-11): agent-card invocation now names the installed binary of record, `/opt/fathom/bin/fathom`, replacing the mirror build path. No code or tool-surface change.
+
+
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Qompass AI -->
 
