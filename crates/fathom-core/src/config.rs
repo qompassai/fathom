@@ -25,6 +25,12 @@ pub const DEFAULT_GGUF_RADAR: &str = "/opt/gguf-radar/bin/gguf-radar";
 /// under /opt (placement rule, 2026-12-08).
 pub const DEFAULT_MODEL_GATE: &str = "/opt/model-gate/bin/model_gate.py";
 
+/// Default Oodle decoder: the pinned ooz decoder
+/// (powzix/ooz @ 05038060aa68f9187ae9923b2388ca8db40e58d1,
+/// GPL-3.0-or-later) installed by the /opt/fathom refresh;
+/// invoked only as a bounded child process, never linked.
+pub const DEFAULT_OOZ_DECODER: &str = "/opt/fathom/tools/ooz";
+
 /// Default tool-closure directory for the intake module
 /// (fathom-intake): the locked Nix closure flake the screening
 /// pipeline realises offline before any corpus-born content is
@@ -61,8 +67,8 @@ pub struct ConfigFile {
     pub model_gate: Option<PathBuf>,
     /// Explicit path to the pinned `ooz` Oodle decoder the
     /// IoStore rung drives for Oodle-compressed chunks.
-    /// Absent means Oodle chunks are unavailable, never
-    /// faked.
+    /// Absent resolves to the /opt install of record
+    /// ([`DEFAULT_OOZ_DECODER`]).
     pub ooz_decoder: Option<PathBuf>,
     /// Per-provider configuration blocks (SPEC §8 pattern:
     /// a provider exists for a build only when the operator
@@ -344,7 +350,9 @@ impl Config {
             model_gate: form
                 .model_gate
                 .or_else(|| Some(PathBuf::from(DEFAULT_MODEL_GATE))),
-            ooz_decoder: form.ooz_decoder,
+            ooz_decoder: form
+                .ooz_decoder
+                .or_else(|| Some(PathBuf::from(DEFAULT_OOZ_DECODER))),
             signing_key_file: form.signing_key_file,
             state_dir,
             target_roots,
@@ -390,7 +398,7 @@ impl Config {
             http_bind: DEFAULT_HTTP_BIND.parse().expect("constant binds"),
             intake_closure_dir: PathBuf::from(DEFAULT_INTAKE_CLOSURE_DIR),
             model_gate: Some(PathBuf::from(DEFAULT_MODEL_GATE)),
-            ooz_decoder: None,
+            ooz_decoder: Some(PathBuf::from(DEFAULT_OOZ_DECODER)),
             signing_key_file: None,
             state_dir: default_state_dir(),
             target_roots: Vec::new(),
@@ -470,15 +478,20 @@ mod tests {
             config.model_gate.as_deref(),
             Some(std::path::Path::new(DEFAULT_MODEL_GATE))
         );
+        assert_eq!(
+            config.ooz_decoder.as_deref(),
+            Some(std::path::Path::new(DEFAULT_OOZ_DECODER))
+        );
         let restrictive = Config::restrictive_default();
         assert_eq!(restrictive.gguf_radar, config.gguf_radar);
         assert_eq!(restrictive.model_gate, config.model_gate);
+        assert_eq!(restrictive.ooz_decoder, config.ooz_decoder);
     }
 
     #[test]
     fn validation_gate_paths_are_operator_overridable() {
         let config = Config::from_toml_str(
-            "gguf_radar = \"/stub/radar\"\nmodel_gate = \"/stub/model_gate.py\"\n",
+            "gguf_radar = \"/stub/radar\"\nmodel_gate = \"/stub/model_gate.py\"\nooz_decoder = \"/stub/ooz\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -488,6 +501,10 @@ mod tests {
         assert_eq!(
             config.model_gate.as_deref(),
             Some(std::path::Path::new("/stub/model_gate.py"))
+        );
+        assert_eq!(
+            config.ooz_decoder.as_deref(),
+            Some(std::path::Path::new("/stub/ooz"))
         );
     }
 

@@ -167,7 +167,12 @@ pub const GAME_WALK_DEPTH_MAX: usize = 24;
 pub const GAME_WALK_FILES_MAX: usize = 200_000;
 
 /// Total bytes one game-archive extraction may write.
-pub const GAME_EXTRACT_BYTES_MAX: u64 = 4_294_967_296;
+/// Raised from 4 GiB when the corpus produced a pak whose
+/// SHA-1-verified index declares 9,866,322,647 B
+/// uncompressed (Bitch_Out); per-entry declared-size
+/// checks remain the integrity discipline; the constant
+/// remains a hard per-run write bound.
+pub const GAME_EXTRACT_BYTES_MAX: u64 = 12_884_901_888;
 
 /// Bound on a `.utoc` file read into memory for the IoStore
 /// chunk parse: a TOC carries ~114 bytes per chunk across
