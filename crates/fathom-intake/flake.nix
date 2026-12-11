@@ -9,7 +9,16 @@
   outputs = { self, nixpkgs, flake-utils }:
     flake-utils.lib.eachDefaultSystem (system:
       let
-        pkgs = import nixpkgs { inherit system; };
+        pkgs = import nixpkgs {
+          inherit system;
+          # Unfree admission, scoped to exactly one package
+          # (licence gate of record, 2026-12-11): nixpkgs gates
+          # `unrar` behind allowUnfree; this predicate names
+          # "unrar" only, so the closure can never silently
+          # admit another unfree package.
+          config.allowUnfreePredicate = pkg:
+            builtins.elem (nixpkgs.lib.getName pkg) [ "unrar" ];
+        };
       in
       {
         packages.closure = pkgs.symlinkJoin {
@@ -36,6 +45,22 @@
             # rides on. It rejoins the closure when that chain is
             # provisioned.
             pkgs._7zz
+            # RARLAB unrar: present for exactly one gap - RAR
+            # compression algorithm v6, which 7zz 26.02 lists
+            # but cannot decompress ("Unsupported Method";
+            # Mental Revenge and Claire_Struggle specimens are
+            # all-v6). Listing stays on 7zz; only v6 RAR
+            # extraction routes to unrar, inside the same
+            # sandbox, under the same census/escape discipline.
+            # Licence posture (gate of record, 2026-12-11):
+            # UnRAR licence SS3 permits distributing the utility
+            # inside other software packages and SS5 makes
+            # installation+use the acceptance act; nixpkgs
+            # declares it unfreeRedistributable. No UnRAR source
+            # is vendored or modified by this estate (SS2's
+            # archiver/compressor prohibition is not engaged:
+            # fathom-intake creates no archives).
+            pkgs.unrar
           ];
         };
         packages.default = self.packages.${system}.closure;

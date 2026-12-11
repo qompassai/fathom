@@ -47,6 +47,10 @@ const HOST_GRACE_SECONDS: u64 = 30;
 pub const CLOSURE_TOOLS: &[&str] = &[
     "bash",
     "7zz",
+    // RARLAB unrar, admitted 2026-12-11 for RAR compression-v6
+    // extraction only (see flake.nix for the licence posture).
+    // Listing never uses it; no other route invokes it.
+    "unrar",
     // "bsdtar" is deliberately absent in tranche 1: no T1 script
     // invokes it (7zz lists and peels every T1 container class),
     // and its store output is the one unrealised closure member
@@ -408,17 +412,54 @@ pub fn listing_script() -> &'static str {
      echo $? > /out/listing.rc\n"
 }
 
-/// The extraction script: extract ONE container layer into the
-/// quarantine subdir of the output mount (7z peels exactly one
-/// layer, which is what the pipeline's level model recurses over),
-/// then hash every extracted regular file (NUL-delimited
-/// throughout; filenames are data).
-pub fn extraction_script() -> &'static str {
-    "#!/tools/bin/bash\n\
-     set -u\n\
-     /tools/bin/mkdir -p /out/quarantine\n\
-     /tools/bin/7zz x -y -o/out/quarantine -- /item.bin > /out/extract.log 2> /out/extract.err\n\
-     echo $? > /out/extract.rc\n\
-     cd /out/quarantine && /tools/bin/find . -type f -print0 | LC_ALL=C /tools/bin/sort -z | /tools/bin/xargs -0 -r /tools/bin/sha256sum > /out/members.sha256 2> /out/members.err\n\
-     echo $? > /out/members.rc\n"
+/// The extraction script for `opener`: extract ONE container
+/// layer into the quarantine subdir of the output mount (the
+/// opener peels exactly one layer, which is what the pipeline's
+/// level model recurses over), then hash every extracted
+/// regular file (NUL-delimited throughout; filenames are data).
+///
+/// The unrar form is non-interactive and fail-closed by
+/// construction: stdin is /dev/null, `-p-` forbids any password
+/// query (an encrypted member fails instead of prompting),
+/// `-o+` fixes overwrite behaviour explicitly, `-y` assumes
+/// yes on any other query, and the exit status is recorded for
+/// the caller to check. Neither opener's own path handling is
+/// trusted: writes are confined by the sandbox bind mounts,
+/// and the caller verifies the extracted tree against the
+/// listing facts (names, sizes, census) before any verdict.
+pub fn extraction_script(opener: crate::listing::Opener) -> String {
+    let extract_line = match opener {
+        crate::listing::Opener::SevenZip => {
+            "/tools/bin/7zz x -y -o/out/quarantine -- /item.bin > /out/extract.log 2> /out/extract.err\n"
+        }
+        crate::listing::Opener::Unrar => {
+            "/tools/bin/unrar x -o+ -p- -y -idq /item.bin /out/quarantine/ < /dev/null > /out/extract.log 2> /out/extract.err\n"
+        }
+    };
+    let mut script = String::new();
+    script.push_str("#!/tools/bin/bash\nset -u\n/tools/bin/mkdir -p /out/quarantine\n");
+    script.push_str(extract_line);
+    script.push_str("echo $? > /out/extract.rc\n");
+    script.push_str("cd /out/quarantine && /tools/bin/find . -type f -print0 | LC_ALL=C /tools/bin/sort -z | /tools/bin/xargs -0 -r /tools/bin/sha256sum > /out/members.sha256 2> /out/members.err\n");
+    script.push_str("echo $? > /out/members.rc\n");
+    script
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::listing::Opener;
+
+    #[test]
+    fn unrar_script_is_noninteractive_and_fail_closed() {
+        let script = extraction_script(Opener::Unrar);
+        assert!(script.contains("/tools/bin/unrar x"));
+        assert!(script.contains("-p-")); // never query a password
+        assert!(script.contains("-o+")); // overwrite behaviour explicit
+        assert!(script.contains("< /dev/null")); // stdin closed to prompts
+        assert!(script.contains("echo $? > /out/extract.rc"));
+        let seven = extraction_script(Opener::SevenZip);
+        assert!(seven.contains("/tools/bin/7zz x"));
+        assert!(!seven.contains("unrar"));
+    }
 }

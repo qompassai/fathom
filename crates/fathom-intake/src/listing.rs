@@ -18,6 +18,13 @@ pub struct MemberFact {
     /// phantom leading backslashes — and so phantom escapes — for
     /// every non-UTF-8 name (CP932 ZIP members, 2026-12-11).
     pub name_bytes: Vec<u8>,
+    /// Compression method exactly as the listing tool reported
+    /// it (`Method` in `7zz -slt` output; empty for producers
+    /// that report none, e.g. the ZIP central-directory parser).
+    /// For RAR members this carries the compression-algorithm
+    /// version (`v6:m3:32M`, `v5:m3:32M`, ...), which is the
+    /// fact opener selection routes on.
+    pub method: String,
     pub uncompressed_bytes: u64,
     pub compressed_bytes: Option<u64>,
     pub encrypted: bool,
@@ -30,6 +37,7 @@ impl From<&ZipMember> for MemberFact {
         MemberFact {
             name: member.name_lossy(),
             name_bytes: member.name.clone(),
+            method: String::new(),
             uncompressed_bytes: member.uncompressed_bytes,
             compressed_bytes: Some(member.compressed_bytes),
             encrypted: member.encrypted,
@@ -86,6 +94,7 @@ pub fn parse_7z_slt(text: &str) -> Vec<MemberFact> {
         members.push(MemberFact {
             name: path.to_string(),
             name_bytes: path.as_bytes().to_vec(),
+            method: get("Method").unwrap_or("").trim().to_string(),
             uncompressed_bytes: size,
             compressed_bytes: packed,
             encrypted,
@@ -105,6 +114,48 @@ pub fn parse_7z_slt(text: &str) -> Vec<MemberFact> {
     }
     flush(&current, &mut members);
     members
+}
+
+/// The archive opener that will extract one archive level.
+/// Selection is explicit and recorded per level in the run
+/// record: listing always stays on 7zz (it lists every class,
+/// RAR v6 included); extraction routes to unrar only for RAR
+/// archives carrying compression-v6 members, the one class
+/// 7zz cannot decompress. A v6 archive is never attempted on
+/// 7zz, and no other class is ever attempted on unrar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opener {
+    SevenZip,
+    Unrar,
+}
+
+impl Opener {
+    pub fn label(self) -> &'static str {
+        match self {
+            Opener::SevenZip => "7zz",
+            Opener::Unrar => "unrar",
+        }
+    }
+}
+
+impl MemberFact {
+    /// True when this member uses RAR compression algorithm v6
+    /// (method strings of the form `v6:...` in 7zz -slt output).
+    pub fn is_rar_v6(&self) -> bool {
+        self.method.trim_start().starts_with("v6")
+    }
+}
+
+/// Choose the extraction opener for one archive level from its
+/// listing facts. Any v6 member routes the whole RAR level to
+/// unrar (unrar decompresses every RAR version, so a mixed
+/// level stays on one opener); everything else stays on 7zz.
+pub fn select_opener(members: &[MemberFact], content_type: crate::sniff::ContentType) -> Opener {
+    if content_type == crate::sniff::ContentType::Rar && members.iter().any(|m| m.is_rar_v6()) {
+        Opener::Unrar
+    } else {
+        Opener::SevenZip
+    }
 }
 
 /// Parse the in-sandbox `members.sha256` file (sha256sum output
@@ -224,6 +275,72 @@ Encrypted = -
         assert_eq!(members.len(), 2);
         assert!(members[0].is_dir);
         assert!(!members[1].is_dir);
+    }
+
+    #[test]
+    fn parses_slt_method_and_selects_unrar_only_for_rar_v6() {
+        let text = "\
+Path = pack.rar
+Type = Rar5
+
+Path = a.bin
+Size = 10
+Packed Size = 9
+Method = v6:m3:32M
+Attributes = A
+Encrypted = -
+
+Path = b.bin
+Size = 5
+Packed Size = 5
+Method = v6:m0
+Attributes = A
+Encrypted = -
+";
+        let members = parse_7z_slt(text);
+        assert_eq!(members.len(), 2);
+        assert_eq!(members[0].method, "v6:m3:32M");
+        assert!(members.iter().all(|m| m.is_rar_v6()));
+        assert_eq!(
+            select_opener(&members, crate::sniff::ContentType::Rar),
+            Opener::Unrar
+        );
+        // A non-v6 RAR level stays on 7zz.
+        let mut old = members.clone();
+        for m in &mut old {
+            m.method = "v5:m3:32M".to_string();
+        }
+        assert_eq!(
+            select_opener(&old, crate::sniff::ContentType::Rar),
+            Opener::SevenZip
+        );
+        // v6-shaped facts on a non-RAR container never route
+        // to unrar.
+        assert_eq!(
+            select_opener(&members, crate::sniff::ContentType::SevenZip),
+            Opener::SevenZip
+        );
+    }
+
+    #[test]
+    fn v6_escape_fact_is_refused_by_the_same_escape_machinery() {
+        // Adversarial, fact level: a v6 member whose raw name
+        // bytes carry a path escape is refused by the same
+        // ARCHIVE_PATH_ESCAPE machinery (zipcd::path_escape_reason)
+        // the pipeline applies to every opener's facts, before
+        // any extraction is permitted.
+        let member = MemberFact {
+            name: "../evil.txt".to_string(),
+            name_bytes: b"../evil.txt".to_vec(),
+            method: "v6:m3:32M".to_string(),
+            uncompressed_bytes: 1,
+            compressed_bytes: Some(1),
+            encrypted: false,
+            is_symlink: false,
+            is_dir: false,
+        };
+        assert!(member.is_rar_v6());
+        assert!(crate::zipcd::path_escape_reason(&member.name_bytes).is_some());
     }
 
     #[test]

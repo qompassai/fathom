@@ -23,7 +23,7 @@ use crate::config::Config;
 use crate::decl::{Declaration, hash_file};
 use crate::envelope::{Envelope, Refusal, Verdict};
 use crate::json::Json;
-use crate::listing::{MemberFact, parse_7z_slt, parse_members_sha256};
+use crate::listing::{MemberFact, Opener, parse_7z_slt, parse_members_sha256, select_opener};
 use crate::modelgate::{hard_exclude_envelope, hard_exclude_match, scan_model};
 use crate::namescreen::screen_name;
 use crate::sandbox::{Sandbox, extraction_script, listing_script};
@@ -557,6 +557,7 @@ fn screen_archive(
         .map(|m| {
             let mut o = Json::obj();
             o.put("name", Json::from(m.name.clone()));
+            o.put("method", Json::from(m.method.clone()));
             o.put("uncompressed_bytes", Json::from(m.uncompressed_bytes));
             o.put("encrypted", Json::from(m.encrypted));
             o.put("symlink", Json::from(m.is_symlink));
@@ -565,6 +566,11 @@ fn screen_archive(
         })
         .collect();
     level_json.put("members", Json::Array(members_json));
+    // Opener selection is explicit and of record for every
+    // level: 7zz for everything it can decompress, unrar only
+    // for a RAR level carrying compression-v6 members.
+    let opener = select_opener(&members, content_type);
+    level_json.put("opener", Json::from(opener.label()));
     let claimed_uncompressed: u64 = members.iter().map(|m| m.uncompressed_bytes).sum();
     level_json.put(
         "claimed_uncompressed_bytes",
@@ -773,7 +779,7 @@ fn screen_archive(
     let work_dir = ctx
         .run_dir
         .join(format!("items/{:04}/level-{}", ctx.item_index, level));
-    let extracted = sandbox_extract(ctx, sandbox, archive_path, &work_dir, level);
+    let extracted = sandbox_extract(ctx, sandbox, archive_path, &work_dir, level, opener);
     let extracted_members = match extracted {
         Ok(members) => members,
         Err(envelope) => {
@@ -816,6 +822,42 @@ fn screen_archive(
             ),
             Verdict::Held,
         );
+    }
+
+    // For the unrar route the census cross-check is full
+    // name+size equality against the listing facts, not just a
+    // count: unrar's own path handling is not trusted, so an
+    // extracted member that is missing, renamed, resized, or
+    // additional disagrees with the facts and fails the item
+    // closed via the same CENSUS_MISMATCH finding.
+    if opener == Opener::Unrar {
+        let mut listed: Vec<(&str, u64)> = members
+            .iter()
+            .filter(|m| !m.is_dir)
+            .map(|m| (m.name.as_str(), m.uncompressed_bytes))
+            .collect();
+        let mut extracted_cmp: Vec<(&str, u64)> = extracted_members
+            .iter()
+            .map(|m| (m.rel_path.as_str(), m.bytes))
+            .collect();
+        listed.sort();
+        extracted_cmp.sort();
+        if listed != extracted_cmp {
+            let mut details = Json::obj();
+            details.put("listed_files", Json::from(listed.len() as u64));
+            details.put("extracted_files", Json::from(extracted_cmp.len() as u64));
+            details.put("opener", Json::from(opener.label()));
+            ctx.finding(
+                Envelope::new(
+                    "CENSUS_MISMATCH",
+                    "screening.archive",
+                    "unrar extraction does not match the listing facts on member names and sizes",
+                    "Treat the container as unexamined; the disagreement itself is the finding.",
+                    details,
+                ),
+                Verdict::Held,
+            );
+        }
     }
 
     // ---- Per-member screening + recursion.
@@ -979,6 +1021,7 @@ fn sandbox_extract(
     archive_path: &Path,
     work_dir: &Path,
     level: u32,
+    opener: Opener,
 ) -> Result<Vec<ExtractedMember>, Envelope> {
     let extract_dir = work_dir.join("extract");
     std::fs::create_dir_all(&extract_dir).map_err(|e| {
@@ -990,7 +1033,7 @@ fn sandbox_extract(
             Json::obj(),
         )
     })?;
-    std::fs::write(extract_dir.join("run.sh"), extraction_script()).map_err(|e| {
+    std::fs::write(extract_dir.join("run.sh"), extraction_script(opener)).map_err(|e| {
         Envelope::new(
             "SANDBOX_RUN_FAILED",
             "screening.sandbox",
@@ -1036,6 +1079,7 @@ fn sandbox_extract(
             extract_err
         };
         let mut details = Json::obj();
+        details.put("opener", Json::from(opener.label()));
         details.put("tool_exit_code", Json::I64(extract_rc));
         details.put(
             "tool_stderr_excerpt",
@@ -1095,5 +1139,74 @@ fn sandbox_extract(
         }
     }
     members.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+    // Escape verification, host side: the only entries the
+    // extraction may leave in the output mount beside its own
+    // bookkeeping files are the quarantine tree itself. A member
+    // path that escaped the quarantine root (../ or absolute
+    // trickery by the opener) lands here as a stray entry and
+    // fails the item closed; anything written elsewhere inside
+    // the sandbox died with its tmpfs and is caught by the
+    // caller's census cross-check as a missing member.
+    let strays = stray_entries(&extract_dir);
+    if !strays.is_empty() {
+        let mut details = Json::obj();
+        details.put("opener", Json::from(opener.label()));
+        details.put(
+            "stray_entries",
+            Json::Array(strays.iter().map(|s| Json::from(s.clone())).collect()),
+        );
+        return Err(Envelope::new(
+            "ARCHIVE_PATH_ESCAPE",
+            "screening.archive",
+            "extraction wrote outside the quarantine root; the extracted tree is refused whole",
+            "Repack the container with contained member paths through a deliberate channel, or disposition it.",
+            details,
+        ));
+    }
     Ok(members)
+}
+
+/// Entries in the extraction output mount that are neither the
+/// quarantine tree nor the runner's own bookkeeping files.
+fn stray_entries(extract_dir: &Path) -> Vec<String> {
+    const BOOKKEEPING: &[&str] = &[
+        "run.sh",
+        "extract.log",
+        "extract.err",
+        "extract.rc",
+        "members.sha256",
+        "members.err",
+        "members.rc",
+        "quarantine",
+    ];
+    let mut strays = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(extract_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !BOOKKEEPING.contains(&name.as_str()) {
+                strays.push(name);
+            }
+        }
+    }
+    strays.sort();
+    strays
+}
+
+#[cfg(test)]
+mod stray_tests {
+    use super::*;
+
+    #[test]
+    fn stray_entries_names_only_the_unexpected() {
+        let dir =
+            std::env::temp_dir().join(format!("fathom-intake-stray-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("quarantine")).expect("mkdir");
+        std::fs::write(dir.join("run.sh"), "x").expect("write");
+        std::fs::write(dir.join("extract.rc"), "0").expect("write");
+        assert!(stray_entries(&dir).is_empty());
+        std::fs::write(dir.join("evil.txt"), "x").expect("write");
+        assert_eq!(stray_entries(&dir), vec!["evil.txt".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
