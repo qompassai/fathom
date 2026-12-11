@@ -185,6 +185,18 @@ pub fn screen_run(
     decl: &Declaration,
     base_dir: &Path,
 ) -> Result<RunOutcome, Envelope> {
+    // The sandbox-memory control is enforced at run start as well
+    // as at config load, so a programmatically built config cannot
+    // run an envelope over the ceiling (extract-memory cure,
+    // 2026-12-11). Refused before the run directory exists.
+    if let Err(message) = config.budgets.validate_sandbox_memory() {
+        return Err(Refusal {
+            reason_code: "sandbox_memory_bytes",
+            message,
+        }
+        .to_envelope());
+    }
+
     let run_id = format!("r{}-{}", unix_now(), std::process::id());
     let run_dir = config.state_dir.join("runs").join(&run_id);
     std::fs::create_dir_all(&run_dir).map_err(|e| {
@@ -464,6 +476,24 @@ pub fn screen_run(
         Json::from("SCREEN_* verdicts are malware/integrity screening verdicts for the declared use named in the declaration. They are not content determinations and share no vocabulary with them."),
     );
     record.put("declaration", declaration_json);
+    let mut sandbox_json = Json::obj();
+    sandbox_json.put(
+        "memory_max_bytes",
+        Json::from(config.budgets.sandbox_memory_bytes),
+    );
+    sandbox_json.put(
+        "memory_source",
+        Json::from(if config.budgets.sandbox_memory_declared {
+            "declared"
+        } else {
+            "default"
+        }),
+    );
+    sandbox_json.put(
+        "memory_ceiling_bytes",
+        Json::from(crate::config::SANDBOX_MEMORY_BYTES_MAX),
+    );
+    record.put("sandbox", sandbox_json);
     record.put("items", Json::Array(item_records));
     record.put("stat_card", stats.to_json());
     record.put("exit_code", Json::from(exit_code as u64));

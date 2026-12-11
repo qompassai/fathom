@@ -347,3 +347,45 @@ fn declaration_parse_is_strict() {
     let text = "corpus-declaration/1\ndeclared-by: x\ncreated: y\nconsumer: z\nitem\tsha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tbytes=1\torigin=corpus\torigin-name=\tpath=/x\tbogus=1\n";
     assert!(Declaration::parse(text.as_bytes()).is_err());
 }
+
+// ---- Extract-memory cure (2026-12-11): the ceiling binds even a
+// programmatically built config, and it binds before any run
+// state exists.
+
+#[test]
+fn over_ceiling_memory_refused_before_any_run_state() {
+    let root = temp_dir("adv-mem-root");
+    let state = temp_dir("adv-mem-state");
+    let gate_dir = temp_dir("adv-mem-gates");
+    let gguf = fake_gate(&gate_dir, "gguf-radar", &gate_dir.join("g.log"), 0, "CLEAN");
+    let model = fake_gate(
+        &gate_dir,
+        "model_gate.py",
+        &gate_dir.join("m.log"),
+        0,
+        "CLEAN",
+    );
+    let mut config = test_config(&state, &gguf, &model);
+    // Programmatic construction bypasses apply_pair; run start must
+    // still refuse the over-ceiling envelope.
+    config.budgets.sandbox_memory_bytes = fathom_intake::config::SANDBOX_MEMORY_BYTES_MAX + 1;
+    let decl = declare(
+        &root,
+        &[("notes.txt", b"plain notes".to_vec())],
+        "external",
+        "someone/notes",
+    );
+    let err = match screen_run(&config, &decl, &root) {
+        Ok(_) => panic!("over-ceiling envelope must be refused at run start"),
+        Err(e) => e,
+    };
+    assert_eq!(err.code, "SCREEN_REFUSED");
+    assert_eq!(
+        err.details.get("reason_code").and_then(|j| j.as_str()),
+        Some("sandbox_memory_bytes")
+    );
+    assert!(
+        !state.join("runs").exists(),
+        "refusal must precede run-directory creation"
+    );
+}

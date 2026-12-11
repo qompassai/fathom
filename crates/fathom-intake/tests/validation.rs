@@ -117,3 +117,83 @@ fn declaration_verification_round_trip() {
         Some(&fathom_intake::json::Json::U64(0))
     );
 }
+
+// ---- Extract-memory cure (2026-12-11): the run record names the
+// sandbox envelope the run executed under.
+
+#[test]
+fn run_record_names_default_sandbox_memory() {
+    let root = temp_dir("val-memdef-root");
+    let state = temp_dir("val-memdef-state");
+    let gate_dir = temp_dir("val-memdef-gates");
+    let gguf = fake_gate(&gate_dir, "gguf-radar", &gate_dir.join("g.log"), 0, "CLEAN");
+    let model = fake_gate(
+        &gate_dir,
+        "model_gate.py",
+        &gate_dir.join("m.log"),
+        0,
+        "CLEAN",
+    );
+    let config = test_config(&state, &gguf, &model);
+    let decl = declare(
+        &root,
+        &[("notes.txt", b"plain notes".to_vec())],
+        "external",
+        "someone/notes",
+    );
+    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let sandbox = outcome
+        .record
+        .get("sandbox")
+        .expect("run record names the sandbox envelope");
+    assert_eq!(
+        sandbox.get("memory_max_bytes"),
+        Some(&fathom_intake::json::Json::U64(4_294_967_296))
+    );
+    assert_eq!(
+        sandbox.get("memory_source").and_then(|j| j.as_str()),
+        Some("default")
+    );
+    assert_eq!(
+        sandbox.get("memory_ceiling_bytes"),
+        Some(&fathom_intake::json::Json::U64(17_179_869_184))
+    );
+}
+
+#[test]
+fn run_record_names_declared_sandbox_memory() {
+    let root = temp_dir("val-memdecl-root");
+    let state = temp_dir("val-memdecl-state");
+    let gate_dir = temp_dir("val-memdecl-gates");
+    let gguf = fake_gate(&gate_dir, "gguf-radar", &gate_dir.join("g.log"), 0, "CLEAN");
+    let model = fake_gate(
+        &gate_dir,
+        "model_gate.py",
+        &gate_dir.join("m.log"),
+        0,
+        "CLEAN",
+    );
+    let mut config = test_config(&state, &gguf, &model);
+    config
+        .apply_file("sandbox_memory_bytes = 8589934592\n")
+        .unwrap();
+    let decl = declare(
+        &root,
+        &[("notes.txt", b"plain notes".to_vec())],
+        "external",
+        "someone/notes",
+    );
+    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let sandbox = outcome
+        .record
+        .get("sandbox")
+        .expect("run record names the sandbox envelope");
+    assert_eq!(
+        sandbox.get("memory_max_bytes"),
+        Some(&fathom_intake::json::Json::U64(8_589_934_592))
+    );
+    assert_eq!(
+        sandbox.get("memory_source").and_then(|j| j.as_str()),
+        Some("declared")
+    );
+}
