@@ -2830,6 +2830,7 @@ pub fn extract_unreal_pak(
         "entries": rows,
         "format": format!("Unreal pak version {}", footer.version),
         "notes": notes,
+        "oodle_decoder": ooz_decoder.map(|program| program.display().to_string()),
         "totals": totals,
         "version": footer.version,
     });
@@ -2860,6 +2861,7 @@ pub fn extract_unreal_pak(
             "entries": entries_total,
             "export_digest": digest,
             "extracted": counts.get("extracted").copied().unwrap_or(0),
+            "oodle_decoder": ooz_decoder.map(|program| program.display().to_string()),
             "output_dir": output_dir.display().to_string(),
             "version": footer.version,
         }),
@@ -4743,6 +4745,26 @@ mod tests {
         bytes: &[u8],
         key_hex: Option<&str>,
     ) -> (PathBuf, PathBuf, Result<Value, FathomError>) {
+        run_extract_inner(test_name, bytes, key_hex, false)
+    }
+
+    /// Extraction with the Oodle decoder pinned off:
+    /// the default-built config now resolves ooz_decoder
+    /// to the /opt install of record, so a test of the
+    /// no-decoder gate must say so explicitly.
+    fn run_extract_no_decoder(
+        test_name: &str,
+        bytes: &[u8],
+    ) -> (PathBuf, PathBuf, Result<Value, FathomError>) {
+        run_extract_inner(test_name, bytes, None, true)
+    }
+
+    fn run_extract_inner(
+        test_name: &str,
+        bytes: &[u8],
+        key_hex: Option<&str>,
+        no_decoder: bool,
+    ) -> (PathBuf, PathBuf, Result<Value, FathomError>) {
         let root = std::env::temp_dir().join(format!(
             "fathom-native-test-{}-{test_name}",
             std::process::id()
@@ -4751,12 +4773,15 @@ mod tests {
         let target = root.join("game.pak");
         fs::write(&target, bytes).unwrap();
         let out = root.join("out");
-        let config = Config::from_toml_str(&format!(
+        let mut config = Config::from_toml_str(&format!(
             "state_dir = {:?}\ntarget_roots = [{:?}]\n",
             root.join("state"),
             root,
         ))
         .unwrap();
+        if no_decoder {
+            config.ooz_decoder = None;
+        }
         let mut args = json!({
             "output_dir": out.display().to_string(),
             "target": target.display().to_string(),
@@ -4850,23 +4875,33 @@ mod tests {
         let mut bytes = built.bytes.clone();
         let footer_at = bytes.len() - 204;
         bytes[footer_at + 44..footer_at + 49].copy_from_slice(b"Oodle");
-        let (root, out, result) = run_extract("extract-oodle", &bytes);
+        let (root, out, result) = run_extract_no_decoder("extract-oodle", &bytes);
         let value = result.unwrap();
         assert_eq!(extract_rows(&value)[0]["status"], "unsupported_compression");
         assert!(!out.join("Game/Content/oo.txt").exists());
+        let manifest: Value =
+            serde_json::from_str(&fs::read_to_string(out.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(manifest["oodle_decoder"], Value::Null);
         fs::remove_dir_all(&root).ok();
     }
 
-    #[test]
-    fn validation_extract_oodle_with_configured_decoder() {
-        // A stand-in decoder honouring the ooz framing
-        // ([u32 LE uncompressed size][block bytes] in,
-        // payload on stdout): this fixture's blocks are
-        // zlib, so the stand-in inflates them. The wiring
-        // under test is the pak lane's: the method gate,
-        // the per-block framing and the declared-size
-        // check. The real pinned `ooz` is the positive
-        // control on a real pak (programme record).
+    /// The pak lane's Oodle scratch directory is keyed
+    /// by process id, so decoder-driving extracts in
+    /// this test binary would race on its frame file if
+    /// they ran in parallel; `run_oodle_extract` holds
+    /// this lock for the extraction.
+    static OOZ_EXTRACT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// One Oodle entry extracted through a decoder
+    /// program holding `decoder_script`: returns (root,
+    /// out, decoder path, content, evidence value).
+    fn run_oodle_extract(
+        test_name: &str,
+        decoder_script: &str,
+    ) -> (PathBuf, PathBuf, PathBuf, Vec<u8>, Value) {
+        let _lock = OOZ_EXTRACT_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let content = b"oodle payload via configured decoder".to_vec();
         let built = build(
             &[spec("../../../Game/Content/", "oo.txt", &content, 1)],
@@ -4875,20 +4910,15 @@ mod tests {
         let mut bytes = built.bytes.clone();
         let footer_at = bytes.len() - 204;
         bytes[footer_at + 44..footer_at + 49].copy_from_slice(b"Oodle");
-
         let root = std::env::temp_dir().join(format!(
-            "fathom-native-test-{}-extract-oodle-decoder",
+            "fathom-native-test-{}-{test_name}",
             std::process::id()
         ));
         fs::create_dir_all(&root).unwrap();
         let target = root.join("game.pak");
         fs::write(&target, &bytes).unwrap();
-        let decoder = root.join("fake-ooz.py");
-        fs::write(
-            &decoder,
-            "#!/usr/bin/env python3\nimport sys, zlib\nframe = open(sys.argv[2], 'rb').read()\nsys.stdout.buffer.write(zlib.decompress(frame[4:]))\n",
-        )
-        .unwrap();
+        let decoder = root.join("decoder-stub");
+        fs::write(&decoder, decoder_script).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -4907,8 +4937,51 @@ mod tests {
             "target": target.display().to_string(),
         });
         let value = extract_unreal_pak(&Registry::new(), &config, &args).unwrap();
+        (root, out, decoder, content, value)
+    }
+
+    #[test]
+    fn validation_extract_oodle_with_configured_decoder() {
+        // A stand-in decoder honouring the ooz framing
+        // ([u32 LE uncompressed size][block bytes] in,
+        // payload on stdout): this fixture's blocks are
+        // zlib, so the stand-in inflates them. The wiring
+        // under test is the pak lane's: the method gate,
+        // the per-block framing and the declared-size
+        // check. The real pinned `ooz` is the positive
+        // control on a real pak (programme record).
+        let (root, out, decoder, content, value) = run_oodle_extract(
+            "extract-oodle-decoder",
+            "#!/usr/bin/env python3\nimport sys, zlib\nframe = open(sys.argv[2], 'rb').read()\nsys.stdout.buffer.write(zlib.decompress(frame[4:]))\n",
+        );
         assert_eq!(extract_rows(&value)[0]["status"], "extracted");
         assert_eq!(fs::read(out.join("Game/Content/oo.txt")).unwrap(), content);
+        let manifest: Value =
+            serde_json::from_str(&fs::read_to_string(out.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(
+            manifest["oodle_decoder"],
+            Value::String(decoder.display().to_string())
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_extract_oodle_decoder_nonzero_exit_not_written() {
+        let (root, out, _decoder, _content, value) =
+            run_oodle_extract("extract-oodle-nonzero", "#!/bin/sh\nexit 1\n");
+        assert_eq!(extract_rows(&value)[0]["status"], "content_mismatch");
+        assert!(!out.join("Game/Content/oo.txt").exists());
+        assert!(!out.join("Game/Content/oo.partial").exists());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_extract_oodle_decoder_wrong_length_not_written() {
+        let (root, out, _decoder, _content, value) =
+            run_oodle_extract("extract-oodle-wrong-length", "#!/bin/sh\nprintf 'x'\n");
+        assert_eq!(extract_rows(&value)[0]["status"], "content_mismatch");
+        assert!(!out.join("Game/Content/oo.txt").exists());
+        assert!(!out.join("Game/Content/oo.partial").exists());
         fs::remove_dir_all(&root).ok();
     }
 
