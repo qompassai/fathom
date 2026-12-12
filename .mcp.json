@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "fathom": {
+      "command": "/opt/fathom/bin/fathom",
+      "args": [
+        "serve"
+      ]
+    }
+  }
+}
