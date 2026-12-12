@@ -35,7 +35,23 @@ pub struct ToolDescriptor {
     pub provider: String,
     pub description: String,
     pub input_schema: Value,
+    /// Declared output schema (conventions audit §2, adopted
+    /// per-consumer 2026-12-12): carried only where a machine
+    /// consumer is named for the tool's payload, and omitted from
+    /// the serialized descriptor while `None`, so descriptor
+    /// consumers (session_info, the A2A card) are byte-unchanged
+    /// for every tool that has not declared one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_schema: Option<Value>,
     pub availability: Availability,
+}
+
+impl ToolDescriptor {
+    /// Attach a declared output schema (see the field's note).
+    pub fn with_output_schema(mut self, output_schema: Value) -> Self {
+        self.output_schema = Some(output_schema);
+        self
+    }
 }
 
 /// A tool handler: registry + config + JSON arguments → evidence
@@ -414,6 +430,7 @@ pub fn descriptor(
         provider: provider.to_string(),
         description: description.to_string(),
         input_schema,
+        output_schema: None,
         availability: Availability::Available,
     }
 }
@@ -463,6 +480,7 @@ mod tests {
             provider: "test".to_string(),
             description: "test tool".to_string(),
             input_schema: json!({"type": "object"}),
+            output_schema: None,
             availability: Availability::Available,
         }
     }
@@ -622,6 +640,7 @@ mod census_view_tests {
                 provider: "test".to_string(),
                 description: "fake census".to_string(),
                 input_schema: target_schema(),
+                output_schema: None,
                 availability: Availability::Available,
             },
             Arc::new(|_, _, _| {
@@ -731,5 +750,45 @@ mod census_view_tests {
             let err = registry.call(&cfg, "census_fake", &args).unwrap_err();
             assert_eq!(err.code, ErrorCode::InvalidRequest, "{args}");
         }
+    }
+
+    #[test]
+    fn descriptor_without_output_schema_serializes_without_the_key() {
+        // Byte-stability for the descriptor consumers (session_info,
+        // the A2A card): an undeclared tool's serialized descriptor
+        // must not gain the field.
+        let plain = descriptor(
+            "plain",
+            ToolClass::Read,
+            "test",
+            "test tool",
+            json!({"type": "object"}),
+        );
+        let value = serde_json::to_value(&plain).unwrap();
+        assert!(
+            value.get("output_schema").is_none(),
+            "no output_schema key while undeclared: {value}"
+        );
+    }
+
+    #[test]
+    fn descriptor_with_output_schema_carries_it_through_the_registry() {
+        let schema = json!({"type": "object", "required": ["tool"]});
+        let declared = descriptor(
+            "declared",
+            ToolClass::Read,
+            "test",
+            "test tool",
+            json!({"type": "object"}),
+        )
+        .with_output_schema(schema.clone());
+        let value = serde_json::to_value(&declared).unwrap();
+        assert_eq!(value["output_schema"], schema);
+
+        let mut registry = Registry::new();
+        registry.register(declared, Arc::new(|_, _, _| Ok(json!({}))));
+        let listed = registry.descriptors();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].output_schema.as_ref(), Some(&schema));
     }
 }

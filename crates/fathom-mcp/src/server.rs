@@ -184,6 +184,12 @@ fn descriptor_to_tool(descriptor: &ToolDescriptor) -> Tool {
         None,
         Some(false),
     ));
+    // Structured outputs (audit §2, per-consumer): only a
+    // descriptor that declares an output schema puts one on the
+    // wire; the result already rides as `structuredContent`.
+    if let Some(schema) = descriptor.output_schema.as_ref().and_then(Value::as_object) {
+        tool.output_schema = Some(Arc::new(schema.clone()));
+    }
     let mut meta = serde_json::Map::new();
     meta.insert(
         "fathom".to_string(),
@@ -340,6 +346,7 @@ mod tests {
                 provider: "core".to_string(),
                 description: "identity".to_string(),
                 input_schema: json!({"type": "object"}),
+                output_schema: None,
                 availability: Availability::Available,
             },
             Arc::new(|_, _, _| Ok(json!({"product": "fathom"}))),
@@ -351,6 +358,7 @@ mod tests {
                 provider: "observe".to_string(),
                 description: "capture".to_string(),
                 input_schema: json!({"type": "object"}),
+                output_schema: None,
                 availability: Availability::Available,
             },
             Arc::new(|_, _, _| Err(FathomError::new(ErrorCode::ExecutionFailure, "boom"))),
@@ -426,6 +434,7 @@ mod tests {
             provider: "core".to_string(),
             description: "identity".to_string(),
             input_schema: json!({"type": "object", "properties": {"x": {"type": "string"}}}),
+            output_schema: None,
             availability: Availability::Available,
         };
         let serialized = serde_json::to_value(descriptor_to_tool(&descriptor)).unwrap();
@@ -468,5 +477,28 @@ mod tests {
         let info = server.get_info();
         assert!(info.capabilities.tools.is_some());
         assert!(info.capabilities.supports_tasks());
+    }
+
+    #[test]
+    fn descriptor_to_tool_carries_only_declared_output_schemas() {
+        // Structured outputs (audit §2, per-consumer): the served
+        // tool carries outputSchema exactly when its descriptor
+        // declares one.
+        let plain = ToolDescriptor {
+            name: "plain".to_string(),
+            tool_class: ToolClass::Read,
+            provider: "core".to_string(),
+            description: "plain".to_string(),
+            input_schema: json!({"type": "object"}),
+            output_schema: None,
+            availability: Availability::Available,
+        };
+        assert!(descriptor_to_tool(&plain).output_schema.is_none());
+
+        let schema = json!({"type": "object", "required": ["tool", "findings"]});
+        let declared = plain.clone().with_output_schema(schema.clone());
+        let tool = descriptor_to_tool(&declared);
+        let carried = tool.output_schema.expect("declared schema on the wire");
+        assert_eq!(serde_json::Value::Object((*carried).clone()), schema);
     }
 }

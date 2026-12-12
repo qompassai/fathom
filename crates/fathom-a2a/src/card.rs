@@ -174,6 +174,7 @@ mod tests {
             provider: "core".to_string(),
             description: "a tool".to_string(),
             input_schema: json!({"type": "object"}),
+            output_schema: None,
             availability: Availability::Available,
         }
     }

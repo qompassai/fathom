@@ -974,6 +974,181 @@ fn encrypted_media_facts(root: &Path, files: &[WalkedFile]) -> Option<Value> {
     }))
 }
 
+/// The declared output schema for [`census_game_tree`] (audit §2,
+/// per-consumer): the Evidence envelope (SPEC §6) with this tool's
+/// two finding shapes typed. Envelope and `game` facts are fixed
+/// by construction; the manifest facts fix the always-present
+/// keys and stay open (`additionalProperties`) where engine
+/// fingerprint detail varies by tree.
+pub fn census_game_tree_output_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "tool": {"type": "string"},
+            "provider": {"type": "string"},
+            "status": {"type": "string", "enum": ["complete", "partial"]},
+            "subject": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "sha256": {"type": "string"},
+                    "size_bytes": {"type": "integer"},
+                },
+                "required": ["path", "sha256", "size_bytes"],
+                "additionalProperties": false,
+            },
+            "findings": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"type": "string"},
+                        "confidence": {
+                            "type": "string",
+                            "enum": ["derived", "inferred", "observed"],
+                        },
+                        "facts": {"type": "object"},
+                        "locations": {"type": "array", "items": {"type": "string"}},
+                        "limitations": {"type": "array", "items": {"type": "string"}},
+                    },
+                    "required": ["kind", "confidence", "facts"],
+                    "additionalProperties": true,
+                    "anyOf": [
+                        {
+                            "properties": {
+                                "kind": {"const": "game_census"},
+                                "facts": {
+                                    "type": "object",
+                                    "properties": {
+                                        "asset_classes": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "bytes": {"type": "integer"},
+                                                    "class": {"type": "string"},
+                                                    "count": {"type": "integer"},
+                                                },
+                                                "required": ["bytes", "class", "count"],
+                                                "additionalProperties": false,
+                                            },
+                                        },
+                                        "containers": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "bytes": {"type": "integer"},
+                                                    "census_tool": {"type": "string"},
+                                                    "entries": {"type": "integer"},
+                                                    "kind": {"type": "string"},
+                                                    "path": {"type": "string"},
+                                                    "sha256": {"type": "string"},
+                                                },
+                                                "required": [
+                                                    "bytes", "census_tool", "kind", "path", "sha256",
+                                                ],
+                                                "additionalProperties": true,
+                                            },
+                                        },
+                                        "dialogue": {"type": "null"},
+                                        "encrypted_media": {"type": ["object", "null"]},
+                                        "engine": {
+                                            "type": "object",
+                                            "properties": {
+                                                "also_detected": {"type": "array"},
+                                                "name": {"type": "string"},
+                                                "variant": {"type": "string"},
+                                            },
+                                            "required": ["name", "variant"],
+                                            "additionalProperties": true,
+                                        },
+                                        "files": {
+                                            "type": "object",
+                                            "properties": {
+                                                "bytes": {"type": "integer"},
+                                                "total": {"type": "integer"},
+                                            },
+                                            "required": ["bytes", "total"],
+                                            "additionalProperties": false,
+                                        },
+                                        "frameworks": {"type": "array"},
+                                        "primary_binary": {"type": ["object", "null"]},
+                                        "reader_support": {"type": "array"},
+                                        "root": {"type": "string"},
+                                        "taxonomy": {"type": "array"},
+                                        "ui": {"type": "null"},
+                                        "walk": {"type": ["object", "null"]},
+                                    },
+                                    "required": [
+                                        "asset_classes", "containers", "engine", "files",
+                                        "frameworks", "reader_support", "root", "taxonomy",
+                                    ],
+                                    "additionalProperties": true,
+                                },
+                            },
+                            "required": ["kind", "facts"],
+                        },
+                        {
+                            "properties": {
+                                "kind": {"const": "game"},
+                                "facts": {
+                                    "type": "object",
+                                    "properties": {
+                                        "containers": {"type": "integer"},
+                                        "engine": {"type": "string"},
+                                        "export_digest": {"type": ["string", "null"]},
+                                        "files": {"type": "integer"},
+                                        "root": {"type": "string"},
+                                        "variant": {"type": "string"},
+                                    },
+                                    "required": [
+                                        "containers", "engine", "export_digest",
+                                        "files", "root", "variant",
+                                    ],
+                                    "additionalProperties": false,
+                                },
+                            },
+                            "required": ["kind", "facts"],
+                        },
+                        {
+                            "properties": {
+                                "kind": {"type": "string"},
+                                "facts": {"type": "object"},
+                            },
+                            "required": ["kind", "facts"],
+                        },
+                    ],
+                },
+            },
+            "unknowns": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "aspect": {"type": "string"},
+                        "reason": {"type": "string"},
+                    },
+                    "required": ["aspect", "reason"],
+                    "additionalProperties": false,
+                },
+            },
+            "coverage": {
+                "type": "object",
+                "properties": {
+                    "examined": {"type": "integer"},
+                    "total": {"type": "integer"},
+                    "exhaustive": {"type": "boolean"},
+                },
+                "required": ["examined", "total", "exhaustive"],
+                "additionalProperties": false,
+            },
+        },
+        "required": ["tool", "provider", "status", "findings", "unknowns", "coverage"],
+        "additionalProperties": false,
+    })
+}
+
 pub fn census_game_tree(
     _registry: &Registry,
     config: &Config,
@@ -1520,6 +1695,59 @@ mod tests {
         let manifest = manifest_of(&value);
         assert_eq!(manifest["engine"]["name"], "flutter");
         assert_eq!(manifest["engine"]["variant"], "flutter-dart-aot");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn validation_envelope_conforms_to_the_declared_output_schema() {
+        // The declared schema must describe the payload the
+        // handler actually emits: envelope required keys present,
+        // no envelope key undeclared, and both findings' facts
+        // carrying their schema-required keys.
+        let files: CaseFiles = vec![
+            ("GameAssembly.dll", b"fake".to_vec()),
+            ("data.unity3d", b"fake".to_vec()),
+        ];
+        let (root, result) = run_game("schema-conformance", &files);
+        let value = result.unwrap();
+        let schema = census_game_tree_output_schema();
+        for req in schema["required"].as_array().unwrap() {
+            let key = req.as_str().unwrap();
+            assert!(value.get(key).is_some(), "required envelope key {key}");
+        }
+        for key in value.as_object().unwrap().keys() {
+            assert!(
+                schema["properties"].get(key).is_some(),
+                "envelope key {key} declared in schema"
+            );
+        }
+        let findings = value["findings"].as_array().unwrap();
+        assert_eq!(findings.len(), 2);
+        let manifest = manifest_of(&value);
+        for req in [
+            "asset_classes",
+            "containers",
+            "engine",
+            "files",
+            "frameworks",
+            "reader_support",
+            "root",
+            "taxonomy",
+        ] {
+            assert!(manifest.get(req).is_some(), "manifest key {req}");
+        }
+        let game_facts = &findings[1]["facts"];
+        assert_eq!(findings[1]["kind"], "game");
+        for req in [
+            "containers",
+            "engine",
+            "export_digest",
+            "files",
+            "root",
+            "variant",
+        ] {
+            assert!(game_facts.get(req).is_some(), "game fact {req}");
+        }
         std::fs::remove_dir_all(&root).ok();
     }
 

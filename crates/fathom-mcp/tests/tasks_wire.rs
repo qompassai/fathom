@@ -134,6 +134,7 @@ fn descriptor(name: &str, class: ToolClass, provider: &str) -> ToolDescriptor {
         provider: provider.to_string(),
         description: format!("{name} (wire-test double)"),
         input_schema: json!({"type": "object"}),
+        output_schema: None,
         availability: Availability::Available,
     }
 }

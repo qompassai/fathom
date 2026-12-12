@@ -528,7 +528,12 @@ pub fn register(registry: &mut Registry) {
              GameMaker, Flutter/Dart AOT, Electron/NW.js, hand-written HTML/JS), container inventory with SHA-256 and the \
              reader that censuses each, and per-class asset counts",
             target_schema(),
-        ),
+        )
+        // Structured outputs (audit §2, per-consumer): the manifest
+        // is parsed by named machine consumers (the extraction
+        // programme, the ardor translation cue), so this tool —
+        // alone in the fleet for now — declares its output schema.
+        .with_output_schema(game::census_game_tree_output_schema()),
         Arc::new(game::census_game_tree),
     );
     registry.register(
