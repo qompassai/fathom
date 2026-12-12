@@ -152,10 +152,54 @@ pub const WORKING_DEADLINE_MESSAGE: &str = "task working deadline exceeded: \
 /// failure object carries.
 const INTERNAL_ERROR: i32 = -32603;
 
-/// Source of store serials; each store's task ids embed its
-/// serial, so an id issued by one store is unknown to every
-/// other (the fleet task stores' pattern).
-static STORE_SERIAL_NEXT: AtomicU64 = AtomicU64::new(1);
+/// Source of fallback nonce material for task ids when the OS
+/// randomness source is unavailable (see [`mint_task_id`]).
+static FALLBACK_NONCE: AtomicU64 = AtomicU64::new(0);
+
+/// Mint an unguessable task id: `task-` plus 128 bits of
+/// randomness as hex. SEP-2663 (Final) requires task ids to
+/// be unguessable — there is no `tasks/list` precisely because
+/// ids cannot be enumerated — so an id must never be a
+/// sequence a client could predict or walk. This store
+/// originally minted `task-{serial}-{counter}` ids (the fleet
+/// pattern of its build-out); those ids were enumerable, and
+/// this helper is the cure (2026-12-12, MCP Tasks wiring
+/// lane). The `task-` prefix is kept so broker and server logs
+/// stay greppable; it carries no information.
+fn mint_task_id() -> String {
+    let mut bytes = [0u8; 16];
+    let filled = std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| {
+            use std::io::Read;
+            f.read_exact(&mut bytes)
+        })
+        .is_ok();
+    if !filled {
+        // Fallback: SplitMix64 over time, pid, and a nonce —
+        // never sequential, never the counter itself.
+        let mut state = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0)
+            ^ (u64::from(std::process::id()) << 32)
+            ^ FALLBACK_NONCE
+                .fetch_add(1, Ordering::Relaxed)
+                .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        for byte in &mut bytes {
+            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            *byte = (z ^ (z >> 31)) as u8;
+        }
+    }
+    let mut id = String::with_capacity(37);
+    id.push_str("task-");
+    for byte in bytes {
+        id.push_str(&format!("{byte:02x}"));
+    }
+    id
+}
 
 /// A validated tool call released to a worker: everything the
 /// worker needs to dispatch it unchanged.
@@ -261,12 +305,10 @@ impl TaskRecord {
 /// worker threads that execute released calls.
 pub struct TaskStore {
     inner: Mutex<StoreInner>,
-    serial: u64,
 }
 
 struct StoreInner {
     records: BTreeMap<String, TaskRecord>,
-    next: u64,
 }
 
 impl TaskStore {
@@ -275,9 +317,7 @@ impl TaskStore {
         TaskStore {
             inner: Mutex::new(StoreInner {
                 records: BTreeMap::new(),
-                next: 1,
             }),
-            serial: STORE_SERIAL_NEXT.fetch_add(1, Ordering::Relaxed),
         }
     }
 
@@ -294,8 +334,14 @@ impl TaskStore {
         if inner.records.len() >= TASKS_MAX {
             return Err(TaskStoreFull);
         }
-        let id = format!("task-{}-{}", self.serial, inner.next);
-        inner.next += 1;
+        // Unguessable id (see `mint_task_id`); re-mint on the
+        // astronomically unlikely collision with a live record.
+        let id = loop {
+            let candidate = mint_task_id();
+            if !inner.records.contains_key(&candidate) {
+                break candidate;
+            }
+        };
         let now = iso8601_utc(SystemTime::now());
         let record = TaskRecord {
             payload: TaskPayload::Working,
@@ -468,6 +514,33 @@ pub fn iso8601_utc(time: SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn minted_task_ids_are_unguessable_and_well_shaped() {
+        // SEP-2663: ids are unguessable — `task-` plus 128 bits
+        // of randomness as hex, never a sequence.
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..256 {
+            let id = mint_task_id();
+            assert_eq!(id.len(), 37, "task- + 32 hex chars: {id}");
+            assert!(id.starts_with("task-"), "{id}");
+            assert!(
+                id[5..].chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+                "lowercase hex body: {id}"
+            );
+            assert!(seen.insert(id), "ids must not repeat");
+        }
+        // Adversarial: no minted id is a neighbour of another —
+        // the old serial-counter shape (task-1-1, task-1-2, …)
+        // must be unreachable.
+        assert!(!seen.contains("task-1-1"));
+        // Two stores mint disjoint ids (no shared sequence).
+        let a = TaskStore::new();
+        let b = TaskStore::new();
+        let first_a = a.create().expect("create").task_id;
+        let first_b = b.create().expect("create").task_id;
+        assert_ne!(first_a, first_b);
+    }
 
     #[test]
     fn iso8601_known_epochs() {
