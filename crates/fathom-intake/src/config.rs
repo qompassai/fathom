@@ -14,6 +14,22 @@
 
 use std::path::PathBuf;
 
+/// Default memory bound per sandbox invocation, bytes (4 GiB).
+pub const SANDBOX_MEMORY_BYTES_DEFAULT: u64 = 4 * 1024 * 1024 * 1024;
+
+/// Hard ceiling on the sandbox memory bound, bytes (16 GiB). A
+/// declared `sandbox_memory_bytes` above this is refused at config
+/// load and again at run start: the parameter widens the envelope,
+/// it does not remove it. Sizing: the reference host carries
+/// 62 GiB of RAM, so one invocation at the ceiling holds about a
+/// quarter of the host (MemorySwapMax=0 makes the bound a hard RSS
+/// cap); the archive-level byte budgets refuse pathological
+/// containers on their own axes before memory binds. A single
+/// opener invocation legitimately needing more than this is a
+/// different tool shape (streaming or split extraction), not a
+/// bigger cgroup (extract-memory cure, 2026-12-11).
+pub const SANDBOX_MEMORY_BYTES_MAX: u64 = 16 * 1024 * 1024 * 1024;
+
 /// Hard bounds for one screening run. Every bound is whole-item:
 /// crossing one refuses the item whole with a verdict, never a
 /// truncation (design §4.4, intake doctrine 5).
@@ -37,6 +53,10 @@ pub struct Budgets {
     pub sandbox_wall_seconds: u64,
     /// Memory bound per sandbox invocation, bytes.
     pub sandbox_memory_bytes: u64,
+    /// Whether `sandbox_memory_bytes` was explicitly declared
+    /// (config file or environment) rather than left at the
+    /// default. Named in the run record as the value's source.
+    pub sandbox_memory_declared: bool,
     /// CPU quota per sandbox invocation, percent (100 = one core).
     pub sandbox_cpu_percent: u32,
     /// Max tasks (processes/threads) per sandbox invocation.
@@ -54,10 +74,31 @@ impl Default for Budgets {
             extracted_bytes_max: 32 * 1024 * 1024 * 1024,
             depth_max: 3,
             sandbox_wall_seconds: 600,
-            sandbox_memory_bytes: 4 * 1024 * 1024 * 1024,
+            sandbox_memory_bytes: SANDBOX_MEMORY_BYTES_DEFAULT,
+            sandbox_memory_declared: false,
             sandbox_cpu_percent: 200,
             sandbox_tasks_max: 256,
         }
+    }
+}
+
+impl Budgets {
+    /// The sandbox-memory control, enforced whole: a bound of zero
+    /// is malformed, and a bound above the ceiling is refused.
+    /// Checked at config load (via `apply_pair`) and again at run
+    /// start, so no construction path runs an unbounded envelope.
+    pub fn validate_sandbox_memory(&self) -> Result<(), String> {
+        if self.sandbox_memory_bytes == 0 {
+            return Err("sandbox_memory_bytes: 0 is not a usable bound".to_string());
+        }
+        if self.sandbox_memory_bytes > SANDBOX_MEMORY_BYTES_MAX {
+            return Err(format!(
+                "sandbox_memory_bytes: {} exceeds the ceiling of {} bytes; \
+                 the parameter widens the envelope, it does not remove it",
+                self.sandbox_memory_bytes, SANDBOX_MEMORY_BYTES_MAX
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -165,7 +206,11 @@ impl Config {
             "extracted_bytes_max" => self.budgets.extracted_bytes_max = parse_u64(value)?,
             "depth_max" => self.budgets.depth_max = parse_u32(value)?,
             "sandbox_wall_seconds" => self.budgets.sandbox_wall_seconds = parse_u64(value)?,
-            "sandbox_memory_bytes" => self.budgets.sandbox_memory_bytes = parse_u64(value)?,
+            "sandbox_memory_bytes" => {
+                self.budgets.sandbox_memory_bytes = parse_u64(value)?;
+                self.budgets.validate_sandbox_memory()?;
+                self.budgets.sandbox_memory_declared = true;
+            }
             "sandbox_cpu_percent" => self.budgets.sandbox_cpu_percent = parse_u32(value)?,
             "sandbox_tasks_max" => self.budgets.sandbox_tasks_max = parse_u32(value)?,
             "gguf_radar_path" => self.gguf_radar_path = PathBuf::from(value),
@@ -180,5 +225,74 @@ impl Config {
             other => return Err(format!("unknown config key: {other}")),
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_memory_is_four_gib_undeclared() {
+        let budgets = Budgets::default();
+        assert_eq!(budgets.sandbox_memory_bytes, 4 * 1024 * 1024 * 1024);
+        assert!(!budgets.sandbox_memory_declared);
+        assert!(budgets.validate_sandbox_memory().is_ok());
+    }
+
+    #[test]
+    fn declared_memory_applies_and_marks_declared() {
+        let mut config = Config::default_with_xdg();
+        config
+            .apply_file("sandbox_memory_bytes = 8589934592\n")
+            .unwrap();
+        assert_eq!(config.budgets.sandbox_memory_bytes, 8 * 1024 * 1024 * 1024);
+        assert!(config.budgets.sandbox_memory_declared);
+    }
+
+    // The env route (apply_env) normalises FATHOM_INTAKE_* keys and
+    // funnels into the same apply_pair arm the file-route tests
+    // above prove; it is exercised end-to-end by the cure's
+    // specimen gate through the real binary (this crate forbids
+    // unsafe code, so a unit test cannot set the process env in
+    // edition 2024).
+
+    #[test]
+    fn memory_at_ceiling_accepted() {
+        let mut config = Config::default_with_xdg();
+        config
+            .apply_file("sandbox_memory_bytes = 17179869184\n")
+            .unwrap();
+        assert_eq!(
+            config.budgets.sandbox_memory_bytes,
+            SANDBOX_MEMORY_BYTES_MAX
+        );
+        assert!(config.budgets.sandbox_memory_declared);
+    }
+
+    #[test]
+    fn memory_above_ceiling_refused() {
+        let mut config = Config::default_with_xdg();
+        let err = config
+            .apply_file("sandbox_memory_bytes = 17179869185\n")
+            .unwrap_err();
+        assert!(err.contains("sandbox_memory_bytes"), "{err}");
+        assert!(err.contains("ceiling"), "{err}");
+    }
+
+    #[test]
+    fn memory_zero_refused() {
+        let mut config = Config::default_with_xdg();
+        let err = config.apply_file("sandbox_memory_bytes = 0\n").unwrap_err();
+        assert!(err.contains("sandbox_memory_bytes"), "{err}");
+    }
+
+    #[test]
+    fn memory_non_numeric_refused() {
+        let mut config = Config::default_with_xdg();
+        let err = config
+            .apply_file("sandbox_memory_bytes = lots\n")
+            .unwrap_err();
+        assert!(err.contains("not a number"), "{err}");
     }
 }

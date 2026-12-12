@@ -37,6 +37,12 @@ A run exists only inside an operator-authored declaration
 named consumer. `declare` builds one over a directory after two
 independent enumerations of the root agree.
 
+The sandbox memory bound is a declared budget: config key
+`sandbox_memory_bytes` or env `FATHOM_INTAKE_SANDBOX_MEMORY_BYTES`
+(bytes; default 4294967296, ceiling 17179869184 — a declaration
+above the ceiling is refused before anything runs). The effective
+value and its source are named in every run record.
+
 Exit codes: 0 all cleared · 1 any held · 2 any blocked/refused or
 run refusal.
 ";
