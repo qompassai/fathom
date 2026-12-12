@@ -32,8 +32,8 @@ use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
 use fathom_core::evidence::{Confidence, Evidence, Finding, subject_for_file_with_bound};
 use fathom_core::limits::{
-    ARCHIVE_TARGET_BYTES_MAX, GAME_EXTRACT_BYTES_MAX, RPA_ENTRIES_MAX, RPA_INDEX_BYTES_MAX,
-    RPA_PICKLE_NODES_MAX,
+    ARCHIVE_TARGET_BYTES_MAX_CEILING, GAME_EXTRACT_BYTES_MAX, RPA_ENTRIES_MAX, RPA_INDEX_BYTES_MAX,
+    RPA_PICKLE_NODES_MAX, archive_target_bytes_max_from_env, resolve_archive_target_bytes_max,
 };
 use fathom_core::paths;
 use fathom_core::proof;
@@ -64,6 +64,23 @@ fn shape(message: String) -> FathomError {
 
 fn resource(message: impl Into<String>) -> FathomError {
     FathomError::new(ErrorCode::ResourceConstraint, message.into()).with_target("renpy archive")
+}
+
+/// Resolve this run's archive-target bound: the tool arg
+/// `archive_target_bytes_max` wins, then the
+/// `FATHOM_ARCHIVE_TARGET_BYTES_MAX` env declaration,
+/// then the compiled default. Zero, over-ceiling, and
+/// non-numeric declarations are refused here — before the
+/// target is opened or any output is written. Returns
+/// (bound, source) for the run record.
+fn archive_target_bound(args: &Value) -> Result<(u64, &'static str), FathomError> {
+    if let Some(raw) = args.get("archive_target_bytes_max") {
+        let value = raw
+            .as_u64()
+            .ok_or_else(|| resource("archive_target_bytes_max declaration is not a byte count"))?;
+        return resolve_archive_target_bytes_max(Some(value)).map_err(resource);
+    }
+    archive_target_bytes_max_from_env().map_err(resource)
 }
 
 /// The closed value domain of the restricted interpreter
@@ -757,7 +774,8 @@ pub fn inspect_renpy_archive(
     args: &Value,
 ) -> Result<Value, FathomError> {
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
-    let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
+    let (target_bound, target_bound_source) = archive_target_bound(args)?;
+    let subject = subject_for_file_with_bound(&path, target_bound)?;
     let subject_sha256 = subject.sha256.clone();
     let file_len = subject.size_bytes;
     let mut file = File::open(&path).map_err(|error| {
@@ -808,6 +826,9 @@ pub fn inspect_renpy_archive(
         }
     }
     let record = json!({
+        "archive_target_bytes_max": target_bound,
+        "archive_target_ceiling_bytes": ARCHIVE_TARGET_BYTES_MAX_CEILING,
+        "archive_target_source": target_bound_source,
         "content_anchor": "none — RPA carries no in-format content hash; segment hashes are fathom-computed",
         "declared_files": files.len(),
         "declared_length_total": total_declared,
@@ -1065,7 +1086,8 @@ pub fn extract_renpy_archive(
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
     let output_dir =
         paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
-    let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
+    let (target_bound, target_bound_source) = archive_target_bound(args)?;
+    let subject = subject_for_file_with_bound(&path, target_bound)?;
     let subject_sha256 = subject.sha256.clone();
     let file_len = subject.size_bytes;
     let mut file = File::open(&path).map_err(|error| {
@@ -1094,6 +1116,12 @@ pub fn extract_renpy_archive(
     let manifest = json!({
         "container": path.file_name().map(|name| name.to_string_lossy().into_owned()),
         "entries": rows,
+        "limits": {
+            "archive_target_bytes_max": target_bound,
+            "archive_target_ceiling_bytes": ARCHIVE_TARGET_BYTES_MAX_CEILING,
+            "archive_target_source": target_bound_source,
+            "extract_budget_bytes": GAME_EXTRACT_BYTES_MAX,
+        },
         "notes": [
             "content is each segment's stored prefix followed by its stored range, in index order",
             "RPA carries no in-format content anchor; hashes are fathom-computed",
@@ -1128,6 +1156,9 @@ pub fn extract_renpy_archive(
         "renpy_extract",
         Confidence::Observed,
         json!({
+            "archive_target_bytes_max": target_bound,
+            "archive_target_ceiling_bytes": ARCHIVE_TARGET_BYTES_MAX_CEILING,
+            "archive_target_source": target_bound_source,
             "bytes_written": bytes_written,
             "entries": rows_len(&rows),
             "export_digest": digest,
@@ -1594,6 +1625,125 @@ mod tests {
         let (root, out, result) = run_extract("extract-20", &archive);
         result.unwrap();
         assert_eq!(fs::read(out.join("readme.txt")).unwrap(), b"hello renpy");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    fn run_extract_declared(
+        test_name: &str,
+        bytes: &[u8],
+        extra: Value,
+    ) -> (PathBuf, PathBuf, Result<Value, FathomError>) {
+        let root = std::env::temp_dir().join(format!(
+            "fathom-native-test-{}-{test_name}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let target = root.join("game.rpa");
+        fs::write(&target, bytes).unwrap();
+        let out = root.join("out");
+        let config = Config::from_toml_str(&format!(
+            "state_dir = {:?}\ntarget_roots = [{:?}]\n",
+            root.join("state"),
+            root,
+        ))
+        .unwrap();
+        let mut args = json!({
+            "output_dir": out.display().to_string(),
+            "target": target.display().to_string(),
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            args[key] = value.clone();
+        }
+        let result = extract_renpy_archive(&Registry::new(), &config, &args);
+        (root, out, result)
+    }
+
+    #[test]
+    fn validation_extract_declared_bound_applies_and_is_recorded() {
+        let archive = build_30(&[("script.rpy", b"define ", b"e = Character('E')")]);
+        let (root, out, result) = run_extract_declared(
+            "extract-declared",
+            &archive,
+            json!({"archive_target_bytes_max": 1_000_000}),
+        );
+        result.unwrap();
+        let manifest: Value =
+            serde_json::from_str(&fs::read_to_string(out.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(manifest["limits"]["archive_target_bytes_max"], 1_000_000);
+        assert_eq!(manifest["limits"]["archive_target_source"], "declared");
+        assert_eq!(
+            manifest["limits"]["archive_target_ceiling_bytes"],
+            17_179_869_184_u64
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn validation_extract_default_bound_is_recorded() {
+        let archive = build_30(&[("script.rpy", b"define ", b"e = Character('E')")]);
+        let (root, out, result) = run_extract("extract-default-record", &archive);
+        result.unwrap();
+        let manifest: Value =
+            serde_json::from_str(&fs::read_to_string(out.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(
+            manifest["limits"]["archive_target_bytes_max"],
+            4_294_967_296_u64
+        );
+        assert_eq!(manifest["limits"]["archive_target_source"], "default");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_extract_declared_bound_below_target_refuses() {
+        let archive = build_30(&[("script.rpy", b"define ", b"e = Character('E')")]);
+        let (root, out, result) = run_extract_declared(
+            "extract-declared-small",
+            &archive,
+            json!({"archive_target_bytes_max": 10}),
+        );
+        let error = result.unwrap_err();
+        assert!(error.message.contains("target exceeds 10 bytes"), "{error}");
+        assert!(!out.join("manifest.json").exists());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_extract_zero_declaration_refused_before_output() {
+        let archive = build_30(&[("script.rpy", b"define ", b"e = Character('E')")]);
+        let (root, out, result) = run_extract_declared(
+            "extract-declared-zero",
+            &archive,
+            json!({"archive_target_bytes_max": 0}),
+        );
+        assert!(result.is_err());
+        assert!(!out.join("manifest.json").exists());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_extract_over_ceiling_declaration_refused() {
+        let archive = build_30(&[("script.rpy", b"define ", b"e = Character('E')")]);
+        let (root, out, result) = run_extract_declared(
+            "extract-declared-ceiling",
+            &archive,
+            json!({"archive_target_bytes_max": 17_179_869_185_u64}),
+        );
+        let error = result.unwrap_err();
+        assert!(error.message.contains("exceeds ceiling"), "{error}");
+        assert!(!out.join("manifest.json").exists());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_extract_non_numeric_declaration_refused() {
+        let archive = build_30(&[("script.rpy", b"define ", b"e = Character('E')")]);
+        let (root, out, result) = run_extract_declared(
+            "extract-declared-string",
+            &archive,
+            json!({"archive_target_bytes_max": "six-gib"}),
+        );
+        assert!(result.is_err());
+        assert!(!out.join("manifest.json").exists());
         fs::remove_dir_all(&root).ok();
     }
 

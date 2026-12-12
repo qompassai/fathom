@@ -26,10 +26,81 @@ pub const ANIM_FRAMES_MAX: usize = 3_600;
 /// (readers SPEC §2.5).
 pub const ARCHIVE_EXPORT_BYTES_MAX: usize = 33_554_432;
 
-/// Bytes in one archive target for the seek-based readers
-/// (readers SPEC §2.2): the RPA acceptance fixture is over
-/// 1 GiB, past the whole-file bound below.
+/// Default bytes in one archive target for the seek-based
+/// readers (readers SPEC §2.2): the RPA acceptance fixture
+/// is over 1 GiB, past the whole-file bound below. A run
+/// may declare a larger bound (see
+/// [`resolve_archive_target_bytes_max`]); with no
+/// declaration this default applies exactly.
 pub const ARCHIVE_TARGET_BYTES_MAX: u64 = 4_294_967_296;
+
+/// Hard ceiling for a declared archive-target bound. The
+/// hash behind the bound streams in 64 KiB buffers, so
+/// this is a work bound, not a memory bound: 4x the
+/// default (the same ratio as the intake sandbox-memory
+/// ceiling over its default), admitting the corpus's
+/// largest RPA target (5,986,310,493 B) with headroom,
+/// and well under the streaming pak reader's 64 GiB
+/// precedent (`PAK_TARGET_BYTES_MAX`). A target over the
+/// ceiling needs a different reader shape, not a bigger
+/// cap.
+pub const ARCHIVE_TARGET_BYTES_MAX_CEILING: u64 = 17_179_869_184;
+
+/// Environment variable naming a declared archive-target
+/// bound (decimal bytes): the declaration route for the
+/// archive readers that honour one.
+pub const ARCHIVE_TARGET_BYTES_ENV: &str = "FATHOM_ARCHIVE_TARGET_BYTES_MAX";
+
+/// Validate one declared archive-target bound: zero and
+/// over-ceiling declarations are refused, naming the
+/// ceiling.
+pub fn validate_archive_target_bytes_max(value: u64) -> Result<u64, String> {
+    if value == 0 {
+        return Err("archive target bytes declaration is zero".to_string());
+    }
+    if value > ARCHIVE_TARGET_BYTES_MAX_CEILING {
+        return Err(format!(
+            "archive target bytes declaration {value} exceeds ceiling {ARCHIVE_TARGET_BYTES_MAX_CEILING}"
+        ));
+    }
+    Ok(value)
+}
+
+/// Parse a textual archive-target declaration (decimal
+/// bytes); non-numeric input fails closed.
+pub fn parse_archive_target_bytes_max(raw: &str) -> Result<u64, String> {
+    let value: u64 = raw
+        .trim()
+        .parse()
+        .map_err(|_| format!("archive target bytes declaration {raw:?} is not a byte count"))?;
+    validate_archive_target_bytes_max(value)
+}
+
+/// Resolve the effective archive-target bound from an
+/// optional declared value, as (bound, source) with
+/// source "declared" or "default". No declaration yields
+/// exactly [`ARCHIVE_TARGET_BYTES_MAX`].
+pub fn resolve_archive_target_bytes_max(
+    declared: Option<u64>,
+) -> Result<(u64, &'static str), String> {
+    match declared {
+        Some(value) => Ok((validate_archive_target_bytes_max(value)?, "declared")),
+        None => Ok((ARCHIVE_TARGET_BYTES_MAX, "default")),
+    }
+}
+
+/// Resolve the effective archive-target bound from the
+/// environment declaration route
+/// ([`ARCHIVE_TARGET_BYTES_ENV`]).
+pub fn archive_target_bytes_max_from_env() -> Result<(u64, &'static str), String> {
+    match std::env::var(ARCHIVE_TARGET_BYTES_ENV) {
+        Ok(raw) => Ok((parse_archive_target_bytes_max(&raw)?, "declared")),
+        Err(std::env::VarError::NotPresent) => Ok((ARCHIVE_TARGET_BYTES_MAX, "default")),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            Err("archive target bytes declaration is not unicode".to_string())
+        }
+    }
+}
 
 /// Entries retained from one ASAR archive listing.
 pub const ASAR_ENTRIES_MAX: usize = 100_000;
@@ -811,3 +882,55 @@ pub const RAR_ENTRIES_MAX: usize = 100_000;
 /// the ZIP rung's: a refusal bound for real shipped
 /// wrappers, not a memory bound.
 pub const RAR_TARGET_BYTES_MAX: u64 = 68_719_476_736;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validation_default_bound_is_exactly_four_gib() {
+        let (bound, source) = resolve_archive_target_bytes_max(None).unwrap();
+        assert_eq!(bound, 4_294_967_296);
+        assert_eq!(source, "default");
+    }
+
+    #[test]
+    fn validation_declared_bound_applies() {
+        // chapter9.rpa's size, the specimen of record.
+        let (bound, source) = resolve_archive_target_bytes_max(Some(5_986_310_493)).unwrap();
+        assert_eq!(bound, 5_986_310_493);
+        assert_eq!(source, "declared");
+    }
+
+    #[test]
+    fn validation_parse_accepts_decimal_bytes() {
+        assert_eq!(
+            parse_archive_target_bytes_max("8589934592").unwrap(),
+            8_589_934_592
+        );
+        assert_eq!(
+            parse_archive_target_bytes_max(" 17179869184 ").unwrap(),
+            ARCHIVE_TARGET_BYTES_MAX_CEILING
+        );
+    }
+
+    #[test]
+    fn adversarial_zero_declaration_refused() {
+        assert!(resolve_archive_target_bytes_max(Some(0)).is_err());
+        assert!(parse_archive_target_bytes_max("0").is_err());
+    }
+
+    #[test]
+    fn adversarial_over_ceiling_declaration_refused() {
+        let error = resolve_archive_target_bytes_max(Some(ARCHIVE_TARGET_BYTES_MAX_CEILING + 1))
+            .unwrap_err();
+        assert!(error.contains("exceeds ceiling"), "{error}");
+    }
+
+    #[test]
+    fn adversarial_non_numeric_declaration_refused() {
+        assert!(parse_archive_target_bytes_max("six-gib").is_err());
+        assert!(parse_archive_target_bytes_max("").is_err());
+        assert!(parse_archive_target_bytes_max("-1").is_err());
+    }
+}
