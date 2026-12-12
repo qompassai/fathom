@@ -14,6 +14,13 @@ pub enum Json {
     Bool(bool),
     U64(u64),
     I64(i64),
+    /// A non-integer number, carried only by the cue manifest
+    /// parser (`cue::parse_json`): parsed input may carry floats
+    /// (e.g. a manifest line's `"seconds": 8.1`), but no writer in
+    /// this crate ever constructs one — payloads are built from
+    /// integers, strings, and objects only. Rendering round-trips
+    /// sanely, never exactly.
+    F64(f64),
     Str(String),
     Array(Vec<Json>),
     Object(Vec<(String, Json)>),
@@ -67,6 +74,7 @@ impl Json {
             Json::I64(n) => {
                 let _ = write!(out, "{n}");
             }
+            Json::F64(n) => write_f64(*n, out),
             Json::Str(s) => escape_into(s, out),
             Json::Array(items) => {
                 if items.is_empty() {
@@ -117,6 +125,7 @@ impl Json {
             Json::I64(n) => {
                 let _ = write!(out, "{n}");
             }
+            Json::F64(n) => write_f64(*n, out),
             Json::Str(s) => escape_into(s, out),
             Json::Array(items) => {
                 out.push('[');
@@ -171,6 +180,19 @@ impl From<usize> for Json {
 impl From<bool> for Json {
     fn from(b: bool) -> Json {
         Json::Bool(b)
+    }
+}
+
+/// Render a parsed float. The parser refuses non-finite
+/// numbers, so the value always renders as a valid JSON number;
+/// a decimal point is kept (`1000.0`, not `1000`) so a rendered
+/// float re-parses as a float. Sane round-trip, never exact.
+fn write_f64(n: f64, out: &mut String) {
+    let rendered = format!("{n}");
+    if n.is_finite() && !rendered.contains('.') {
+        let _ = write!(out, "{rendered}.0");
+    } else {
+        out.push_str(&rendered);
     }
 }
 

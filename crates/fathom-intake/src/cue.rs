@@ -102,10 +102,15 @@ fn details_with_line(line: u64) -> Json {
 /// The crate is zero-dependency and its `Json` type is a
 /// writer-side model only; the cue gate must *read* manifest
 /// lines (JSONL written by the extraction drivers) and spool
-/// files, so the reader lives here. Numbers must be integers
-/// (the manifest's numeric fields are counts and byte sizes);
-/// a non-integer number is a malformed-line refusal, never a
-/// silent rounding.
+/// files, so the reader lives here. Numbers follow the full
+/// JSON number grammar (integer, fraction, and exponent parts):
+/// real manifest lines carry non-integer numbers (line 19's
+/// `"seconds": 8.1` is the case of record), so an integer-only
+/// reader refuses real input. Parsed numbers never flow into
+/// the cue payload — the payload is constructed from integers,
+/// strings, and objects only — so canonical `cue_id` rendering
+/// is unaffected by float support here. A malformed number is
+/// still a malformed-line refusal, never a silent rounding.
 pub fn parse_json(text: &str) -> Result<Json, String> {
     let bytes = text.as_bytes();
     let mut pos = 0_usize;
@@ -205,21 +210,68 @@ fn expect_literal(bytes: &[u8], pos: &mut usize, literal: &str) -> Result<(), St
     }
 }
 
+/// Parse one JSON number, full grammar:
+/// `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`.
+/// A number with no fraction or exponent keeps the exact
+/// integer model (`U64` / `I64`); a number with either parses
+/// to `F64` (finite only — an overflowing exponent is out of
+/// range, not infinity). Anything off-grammar (`1e`, `1.`,
+/// `01`, a lone `-`) is an error, so malformed input still
+/// refuses fail-closed.
 fn parse_number(bytes: &[u8], pos: &mut usize) -> Result<Json, String> {
     let start = *pos;
+    let malformed = || format!("malformed number at offset {start}");
     if bytes.get(*pos) == Some(&b'-') {
         *pos += 1;
     }
-    while matches!(bytes.get(*pos), Some(b'0'..=b'9')) {
-        *pos += 1;
+    // Integer part: a single `0`, or a non-zero digit run.
+    match bytes.get(*pos) {
+        Some(b'0') => *pos += 1,
+        Some(b'1'..=b'9') => {
+            while matches!(bytes.get(*pos), Some(b'0'..=b'9')) {
+                *pos += 1;
+            }
+        }
+        _ => return Err(malformed()),
     }
-    if matches!(bytes.get(*pos), Some(b'.') | Some(b'e') | Some(b'E')) {
-        return Err(format!("non-integer number at offset {start}"));
+    let mut is_float = false;
+    // Fraction part: '.' must be followed by at least one digit.
+    if bytes.get(*pos) == Some(&b'.') {
+        is_float = true;
+        *pos += 1;
+        if !matches!(bytes.get(*pos), Some(b'0'..=b'9')) {
+            return Err(malformed());
+        }
+        while matches!(bytes.get(*pos), Some(b'0'..=b'9')) {
+            *pos += 1;
+        }
+    }
+    // Exponent part: 'e'/'E', an optional sign, then digits.
+    if matches!(bytes.get(*pos), Some(b'e') | Some(b'E')) {
+        is_float = true;
+        *pos += 1;
+        if matches!(bytes.get(*pos), Some(b'+') | Some(b'-')) {
+            *pos += 1;
+        }
+        if !matches!(bytes.get(*pos), Some(b'0'..=b'9')) {
+            return Err(malformed());
+        }
+        while matches!(bytes.get(*pos), Some(b'0'..=b'9')) {
+            *pos += 1;
+        }
     }
     let text = std::str::from_utf8(&bytes[start..*pos]).map_err(|_| "bad number".to_string())?;
-    if let Some(neg) = text.strip_prefix('-') {
-        neg.parse::<i64>()
-            .map(|n| Json::I64(-n))
+    if is_float {
+        return text
+            .parse::<f64>()
+            .ok()
+            .filter(|n: &f64| n.is_finite())
+            .map(Json::F64)
+            .ok_or_else(|| format!("number out of range at offset {start}"));
+    }
+    if text.starts_with('-') {
+        text.parse::<i64>()
+            .map(Json::I64)
             .map_err(|_| format!("number out of range at offset {start}"))
     } else {
         text.parse::<u64>()
@@ -1002,8 +1054,111 @@ mod tests {
                 .unwrap();
         assert_eq!(parsed.get("a"), Some(&Json::U64(1)));
         assert_eq!(parsed.get("b").and_then(Json::as_str), Some("x\n§3"));
-        assert!(parse_json("{\"a\":1.5}").is_err());
         assert!(parse_json("{\"a\":}").is_err());
         assert!(parse_json("not json").is_err());
+    }
+
+    // ---- float regression (proof-found, 2026-12-11) ----
+    //
+    // The end-to-end proof against the real manifest refused
+    // line 19 with CUE_MANIFEST_MALFORMED ("non-integer number
+    // at offset 475"): the parser was integer-only and the real
+    // line carries `"seconds": 8.1`. The fixture manifest had
+    // no float field, so the battery passed while real input
+    // refused. The tests below pin both halves of the cure.
+
+    #[test]
+    fn emit_real_line19_shape_with_float_seconds() {
+        // Modelled on the real manifest line 19
+        // (domestic-rhapsody): a float `seconds`, the nested
+        // screen_verdict prose carrying the screen verdict, the
+        // sibling-proof outcome, and the S3 CLEARED sentence.
+        let w = world("floatseconds", &[]);
+        let line = manifest_line(
+            &w.game_dir,
+            &[
+                ("seconds", Json::F64(8.1)),
+                (
+                    "screen_verdict",
+                    Json::from(
+                        "SCREEN_CLEARED (archive Fixture.rar, intake_screen run r1) + sibling-identity proof PROVEN: 250 inherited + 6 class-covered, 0 held. S3 CLEARED by Owner ruling (the context is recorded).",
+                    ),
+                ),
+            ],
+        );
+        // The fixture line as written really carries the float.
+        assert!(line.contains("\"seconds\":8.1"), "fixture line: {line}");
+        fs::write(&w.config.cue_manifest_path, format!("{line}\n")).unwrap();
+        let receipt = emit_cue(&w.config, &by_line(1), &engine_fixture(), EMITTED).unwrap();
+        assert!(!receipt.already_emitted);
+        assert_eq!(
+            receipt.payload.get("s3_status").and_then(Json::as_str),
+            Some("CLEARED")
+        );
+        assert_eq!(
+            receipt
+                .payload
+                .get("census")
+                .and_then(|c| c.get("extracted_files")),
+            Some(&Json::U64(42))
+        );
+        // Parsed numbers never flow into the payload: no
+        // `seconds` field, and no float anywhere in it.
+        assert_eq!(receipt.payload.get("seconds"), None);
+        assert!(!receipt.payload.render_compact().contains("8.1"));
+        fs::remove_dir_all(&w.root).ok();
+    }
+
+    #[test]
+    fn parser_accepts_exponents_and_negative_fractions() {
+        let parsed = parse_json(
+            "{\"a\":-0.5,\"b\":1e3,\"c\":2.5E-2,\"d\":-1.25e+10,\"e\":0.0,\"f\":8.1,\"g\":-4,\"h\":42}",
+        )
+        .unwrap();
+        assert_eq!(parsed.get("a"), Some(&Json::F64(-0.5)));
+        assert_eq!(parsed.get("b"), Some(&Json::F64(1000.0)));
+        assert_eq!(parsed.get("c"), Some(&Json::F64(0.025)));
+        assert_eq!(parsed.get("d"), Some(&Json::F64(-12_500_000_000.0)));
+        assert_eq!(parsed.get("e"), Some(&Json::F64(0.0)));
+        assert_eq!(parsed.get("f"), Some(&Json::F64(8.1)));
+        // Integers stay integers, exactly.
+        assert_eq!(parsed.get("g"), Some(&Json::I64(-4)));
+        assert_eq!(parsed.get("h"), Some(&Json::U64(42)));
+        // A parsed float renders sanely and re-parses to itself.
+        let reparsed = parse_json(&parsed.render_compact()).unwrap();
+        assert_eq!(reparsed, parsed);
+    }
+
+    #[test]
+    fn parser_refuses_malformed_numbers() {
+        for bad in [
+            "{\"a\":1e}",    // exponent with no digits
+            "{\"a\":1e+}",   // signed exponent with no digits
+            "{\"a\":.5}",    // no integer part
+            "{\"a\":1.2.3}", // a second fraction point
+            "{\"a\":+1}",    // a leading '+' is not JSON
+            "{\"a\":1.}",    // fraction with no digits
+            "{\"a\":-}",     // a lone minus
+            "{\"a\":01}",    // a leading zero
+            "{\"a\":1e999}", // overflows f64: out of range, not inf
+            "{\"a\":--1}",   // a double minus
+        ] {
+            assert!(parse_json(bad).is_err(), "must refuse: {bad}");
+        }
+    }
+
+    #[test]
+    fn refusal_malformed_number_in_manifest_line() {
+        // End-to-end fail-closed: a malformed number in the
+        // selected manifest line is CUE_MANIFEST_MALFORMED and
+        // nothing is emitted.
+        let w = world("badnum", &[]);
+        let line = manifest_line(&w.game_dir, &[]).replace("\"seconds\":7", "\"seconds\":1e");
+        assert!(line.contains("\"seconds\":1e"), "fixture line: {line}");
+        fs::write(&w.config.cue_manifest_path, format!("{line}\n")).unwrap();
+        let err = emit_cue(&w.config, &by_line(1), &engine_fixture(), EMITTED).unwrap_err();
+        assert_eq!(err.code, "CUE_MANIFEST_MALFORMED");
+        assert!(!w.config.cue_spool_dir.exists());
+        fs::remove_dir_all(&w.root).ok();
     }
 }
