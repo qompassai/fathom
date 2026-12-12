@@ -5010,6 +5010,63 @@ fn read_file_range(path: &Path, offset: u64, size: u64) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// Resolve one stream locator (AudioClip / VideoClip
+/// `m_Source`) against the SerializedFile's sibling
+/// directory and read exactly its declared range by seek.
+/// The locator's leaf name is the only part followed --
+/// a recorded path never escapes the sibling directory.
+/// On failure the reason names the locator, the range,
+/// the resolved path, and (when the named file is absent)
+/// the sibling stream files that ARE present, so a seat
+/// staged without the named sibling (the
+/// Project-exhibitionist R-6 shape: `resources.resource`
+/// absent, `resources.assets.resS` present) is diagnosable
+/// from the manifest alone. No sibling is ever substituted
+/// for the named one: `.resS` bytes are a different stream
+/// from `.resource` bytes.
+fn read_stream_locator(
+    base_dir: &Path,
+    source_name: &str,
+    offset: u64,
+    size: u64,
+) -> Result<Vec<u8>, String> {
+    let leaf = source_name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(source_name);
+    let stream_file = base_dir.join(leaf);
+    if let Some(bytes) = read_file_range(&stream_file, offset, size) {
+        return Ok(bytes);
+    }
+    let mut reason = format!(
+        "stream locator {} [{offset}, +{size}) does not resolve inside {}",
+        source_name,
+        stream_file.display()
+    );
+    if !stream_file.exists() {
+        let mut present: Vec<String> = Vec::new();
+        if let Ok(rows) = std::fs::read_dir(base_dir) {
+            for row in rows.flatten() {
+                let name = row.file_name().to_string_lossy().into_owned();
+                if name.ends_with(".resource") || name.ends_with(".resS") || name.ends_with(".ress")
+                {
+                    present.push(name);
+                }
+            }
+        }
+        present.sort();
+        if present.is_empty() {
+            reason.push_str(" (no sibling stream file present)");
+        } else {
+            reason.push_str(&format!(
+                " (sibling stream files present: {})",
+                present.join(", ")
+            ));
+        }
+    }
+    Err(reason)
+}
+
 /// Count FSB5 magics in one stream file, chunked and
 /// bounded (the header census of record for FMOD banks
 /// embedded in `.resource` streams; bank-level parsing
@@ -5387,12 +5444,6 @@ pub fn extract_unity_media_objects(
                     };
                     entry["media"] = clip.clone();
                     let source_name = clip["stream"]["source"].as_str().unwrap_or_default();
-                    let stream_file = source.base_dir.join(
-                        source_name
-                            .rsplit(['/', '\\'])
-                            .next()
-                            .unwrap_or(source_name),
-                    );
                     let offset = clip["stream"]["offset"].as_u64().unwrap_or(0);
                     let size = clip["stream"]["size"].as_u64().unwrap_or(0);
                     // The stream locator's own range is
@@ -5401,16 +5452,15 @@ pub fn extract_unity_media_objects(
                     // `.resS` / `.resource` sibling can run
                     // to tens of GiB while one clip's range
                     // is small.
-                    let stream_bytes = read_file_range(&stream_file, offset, size);
-                    let Some(stream_bytes) = stream_bytes else {
-                        entry["reason"] = json!(format!(
-                            "stream locator {} [{offset}, +{size}) does not resolve inside {}",
-                            source_name,
-                            stream_file.display()
-                        ));
-                        state.entries.push(entry);
-                        continue;
-                    };
+                    let stream_bytes =
+                        match read_stream_locator(&source.base_dir, source_name, offset, size) {
+                            Ok(bytes) => bytes,
+                            Err(reason) => {
+                                entry["reason"] = json!(reason);
+                                state.entries.push(entry);
+                                continue;
+                            }
+                        };
                     let clip_name = clip["name"].as_str().unwrap_or("clip");
                     let extension = audio_stream_extension(&stream_bytes);
                     let dir = out_dir.join("audio").join(&file_stem);
@@ -5760,28 +5810,23 @@ pub fn extract_unity_audio_clips(
             };
             entry["media"] = clip.clone();
             let source_name = clip["stream"]["source"].as_str().unwrap_or_default();
-            let stream_file = source.base_dir.join(
-                source_name
-                    .rsplit(['/', '\\'])
-                    .next()
-                    .unwrap_or(source_name),
-            );
             let offset = clip["stream"]["offset"].as_u64().unwrap_or(0);
             let size = clip["stream"]["size"].as_u64().unwrap_or(0);
-            let stream_bytes = std::fs::read(&stream_file).ok().and_then(|bytes| {
-                let start = usize::try_from(offset).ok()?;
-                let end = start.checked_add(usize::try_from(size).ok()?)?;
-                bytes.get(start..end).map(<[u8]>::to_vec)
-            });
-            let Some(stream_bytes) = stream_bytes else {
-                entry["reason"] = json!(format!(
-                    "stream locator {} [{offset}, +{size}) does not resolve inside {}",
-                    source_name,
-                    stream_file.display()
-                ));
-                state.entries.push(entry);
-                continue;
-            };
+            // The declared range is read by seek through
+            // the shared resolver, never the whole stream
+            // file: a `.resource` / `.resS` sibling can run
+            // to tens of GiB while one clip's range is
+            // small (the media leg's ranged shape, and the
+            // payload walk's, applied here).
+            let stream_bytes =
+                match read_stream_locator(&source.base_dir, source_name, offset, size) {
+                    Ok(bytes) => bytes,
+                    Err(reason) => {
+                        entry["reason"] = json!(reason);
+                        state.entries.push(entry);
+                        continue;
+                    }
+                };
             let clip_name = clip["name"].as_str().unwrap_or("clip");
             let dir = out_dir.join("audio").join(&file_stem);
             std::fs::create_dir_all(&dir).map_err(|error| io_error("create", &dir, error))?;
@@ -8652,6 +8697,210 @@ target_roots = [{:?}]
         );
         let tex = entries.iter().find(|e| e["class"] == "Texture2D").unwrap();
         assert_eq!(tex["status"], "not_extracted");
+    }
+
+    /// One AudioClip in a SerializedFile named
+    /// `resources.assets` whose stream locator names
+    /// `source` -- the Project-exhibitionist seat shape.
+    /// `resource` is written as `resources.resource` when
+    /// present; `decoy_ress` adds a same-directory
+    /// `resources.assets.resS` filled with 0xEE bytes.
+    fn resources_audio_fixture(
+        tag: &str,
+        source: &str,
+        offset: u64,
+        resource: Option<&[u8]>,
+        decoy_ress: bool,
+    ) -> (PathBuf, Vec<u8>) {
+        let dir = mb_temp_dir(tag);
+        let bank = fsb5_fixture_bank(2, 4, &[100, 0, 156, 255, 200, 0, 56, 255]);
+        let mut payload = Vec::new();
+        media_string(&mut payload, "SE_resources", true);
+        media_i32(&mut payload, 0, true);
+        media_i32(&mut payload, 1, true);
+        media_i32(&mut payload, 44_100, true);
+        media_i32(&mut payload, 16, true);
+        media_f32(&mut payload, 0.0000907, true);
+        media_bool(&mut payload, false);
+        media_bool(&mut payload, false);
+        media_i32(&mut payload, 0, true);
+        media_bool(&mut payload, true);
+        media_bool(&mut payload, false);
+        media_bool(&mut payload, true);
+        media_align(&mut payload);
+        media_string(&mut payload, source, true);
+        media_u64(&mut payload, offset, true);
+        media_u64(&mut payload, bank.len() as u64, true);
+        media_i32(&mut payload, 0, true);
+        let objects = vec![(31_i64, 0_i32, payload)];
+        fs::write(
+            dir.join("resources.assets"),
+            media_build_sf(true, &[83], &objects),
+        )
+        .unwrap();
+        if let Some(bytes) = resource {
+            fs::write(dir.join("resources.resource"), bytes).unwrap();
+        }
+        if decoy_ress {
+            fs::write(dir.join("resources.assets.resS"), vec![0xEE_u8; 8192]).unwrap();
+        }
+        (dir, bank)
+    }
+
+    #[test]
+    fn resources_resource_sibling_resolves_and_ress_decoy_is_never_substituted() {
+        // Validation: the named `.resource` sibling is
+        // present (the title's real layout); a same-size
+        // `.resS` decoy sits beside it. Both extraction
+        // surfaces must extract the `.resource` range
+        // byte-exact, never the decoy.
+        let bank = fsb5_fixture_bank(2, 4, &[100, 0, 156, 255, 200, 0, 56, 255]);
+        let (dir, _) = resources_audio_fixture(
+            "ress-cure-named-sibling",
+            "resources.resource",
+            0,
+            Some(&bank),
+            true,
+        );
+        let value = audio_clip_run(&dir);
+        let facts = mb_record(&value);
+        assert_eq!(facts["extracted"], 1);
+        assert_eq!(facts["subsounds_decoded"], 1);
+        let manifest = audio_clip_manifest(&dir);
+        let entry = &manifest["entries"][0];
+        assert_eq!(entry["status"], "extracted");
+        let written = dir
+            .join("out")
+            .join(entry["file_written"].as_str().unwrap());
+        assert_eq!(fs::read(&written).unwrap(), bank);
+        let value = media_run(&dir, "extract_unity_media_objects");
+        let facts = mb_record(&value);
+        assert_eq!(facts["extracted"], 1);
+    }
+
+    #[test]
+    fn resources_resource_range_read_at_large_offset_in_sparse_sibling() {
+        // Validation: the audio leg reads the declared
+        // range by seek in a large sparse sibling (the
+        // ranged shape), at an offset past 255 MiB.
+        use std::io::Write as _;
+        let bank = fsb5_fixture_bank(2, 4, &[100, 0, 156, 255, 200, 0, 56, 255]);
+        let offset = 255 * 1024 * 1024_u64;
+        let dir = mb_temp_dir("ress-cure-sparse");
+        let file = fs::File::create(dir.join("resources.resource")).unwrap();
+        file.set_len(offset + bank.len() as u64).unwrap();
+        drop(file);
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .open(dir.join("resources.resource"))
+            .unwrap();
+        file.seek(SeekFrom::Start(offset)).unwrap();
+        file.write_all(&bank).unwrap();
+        drop(file);
+        // Rebuild the fixture's SerializedFile with the
+        // large offset, reusing the builder by writing
+        // the sibling first is not possible (the builder
+        // writes its own), so construct the SF directly.
+        let mut payload = Vec::new();
+        media_string(&mut payload, "SE_sparse", true);
+        media_i32(&mut payload, 0, true);
+        media_i32(&mut payload, 1, true);
+        media_i32(&mut payload, 44_100, true);
+        media_i32(&mut payload, 16, true);
+        media_f32(&mut payload, 0.0000907, true);
+        media_bool(&mut payload, false);
+        media_bool(&mut payload, false);
+        media_i32(&mut payload, 0, true);
+        media_bool(&mut payload, true);
+        media_bool(&mut payload, false);
+        media_bool(&mut payload, true);
+        media_align(&mut payload);
+        media_string(&mut payload, "resources.resource", true);
+        media_u64(&mut payload, offset, true);
+        media_u64(&mut payload, bank.len() as u64, true);
+        media_i32(&mut payload, 0, true);
+        let objects = vec![(31_i64, 0_i32, payload)];
+        fs::write(
+            dir.join("resources.assets"),
+            media_build_sf(true, &[83], &objects),
+        )
+        .unwrap();
+        let value = audio_clip_run(&dir);
+        let facts = mb_record(&value);
+        assert_eq!(facts["extracted"], 1);
+        let manifest = audio_clip_manifest(&dir);
+        let entry = &manifest["entries"][0];
+        let written = dir
+            .join("out")
+            .join(entry["file_written"].as_str().unwrap());
+        assert_eq!(fs::read(&written).unwrap(), bank);
+    }
+
+    #[test]
+    fn missing_resources_resource_refuses_and_names_present_ress_sibling() {
+        // Adversarial -- the Project-exhibitionist R-6
+        // reproduction: the seat holds only
+        // `resources.assets` + `resources.assets.resS`.
+        // The clip must refuse (the `.resS` bytes are a
+        // different stream and are never substituted),
+        // and the reason must name the missing locator
+        // AND the sibling that is present.
+        let (dir, _bank) =
+            resources_audio_fixture("ress-cure-missing", "resources.resource", 0, None, true);
+        let value = audio_clip_run(&dir);
+        let facts = mb_record(&value);
+        assert_eq!(facts["extracted"], 0);
+        let manifest = audio_clip_manifest(&dir);
+        let entry = &manifest["entries"][0];
+        assert_eq!(entry["status"], "not_extracted");
+        let reason = entry["reason"].as_str().unwrap();
+        assert!(reason.contains("resources.resource"), "{reason}");
+        assert!(
+            reason.contains("sibling stream files present: resources.assets.resS"),
+            "{reason}"
+        );
+        assert!(!dir.join("out").join("audio").exists());
+        let value = media_run(&dir, "extract_unity_media_objects");
+        let facts = mb_record(&value);
+        assert_eq!(facts["extracted"], 0);
+    }
+
+    #[test]
+    fn stream_range_past_sibling_eof_is_refused() {
+        // Adversarial: the named sibling exists but is
+        // shorter than the declared range.
+        let bank = fsb5_fixture_bank(2, 4, &[100, 0, 156, 255, 200, 0, 56, 255]);
+        let truncated = &bank[..bank.len() - 10];
+        let (dir, _) = resources_audio_fixture(
+            "ress-cure-past-eof",
+            "resources.resource",
+            0,
+            Some(truncated),
+            false,
+        );
+        let value = audio_clip_run(&dir);
+        let facts = mb_record(&value);
+        assert_eq!(facts["extracted"], 0);
+        let manifest = audio_clip_manifest(&dir);
+        assert_eq!(manifest["entries"][0]["status"], "not_extracted");
+    }
+
+    #[test]
+    fn stream_locator_traversal_never_reads_outside_sibling_dir() {
+        // Adversarial: a locator naming a parent-relative
+        // path reduces to its leaf; the parent file is
+        // never read and nothing is extracted.
+        let bank = fsb5_fixture_bank(2, 4, &[100, 0, 156, 255, 200, 0, 56, 255]);
+        let (dir, _) =
+            resources_audio_fixture("ress-cure-traversal", "../secret.resource", 0, None, false);
+        let parent = dir.parent().unwrap().to_path_buf();
+        fs::write(parent.join("secret.resource"), &bank).unwrap();
+        let value = audio_clip_run(&dir);
+        let facts = mb_record(&value);
+        assert_eq!(facts["extracted"], 0);
+        let manifest = audio_clip_manifest(&dir);
+        assert_eq!(manifest["entries"][0]["status"], "not_extracted");
+        let _ = fs::remove_file(parent.join("secret.resource"));
     }
 
     /// A minimal valid FSB5 bank (version 1 layout):
