@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use fathom_intake::config::Config;
+use fathom_intake::cue::{CueSelector, emit_cue, load_gated_line};
 use fathom_intake::decl::{Declaration, build_declaration};
 use fathom_intake::pipeline::{screen_run, verify_declaration};
 use fathom_intake::sandbox::Sandbox;
@@ -27,6 +28,8 @@ USAGE:
   fathom-intake screen --declaration FILE [--state-dir DIR]
                         [--closure-flake-dir DIR] [--config FILE]
   fathom-intake preflight [--closure-flake-dir DIR] [--state-dir DIR]
+  fathom-intake cue --line N | --slug SLUG [--manifest FILE]
+                        [--spool DIR] [--config FILE]
   fathom-intake version
 
 A run exists only inside an operator-authored declaration
@@ -184,6 +187,59 @@ fn cmd_screen(args: &Args) -> Result<ExitCode, String> {
     }
 }
 
+/// The fathom -> ardor translation cue (`fathom-translation-cue/1`):
+/// gate the named manifest line, fingerprint the placed tree
+/// (fathom-native, the same code the extraction census runs),
+/// and emit the cue into the ardor spool. Exit 0 = emitted or
+/// already emitted; 2 = a named CUE_* refusal envelope.
+fn cmd_cue(args: &Args) -> Result<ExitCode, String> {
+    let mut config = load_config(args)?;
+    if let Some(manifest) = args.flag("manifest") {
+        config.cue_manifest_path = PathBuf::from(manifest);
+    }
+    if let Some(spool) = args.flag("spool") {
+        config.cue_spool_dir = PathBuf::from(spool);
+    }
+    let line = match args.flag("line") {
+        Some(raw) => Some(
+            raw.parse::<u64>()
+                .map_err(|_| format!("--line must be a 1-based number, got {raw:?}"))?,
+        ),
+        None => None,
+    };
+    let selector = CueSelector {
+        line,
+        slug: args.flag("slug").map(|s| s.to_string()),
+    };
+    // Gate first: the gated line names the placed tree the
+    // fingerprint runs over. emit_cue re-reads the manifest
+    // and re-applies the whole gate at emission time.
+    let gated = match load_gated_line(&config, &selector) {
+        Ok(gated) => gated,
+        Err(envelope) => {
+            eprintln!("{}", envelope.to_json().render());
+            return Ok(ExitCode::from(2));
+        }
+    };
+    let fingerprint = fathom_native::game::engine_fingerprint(&gated.game_dir);
+    let engine = fathom_intake::cue::parse_json(&fingerprint.to_string())
+        .map_err(|e| format!("fingerprint projection failed: {e}"))?;
+    let emitted_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    match emit_cue(&config, &selector, &engine, emitted_unix) {
+        Ok(receipt) => {
+            println!("{}", receipt.to_json().render());
+            Ok(ExitCode::from(0))
+        }
+        Err(envelope) => {
+            eprintln!("{}", envelope.to_json().render());
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
 fn cmd_preflight(args: &Args) -> Result<ExitCode, String> {
     let config = load_config(args)?;
     match Sandbox::preflight(&config) {
@@ -214,6 +270,7 @@ fn main() -> ExitCode {
         "verify-declaration" => Args::parse(rest).and_then(|a| cmd_verify_declaration(&a)),
         "screen" => Args::parse(rest).and_then(|a| cmd_screen(&a)),
         "preflight" => Args::parse(rest).and_then(|a| cmd_preflight(&a)),
+        "cue" => Args::parse(rest).and_then(|a| cmd_cue(&a)),
         "version" => {
             println!("fathom-intake {}", env!("CARGO_PKG_VERSION"));
             Ok(ExitCode::from(0))

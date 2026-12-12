@@ -756,6 +756,9 @@ dependencies = [
 [[package]]
 name = "fathom-intake"
 version = "0.2.0"
+dependencies = [
+ "fathom-native",
+]
 
 [[package]]
 name = "fathom-js"

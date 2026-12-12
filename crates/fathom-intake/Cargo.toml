@@ -28,3 +28,15 @@ path = "src/lib.rs"
 [[bin]]
 name = "fathom-intake"
 path = "src/main.rs"
+required-features = ["cue-cli"]
+
+[features]
+default = ["cue-cli"]
+# The by-hand binary's `cue` verb composes fathom-native's
+# engine fingerprint over the placed tree. The library itself
+# stays zero-dependency (build with --no-default-features);
+# only the binary surface takes the fingerprint edge.
+cue-cli = ["dep:fathom-native"]
+
+[dependencies]
+fathom-native = { version = "0.2.0", path = "../fathom-native", optional = true }

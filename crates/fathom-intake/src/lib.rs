@@ -41,6 +41,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod config;
+pub mod cue;
 pub mod decl;
 pub mod envelope;
 pub mod json;
@@ -55,5 +56,6 @@ pub mod sniff;
 pub mod zipcd;
 
 pub use config::Config;
+pub use cue::{CueReceipt, CueSelector, GatedLine, emit_cue, load_gated_line};
 pub use decl::Declaration;
 pub use pipeline::{screen_run, verify_declaration};

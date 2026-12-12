@@ -79,6 +79,13 @@ pub struct Config {
     pub nix_path: PathBuf,
     /// State root: run records + quarantine live under here.
     pub state_dir: PathBuf,
+    /// The extraction manifest of record the translation cue
+    /// gates on (`fathom-translation-cue/1`): default
+    /// `$XDG_DATA_HOME/ntranch-game-re/manifest.jsonl`.
+    pub cue_manifest_path: PathBuf,
+    /// The ardor translation-cue spool the cue writes into:
+    /// default `$XDG_DATA_HOME/ardor/translation-cues/`.
+    pub cue_spool_dir: PathBuf,
 }
 
 impl Config {
@@ -96,6 +103,8 @@ impl Config {
             systemd_run_path: PathBuf::from("/usr/bin/systemd-run"),
             nix_path: PathBuf::from("/usr/bin/nix"),
             state_dir: data_home.join("fathom-intake"),
+            cue_manifest_path: data_home.join("ntranch-game-re").join("manifest.jsonl"),
+            cue_spool_dir: data_home.join("ardor").join("translation-cues"),
         }
     }
 
@@ -166,6 +175,8 @@ impl Config {
             "systemd_run_path" => self.systemd_run_path = PathBuf::from(value),
             "nix_path" => self.nix_path = PathBuf::from(value),
             "state_dir" => self.state_dir = PathBuf::from(value),
+            "cue_manifest_path" => self.cue_manifest_path = PathBuf::from(value),
+            "cue_spool_dir" => self.cue_spool_dir = PathBuf::from(value),
             other => return Err(format!("unknown config key: {other}")),
         }
         Ok(())

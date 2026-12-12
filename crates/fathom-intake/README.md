@@ -58,10 +58,32 @@ fathom-intake declare --root DIR --out FILE [--origin-class CLASS] [--origin-nam
 fathom-intake verify-declaration FILE
 fathom-intake screen --declaration FILE [--state-dir DIR] [--closure-flake-dir DIR] [--config FILE]
 fathom-intake preflight
+fathom-intake cue --line N | --slug SLUG [--manifest FILE] [--spool DIR] [--config FILE]
 ```
 
 Exit codes: 0 = every item cleared · 1 = at least one HELD ·
 2 = at least one BLOCKED or REFUSED, or the run itself refused.
+
+## Translation cue (`fathom-translation-cue/1`)
+
+`fathom-intake cue` is an extraction run's closing act: it
+re-reads the extraction manifest of record, gates the named
+line (status OK + extract_rc 0, the §3 sentence CLEARED of
+record, the placed tree present), fingerprints the placed
+tree with fathom-native's `engine_fingerprint`, and writes
+one cue file per manifest line into the ardor cue spool —
+write-temp-then-rename, idempotent (an identical re-emission
+returns `already_emitted` with the file untouched; a
+differing cue at the same name is a `CUE_CONFLICT` refusal,
+never an overwrite). Refusals are `CUE_*` evidence envelopes
+and exit 2. Manifest and spool locations are the intake
+config keys `cue_manifest_path` / `cue_spool_dir` (env
+`FATHOM_INTAKE_CUE_MANIFEST_PATH` /
+`FATHOM_INTAKE_CUE_SPOOL_DIR`); defaults are
+`$XDG_DATA_HOME/ntranch-game-re/manifest.jsonl` and
+`$XDG_DATA_HOME/ardor/translation-cues/`. The library surface
+is `fathom_intake::cue`; the MCP surface is fathom-cli's
+`intake_cue_translation` tool over the same code.
 
 Configuration: flags > `FATHOM_INTAKE_*` env > flat
 `key = value` file at

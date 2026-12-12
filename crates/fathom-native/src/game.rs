@@ -483,6 +483,170 @@ fn fingerprint(files: &[String], dirs: &[String]) -> (Option<Candidate>, Vec<Str
     (winner, evidence, also_detected)
 }
 
+/// Engine fingerprint over a placed tree, as a standalone
+/// public surface: the same walk + fingerprint code the
+/// game census (`census_game_tree`) runs, projected to the
+/// shape the fathom->ardor translation cue
+/// (`fathom-translation-cue/1`) carries. Returns JSON:
+/// `{name, variant, runtime_class, version, evidence,
+/// also_detected}` with keys in alphabetical order.
+///
+/// `runtime_class` is derived only from recorded markers,
+/// never guessed: `il2cpp` when the winning variant says so
+/// or a GameAssembly.dll is present; `mono` for a Unity tree
+/// carrying a `*_Data/Managed` directory or a
+/// MonoBleedingEdge directory; `script` for the
+/// script-engine families (Ren'Py, RPG Maker, KiriKiri,
+/// Tyrano, GameMaker, System4, hand-written HTML/JS);
+/// `native` for Unreal; otherwise `unknown`.
+///
+/// `version` is Unity-only: the first substring of the
+/// placed tree's `*_Data/globalgamemanagers` head (first
+/// 8192 bytes) matching the Unity version shape
+/// `\\d{4}.\\d{1,2}.\\d{1,2}[abfp]\\d+`, or null. The match
+/// is a substring match, not a whole-token match: a
+/// China-variant suffix (`2020.3.45f1c1`) yields
+/// `2020.3.45f1`. Non-Unity trees record null.
+pub fn engine_fingerprint(target: &Path) -> Value {
+    let (fp_files, fp_dirs, walked_files): (Vec<String>, Vec<String>, Vec<WalkedFile>) =
+        if target.is_dir() {
+            let walk = walk_tree(target);
+            (
+                walk.files
+                    .iter()
+                    .map(|f| f.rel.to_lowercase())
+                    .collect::<Vec<_>>(),
+                walk.dirs
+                    .iter()
+                    .map(|d| d.to_lowercase())
+                    .collect::<Vec<_>>(),
+                walk.files,
+            )
+        } else if target.is_file() {
+            match zip_listing(target) {
+                Some((files, dirs)) => (
+                    files.iter().map(|f| f.to_lowercase()).collect(),
+                    dirs.iter().map(|d| d.to_lowercase()).collect(),
+                    Vec::new(),
+                ),
+                None => (Vec::new(), Vec::new(), Vec::new()),
+            }
+        } else {
+            (Vec::new(), Vec::new(), Vec::new())
+        };
+    let (winner, evidence, also_detected) = fingerprint(&fp_files, &fp_dirs);
+    let (name, variant) = match &winner {
+        Some(candidate) => (candidate.engine, candidate.variant),
+        None => ("unknown", "unknown"),
+    };
+    let has_game_assembly = fp_files.iter().any(|f| f.ends_with("gameassembly.dll"));
+    let runtime_class = if variant.contains("il2cpp") || has_game_assembly {
+        "il2cpp"
+    } else if name == "unreal" {
+        "native"
+    } else if name == "unity" {
+        let mono = fp_dirs.iter().any(|d| {
+            let segments: Vec<&str> = d.split('/').collect();
+            segments
+                .windows(2)
+                .any(|w| w[0].ends_with("_data") && w[1] == "managed")
+                || segments.contains(&"monobleedingedge")
+        });
+        if mono { "mono" } else { "unknown" }
+    } else if matches!(
+        name,
+        "renpy" | "rpgmaker" | "kirikiri" | "tyrano" | "gamemaker" | "system4" | "html-js"
+    ) {
+        "script"
+    } else {
+        "unknown"
+    };
+    let version = if name == "unity" && target.is_dir() {
+        unity_version_from_tree(target, &walked_files)
+    } else {
+        None
+    };
+    json!({
+        "also_detected": also_detected,
+        "evidence": evidence,
+        "name": name,
+        "runtime_class": runtime_class,
+        "variant": variant,
+        "version": version,
+    })
+}
+
+/// The Unity version recorded in a placed tree: scan the
+/// head of the `*_Data/globalgamemanagers` file (the first
+/// file of that name under a `*_Data` directory).
+fn unity_version_from_tree(target: &Path, walked: &[WalkedFile]) -> Option<String> {
+    let file = walked.iter().find(|f| {
+        let lower = f.rel.to_lowercase();
+        let parent = lower.rsplit('/').nth(1).unwrap_or("");
+        (parent.ends_with("_data") || parent == "data")
+            && lower.rsplit('/').next().unwrap_or("") == "globalgamemanagers"
+    })?;
+    let mut handle = File::open(target.join(&file.rel)).ok()?;
+    let mut head = vec![0_u8; 8192];
+    let read = handle.read(&mut head).ok()?;
+    head.truncate(read);
+    scan_unity_version(&head)
+}
+
+/// Hand-scan for the first substring of the shape
+/// `\d{4}\.\d{1,2}\.\d{1,2}[abfp]\d+` (a Unity version
+/// string). No regex dependency: the shape is fixed and
+/// small. Substring, not whole-token: trailing suffix
+/// bytes after the shape (e.g. the `c1` of a China build)
+/// are not part of the match.
+fn scan_unity_version(bytes: &[u8]) -> Option<String> {
+    fn digits(bytes: &[u8], start: usize, count: usize) -> bool {
+        start + count <= bytes.len()
+            && bytes[start..start + count]
+                .iter()
+                .all(|b| b.is_ascii_digit())
+    }
+    for i in 0..bytes.len() {
+        if !digits(bytes, i, 4) {
+            continue;
+        }
+        let mut pos = i + 4;
+        if bytes.get(pos) != Some(&b'.') {
+            continue;
+        }
+        pos += 1;
+        for a_len in [2_usize, 1] {
+            if !digits(bytes, pos, a_len) {
+                continue;
+            }
+            let mut p2 = pos + a_len;
+            if bytes.get(p2) != Some(&b'.') {
+                continue;
+            }
+            p2 += 1;
+            for b_len in [2_usize, 1] {
+                if !digits(bytes, p2, b_len) {
+                    continue;
+                }
+                let p3 = p2 + b_len;
+                match bytes.get(p3) {
+                    Some(b'a') | Some(b'b') | Some(b'f') | Some(b'p') => {}
+                    _ => continue,
+                }
+                let mut p4 = p3 + 1;
+                if p4 >= bytes.len() || !bytes[p4].is_ascii_digit() {
+                    continue;
+                }
+                while p4 < bytes.len() && bytes[p4].is_ascii_digit() {
+                    p4 += 1;
+                }
+                return Some(String::from_utf8_lossy(&bytes[i..p4]).into_owned());
+            }
+        }
+    }
+    None
+}
+
 /// Read a zip's central directory entry names (no
 /// extraction), bounded by FILE_COUNT_MAX. Returns the
 /// entry names in `/` form plus implied directories, or
@@ -1932,6 +2096,106 @@ mod tests {
         let value = result.unwrap();
         let manifest = manifest_of(&value);
         assert_eq!(manifest["engine"]["name"], "nwjs");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    /// Build a bare fixture tree for `engine_fingerprint`
+    /// (no server config needed: the wrapper is standalone).
+    fn fingerprint_tree(test_name: &str, files: &[(&str, Vec<u8>)]) -> (PathBuf, Value) {
+        let root = std::env::temp_dir().join(format!(
+            "fathom-fingerprint-test-{}-{test_name}",
+            std::process::id()
+        ));
+        let game = root.join("game");
+        fs::create_dir_all(&game).unwrap();
+        for (name, bytes) in files {
+            let path = game.join(name);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(path, bytes).unwrap();
+        }
+        let value = engine_fingerprint(&game);
+        (root, value)
+    }
+
+    #[test]
+    fn fingerprint_unity_mono_tree() {
+        let (root, value) = fingerprint_tree(
+            "unity-mono",
+            &[
+                ("Game_Data/globalgamemanagers", b"xx 2019.4.1f1 yy".to_vec()),
+                ("Game_Data/Managed/Assembly-CSharp.dll", b"mz".to_vec()),
+                ("UnityPlayer.dll", b"mz".to_vec()),
+            ],
+        );
+        assert_eq!(value["name"], "unity");
+        assert_eq!(value["runtime_class"], "mono");
+        assert_eq!(value["version"], "2019.4.1f1");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn fingerprint_unity_il2cpp_tree() {
+        let (root, value) = fingerprint_tree(
+            "unity-il2cpp",
+            &[
+                ("Game_Data/globalgamemanagers", b"no version here".to_vec()),
+                ("GameAssembly.dll", b"mz".to_vec()),
+                ("UnityPlayer.dll", b"mz".to_vec()),
+            ],
+        );
+        assert_eq!(value["name"], "unity");
+        assert_eq!(value["runtime_class"], "il2cpp");
+        assert_eq!(value["version"], Value::Null);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn fingerprint_unknown_tree() {
+        let (root, value) = fingerprint_tree("unknown", &[("readme.txt", b"hello".to_vec())]);
+        assert_eq!(value["name"], "unknown");
+        assert_eq!(value["variant"], "unknown");
+        assert_eq!(value["runtime_class"], "unknown");
+        assert_eq!(value["version"], Value::Null);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn version_scan_china_suffix_yields_base_version() {
+        // Verified firsthand on the Domestic_Rhapsody placed
+        // tree: globalgamemanagers carries "2020.3.45f1c1"
+        // (China-variant suffix); the scan returns the first
+        // substring matching the version shape.
+        assert_eq!(
+            scan_unity_version(b"\x00\x01 2020.3.45f1c1 \x00"),
+            Some("2020.3.45f1".to_string())
+        );
+        let (root, value) = fingerprint_tree(
+            "unity-china",
+            &[(
+                "NTRLegendHiGaer_Data/globalgamemanagers",
+                b"head 2020.3.45f1c1 tail".to_vec(),
+            )],
+        );
+        assert_eq!(value["name"], "unity");
+        assert_eq!(value["version"], "2020.3.45f1");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn version_scan_miss_records_null() {
+        assert_eq!(scan_unity_version(b"2020.3.45 is not it"), None);
+        assert_eq!(scan_unity_version(b""), None);
+        let (root, value) = fingerprint_tree(
+            "unity-noversion",
+            &[
+                ("Game_Data/globalgamemanagers", b"plain bytes".to_vec()),
+                ("Game_Data/Managed/Assembly-CSharp.dll", b"mz".to_vec()),
+            ],
+        );
+        assert_eq!(value["name"], "unity");
+        assert_eq!(value["version"], Value::Null);
         fs::remove_dir_all(&root).ok();
     }
 }

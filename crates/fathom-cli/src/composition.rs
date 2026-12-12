@@ -47,6 +47,7 @@ mod tests {
             "compare_artifacts",
             "delete_reconstruction_proof",
             "export_evidence_bundle",
+            "intake_cue_translation",
             "intake_declare",
             "intake_preflight",
             "intake_screen",
@@ -423,6 +424,13 @@ mod tests {
         // 73e4dee base); the merged count here is
         // re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 272);
+        // 273 at the fathom -> ardor translation-cue landing,
+        // 2026-12-11: +1 for intake_cue_translation (the
+        // fathom-translation-cue/1 emission verb on the core
+        // spine, beside the other intake tools; programme
+        // record fathom-ardor-cue-20261211). The landed count
+        // here is re-measured mechanically at this landing,
+        // not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 273);
     }
 }

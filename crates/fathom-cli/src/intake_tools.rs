@@ -26,6 +26,7 @@ use fathom_core::policy::ToolClass;
 use fathom_core::registry::{Registry, descriptor, empty_schema, optional_str, require_str};
 
 use fathom_intake::config::Config as IntakeConfig;
+use fathom_intake::cue::{CueSelector, emit_cue, load_gated_line};
 use fathom_intake::decl::{Declaration, build_declaration};
 use fathom_intake::json::Json as IntakeJson;
 use fathom_intake::pipeline::screen_run;
@@ -97,6 +98,37 @@ pub fn register(registry: &mut Registry) {
             }),
         ),
         Arc::new(intake_screen),
+    );
+    registry.register(
+        descriptor(
+            "intake_cue_translation",
+            ToolClass::Execute,
+            "core",
+            "Emit the fathom -> ardor translation cue \
+             (fathom-translation-cue/1) for a completed extraction: \
+             re-reads the extraction manifest, gates the named line \
+             (status OK + extract_rc 0, the \u{00a7}3 sentence CLEARED of \
+             record, the placed tree present), fingerprints the \
+             placed tree, and writes the cue into the ardor cue \
+             spool; idempotent, and a differing cue at the same \
+             spool name is a CUE_CONFLICT refusal, never an \
+             overwrite",
+            json!({
+                "type": "object",
+                "properties": {
+                    "manifest": {"type": "string",
+                        "description": "Manifest file override, under a configured target root; absent uses the intake config's cue_manifest_path"},
+                    "manifest_line": {"type": "integer", "minimum": 1,
+                        "description": "1-based manifest line number"},
+                    "slug": {"type": "string",
+                        "description": "The extracted game's slug; with manifest_line, both must agree"},
+                    "spool_dir": {"type": "string",
+                        "description": "Cue spool directory override, under a configured target root; absent uses the intake config's cue_spool_dir"},
+                },
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(intake_cue_translation),
     );
     registry.register(
         descriptor(
@@ -349,6 +381,82 @@ fn intake_screen(_: &Registry, config: &Config, args: &Value) -> Result<Value, F
             "outcome": "run_refused",
             "refusal": to_value(&envelope.to_json()),
             "tool": "intake_screen",
+        })),
+    }
+}
+
+/// The translation cue verb: compose fathom-native's engine
+/// fingerprint over the placed tree with fathom-intake's cue
+/// gate + emission (the two crates this module already
+/// composes). Gate refusals return as CUE_* evidence
+/// envelopes under `refusal`, on the sibling tools' idiom —
+/// a refused cue is an outcome, not a transport error.
+fn intake_cue_translation(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let slug = optional_str(args, "slug").map(|s| s.to_string());
+    let manifest_line = match args.get("manifest_line") {
+        None => None,
+        Some(value) => Some(value.as_u64().ok_or_else(|| {
+            FathomError::new(
+                ErrorCode::InvalidRequest,
+                "manifest_line must be a positive integer",
+            )
+        })?),
+    };
+    if slug.is_none() && manifest_line.is_none() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            "one of slug / manifest_line is required",
+        ));
+    }
+    let mut intake = intake_config(config)?;
+    if let Some(manifest) = optional_str(args, "manifest") {
+        intake.cue_manifest_path = paths::validate_target(config, Path::new(manifest))?;
+    }
+    if let Some(spool_dir) = optional_str(args, "spool_dir") {
+        intake.cue_spool_dir = paths::validate_output_dir(config, Path::new(spool_dir))?;
+    }
+    let selector = CueSelector {
+        line: manifest_line,
+        slug,
+    };
+    let gated = match load_gated_line(&intake, &selector) {
+        Ok(gated) => gated,
+        Err(envelope) => {
+            return Ok(json!({
+                "outcome": "refused",
+                "refusal": to_value(&envelope.to_json()),
+                "tool": "intake_cue_translation",
+            }));
+        }
+    };
+    let fingerprint = fathom_native::game::engine_fingerprint(&gated.game_dir);
+    let engine = fathom_intake::cue::parse_json(&fingerprint.to_string()).map_err(|e| {
+        FathomError::new(
+            ErrorCode::ArtifactOperationFailed,
+            format!("fingerprint projection failed: {e}"),
+        )
+    })?;
+    let emitted_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    match emit_cue(&intake, &selector, &engine, emitted_unix) {
+        Ok(receipt) => Ok(json!({
+            "already_emitted": receipt.already_emitted,
+            "cue": to_value(&receipt.payload),
+            "cue_id": receipt.cue_id,
+            "outcome": if receipt.already_emitted { "already_emitted" } else { "emitted" },
+            "path": receipt.path.display().to_string(),
+            "tool": "intake_cue_translation",
+        })),
+        Err(envelope) => Ok(json!({
+            "outcome": "refused",
+            "refusal": to_value(&envelope.to_json()),
+            "tool": "intake_cue_translation",
         })),
     }
 }
