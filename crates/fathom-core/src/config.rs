@@ -70,6 +70,15 @@ pub struct ConfigFile {
     /// Absent resolves to the /opt install of record
     /// ([`DEFAULT_OOZ_DECODER`]).
     pub ooz_decoder: Option<PathBuf>,
+    /// Operator-supplied AES-256 key for encrypted IoStore
+    /// containers, as 64 hex digits. The environment variable
+    /// `FATHOM_IOSTORE_AES_KEY_HEX` overrides this key when
+    /// set. The value is validated at load, held only in
+    /// memory, and never written to any record, log, or
+    /// manifest; records name its provenance only
+    /// ("operator-supplied"). Absent means encrypted
+    /// containers are recorded, never decrypted.
+    pub iostore_aes_key_hex: Option<String>,
     /// Per-provider configuration blocks (SPEC §8 pattern:
     /// a provider exists for a build only when the operator
     /// configures it).
@@ -243,6 +252,63 @@ impl VideoConfig {
     }
 }
 
+/// Environment variable carrying the operator-supplied
+/// IoStore AES-256 key (64 hex digits) at run time. Set (even
+/// empty) it overrides the config file's
+/// `iostore_aes_key_hex`; a malformed value refuses the load.
+pub const IOSTORE_AES_KEY_ENV_VAR: &str = "FATHOM_IOSTORE_AES_KEY_HEX";
+
+/// An operator-supplied AES-256 key for encrypted IoStore
+/// containers. The bytes are reachable only through
+/// `as_bytes`; `Debug` is redacted by construction so the key
+/// cannot leak through formatting, and no record, log, or
+/// manifest may carry the value or a digest of it — records
+/// name the provenance only ("operator-supplied").
+#[derive(Clone)]
+pub struct IostoreAesKey([u8; 32]);
+
+impl IostoreAesKey {
+    /// Parse exactly 64 hex digits into a 32-byte key. Any
+    /// other shape (truncated, over-long, non-hex) is a named
+    /// configuration refusal; the offending value is never
+    /// echoed into the error.
+    pub fn from_hex(text: &str, source: &str) -> Result<IostoreAesKey, FathomError> {
+        let refusal = |reason: String| {
+            FathomError::new(
+                ErrorCode::ConfigurationInvalid,
+                format!(
+                    "iostore AES key from {source} is refused: {reason}; \
+                     supply exactly 64 hex digits (AES-256) or leave the key undeclared"
+                ),
+            )
+        };
+        if text.len() != 64 {
+            return Err(refusal(format!(
+                "it carries {} characters, not 64",
+                text.len()
+            )));
+        }
+        let mut bytes = [0u8; 32];
+        for (index, pair) in bytes.iter_mut().enumerate() {
+            let digits = &text[index * 2..index * 2 + 2];
+            *pair = u8::from_str_radix(digits, 16)
+                .map_err(|_| refusal("it is not hexadecimal".to_string()))?;
+        }
+        Ok(IostoreAesKey(bytes))
+    }
+
+    /// The raw key bytes, for the decryption call only.
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for IostoreAesKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("IostoreAesKey([redacted operator-supplied])")
+    }
+}
+
 /// Validated runtime configuration.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -253,6 +319,7 @@ pub struct Config {
     pub ghidra_headless: Option<PathBuf>,
     pub http_bind: SocketAddr,
     pub intake_closure_dir: PathBuf,
+    pub iostore_aes_key: Option<IostoreAesKey>,
     pub model_gate: Option<PathBuf>,
     pub ooz_decoder: Option<PathBuf>,
     pub signing_key_file: Option<PathBuf>,
@@ -335,6 +402,16 @@ impl Config {
             }
             None => (VideoConfig::default(), WebConfig::default()),
         };
+        let mut iostore_aes_key = match form.iostore_aes_key_hex {
+            Some(hex) => Some(IostoreAesKey::from_hex(&hex, "the config file")?),
+            None => None,
+        };
+        if let Ok(hex) = std::env::var(IOSTORE_AES_KEY_ENV_VAR) {
+            iostore_aes_key = Some(IostoreAesKey::from_hex(
+                &hex,
+                "the FATHOM_IOSTORE_AES_KEY_HEX environment variable",
+            )?);
+        }
         Ok(Config {
             allow_programs,
             allow_tools,
@@ -347,6 +424,7 @@ impl Config {
             intake_closure_dir: form
                 .intake_closure_dir
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_INTAKE_CLOSURE_DIR)),
+            iostore_aes_key,
             model_gate: form
                 .model_gate
                 .or_else(|| Some(PathBuf::from(DEFAULT_MODEL_GATE))),
@@ -397,6 +475,7 @@ impl Config {
             ghidra_headless: None,
             http_bind: DEFAULT_HTTP_BIND.parse().expect("constant binds"),
             intake_closure_dir: PathBuf::from(DEFAULT_INTAKE_CLOSURE_DIR),
+            iostore_aes_key: None,
             model_gate: Some(PathBuf::from(DEFAULT_MODEL_GATE)),
             ooz_decoder: Some(PathBuf::from(DEFAULT_OOZ_DECODER)),
             signing_key_file: None,
@@ -530,6 +609,52 @@ mod tests {
             Config::from_toml_str("allow_tools = [\"capture_process\", \"capture_process\"]\n")
                 .unwrap();
         assert_eq!(config.allow_tools, vec!["capture_process".to_string()]);
+    }
+
+    /// A synthetic fixture key (test-only bytes, not a real
+    /// title key): 64 hex digits for the byte sequence 0..32.
+    const FIXTURE_KEY_HEX: &str =
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+
+    #[test]
+    fn validation_iostore_aes_key_declared_in_config() {
+        let config =
+            Config::from_toml_str(&format!("iostore_aes_key_hex = \"{FIXTURE_KEY_HEX}\"\n"))
+                .unwrap();
+        let key = config.iostore_aes_key.expect("key declared");
+        assert_eq!(key.as_bytes()[0], 0);
+        assert_eq!(key.as_bytes()[31], 31);
+    }
+
+    #[test]
+    fn validation_iostore_aes_key_absent_by_default() {
+        let config = Config::from_toml_str("").unwrap();
+        assert!(config.iostore_aes_key.is_none());
+        assert!(Config::restrictive_default().iostore_aes_key.is_none());
+    }
+
+    #[test]
+    fn validation_iostore_aes_key_debug_is_redacted() {
+        let key = IostoreAesKey::from_hex(FIXTURE_KEY_HEX, "test").unwrap();
+        let rendered = format!("{key:?}");
+        assert!(rendered.contains("redacted"), "{rendered}");
+        assert!(!rendered.contains("000102"), "{rendered}");
+    }
+
+    #[test]
+    fn adversarial_iostore_aes_key_truncated_refused() {
+        let err = Config::from_toml_str("iostore_aes_key_hex = \"abcd1234\"\n").unwrap_err();
+        assert_eq!(err.code, ErrorCode::ConfigurationInvalid);
+        assert!(err.message.contains("iostore AES key"), "{}", err.message);
+        assert!(!err.message.contains("abcd1234"), "{}", err.message);
+    }
+
+    #[test]
+    fn adversarial_iostore_aes_key_non_hex_refused() {
+        let bad = "z".repeat(64);
+        let err = Config::from_toml_str(&format!("iostore_aes_key_hex = \"{bad}\"\n")).unwrap_err();
+        assert_eq!(err.code, ErrorCode::ConfigurationInvalid);
+        assert!(err.message.contains("not hexadecimal"), "{}", err.message);
     }
 
     #[test]

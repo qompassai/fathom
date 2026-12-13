@@ -729,6 +729,7 @@ mod tests {
                 fathom_core::config::DEFAULT_INTAKE_CLOSURE_DIR,
             ),
             model_gate: None,
+            iostore_aes_key: None,
             ooz_decoder: None,
             signing_key_file: None,
             state_dir,

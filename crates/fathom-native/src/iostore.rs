@@ -128,7 +128,18 @@
 //! `[u32 LE uncompressed size][block bytes]`. With no
 //! decoder configured, Oodle chunks are recorded
 //! `decoder_unavailable` — never faked. Encrypted
-//! containers are recorded, never decrypted.
+//! containers are recorded, never decrypted, unless the
+//! operator supplies the container's AES-256 key at run time
+//! (`iostore_aes_key_hex` config key or the
+//! `FATHOM_IOSTORE_AES_KEY_HEX` environment variable; the
+//! key is held in memory only and never recorded — records
+//! name its provenance, "operator-supplied", only). With a
+//! key, each block's ciphertext (the TOC compressed size
+//! rounded up to the 16-byte AES block) is AES-256-ECB
+//! decrypted and truncated to the TOC compressed size before
+//! decompression, and the chunk still has to pass the same
+//! verify-before-write hash check — a wrong key therefore
+//! records `hash_mismatch` / `decode_failed`, never a write.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -896,6 +907,40 @@ pub(crate) fn container_encrypted(header: &TocHeader) -> bool {
         || header.encryption_key_guid != [0u8; 16]
 }
 
+/// The serialized size of one encrypted block: the TOC
+/// compressed size rounded up to the AES block size (16).
+/// Measured on the TSYOFT container of record (TOC v6):
+/// 18,856 of 20,072 blocks carry a compressed size that is
+/// not a multiple of 16, and the `.ucas` block offsets tile
+/// by the rounded size, so the TOC size is the pre-encryption
+/// (plaintext) size and the ciphertext is the padding.
+fn encrypted_block_bytes(compressed_size: u32) -> u64 {
+    (u64::from(compressed_size) + 15) & !15
+}
+
+/// AES-256-ECB-decrypt one block's ciphertext and truncate
+/// it to the TOC compressed size. A ciphertext whose length
+/// is not a whole number of AES blocks is an integrity
+/// error, never a partial decrypt.
+fn aes256_ecb_decrypt(key: &[u8; 32], ciphertext: &[u8], plain_len: usize) -> Result<Vec<u8>> {
+    use aes::cipher::{BlockDecryptMut, KeyInit};
+    type Aes256EcbDec = ecb::Decryptor<aes::Aes256>;
+    if !ciphertext.len().is_multiple_of(16) || ciphertext.len() < plain_len {
+        return Err(integrity(format!(
+            "encrypted block carries {} ciphertext bytes for {} declared compressed bytes",
+            ciphertext.len(),
+            plain_len
+        )));
+    }
+    let mut buffer = ciphertext.to_vec();
+    let plain = Aes256EcbDec::new(key.into())
+        .decrypt_padded_mut::<aes::cipher::block_padding::NoPadding>(&mut buffer)
+        .map_err(|error| integrity(format!("AES-256 block decryption failed: {error}")))?;
+    let mut out = plain.to_vec();
+    out.truncate(plain_len);
+    Ok(out)
+}
+
 /// The outcome of decoding one block.
 enum BlockOutcome {
     /// The decoded bytes (length already verified by the
@@ -1272,8 +1317,12 @@ pub fn inspect_iostore_container(
 /// against its TOC meta hash before it is written;
 /// chunks that cannot be decoded (no Oodle decoder
 /// configured, an unsupported method, an encrypted
-/// container) are recorded in the manifest, never
-/// written and never faked. `chunk_ids` optionally
+/// container with no operator-supplied key) are recorded
+/// in the manifest, never written and never faked. An
+/// encrypted container with an operator-supplied key is
+/// decrypted block by block; the key itself is never
+/// recorded — the manifest and evidence name its
+/// provenance ("operator-supplied") only. `chunk_ids` optionally
 /// restricts the run to the named chunks (24-hex-digit
 /// ids); the default is every chunk.
 pub fn extract_iostore_chunks(
@@ -1356,6 +1405,8 @@ pub fn extract_iostore_chunks(
         .join(format!("iostore-oodle-scratch-{}", std::process::id()));
     let encrypted = container_encrypted(&toc.header);
     let ooz_decoder = config.ooz_decoder.as_deref();
+    let aes_key = config.iostore_aes_key.as_ref();
+    let aes_key_source = aes_key.map(|_| "operator-supplied");
 
     let mut rows: Vec<Value> = Vec::with_capacity(toc.chunks.len());
     let mut counts: std::collections::BTreeMap<&str, u64> = Default::default();
@@ -1388,7 +1439,7 @@ pub fn extract_iostore_chunks(
             finish(&mut rows, &mut counts, &mut row, "not_selected");
             continue;
         }
-        if encrypted {
+        if encrypted && aes_key.is_none() {
             finish(&mut rows, &mut counts, &mut row, "encrypted");
             continue;
         }
@@ -1396,7 +1447,15 @@ pub fn extract_iostore_chunks(
             finish(&mut rows, &mut counts, &mut row, "skipped_budget");
             continue;
         }
-        match extract_one_chunk(&toc, chunk, &mut ucas, ucas_len, ooz_decoder, &scratch_dir) {
+        match extract_one_chunk(
+            &toc,
+            chunk,
+            &mut ucas,
+            ucas_len,
+            ooz_decoder,
+            &scratch_dir,
+            aes_key,
+        ) {
             Ok(ChunkOutcome::Written(payload)) => {
                 spent = spent.saturating_add(chunk.uncompressed_length);
                 let destination = output_dir.join(format!("{id_hex}.chunk"));
@@ -1421,6 +1480,7 @@ pub fn extract_iostore_chunks(
         .map(|(status, count)| (status.to_string(), json!(count)))
         .collect();
     let manifest = json!({
+        "aes_key_source": aes_key_source,
         "chunks": rows,
         "compression_methods": toc.compression_methods,
         "format": "Unreal IoStore container (utoc/ucas)",
@@ -1448,6 +1508,7 @@ pub fn extract_iostore_chunks(
         "iostore_extract",
         Confidence::Observed,
         json!({
+            "aes_key_source": aes_key_source,
             "chunk_count": toc.chunks.len(),
             "export_digest": digest,
             "oodle_decoder": ooz_decoder.map(|program| program.display().to_string()),
@@ -1464,10 +1525,16 @@ pub fn extract_iostore_chunks(
             ),
         );
     }
-    if encrypted {
+    if encrypted && aes_key.is_none() {
         evidence.add_unknown(
             "encryption",
-            "the container declares encrypted payloads; chunks were recorded, never decrypted",
+            "the container declares encrypted payloads; chunks were recorded, never decrypted (no operator-supplied AES key was declared)",
+        );
+    }
+    if encrypted && aes_key.is_some() {
+        evidence.add_unknown(
+            "encryption",
+            "the container declares encrypted payloads; chunks were decrypted with the operator-supplied AES key (provenance recorded, the key value never is) and still had to pass the verify-before-write hash check",
         );
     }
     Ok(evidence.to_value())
@@ -1513,13 +1580,20 @@ pub(crate) fn extract_one_chunk(
     ucas_len: u64,
     ooz_decoder: Option<&Path>,
     scratch_dir: &Path,
+    aes_key: Option<&fathom_core::config::IostoreAesKey>,
 ) -> Result<ChunkOutcome> {
+    let decrypt = container_encrypted(&toc.header) && aes_key.is_some();
     let mut payload: Vec<u8> = Vec::with_capacity(chunk.uncompressed_length as usize);
     for block_index in chunk.block_range.0..chunk.block_range.1 {
         let block = &toc.blocks[block_index];
+        let read_len = if decrypt {
+            encrypted_block_bytes(block.compressed_size)
+        } else {
+            u64::from(block.compressed_size)
+        };
         let end = block
             .serialized_offset
-            .checked_add(u64::from(block.compressed_size))
+            .checked_add(read_len)
             .ok_or_else(|| integrity("block serialized range overflows".to_string()))?;
         if end > ucas_len {
             return Ok(ChunkOutcome::Recorded(
@@ -1530,7 +1604,7 @@ pub(crate) fn extract_one_chunk(
                 ),
             ));
         }
-        let mut stored = vec![0u8; block.compressed_size as usize];
+        let mut stored = vec![0u8; read_len as usize];
         ucas.seek(SeekFrom::Start(block.serialized_offset))
             .and_then(|_| ucas.read_exact(&mut stored))
             .map_err(|error| {
@@ -1539,6 +1613,15 @@ pub(crate) fn extract_one_chunk(
                     format!("cannot read .ucas block {block_index}: {error}"),
                 )
             })?;
+        let stored = if decrypt {
+            aes256_ecb_decrypt(
+                aes_key.expect("decrypt implies a key").as_bytes(),
+                &stored,
+                block.compressed_size as usize,
+            )?
+        } else {
+            stored
+        };
         match decompress_block(toc, block, &stored, ooz_decoder, scratch_dir)? {
             BlockOutcome::Decoded(decoded) => payload.extend_from_slice(&decoded),
             BlockOutcome::Unavailable(reason) => {
@@ -1761,6 +1844,14 @@ mod tests {
     }
 
     fn test_config(root: &Path, ooz_decoder: Option<PathBuf>) -> Config {
+        test_config_keyed(root, ooz_decoder, None)
+    }
+
+    fn test_config_keyed(
+        root: &Path,
+        ooz_decoder: Option<PathBuf>,
+        iostore_aes_key: Option<fathom_core::config::IostoreAesKey>,
+    ) -> Config {
         std::fs::create_dir_all(root.join("state")).unwrap();
         Config {
             allow_programs: Vec::new(),
@@ -1772,6 +1863,7 @@ mod tests {
             intake_closure_dir: std::path::PathBuf::from(
                 fathom_core::config::DEFAULT_INTAKE_CLOSURE_DIR,
             ),
+            iostore_aes_key,
             model_gate: None,
             ooz_decoder,
             signing_key_file: None,
@@ -2310,6 +2402,192 @@ mod tests {
                 .count(),
             0
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Synthetic fixture keys (test-only bytes, not any real
+    /// title's key): key A is the byte sequence 0..32, key B
+    /// is 32..64, each as 64 hex digits.
+    const FIXTURE_KEY_A_HEX: &str =
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+    const FIXTURE_KEY_B_HEX: &str =
+        "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f";
+
+    fn fixture_key(hex: &str) -> fathom_core::config::IostoreAesKey {
+        fathom_core::config::IostoreAesKey::from_hex(hex, "test fixture").unwrap()
+    }
+
+    /// AES-256-ECB-encrypt one block, zero-padded to the
+    /// 16-byte AES block — the writer-side mirror of
+    /// `aes256_ecb_decrypt`.
+    fn aes256_ecb_encrypt(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
+        use aes::cipher::{BlockEncryptMut, KeyInit};
+        type Aes256EcbEnc = ecb::Encryptor<aes::Aes256>;
+        let padded_len = plain.len().div_ceil(16) * 16;
+        let mut buffer = vec![0u8; padded_len];
+        buffer[..plain.len()].copy_from_slice(plain);
+        Aes256EcbEnc::new(key.into())
+            .encrypt_padded_mut::<aes::cipher::block_padding::NoPadding>(&mut buffer, padded_len)
+            .unwrap();
+        buffer
+    }
+
+    /// The synthetic container of `build_fixture`, with its
+    /// `.ucas` blocks AES-256-ECB-encrypted under `key`:
+    /// block A (stored, 20 bytes) at offset 0, block B (zlib)
+    /// at the aligned offset 32; the TOC block entry for B is
+    /// re-pointed, its compressed size left at the plaintext
+    /// size (the measured TOC v6 shape).
+    fn encrypted_fixture(key: &[u8; 32]) -> Fixture {
+        let payload_b: Vec<u8> = (0u8..40).map(|value| value ^ 0x5A).collect();
+        let block_b = zlib_compress(&payload_b);
+        let mut fixture = build_fixture("Zlib", block_b.clone(), 9 | 2);
+        let enc_a = aes256_ecb_encrypt(key, &fixture.payload_a);
+        let enc_b = aes256_ecb_encrypt(key, &block_b);
+        let mut ucas = enc_a;
+        ucas.extend_from_slice(&enc_b);
+        fixture.ucas = ucas;
+        // Block entries start after header + ids + records +
+        // the one-word hash-lookup table; entry B is the
+        // second 12-byte entry, its offset the first 5 bytes.
+        let blocks_at = HEADER_BYTES as usize + 24 + 20 + 4;
+        let entry_b = blocks_at + 12;
+        fixture.utoc[entry_b..entry_b + 5].copy_from_slice(&32u64.to_le_bytes()[0..5]);
+        fixture
+    }
+
+    fn chunk_files_written(out: &Path) -> usize {
+        std::fs::read_dir(out)
+            .unwrap()
+            .filter(|entry| {
+                entry
+                    .as_ref()
+                    .unwrap()
+                    .path()
+                    .extension()
+                    .is_some_and(|ext| ext == "chunk")
+            })
+            .count()
+    }
+
+    #[test]
+    fn validation_encrypted_block_alignment_primitive() {
+        assert_eq!(encrypted_block_bytes(0), 0);
+        assert_eq!(encrypted_block_bytes(16), 16);
+        assert_eq!(encrypted_block_bytes(20), 32);
+        assert_eq!(encrypted_block_bytes(810), 816);
+        let key = fixture_key(FIXTURE_KEY_A_HEX);
+        let plain: Vec<u8> = (0u8..20).collect();
+        let cipher = aes256_ecb_encrypt(key.as_bytes(), &plain);
+        assert_eq!(cipher.len(), 32);
+        let back = aes256_ecb_decrypt(key.as_bytes(), &cipher, plain.len()).unwrap();
+        assert_eq!(back, plain);
+    }
+
+    #[test]
+    fn validation_encrypted_container_with_operator_key_written() {
+        let key = fixture_key(FIXTURE_KEY_A_HEX);
+        let fixture = encrypted_fixture(key.as_bytes());
+        let root = test_root("encrypted-keyed");
+        let (utoc, out) = seed_container(&root, &fixture);
+        let config = test_config_keyed(&root, None, Some(key));
+        let args = json!({
+            "output_dir": out.display().to_string(),
+            "target": utoc.display().to_string(),
+        });
+        extract_iostore_chunks(&Registry::new(), &config, &args).unwrap();
+        let rows = manifest_rows(&out);
+        assert_eq!(rows.len(), 2);
+        assert!(
+            rows.iter().all(|row| row["status"] == json!("written")),
+            "{rows:?}"
+        );
+        let mut id_a = [0xA0u8; 12];
+        id_a[11] = 1;
+        let a = std::fs::read(out.join(format!("{}.chunk", hex_lower(&id_a)))).unwrap();
+        assert_eq!(a, fixture.payload_a);
+        let mut id_b = [0xB0u8; 12];
+        id_b[11] = 2;
+        let b = std::fs::read(out.join(format!("{}.chunk", hex_lower(&id_b)))).unwrap();
+        assert_eq!(b, fixture.payload_b);
+        // Provenance is recorded; the key value never is.
+        let manifest_text = std::fs::read_to_string(out.join("manifest.json")).unwrap();
+        assert!(
+            manifest_text.contains("\"operator-supplied\""),
+            "{manifest_text}"
+        );
+        assert!(
+            !manifest_text.contains(FIXTURE_KEY_A_HEX),
+            "key leaked into the manifest"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn validation_key_supplied_for_unencrypted_container_is_inert() {
+        let fixture = zlib_fixture();
+        let root = test_root("keyed-unencrypted");
+        let (utoc, out) = seed_container(&root, &fixture);
+        let config = test_config_keyed(&root, None, Some(fixture_key(FIXTURE_KEY_A_HEX)));
+        let args = json!({
+            "output_dir": out.display().to_string(),
+            "target": utoc.display().to_string(),
+        });
+        extract_iostore_chunks(&Registry::new(), &config, &args).unwrap();
+        let rows = manifest_rows(&out);
+        assert!(rows.iter().all(|row| row["status"] == json!("written")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adversarial_wrong_key_never_written() {
+        let fixture = encrypted_fixture(fixture_key(FIXTURE_KEY_A_HEX).as_bytes());
+        let root = test_root("encrypted-wrong-key");
+        let (utoc, out) = seed_container(&root, &fixture);
+        let config = test_config_keyed(&root, None, Some(fixture_key(FIXTURE_KEY_B_HEX)));
+        let args = json!({
+            "output_dir": out.display().to_string(),
+            "target": utoc.display().to_string(),
+        });
+        extract_iostore_chunks(&Registry::new(), &config, &args).unwrap();
+        let rows = manifest_rows(&out);
+        assert!(
+            rows.iter()
+                .all(|row| row["status"] == json!("hash_mismatch")
+                    || row["status"] == json!("decode_failed")),
+            "{rows:?}"
+        );
+        assert_eq!(chunk_files_written(&out), 0);
+        let manifest_text = std::fs::read_to_string(out.join("manifest.json")).unwrap();
+        assert!(
+            !manifest_text.contains(FIXTURE_KEY_B_HEX),
+            "key leaked into the manifest"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adversarial_other_title_key_never_written() {
+        // The container was encrypted under title B's key;
+        // the operator presents title A's key. Same refusal
+        // shape as a wrong key: recorded, never written.
+        let fixture = encrypted_fixture(fixture_key(FIXTURE_KEY_B_HEX).as_bytes());
+        let root = test_root("encrypted-other-title-key");
+        let (utoc, out) = seed_container(&root, &fixture);
+        let config = test_config_keyed(&root, None, Some(fixture_key(FIXTURE_KEY_A_HEX)));
+        let args = json!({
+            "output_dir": out.display().to_string(),
+            "target": utoc.display().to_string(),
+        });
+        extract_iostore_chunks(&Registry::new(), &config, &args).unwrap();
+        let rows = manifest_rows(&out);
+        assert!(
+            rows.iter()
+                .all(|row| row["status"] == json!("hash_mismatch")
+                    || row["status"] == json!("decode_failed")),
+            "{rows:?}"
+        );
+        assert_eq!(chunk_files_written(&out), 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 

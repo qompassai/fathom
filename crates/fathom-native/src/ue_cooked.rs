@@ -711,8 +711,16 @@ fn load_script_objects(
         .map_err(|error| format!("cannot stat the global .ucas: {error}"))?;
     let mut ucas = std::fs::File::open(&ucas_path)
         .map_err(|error| format!("cannot open the global .ucas: {error}"))?;
-    match extract_one_chunk(&toc, chunk, &mut ucas, ucas_len, ooz_decoder, scratch_dir)
-        .map_err(|error| error.message.clone())?
+    match extract_one_chunk(
+        &toc,
+        chunk,
+        &mut ucas,
+        ucas_len,
+        ooz_decoder,
+        scratch_dir,
+        None,
+    )
+    .map_err(|error| error.message.clone())?
     {
         ChunkOutcome::Written(payload) => {
             *spent = spent.saturating_add(chunk.uncompressed_length);
@@ -858,7 +866,15 @@ pub fn extract_unreal_cooked_values(
             finish(&mut rows, &mut counts, &mut row, "skipped_budget");
             continue;
         }
-        match extract_one_chunk(&toc, chunk, &mut ucas, ucas_len, ooz_decoder, &scratch_dir) {
+        match extract_one_chunk(
+            &toc,
+            chunk,
+            &mut ucas,
+            ucas_len,
+            ooz_decoder,
+            &scratch_dir,
+            None,
+        ) {
             Ok(ChunkOutcome::Written(payload)) => {
                 spent = spent.saturating_add(chunk.uncompressed_length);
                 row["payload_sha256"] = json!(hex_lower(&sha2::Sha256::digest(&payload)));

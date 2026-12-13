@@ -1374,7 +1374,11 @@ pub fn register(registry: &mut Registry) {
              decode natively; Oodle blocks decode through the \
              operator-configured ooz decoder (ooz_decoder) and are \
              recorded decoder_unavailable without one; encrypted \
-             containers are recorded, never decrypted. chunk_ids \
+             containers are recorded, never decrypted, unless the \
+             operator supplies the AES-256 key at run time \
+             (iostore_aes_key_hex config key or the \
+             FATHOM_IOSTORE_AES_KEY_HEX env var; the key is never \
+             recorded, only its operator-supplied provenance). chunk_ids \
              optionally restricts the run to the named chunks",
             target_and(
                 json!({"chunk_ids": {"type": "array", "items": {"type": "string"}, "description": "Optional chunk ids (24 hex digits) to extract; absent extracts every chunk"}, "output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
