@@ -1,3 +1,8 @@
+---
+origin_lane: qompassai
+content_label: general
+---
+
 # REA S5–S8 reader findings (2026-10-27)
 
 Durable format facts proven against real streams while

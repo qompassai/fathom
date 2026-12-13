@@ -1,3 +1,8 @@
+---
+origin_lane: qompassai
+content_label: general
+---
+
 # OpenAPPA policy profile added (2026-10-10)
 
 Owner directed the estate's OpenAPPA adaptation — the pilot at

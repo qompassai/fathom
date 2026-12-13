@@ -1,3 +1,8 @@
+---
+origin_lane: qompassai
+content_label: general
+---
+
 # inbox: fathom-il2cpp Stage A (2026-10-20)
 
 Finding (validated on primo, branch pax/fathom-il2cpp-20261019):

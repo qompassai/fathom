@@ -1,3 +1,8 @@
+---
+origin_lane: qompassai
+content_label: general
+---
+
 # Overnight campaign pass — 2026-10-11 (Pax)
 
 Primo checkout: clean and in sync at ea06ff8 == origin/main.

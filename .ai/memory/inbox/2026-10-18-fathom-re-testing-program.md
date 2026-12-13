@@ -1,3 +1,8 @@
+---
+origin_lane: qompassai
+content_label: general
+---
+
 # Fathom RE testing program + phlow integration + art style provider (2026-10-18)
 
 Branch `pax/fathom-re-testing-20261018` (unpushed; landing is Owner's word).

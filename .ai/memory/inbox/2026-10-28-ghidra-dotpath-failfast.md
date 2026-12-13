@@ -1,3 +1,8 @@
+---
+origin_lane: qompassai
+content_label: general
+---
+
 # Ghidra provider: dot-path fail-fast (2026-10-28)
 
 Finding: the Ghidra provider died on every default-config run.

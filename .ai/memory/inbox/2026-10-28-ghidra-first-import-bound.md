@@ -1,3 +1,8 @@
+---
+origin_lane: qompassai
+content_label: general
+---
+
 # Ghidra provider: first-import timeout bound (2026-10-28)
 
 Finding (D2 of the 2026-10-28 Ghidra repair run): first-import

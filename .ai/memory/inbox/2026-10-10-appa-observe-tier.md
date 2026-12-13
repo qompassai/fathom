@@ -1,3 +1,8 @@
+---
+origin_lane: qompassai
+content_label: general
+---
+
 # observe_browser moved to ask-tier (2026-10-10)
 
 Owner ruled the APPA layer should mirror fathom's SPEC §8: the
