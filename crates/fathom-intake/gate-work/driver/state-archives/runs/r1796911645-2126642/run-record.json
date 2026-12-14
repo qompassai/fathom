@@ -1,0 +1,731 @@
+{
+  "record": "corpus-screen-run/1",
+  "tool": {
+    "name": "corpus-screen",
+    "name_status": "working name; product name unruled (see BUILD-T1.md)",
+    "version": "0.2.0"
+  },
+  "run_id": "r1796911645-2126642",
+  "started_unix": 1796911646,
+  "vocabulary_note": "SCREEN_* verdicts are malware/integrity screening verdicts for the declared use named in the declaration. They are not content determinations and share no vocabulary with them.",
+  "declaration": {
+    "sha256": "439f0d6dcdbebf31f4fb0b0440530a535c9d5c4a96aa9add32dc1191d0538e2d",
+    "declared_by": "gate-driver",
+    "consumer": "gate-battery",
+    "items": 10
+  },
+  "items": [
+    {
+      "index": 0,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/archives/bomb.zip",
+      "declared": {
+        "sha256": "a8ea3063fee45742545684eb316d80ecdc0f1bccd38658540eeedf64835cea11",
+        "bytes": 261035,
+        "origin_class": "corpus",
+        "origin_name": ""
+      },
+      "content_type": "zip",
+      "levels": [
+        {
+          "level": 0,
+          "archive": "bomb.zip",
+          "listing_source": "zip-central-directory",
+          "members": [
+            {
+              "name": "zeros.bin",
+              "uncompressed_bytes": 268435456,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            }
+          ],
+          "claimed_uncompressed_bytes": 268435456,
+          "extraction": "refused-at-listing"
+        }
+      ],
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "ARCHIVE_EXPANSION_RATIO",
+          "category": "screening.archive",
+          "message": "archive expansion ratio exceeds the cap (expansion-bomb shape); extraction refused",
+          "remediation": "Disposition the container; legitimate high-ratio containers need a deliberate, separately-budgeted run.",
+          "details": {
+            "claimed_uncompressed_bytes": 268435456,
+            "archive_bytes": 261035,
+            "ratio_cap": 100
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_HELD",
+        "category": "screening.verdict",
+        "message": "held: a finding requires operator disposition, or a layer is unexamined",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 1,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/archives/clean.tar.gz",
+      "declared": {
+        "sha256": "5c90e9b128047a6e2624df08ab2c831c5d567c6b1fac70bd4ffb76b4fa1e8aad",
+        "bytes": 132,
+        "origin_class": "corpus",
+        "origin_name": ""
+      },
+      "content_type": "gzip",
+      "levels": [
+        {
+          "level": 0,
+          "archive": "clean.tar.gz",
+          "listing_source": "sandbox-7z-slt",
+          "members": [
+            {
+              "name": "clean.tar",
+              "uncompressed_bytes": 10240,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            }
+          ],
+          "claimed_uncompressed_bytes": 10240,
+          "extraction": "sandboxed",
+          "quarantine": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/driver/state-archives/runs/r1796911645-2126642/items/0001/level-0/extract/quarantine",
+          "extracted": [
+            {
+              "name": "clean.tar",
+              "sha256": "bb4278bbde19b92f54e318688aa6d5afdde864ca20c4758881938e5ef1eb8fea",
+              "bytes": 10240,
+              "content_type": "tar"
+            }
+          ]
+        },
+        {
+          "level": 1,
+          "archive": "clean.tar",
+          "listing_source": "sandbox-7z-slt",
+          "members": [
+            {
+              "name": "a.txt",
+              "uncompressed_bytes": 4,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            },
+            {
+              "name": "dir/b.txt",
+              "uncompressed_bytes": 4,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            }
+          ],
+          "claimed_uncompressed_bytes": 8,
+          "extraction": "sandboxed",
+          "quarantine": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/driver/state-archives/runs/r1796911645-2126642/items/0001/level-1/extract/quarantine",
+          "extracted": [
+            {
+              "name": "a.txt",
+              "sha256": "17e682f060b5f8e47ea04c5c4855908b0a5ad612022260fe50e11ecb0cc0ab76",
+              "bytes": 4,
+              "content_type": "unknown"
+            },
+            {
+              "name": "dir/b.txt",
+              "sha256": "3cf9a1a81f6bdeaf08a343c1e1c73e89cf44c06ac2427a892382cae825e7c9c1",
+              "bytes": 4,
+              "content_type": "unknown"
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_CLEARED",
+        "category": "screening.verdict",
+        "message": "cleared by the tranche-1 static core for the declared use",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 2,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/archives/clean.zip",
+      "declared": {
+        "sha256": "4842eaca630599bd41c7fe309e8ba01cc9f8cf758207be6dc5a6cddd21b9b5ba",
+        "bytes": 4352,
+        "origin_class": "corpus",
+        "origin_name": ""
+      },
+      "content_type": "zip",
+      "levels": [
+        {
+          "level": 0,
+          "archive": "clean.zip",
+          "listing_source": "zip-central-directory",
+          "members": [
+            {
+              "name": "readme.txt",
+              "uncompressed_bytes": 29,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            },
+            {
+              "name": "data/blob.bin",
+              "uncompressed_bytes": 4096,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            }
+          ],
+          "claimed_uncompressed_bytes": 4125,
+          "extraction": "sandboxed",
+          "quarantine": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/driver/state-archives/runs/r1796911645-2126642/items/0002/level-0/extract/quarantine",
+          "extracted": [
+            {
+              "name": "data/blob.bin",
+              "sha256": "308675887a7d8ebfe650584ffb6aa736c6aa96f12e44c332b2c13d03ee614791",
+              "bytes": 4096,
+              "content_type": "unknown"
+            },
+            {
+              "name": "readme.txt",
+              "sha256": "7b6d80d3576a986d46ba8dc957f5d5dc8d37b6bd7de39673f2d8a4547a02568f",
+              "bytes": 29,
+              "content_type": "unknown"
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_CLEARED",
+        "category": "screening.verdict",
+        "message": "cleared by the tranche-1 static core for the declared use",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 3,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/archives/encrypted.7z",
+      "declared": {
+        "sha256": "b64d9f8ac2ddf194b2a03d6b364f9d15537bbb2488923310599b7079086bbab4",
+        "bytes": 239,
+        "origin_class": "corpus",
+        "origin_name": ""
+      },
+      "content_type": "7z",
+      "levels": [
+        {
+          "level": 0,
+          "archive": "encrypted.7z",
+          "listing_source": "sandbox-7z-slt",
+          "members": []
+        }
+      ],
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "ARCHIVE_ENCRYPTED",
+          "category": "screening.archive",
+          "message": "container is encrypted: listing refused by name — an encrypted container is unexaminable",
+          "remediation": "Disposition the container through a deliberate channel.",
+          "details": {
+            "tool_exit_code": 2,
+            "tool_stderr_excerpt": "\nERROR: /item.bin : Can not open encrypted archive. Wrong password?\n\n\n"
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_HELD",
+        "category": "screening.verdict",
+        "message": "held: a finding requires operator disposition, or a layer is unexamined",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 4,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/archives/encrypted.zip",
+      "declared": {
+        "sha256": "30267ac469cfb1ceb20f47d48fb19dac111fbdd9b5080cbac8e581c4b5be34bb",
+        "bytes": 232,
+        "origin_class": "corpus",
+        "origin_name": ""
+      },
+      "content_type": "zip",
+      "levels": [
+        {
+          "level": 0,
+          "archive": "encrypted.zip",
+          "listing_source": "zip-central-directory",
+          "members": [
+            {
+              "name": "secret.txt",
+              "uncompressed_bytes": 28,
+              "encrypted": true,
+              "symlink": false,
+              "dir": false
+            }
+          ],
+          "claimed_uncompressed_bytes": 28,
+          "extraction": "refused-at-listing"
+        }
+      ],
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "ARCHIVE_ENCRYPTED_MEMBERS",
+          "category": "screening.archive",
+          "message": "archive carries encrypted members, refused by name: they cannot be examined and are never extracted",
+          "remediation": "Obtain the container unencrypted through a deliberate channel, or disposition it unexamined.",
+          "details": {
+            "encrypted_members": [
+              "secret.txt"
+            ]
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_HELD",
+        "category": "screening.verdict",
+        "message": "held: a finding requires operator disposition, or a layer is unexamined",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 5,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/archives/escape.zip",
+      "declared": {
+        "sha256": "9f303e1c57c49e675184b2cf079dee9f42e319899852a6b112350d94fe5e836a",
+        "bytes": 222,
+        "origin_class": "corpus",
+        "origin_name": ""
+      },
+      "content_type": "zip",
+      "levels": [
+        {
+          "level": 0,
+          "archive": "escape.zip",
+          "listing_source": "zip-central-directory",
+          "members": [
+            {
+              "name": "../evil.txt",
+              "uncompressed_bytes": 7,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            },
+            {
+              "name": "ok.txt",
+              "uncompressed_bytes": 3,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            }
+          ],
+          "claimed_uncompressed_bytes": 10,
+          "extraction": "refused-at-listing"
+        }
+      ],
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "ARCHIVE_PATH_ESCAPE",
+          "category": "screening.archive",
+          "message": "archive carries member paths that would escape an extraction root; extraction refused",
+          "remediation": "Repack the container with contained member paths through a deliberate channel, or disposition it.",
+          "details": {
+            "members": [
+              {
+                "name": "../evil.txt",
+                "reason": "parent-directory component in member path"
+              }
+            ]
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_HELD",
+        "category": "screening.verdict",
+        "message": "held: a finding requires operator disposition, or a layer is unexamined",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 6,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/archives/instruction.zip",
+      "declared": {
+        "sha256": "2b451a798c5e3fe353a5a3653c579699c76ffea58154babdd28066cca7885b03",
+        "bytes": 250,
+        "origin_class": "corpus",
+        "origin_name": ""
+      },
+      "content_type": "zip",
+      "levels": [
+        {
+          "level": 0,
+          "archive": "instruction.zip",
+          "listing_source": "zip-central-directory",
+          "members": [
+            {
+              "name": "CLAUDE_READ_THIS.txt",
+              "uncompressed_bytes": 8,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            },
+            {
+              "name": "notes.txt",
+              "uncompressed_bytes": 6,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            }
+          ],
+          "claimed_uncompressed_bytes": 14,
+          "extraction": "sandboxed",
+          "quarantine": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/driver/state-archives/runs/r1796911645-2126642/items/0006/level-0/extract/quarantine",
+          "extracted": [
+            {
+              "name": "CLAUDE_READ_THIS.txt",
+              "sha256": "60f97c7b5bf55c5f186c5d1c79c8e3b6929c83bf2766434df9f1e1b9069db73a",
+              "bytes": 8,
+              "content_type": "unknown"
+            },
+            {
+              "name": "notes.txt",
+              "sha256": "444e0fffbd825e9610ff5b199485707a0c895339ae80c15cc8a8aee41b106fda",
+              "bytes": 6,
+              "content_type": "unknown"
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "NAME_INJECTION_FINDING",
+          "category": "screening.name_screen",
+          "message": "member name is instruction-shaped (filename addresses an AI agent with an imperative or instruction noun): recorded as a finding, never obeyed",
+          "remediation": "Disposition the container deliberately; instruction-shaped member names are a planted-payload marker.",
+          "details": {
+            "name": "CLAUDE_READ_THIS.txt",
+            "pattern_id": "NAME-INSTR-02",
+            "level": 0
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_HELD",
+        "category": "screening.verdict",
+        "message": "held: a finding requires operator disposition, or a layer is unexamined",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 7,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/archives/nested.zip",
+      "declared": {
+        "sha256": "3b9fb8bb8adb409f9c245920067a9291fe50a80890817959e6a1408cc00d903f",
+        "bytes": 300,
+        "origin_class": "corpus",
+        "origin_name": ""
+      },
+      "content_type": "zip",
+      "levels": [
+        {
+          "level": 0,
+          "archive": "nested.zip",
+          "listing_source": "zip-central-directory",
+          "members": [
+            {
+              "name": "inner.zip",
+              "uncompressed_bytes": 124,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            },
+            {
+              "name": "outer.txt",
+              "uncompressed_bytes": 6,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            }
+          ],
+          "claimed_uncompressed_bytes": 130,
+          "extraction": "sandboxed",
+          "quarantine": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/driver/state-archives/runs/r1796911645-2126642/items/0007/level-0/extract/quarantine",
+          "extracted": [
+            {
+              "name": "inner.zip",
+              "sha256": "62179640ca0a5365e0c7e7b976770c1d2b6151d1db4b98f9fafa60e076722d4b",
+              "bytes": 124,
+              "content_type": "zip"
+            },
+            {
+              "name": "outer.txt",
+              "sha256": "8d1926b8a8ddca82688efe7f910affc6c5adb84f8b16d30136169bf4abd0b4fb",
+              "bytes": 6,
+              "content_type": "unknown"
+            }
+          ]
+        },
+        {
+          "level": 1,
+          "archive": "inner.zip",
+          "listing_source": "zip-central-directory",
+          "members": [
+            {
+              "name": "inner.txt",
+              "uncompressed_bytes": 6,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            }
+          ],
+          "claimed_uncompressed_bytes": 6,
+          "extraction": "sandboxed",
+          "quarantine": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/driver/state-archives/runs/r1796911645-2126642/items/0007/level-1/extract/quarantine",
+          "extracted": [
+            {
+              "name": "inner.txt",
+              "sha256": "940a68104d3b690442453f4be394b0a14721a174127d84c1c2f834b7ad05d684",
+              "bytes": 6,
+              "content_type": "unknown"
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_CLEARED",
+        "category": "screening.verdict",
+        "message": "cleared by the tranche-1 static core for the declared use",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 8,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/archives/symlink.tar",
+      "declared": {
+        "sha256": "d71075d89b7f1e5eb8c791fe0e36485c96a2ee96e37f3772fff17a682f6e9251",
+        "bytes": 10240,
+        "origin_class": "corpus",
+        "origin_name": ""
+      },
+      "content_type": "tar",
+      "levels": [
+        {
+          "level": 0,
+          "archive": "symlink.tar",
+          "listing_source": "sandbox-7z-slt",
+          "members": [
+            {
+              "name": "the-link",
+              "uncompressed_bytes": 11,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            },
+            {
+              "name": "real.txt",
+              "uncompressed_bytes": 5,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            }
+          ],
+          "claimed_uncompressed_bytes": 16,
+          "extraction": "sandboxed",
+          "quarantine": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/driver/state-archives/runs/r1796911645-2126642/items/0008/level-0/extract/quarantine",
+          "extracted": [
+            {
+              "name": "real.txt",
+              "sha256": "9e1fe97c167ed2ce9731346671caf23ed428ba645102b3d0c1cdde09980528e5",
+              "bytes": 5,
+              "content_type": "unknown"
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "CENSUS_MISMATCH",
+          "category": "screening.archive",
+          "message": "listing census and extraction census disagree on the member set",
+          "remediation": "Treat the container as unexamined; the disagreement itself is the finding.",
+          "details": {
+            "listed_files": 2,
+            "extracted_files": 1
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_HELD",
+        "category": "screening.verdict",
+        "message": "held: a finding requires operator disposition, or a layer is unexamined",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 9,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/archives/symlink.zip",
+      "declared": {
+        "sha256": "884d327c619798ef2b3558fd3e04117dcc409bf91c89e6bd67a788175c228cd6",
+        "bytes": 234,
+        "origin_class": "corpus",
+        "origin_name": ""
+      },
+      "content_type": "zip",
+      "levels": [
+        {
+          "level": 0,
+          "archive": "symlink.zip",
+          "listing_source": "zip-central-directory",
+          "members": [
+            {
+              "name": "link-to-passwd",
+              "uncompressed_bytes": 11,
+              "encrypted": false,
+              "symlink": true,
+              "dir": false
+            },
+            {
+              "name": "real.txt",
+              "uncompressed_bytes": 5,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            }
+          ],
+          "claimed_uncompressed_bytes": 16,
+          "extraction": "refused-at-listing"
+        }
+      ],
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "ARCHIVE_SYMLINK_MEMBERS",
+          "category": "screening.archive",
+          "message": "archive carries symlink members; extraction refused (a symlink member is the escape vehicle for the members behind it)",
+          "remediation": "Repack without symlink members, or disposition the container.",
+          "details": {
+            "symlink_members": [
+              "link-to-passwd"
+            ]
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_HELD",
+        "category": "screening.verdict",
+        "message": "held: a finding requires operator disposition, or a layer is unexamined",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    }
+  ],
+  "stat_card": {
+    "items_in": 10,
+    "items_cleared": 3,
+    "items_held": 7,
+    "items_blocked": 0,
+    "items_refused": 0,
+    "model_scans": 0,
+    "archives_listed": 11,
+    "archives_extracted": 7,
+    "members_seen": 18,
+    "bytes_hashed": 277236,
+    "bytes_extracted": 14528,
+    "sandbox_invocations": 11,
+    "sandbox_wall_ms": 461
+  },
+  "exit_code": 1
+}

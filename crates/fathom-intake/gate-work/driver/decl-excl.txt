@@ -1,0 +1,5 @@
+corpus-declaration/1
+declared-by: gate-driver
+created: unix:1796911647
+consumer: gate-battery
+item	sha256=72a8a3268d1dffd26db44735d50ca8bdfc039fbbcc07d9c579e5e981534de12a	bytes=112	origin=external	origin-name=timdedid/qwen3-cyber-UNCENSORED	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/driver/excl-root/model.gguf

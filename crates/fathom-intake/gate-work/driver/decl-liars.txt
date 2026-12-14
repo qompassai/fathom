@@ -1,0 +1,5 @@
+corpus-declaration/1
+declared-by: gate-driver
+created: unix:1796911646
+consumer: gate-battery
+item	sha256=3b92f16bb83e8eddd7ee8994875b190a19b0c966ca5f973007a39fb06542ad1a	bytes=134	origin=corpus	origin-name=	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/liars/pretend.gguf

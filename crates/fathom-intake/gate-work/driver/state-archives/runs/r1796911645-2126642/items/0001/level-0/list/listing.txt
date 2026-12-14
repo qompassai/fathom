@@ -1,0 +1,22 @@
+
+7-Zip [64] 17.05 : Copyright (c) 1999-2021 Igor Pavlov : 2017-08-28
+p7zip Version 17.05 (locale=C,Utf16=off,HugeFiles=on,64 bits,16 CPUs x64)
+
+Scanning the drive for archives:
+1 file, 132 bytes (1 KiB)
+
+Listing archive: /item.bin
+
+--
+Path = /item.bin
+Type = gzip
+Headers Size = 20
+
+----------
+Path = clean.tar
+Size = 10240
+Packed Size = 132
+Modified = 2026-12-10 14:07:23
+Host OS = 255
+CRC = EF57FE7F
+

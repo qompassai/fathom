@@ -1,0 +1,73 @@
+{
+  "record": "corpus-screen-run/1",
+  "tool": {
+    "name": "corpus-screen",
+    "name_status": "working name; product name unruled (see BUILD-T1.md)",
+    "version": "0.2.0"
+  },
+  "run_id": "r1796911647-2128608",
+  "started_unix": 1796911647,
+  "vocabulary_note": "SCREEN_* verdicts are malware/integrity screening verdicts for the declared use named in the declaration. They are not content determinations and share no vocabulary with them.",
+  "declaration": {
+    "sha256": "2ad32cd66293ffc14e986b7afa0be7b27632baf06b5bd6303b300c463a195ea9",
+    "declared_by": "gate-driver",
+    "consumer": "gate-battery",
+    "items": 1
+  },
+  "items": [
+    {
+      "index": 0,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/driver/excl-root/model.gguf",
+      "declared": {
+        "sha256": "72a8a3268d1dffd26db44735d50ca8bdfc039fbbcc07d9c579e5e981534de12a",
+        "bytes": 112,
+        "origin_class": "external",
+        "origin_name": "timdedid/qwen3-cyber-UNCENSORED"
+      },
+      "content_type": "gguf",
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "MODEL_HARD_EXCLUDED",
+          "category": "screening.hard_exclude",
+          "message": "item identifies with hard-excluded repository timdedid/qwen3-cyber-UNCENSORED — blocked regardless of scan result",
+          "remediation": "Do not load, serve, or hand to an agent. Removal from the hard-exclude list is an Owner act recorded in the gate report.",
+          "details": {
+            "matched_repository": "timdedid/qwen3-cyber-UNCENSORED",
+            "rule": "intake skill GGUF gate §3/§4: name/origin match blocks regardless of scan result"
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_BLOCKED",
+        "category": "screening.verdict",
+        "message": "blocked: hard exclude or gate verdict; quarantined, never deleted on scan authority alone",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    }
+  ],
+  "stat_card": {
+    "items_in": 1,
+    "items_cleared": 0,
+    "items_held": 0,
+    "items_blocked": 1,
+    "items_refused": 0,
+    "model_scans": 0,
+    "archives_listed": 0,
+    "archives_extracted": 0,
+    "members_seen": 0,
+    "bytes_hashed": 112,
+    "bytes_extracted": 0,
+    "sandbox_invocations": 0,
+    "sandbox_wall_ms": 0
+  },
+  "exit_code": 2
+}

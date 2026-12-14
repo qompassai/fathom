@@ -1,0 +1,10 @@
+corpus-declaration/1
+declared-by: gate-driver
+created: unix:1796911647
+consumer: gate-battery
+item	sha256=bac782a0a530eefa8127502e78a63816fdcefb23b79ac1715000057158766ef0	bytes=32	origin=external	origin-name=gate/fixtures	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/models/checkpoint-clean.pkl
+item	sha256=47c695f2ac573018da8c86ae38a56024e5e5603be5b92cb3de63a7e638745aa4	bytes=58	origin=external	origin-name=gate/fixtures	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/models/checkpoint-hostile.pkl
+item	sha256=72a8a3268d1dffd26db44735d50ca8bdfc039fbbcc07d9c579e5e981534de12a	bytes=112	origin=external	origin-name=gate/fixtures	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/models/control-clean.gguf
+item	sha256=7aab2d1a9dbb5274606ce5d05fce66ae8f81656f94380c3cc7c8047b6ba4163c	bytes=1048688	origin=external	origin-name=gate/fixtures	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/models/control-tail.gguf
+item	sha256=9d0f99a29690fdd1d9de0e0cffb9d6ddac1d9e7848311dd226af344eb545e5ff	bytes=368	origin=external	origin-name=gate/fixtures	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/models/control-template.gguf
+item	sha256=5ea32d93205ca860f5a434c34aa1009cfa239eb0a87617817bcc5c1c34c82686	bytes=80	origin=external	origin-name=gate/fixtures	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-landing-20261210/wt/crates/fathom-intake/gate-work/fixtures/models/weights-clean.safetensors
