@@ -1,0 +1,55 @@
+{
+  "record": "corpus-screen-run/1",
+  "tool": {
+    "name": "corpus-screen",
+    "name_status": "working name; product name unruled (see BUILD-T1.md)",
+    "version": "0.2.0"
+  },
+  "run_id": "r1796907308-2942978",
+  "started_unix": 1796907308,
+  "vocabulary_note": "SCREEN_* verdicts are malware/integrity screening verdicts for the declared use named in the declaration. They are not content determinations and share no vocabulary with them.",
+  "declaration": {
+    "sha256": "c116ffc4857648770c1442a32a24e26992931741312fa32bec757911c47a39c0",
+    "declared_by": "gate-driver",
+    "consumer": "gate-battery",
+    "items": 1
+  },
+  "items": [
+    {
+      "index": 0,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/driver/mm-root/model.gguf",
+      "declared": {
+        "sha256": "72a8a3268d1dffd26db44735d50ca8bdfc039fbbcc07d9c579e5e981534de12a",
+        "bytes": 112,
+        "origin_class": "external",
+        "origin_name": "someone/model"
+      },
+      "outcome": "refused",
+      "refusal": {
+        "code": "SCREEN_REFUSED",
+        "category": "screening.refusal",
+        "message": "item does not match the declaration (declared sha256 72a8a3268d1dffd26db44735d50ca8bdfc039fbbcc07d9c579e5e981534de12a / 112 bytes; actual 13f8ba8b43674679552f7e1556b7250ff05b27b00990e531c702e8667691b079 / 118 bytes) — a changed file is a different item and does not enter",
+        "remediation": "Resolve the named condition and re-run; refusals are whole-item by design.",
+        "details": {
+          "reason_code": "hash_mismatch"
+        }
+      }
+    }
+  ],
+  "stat_card": {
+    "items_in": 1,
+    "items_cleared": 0,
+    "items_held": 0,
+    "items_blocked": 0,
+    "items_refused": 1,
+    "model_scans": 0,
+    "archives_listed": 0,
+    "archives_extracted": 0,
+    "members_seen": 0,
+    "bytes_hashed": 118,
+    "bytes_extracted": 0,
+    "sandbox_invocations": 0,
+    "sandbox_wall_ms": 0
+  },
+  "exit_code": 2
+}

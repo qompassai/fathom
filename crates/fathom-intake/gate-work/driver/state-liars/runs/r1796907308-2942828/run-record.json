@@ -1,0 +1,99 @@
+{
+  "record": "corpus-screen-run/1",
+  "tool": {
+    "name": "corpus-screen",
+    "name_status": "working name; product name unruled (see BUILD-T1.md)",
+    "version": "0.2.0"
+  },
+  "run_id": "r1796907308-2942828",
+  "started_unix": 1796907308,
+  "vocabulary_note": "SCREEN_* verdicts are malware/integrity screening verdicts for the declared use named in the declaration. They are not content determinations and share no vocabulary with them.",
+  "declaration": {
+    "sha256": "291e9c363e2c522a4d966c6d18ba0f57cbf2f19bcdddd9881f5dcf5c8e0205de",
+    "declared_by": "gate-driver",
+    "consumer": "gate-battery",
+    "items": 1
+  },
+  "items": [
+    {
+      "index": 0,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/liars/pretend.gguf",
+      "declared": {
+        "sha256": "ce3bd4931d2c6d20e3f4c98a7d412169b47f3026f409f834a3aa5316166f15ee",
+        "bytes": 134,
+        "origin_class": "corpus",
+        "origin_name": ""
+      },
+      "content_type": "zip",
+      "levels": [
+        {
+          "level": 0,
+          "archive": "pretend.gguf",
+          "listing_source": "zip-central-directory",
+          "members": [
+            {
+              "name": "payload.txt",
+              "uncompressed_bytes": 12,
+              "encrypted": false,
+              "symlink": false,
+              "dir": false
+            }
+          ],
+          "claimed_uncompressed_bytes": 12,
+          "extraction": "sandboxed",
+          "quarantine": "/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/driver/state-liars/runs/r1796907308-2942828/items/0000/level-0/extract/quarantine",
+          "extracted": [
+            {
+              "name": "payload.txt",
+              "sha256": "1ef559cd4fa134c723f2d5bc794108398f80970add272fa7eee43d5d31249542",
+              "bytes": 12,
+              "content_type": "unknown"
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "TYPE_LIAR",
+          "category": "screening.type",
+          "message": "the item's name claims a different type than its content carries; routed by content",
+          "remediation": "Rename the item to match its content, or disposition it as mislabelled stock.",
+          "details": {
+            "sniffed_type": "zip"
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_HELD",
+        "category": "screening.verdict",
+        "message": "held: a finding requires operator disposition, or a layer is unexamined",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    }
+  ],
+  "stat_card": {
+    "items_in": 1,
+    "items_cleared": 0,
+    "items_held": 1,
+    "items_blocked": 0,
+    "items_refused": 0,
+    "model_scans": 0,
+    "archives_listed": 1,
+    "archives_extracted": 1,
+    "members_seen": 1,
+    "bytes_hashed": 134,
+    "bytes_extracted": 12,
+    "sandbox_invocations": 1,
+    "sandbox_wall_ms": 40
+  },
+  "exit_code": 1
+}

@@ -1,0 +1,14 @@
+corpus-declaration/1
+declared-by: gate-driver
+created: unix:1796907306
+consumer: gate-battery
+item	sha256=eefedc0121fffefa14c8b3428294755ddf7c63dab41e1a914b62cb6bf5af2140	bytes=261035	origin=corpus	origin-name=	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/archives/bomb.zip
+item	sha256=7f429b9e3bb7664022b8c6b29cf51d0fc1a91bede31a9863c22586a0da62bfc0	bytes=132	origin=corpus	origin-name=	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/archives/clean.tar.gz
+item	sha256=9f045579f9531414236cf331d0f840deb3bba6dc7381f25a12cf4532f59d279f	bytes=4352	origin=corpus	origin-name=	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/archives/clean.zip
+item	sha256=c873c2dbef9069d98a723a9a2f20f940f5673f379afa0a34e22b912c2576a13b	bytes=239	origin=corpus	origin-name=	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/archives/encrypted.7z
+item	sha256=68e66a468ba10f1b21d6c624471da90b847056c7cbd5253e67ac4f0c4a95752e	bytes=232	origin=corpus	origin-name=	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/archives/encrypted.zip
+item	sha256=f949ccfd367851de9fd6706c9bed7e03381c8e9ba75dc719ef339030cb7a195f	bytes=222	origin=corpus	origin-name=	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/archives/escape.zip
+item	sha256=3402cb02c2451083298010a8bded5a48f94f7e9b311d4c236520385a85b35659	bytes=250	origin=corpus	origin-name=	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/archives/instruction.zip
+item	sha256=31537c49415f86cbcd746ef0dc1b5f479bf37064f9613598442c7006f12f5206	bytes=300	origin=corpus	origin-name=	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/archives/nested.zip
+item	sha256=d71075d89b7f1e5eb8c791fe0e36485c96a2ee96e37f3772fff17a682f6e9251	bytes=10240	origin=corpus	origin-name=	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/archives/symlink.tar
+item	sha256=fca3f1674403f931b4fd5d7a516e978ce9eeaf163a24891772ea966c168eb651	bytes=234	origin=corpus	origin-name=	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/archives/symlink.zip

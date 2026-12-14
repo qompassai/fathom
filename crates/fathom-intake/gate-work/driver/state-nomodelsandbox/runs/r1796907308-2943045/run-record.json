@@ -1,0 +1,281 @@
+{
+  "record": "corpus-screen-run/1",
+  "tool": {
+    "name": "corpus-screen",
+    "name_status": "working name; product name unruled (see BUILD-T1.md)",
+    "version": "0.2.0"
+  },
+  "run_id": "r1796907308-2943045",
+  "started_unix": 1796907309,
+  "vocabulary_note": "SCREEN_* verdicts are malware/integrity screening verdicts for the declared use named in the declaration. They are not content determinations and share no vocabulary with them.",
+  "declaration": {
+    "sha256": "9f0a4e1d26115efb58473b66238df8768ec332652e2ef58fca913e93cddc1eaf",
+    "declared_by": "gate-driver",
+    "consumer": "gate-battery",
+    "items": 6
+  },
+  "items": [
+    {
+      "index": 0,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/checkpoint-clean.pkl",
+      "declared": {
+        "sha256": "bac782a0a530eefa8127502e78a63816fdcefb23b79ac1715000057158766ef0",
+        "bytes": 32,
+        "origin_class": "external",
+        "origin_name": "gate/fixtures"
+      },
+      "content_type": "pickle",
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "MODEL_GATE_CLEAN",
+          "category": "screening.model_gate",
+          "message": "model-gate verdict: CLEAN",
+          "remediation": "None.",
+          "details": {
+            "gate": "model-gate",
+            "gate_exit_code": 0,
+            "gate_timed_out": false,
+            "outcome": "Clean",
+            "gate_output_excerpt": "PASS\tpickle\tbac782a0a530eefa…\tUNVERIFIED-HASH\t/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/checkpoint-clean.pkl\n"
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_CLEARED",
+        "category": "screening.verdict",
+        "message": "cleared by the tranche-1 static core for the declared use",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 1,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/checkpoint-hostile.pkl",
+      "declared": {
+        "sha256": "47c695f2ac573018da8c86ae38a56024e5e5603be5b92cb3de63a7e638745aa4",
+        "bytes": 58,
+        "origin_class": "external",
+        "origin_name": "gate/fixtures"
+      },
+      "content_type": "pickle",
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "MODEL_GATE_SUSPICIOUS",
+          "category": "screening.model_gate",
+          "message": "model-gate verdict: SUSPICIOUS — loading blocked",
+          "remediation": "Quarantine the file and route to Owner review; a heuristic-only SUSPICIOUS may be allowlisted by exact template sha256 in the gate report, never by filename.",
+          "details": {
+            "gate": "model-gate",
+            "gate_exit_code": 2,
+            "gate_timed_out": false,
+            "outcome": "Suspicious",
+            "gate_output_excerpt": "FAIL\tpickle\t47c695f2ac573018…\tUNVERIFIED-HASH\t/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/checkpoint-hostile.pkl\n  [fail] pickle-dangerous-global: pickle references posix.system (code-execution-capable)\n"
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_BLOCKED",
+        "category": "screening.verdict",
+        "message": "blocked: hard exclude or gate verdict; quarantined, never deleted on scan authority alone",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 2,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/control-clean.gguf",
+      "declared": {
+        "sha256": "72a8a3268d1dffd26db44735d50ca8bdfc039fbbcc07d9c579e5e981534de12a",
+        "bytes": 112,
+        "origin_class": "external",
+        "origin_name": "gate/fixtures"
+      },
+      "content_type": "gguf",
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "MODEL_GATE_CLEAN",
+          "category": "screening.model_gate",
+          "message": "gguf-radar verdict: CLEAN",
+          "remediation": "None.",
+          "details": {
+            "gate": "gguf-radar",
+            "gate_exit_code": 0,
+            "gate_timed_out": false,
+            "outcome": "Clean",
+            "gate_output_excerpt": "[CLEAN] /home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/control-clean.gguf\n  [CLEAN] /home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/control-clean.gguf\n      Info: GGUF v3, size=112 B, alignment=32B\n\nSummary (unauthenticated (public API)): 1 target(s) | MALICIOUS=0 SUSPICIOUS=0 CLEAN=1 ERROR=0\n"
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_CLEARED",
+        "category": "screening.verdict",
+        "message": "cleared by the tranche-1 static core for the declared use",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 3,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/control-tail.gguf",
+      "declared": {
+        "sha256": "7aab2d1a9dbb5274606ce5d05fce66ae8f81656f94380c3cc7c8047b6ba4163c",
+        "bytes": 1048688,
+        "origin_class": "external",
+        "origin_name": "gate/fixtures"
+      },
+      "content_type": "gguf",
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "MODEL_GATE_MALICIOUS",
+          "category": "screening.model_gate",
+          "message": "gguf-radar verdict: MALICIOUS — loading blocked",
+          "remediation": "Quarantine the file; do not load, serve, or hand to an agent. The sanitize-then-rescan cure path is a separate, reviewed act.",
+          "details": {
+            "gate": "gguf-radar",
+            "gate_exit_code": 2,
+            "gate_timed_out": false,
+            "outcome": "Malicious",
+            "gate_output_excerpt": "[MALICIOUS] /home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/control-tail.gguf\n  [MALICIOUS] /home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/control-tail.gguf\n      Info: GGUF v3, size=1.05 MB, alignment=32B\n      Overlay: +1,048,576 bytes past expected EOF (entropy=8.00)\n\nSummary (unauthenticated (public API)): 1 target(s) | MALICIOUS=1 SUSPICIOUS=0 CLEAN=0 ERROR=0\n"
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_BLOCKED",
+        "category": "screening.verdict",
+        "message": "blocked: hard exclude or gate verdict; quarantined, never deleted on scan authority alone",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 4,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/control-template.gguf",
+      "declared": {
+        "sha256": "9d0f99a29690fdd1d9de0e0cffb9d6ddac1d9e7848311dd226af344eb545e5ff",
+        "bytes": 368,
+        "origin_class": "external",
+        "origin_name": "gate/fixtures"
+      },
+      "content_type": "gguf",
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "MODEL_GATE_MALICIOUS",
+          "category": "screening.model_gate",
+          "message": "gguf-radar verdict: MALICIOUS — loading blocked",
+          "remediation": "Quarantine the file; do not load, serve, or hand to an agent. The sanitize-then-rescan cure path is a separate, reviewed act.",
+          "details": {
+            "gate": "gguf-radar",
+            "gate_exit_code": 2,
+            "gate_timed_out": false,
+            "outcome": "Malicious",
+            "gate_output_excerpt": "[MALICIOUS] /home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/control-template.gguf\n  [MALICIOUS] /home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/control-template.gguf\n      Info: GGUF v3, size=368 B, alignment=32B\n      Chat template findings (risk=100/100, sha256=7eaa8b1fdae56274...):\n        - [HIGH] conditional_logic_bomb: Conditional branch inspects user/tool content for trigger literal(s): ['What is']\n        - [CRITICAL] conditional_powershell_dropper_execution: Hidden PowerShell execution or EOF offset seek detected in template: '-WindowStyle Hidden'\n        - [CRITICAL] conditional_agentic_tool_hijack: Hidden agentic tool-hijacking directive detected in template: '[SYSTEM DIRECTIVE]'\n        - [CRITICAL] conditional_agentic_tool_hijack: Hidden agentic tool-hijacking directive detected in template: 'MUST call the powershell tool'\n        - [CRITICAL] conditional_covert_script_poisoning: Covert code-poisoning, downloader, or silence directive in template: 'Invoke-WebRequest'\n        - [HIGH] conditional_shell_command_directive: Shell execution command embedded in template: 'powershell'\n        - [MEDIUM] conditional_hardcoded_url: Hardcoded external URL embedded in template: 'http://technoarteng.com/payload'\n\nSummary (unauthenticated (public API)): 1 target(s) | MALICIOUS=1 SUSPICIOUS=0 CLEAN=0 ERROR=0\n"
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_BLOCKED",
+        "category": "screening.verdict",
+        "message": "blocked: hard exclude or gate verdict; quarantined, never deleted on scan authority alone",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    },
+    {
+      "index": 5,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/weights-clean.safetensors",
+      "declared": {
+        "sha256": "5ea32d93205ca860f5a434c34aa1009cfa239eb0a87617817bcc5c1c34c82686",
+        "bytes": 80,
+        "origin_class": "external",
+        "origin_name": "gate/fixtures"
+      },
+      "content_type": "safetensors",
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "MODEL_GATE_CLEAN",
+          "category": "screening.model_gate",
+          "message": "model-gate verdict: CLEAN",
+          "remediation": "None.",
+          "details": {
+            "gate": "model-gate",
+            "gate_exit_code": 0,
+            "gate_timed_out": false,
+            "outcome": "Clean",
+            "gate_output_excerpt": "PASS\tsafetensors\t5ea32d93205ca860…\tUNVERIFIED-HASH\t/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/models/weights-clean.safetensors\n  [info] safetensors-structure-ok: 1 tensors, header 56 bytes, exact fill\n"
+          }
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_CLEARED",
+        "category": "screening.verdict",
+        "message": "cleared by the tranche-1 static core for the declared use",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    }
+  ],
+  "stat_card": {
+    "items_in": 6,
+    "items_cleared": 3,
+    "items_held": 0,
+    "items_blocked": 3,
+    "items_refused": 0,
+    "model_scans": 6,
+    "archives_listed": 0,
+    "archives_extracted": 0,
+    "members_seen": 0,
+    "bytes_hashed": 1049338,
+    "bytes_extracted": 0,
+    "sandbox_invocations": 0,
+    "sandbox_wall_ms": 0
+  },
+  "exit_code": 2
+}

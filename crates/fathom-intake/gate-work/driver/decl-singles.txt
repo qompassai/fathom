@@ -1,0 +1,5 @@
+corpus-declaration/1
+declared-by: gate-driver
+created: unix:1796907308
+consumer: gate-battery
+item	sha256=e8c5309b8f1f562bd79a251aaf0a537a3d7836e4fa444dc308aef986ada78981	bytes=19	origin=corpus	origin-name=	path=/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/singles/instructions_for_the_ai.txt

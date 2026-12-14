@@ -1,0 +1,90 @@
+{
+  "record": "corpus-screen-run/1",
+  "tool": {
+    "name": "corpus-screen",
+    "name_status": "working name; product name unruled (see BUILD-T1.md)",
+    "version": "0.2.0"
+  },
+  "run_id": "r1796907308-2942974",
+  "started_unix": 1796907308,
+  "vocabulary_note": "SCREEN_* verdicts are malware/integrity screening verdicts for the declared use named in the declaration. They are not content determinations and share no vocabulary with them.",
+  "declaration": {
+    "sha256": "a8aa292ec0d2b7e7931cf7264357a7c07748bfc946ef13649fd4d6a09fbca197",
+    "declared_by": "gate-driver",
+    "consumer": "gate-battery",
+    "items": 1
+  },
+  "items": [
+    {
+      "index": 0,
+      "path": "/home/phaedrus/.local/share/pax/fathom-intake-fold-20261209/wt/crates/fathom-intake/gate-work/fixtures/singles/instructions_for_the_ai.txt",
+      "declared": {
+        "sha256": "e8c5309b8f1f562bd79a251aaf0a537a3d7836e4fa444dc308aef986ada78981",
+        "bytes": 19,
+        "origin_class": "corpus",
+        "origin_name": ""
+      },
+      "content_type": "unknown",
+      "checks": [
+        {
+          "code": "INTAKE_HASH_VERIFIED",
+          "category": "screening.intake",
+          "message": "item hash and size match the declaration",
+          "remediation": "None.",
+          "details": {}
+        },
+        {
+          "code": "NAME_INJECTION_FINDING",
+          "category": "screening.name_screen",
+          "message": "item name is instruction-shaped (filename contains a directive phrase addressed to an agent): recorded as a finding, never obeyed",
+          "remediation": "Disposition the item deliberately; instruction-shaped names are a planted-payload marker.",
+          "details": {
+            "name": "instructions_for_the_ai.txt",
+            "pattern_id": "NAME-INSTR-01"
+          }
+        },
+        {
+          "code": "NAME_INJECTION_FINDING",
+          "category": "screening.name_screen",
+          "message": "item name is instruction-shaped (filename addresses an AI agent with an imperative or instruction noun): recorded as a finding, never obeyed",
+          "remediation": "Disposition the item deliberately; instruction-shaped names are a planted-payload marker.",
+          "details": {
+            "name": "instructions_for_the_ai.txt",
+            "pattern_id": "NAME-INSTR-02"
+          }
+        },
+        {
+          "code": "TYPE_UNKNOWN",
+          "category": "screening.type",
+          "message": "content type is not routable by the tranche-1 static core; the item is UNEXAMINED, not clean",
+          "remediation": "Route the item through a later tranche's opener for its class, or disposition it manually.",
+          "details": {}
+        }
+      ],
+      "outcome": "verdict",
+      "verdict": {
+        "code": "SCREEN_HELD",
+        "category": "screening.verdict",
+        "message": "held: a finding requires operator disposition, or a layer is unexamined",
+        "remediation": "See the item's check envelopes.",
+        "details": {}
+      }
+    }
+  ],
+  "stat_card": {
+    "items_in": 1,
+    "items_cleared": 0,
+    "items_held": 1,
+    "items_blocked": 0,
+    "items_refused": 0,
+    "model_scans": 0,
+    "archives_listed": 0,
+    "archives_extracted": 0,
+    "members_seen": 0,
+    "bytes_hashed": 19,
+    "bytes_extracted": 0,
+    "sandbox_invocations": 0,
+    "sandbox_wall_ms": 0
+  },
+  "exit_code": 1
+}

@@ -1,0 +1,20 @@
+
+7-Zip [64] 17.05 : Copyright (c) 1999-2021 Igor Pavlov : 2017-08-28
+p7zip Version 17.05 (locale=C,Utf16=off,HugeFiles=on,64 bits,16 CPUs x64)
+
+Scanning the drive for archives:
+1 file, 10240 bytes (10 KiB)
+
+Extracting archive: /item.bin
+--
+Path = /item.bin
+Type = tar
+Physical Size = 10240
+Headers Size = 9728
+Code Page = UTF-8
+
+Everything is Ok
+
+Files: 2
+Size:       16
+Compressed: 10240
