@@ -43,6 +43,7 @@ mod fetch;
 mod frames;
 mod guide;
 mod ingest;
+mod motion_bar;
 mod motion_measure;
 mod observe;
 mod read;
@@ -195,6 +196,26 @@ pub fn register(registry: &mut Registry) {
             }),
         ),
         Arc::new(motion_measure::measure_reference_motion),
+    );
+    registry.register(
+        descriptor(
+            "compare_motion_to_bar",
+            ToolClass::Observe,
+            "video",
+            "Compare a measured motion document (fathom-motion-measure/1 or spina-motion-measure/1) against a motion-bar/1 bar, quantity by quantity: each bar quantity names a JSON pointer into the measure, a target, an abs or rel tolerance, and its provenance; returns pass / fail / missing / non_numeric per quantity with signed deltas, counts, and a digest. A numeric proxy that supports a verdict pack, never a visual verdict; missing or non-numeric values never pass. Reads no files",
+            json!({
+                "type": "object",
+                "properties": {
+                    "measure": {"type": "object",
+                        "description": "A fathom-motion-measure/1 or spina-motion-measure/1 document, inline"},
+                    "bar": {"type": "object",
+                        "description": "motion-bar/1: {schema, medium, subject, quantities:[{name, path (JSON pointer), target, tolerance:{abs}|{rel}, provenance:{source, range, method, measure_digest: sha256:..}, derivation?}]}"},
+                },
+                "required": ["measure", "bar"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(motion_bar::compare_motion_to_bar),
     );
     registry.register(
         descriptor(

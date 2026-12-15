@@ -17,12 +17,15 @@
 //!   capture cadence and is dropped; a longer run is an authored
 //!   hold, and its end frame is kept as a sample so the hold carries
 //!   its duration.
-//! - Each region is tracked sample-to-sample by SAD block matching
-//!   within `SEARCH_PX`, with parabolic sub-pixel refinement; the
-//!   window follows the tracked content.
+//! - Each region is tracked by SSD block matching against an anchor
+//!   frame within `SEARCH_PX`, with parabolic sub-pixel refinement;
+//!   the window follows the tracked content.
 //! - Oscillation: the mean-removed position on the region's axis,
-//!   resampled to a uniform grid, autocorrelated; damping from the
-//!   log decrement of successive maxima.
+//!   resampled to a uniform grid; autocorrelation decides
+//!   periodicity, the period comes from extremum spacing (the
+//!   autocorrelation peak when no damped swing is measurable), and
+//!   damping from a span²-weighted least-squares log decrement over
+//!   half-cycle spans.
 //! - Lag: cross-correlation of secondary against driver position.
 //!
 //! Limits of the method, stated rather than hidden: block matching
@@ -738,7 +741,7 @@ pub fn measure(frames: &GrayFrames, doc: &RoiDoc) -> Result<Value, FathomError> 
     let coupling = coupling_block(doc, &tracks, dt_ms);
     let mut body = json!({
         "schema": MEASURE_SCHEMA,
-        "method": "gray8 analysis scale; dup runs <= 3 container frames = capture cadence; SAD block match ±8 px with parabolic refinement; autocorrelation period; log-decrement damping; cross-correlation lag",
+        "method": "gray8 analysis scale; dup runs <= 3 container frames = capture cadence; anchored SSD block match ±8 px with parabolic refinement; autocorrelation periodicity, extremum-spacing period; span²-weighted log-decrement damping over half-cycle spans; cross-correlation lag",
         "cadence": {
             "container_fps": round3(frames.fps),
             "frames": frames.len(),
@@ -868,8 +871,27 @@ fn run(
 // ----------------------------------------------------------------
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// G1's spring-A fixture measured, for consumers' tests (G3).
+    pub(crate) fn fixture_spring_measure() -> Value {
+        let (zeta, f_n) = (0.08_f64, 1.5_f64);
+        let w_n = 2.0 * std::f64::consts::PI * f_n;
+        let w_d = w_n * (1.0 - zeta * zeta).sqrt();
+        let frames = clip(60.0, 240, |i| {
+            let t = i as f64 / 60.0;
+            vec![(
+                48.0 + 14.0 * (-zeta * w_n * t).exp() * (w_d * t).cos(),
+                48.0,
+            )]
+        });
+        measure(
+            &frames,
+            &doc(vec![roi("hair", "primary", 50, 36, "x")], None),
+        )
+        .unwrap()
+    }
 
     const SIZE: usize = 96;
     const BG: f64 = 64.0;
