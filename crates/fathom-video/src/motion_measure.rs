@@ -22,7 +22,10 @@
 //!   its duration.
 //! - Each region is tracked by SSD block matching against an anchor
 //!   frame within `SEARCH_PX`, with parabolic sub-pixel refinement;
-//!   the window follows the tracked content.
+//!   the window follows the tracked content. When the match degrades
+//!   the previous sample becomes the anchor; `reanchors` counts this
+//!   per region. Matching error adds up across re-anchors, so a track
+//!   with many of them is weaker evidence than one with none.
 //! - With `include_track`, each region also returns its per-sample
 //!   track — presentation time, the tracked window's 2D offset from
 //!   the authored origin, the axis position, and whether the step
@@ -490,6 +493,7 @@ struct TrackData {
     frozen: Vec<bool>,
     boundary_steps: usize,
     max_step_px: f64,
+    reanchors: usize,
 }
 
 /// Track one region over the samples. Each sample is matched
@@ -507,6 +511,7 @@ fn track(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> TrackData {
     let mut frozen = Vec::with_capacity(samples.index.len());
     let mut boundary_steps = 0_usize;
     let mut max_step_px = 0.0_f64;
+    let mut reanchors = 0_usize;
     for pair in samples.index.windows(2) {
         let (frame_a, pos_a, base) = anchor;
         let centre = (
@@ -520,10 +525,13 @@ fn track(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> TrackData {
                 roi.x as i64 + last.0.round() as i64,
                 roi.y as i64 + last.1.round() as i64,
             );
-            anchor = (pair[0], at, (last.0.round(), last.1.round()));
+            // The window sits on whole pixels; the running total must
+            // keep its fraction, or each re-anchor drops it.
+            anchor = (pair[0], at, last);
             let (rx, ry, _, rb) = match_from_anchor(frames, pair[0], pair[1], roi, at, (0, 0));
             (dx, dy) = (rx, ry);
             boundary = rb;
+            reanchors += 1;
         }
         if boundary {
             boundary_steps += 1;
@@ -550,6 +558,7 @@ fn track(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> TrackData {
         frozen,
         boundary_steps,
         max_step_px,
+        reanchors,
     }
 }
 
@@ -937,6 +946,7 @@ fn measure_impl(
             frozen,
             boundary_steps,
             max_step_px,
+            reanchors,
         } = track(frames, &samples, roi);
         let grid = if positions.len() >= 2 {
             uniform(&positions, &samples, dt_ms)
@@ -949,6 +959,7 @@ fn measure_impl(
             "axis": format!("{:?}", roi.axis).to_lowercase(),
             "net_travel_px": round3(positions.last().copied().unwrap_or(0.0)),
             "drift_px_per_s": if end_s > 0.0 { round3(positions.last().copied().unwrap_or(0.0) / end_s) } else { 0.0 },
+            "reanchors": reanchors,
             "spacing": spacing(&positions),
             "holds": holds(&positions, &frozen, &samples),
             "oscillation": oscillation(&grid, dt_ms),
@@ -1256,6 +1267,20 @@ pub(crate) mod tests {
         json!({"name": name, "role": role, "x": x, "y": y, "w": 24, "h": 24, "axis": axis})
     }
 
+    /// A blob moving along x while the light fades up and down by 6
+    /// gray levels a frame: the look of the patch keeps changing, so
+    /// the tracker has to re-anchor about every other frame.
+    fn fading_clip(count: usize, x: impl Fn(usize) -> f64) -> GrayFrames {
+        let mut out = clip(60.0, count, |i| vec![(x(i), 48.0)]);
+        let (frames, _) = out.data.as_chunks_mut::<{ SIZE * SIZE }>();
+        for (i, px) in frames.iter_mut().enumerate() {
+            let phase = i % 12;
+            let light = 6 * phase.min(12 - phase) as u8;
+            px.iter_mut().for_each(|v| *v = v.saturating_add(light));
+        }
+        out
+    }
+
     fn doc(rois: Vec<Value>, driver: Option<&str>) -> RoiDoc {
         let mut v = json!({"schema": ROI_SCHEMA, "rois": rois});
         if let Some(d) = driver {
@@ -1450,7 +1475,95 @@ pub(crate) mod tests {
         assert!(within(search["max_step_px"].as_f64().unwrap(), 1.5, 0.4));
     }
 
+    #[test]
+    fn a_long_loop_returns_to_its_start_through_hundreds_of_reanchors() {
+        // Four slow loops of +-10 px, 4 s each, ending where they
+        // began. The speed stays under 0.27 px per frame.
+        let at = |i: usize| 48.0 + 10.0 * (std::f64::consts::TAU * i as f64 / 240.0).sin();
+        let frames = fading_clip(961, at);
+        let d = doc(vec![roi("bob", "primary", 36, 36, "x")], None);
+        let out = measure_timed_with_track(&frames, None, &d, true).unwrap();
+        let bob = &out["regions"]["bob"];
+        let net = bob["net_travel_px"].as_f64().unwrap();
+        println!("loop net={net} reanchors={}", bob["reanchors"]);
+        assert!(
+            bob["reanchors"].as_u64().unwrap() >= 300,
+            "{}",
+            bob["reanchors"]
+        );
+        assert!(net.abs() <= 0.5, "net {net} px after whole loops");
+        for (i, s) in bob["track"]["samples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let (got, want) = (s["dx_px"].as_f64().unwrap(), at(i) - 48.0);
+            assert!((got - want).abs() <= 0.5, "sample {i}: {got} vs {want}");
+        }
+    }
+
+    #[test]
+    fn a_slow_pan_keeps_its_travel_through_reanchors() {
+        // 0.3 px per frame rounds to a standstill at every re-anchor.
+        let frames = fading_clip(81, |i| 36.0 + 0.3 * i as f64);
+        let d = doc(vec![roi("dot", "primary", 24, 36, "x")], None);
+        let out = measure(&frames, &d).unwrap();
+        let dot = &out["regions"]["dot"];
+        assert!(
+            dot["reanchors"].as_u64().unwrap() >= 25,
+            "{}",
+            dot["reanchors"]
+        );
+        assert!(within(dot["net_travel_px"].as_f64().unwrap(), 24.0, 0.03));
+    }
+
     // --- adversarial ---
+
+    #[test]
+    fn a_still_region_under_fading_light_does_not_drift() {
+        // Off the pixel grid, so every match carries a fraction that a
+        // faulty running total would add up.
+        let frames = fading_clip(481, |_| 48.4);
+        let d = doc(vec![roi("dot", "primary", 36, 36, "x")], None);
+        let dot = &measure(&frames, &d).unwrap()["regions"]["dot"];
+        assert!(
+            dot["reanchors"].as_u64().unwrap() >= 150,
+            "{}",
+            dot["reanchors"]
+        );
+        assert!(dot["net_travel_px"].as_f64().unwrap().abs() <= 0.1, "{dot}");
+    }
+
+    #[test]
+    fn reanchors_are_counted_per_region_and_only_when_they_happen() {
+        // Steady light: one anchor serves the whole clip. Then the
+        // light fades over the lower half only, where "busy" sits.
+        let at = |i: usize| vec![(30.0 + 0.2 * i as f64, 30.0), (72.0, 70.0)];
+        let steady = clip(60.0, 60, at);
+        let mut changing = clip(60.0, 60, at);
+        let faded = fading_clip(60, |_| 48.0).data;
+        let flat = clip(60.0, 60, |_| vec![(48.0, 48.0)]).data;
+        for (i, px) in changing.data.iter_mut().enumerate() {
+            if i / SIZE % SIZE >= 50 {
+                *px = px.saturating_add(faded[i] - flat[i]);
+            }
+        }
+        let d = doc(
+            vec![
+                roi("plain", "primary", 18, 18, "x"),
+                roi("busy", "plane", 60, 58, "x"),
+            ],
+            None,
+        );
+        let count = |frames: &GrayFrames, name: &str| {
+            measure(frames, &d).unwrap()["regions"][name]["reanchors"].as_u64()
+        };
+        assert_eq!(count(&steady, "plain"), Some(0));
+        assert_eq!(count(&steady, "busy"), Some(0));
+        assert_eq!(count(&changing, "plain"), Some(0));
+        assert!(count(&changing, "busy") > Some(10));
+    }
 
     #[test]
     fn track_search_diagnostic_fires_when_motion_outruns_the_radius() {
