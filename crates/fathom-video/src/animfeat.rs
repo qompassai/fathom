@@ -263,19 +263,69 @@ pub struct JerkStats {
     pub top5_share: f32,
     pub ac_peak: f32,
     pub ac_lag_frames: usize,
+    pub ac_lag_ms: f64,
 }
 
 /// Jerk structure of the motion series: how concentrated the
 /// |second difference| is, and whether it recurs periodically
 /// (authored keying) or only at filter-window lags (estimation
 /// cleanup residue).
+#[cfg(test)]
 pub fn jerk_stats(diffs: &[f32], fps: f64) -> JerkStats {
-    if diffs.len() < 8 {
-        return JerkStats {
-            top5_share: 0.0,
-            ac_peak: 0.0,
-            ac_lag_frames: 0,
-        };
+    let times: Vec<f64> = (0..=diffs.len()).map(|i| i as f64 / fps).collect();
+    jerk_stats_timed(diffs, &times)
+}
+
+/// Median presentation interval (seconds) between samples `lag`
+/// apart on a presentation-time clock; `None` when the clock has
+/// too few samples for the lag. Spans grow elementwise with the
+/// lag, so the median is non-decreasing in the lag.
+fn median_lag_interval(times_s: &[f64], lag: usize) -> Option<f64> {
+    if lag == 0 || times_s.len() <= lag {
+        return None;
+    }
+    let mut spans: Vec<f64> = (0..times_s.len() - lag)
+        .map(|i| times_s[i + lag] - times_s[i])
+        .collect();
+    let mid = spans.len() / 2;
+    spans.select_nth_unstable_by(mid, |a, b| a.total_cmp(b));
+    Some(spans[mid])
+}
+
+/// The largest frame lag whose median presentation interval is at
+/// most `seconds` — the time-true form of a lag bound a nominal
+/// rate used to supply. Never below 1.
+pub fn lag_within_seconds(times_s: &[f64], seconds: f64) -> usize {
+    let mut best = 1_usize;
+    let mut lag = 1_usize;
+    while let Some(span) = median_lag_interval(times_s, lag) {
+        if span <= seconds {
+            best = lag;
+            lag += 1;
+        } else {
+            break;
+        }
+    }
+    best
+}
+
+/// Jerk structure on a presentation-time clock. `times_s` carries
+/// one presentation time per FRAME (the diffs carry one entry per
+/// frame pair). The autocorrelation searches the lags whose median
+/// presentation interval falls in the same 0.25..1.2 s key-spacing
+/// band the nominal path approximates from the declared rate, and
+/// the peak lag is reported in ms as well as frames. A variable-rate
+/// source is therefore searched on the clock it actually ran at,
+/// never on the container's declared average.
+pub fn jerk_stats_timed(diffs: &[f32], times_s: &[f64]) -> JerkStats {
+    let mut out = JerkStats {
+        top5_share: 0.0,
+        ac_peak: 0.0,
+        ac_lag_frames: 0,
+        ac_lag_ms: 0.0,
+    };
+    if diffs.len() < 8 || times_s.len() != diffs.len() + 1 {
+        return out;
     }
     let jerk: Vec<f32> = diffs
         .windows(3)
@@ -286,45 +336,59 @@ pub fn jerk_stats(diffs: &[f32], fps: f64) -> JerkStats {
     sorted.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
     let top_n = (sorted.len() / 20).max(1);
     let top_sum: f32 = sorted.iter().take(top_n).sum();
-    let top5_share = if total > 0.0 { top_sum / total } else { 0.0 };
-    // Autocorrelation over plausible key-spacing lags.
+    out.top5_share = if total > 0.0 { top_sum / total } else { 0.0 };
+    // Autocorrelation over the key-spacing lags the source clock
+    // admits (a 2-frame floor at any clock, as on the nominal path).
     let mean = jerk.iter().sum::<f32>() / jerk.len() as f32;
     let centered: Vec<f32> = jerk.iter().map(|j| j - mean).collect();
     let denom: f32 = centered.iter().map(|c| c * c).sum();
-    let lo = ((fps * 0.25) as usize).max(2);
-    let hi = ((fps * 1.2) as usize).min(centered.len().saturating_sub(1));
-    let (mut ac_peak, mut ac_lag) = (0.0_f32, 0_usize);
-    if denom > 0.0 && hi > lo {
-        for lag in lo..hi {
+    if denom > 0.0 {
+        for lag in 2..centered.len() {
+            let Some(span) = median_lag_interval(times_s, lag) else {
+                break;
+            };
+            if span < 0.25 - 1e-9 {
+                continue;
+            }
+            if span > 1.2 - 1e-9 {
+                break;
+            }
             let mut num = 0.0_f32;
             for i in 0..centered.len() - lag {
                 num += centered[i] * centered[i + lag];
             }
             let ac = num / denom;
-            if ac > ac_peak {
-                ac_peak = ac;
-                ac_lag = lag;
+            if ac > out.ac_peak {
+                out.ac_peak = ac;
+                out.ac_lag_frames = lag;
+                out.ac_lag_ms = span * 1000.0;
             }
         }
     }
-    JerkStats {
-        top5_share,
-        ac_peak,
-        ac_lag_frames: ac_lag,
-    }
+    out
 }
 
 /// Least-squares sin/cos fit R^2 of a series at `bpm`, after a
 /// linear detrend. R^2 of the fit against the detrended series.
+#[cfg(test)]
 pub fn beat_fit_r2(series: &[f32], fps: f64, bpm: f64) -> f64 {
+    let times: Vec<f64> = (0..series.len()).map(|i| i as f64 / fps).collect();
+    beat_fit_r2_timed(series, &times, bpm)
+}
+
+/// Least-squares sin/cos fit R^2 of a series at `bpm`, sampled at
+/// the given presentation times (seconds): the detrend and the
+/// phase both read the source clock, so a beat keeps its true
+/// frequency through a rate change.
+pub fn beat_fit_r2_timed(series: &[f32], times_s: &[f64], bpm: f64) -> f64 {
     let n = series.len();
-    if n < 30 {
+    if n < 30 || times_s.len() != n {
         return 0.0;
     }
-    // Linear detrend.
+    // Linear detrend against time.
     let (mut sx, mut sy) = (0.0_f64, 0.0_f64);
-    for (i, v) in series.iter().enumerate() {
-        sx += i as f64;
+    for (t, v) in times_s.iter().zip(series.iter()) {
+        sx += t;
         sy += *v as f64;
     }
     let nf = n as f64;
@@ -332,31 +396,31 @@ pub fn beat_fit_r2(series: &[f32], fps: f64, bpm: f64) -> f64 {
     let mean_y = sy / nf;
     let mut sxx = 0.0_f64;
     let mut sxy = 0.0_f64;
-    for (i, v) in series.iter().enumerate() {
-        sxx += (i as f64 - mean_x).powi(2);
-        sxy += (i as f64 - mean_x) * (*v as f64 - mean_y);
+    for (t, v) in times_s.iter().zip(series.iter()) {
+        sxx += (t - mean_x).powi(2);
+        sxy += (t - mean_x) * (*v as f64 - mean_y);
     }
     let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
     let detrended: Vec<f64> = series
         .iter()
-        .enumerate()
-        .map(|(i, v)| *v as f64 - (mean_y + slope * (i as f64 - mean_x)))
+        .zip(times_s.iter())
+        .map(|(v, t)| *v as f64 - (mean_y + slope * (t - mean_x)))
         .collect();
     let energy: f64 = detrended.iter().map(|v| v * v).sum();
     if energy <= 0.0 {
         return 0.0;
     }
     // Normal equations for [sin, cos] at the beat frequency.
-    let omega = 2.0 * std::f64::consts::PI * (bpm / 60.0) / fps;
+    let omega = 2.0 * std::f64::consts::PI * (bpm / 60.0);
     let (mut ss, mut cc, mut sc, mut ys, mut yc) = (0.0, 0.0, 0.0, 0.0, 0.0);
-    for (i, v) in detrended.iter().enumerate() {
-        let phase = omega * i as f64;
-        let (s, c) = (phase.sin(), phase.cos());
-        ss += s * s;
-        cc += c * c;
-        sc += s * c;
-        ys += v * s;
-        yc += v * c;
+    for (t, v) in times_s.iter().zip(detrended.iter()) {
+        let phase = omega * t;
+        let (sn, cs) = (phase.sin(), phase.cos());
+        ss += sn * sn;
+        cc += cs * cs;
+        sc += sn * cs;
+        ys += v * sn;
+        yc += v * cs;
     }
     let det = ss * cc - sc * sc;
     if det.abs() < 1e-12 {
@@ -389,29 +453,54 @@ pub struct GrooveResult {
 /// the controls: max-over-windows read leakage on the dense-
 /// estimation control at R² 0.28; the whole-clip median read
 /// the authored control's sectional groove at 0.085.)
+#[cfg(test)]
 pub fn groove_scan(hip_y: &[f32], extent: &[f32], fps: f64, observable: &[bool]) -> GrooveResult {
-    let win = (fps * 3.0) as usize;
-    let step = ((fps * 0.5) as usize).max(1);
+    let times: Vec<f64> = (0..hip_y.len()).map(|i| i as f64 / fps).collect();
+    groove_scan_timed(hip_y, extent, &times, observable)
+}
+
+/// Groove scan on a presentation-time clock: windows span 3.0 s of
+/// presentation time and start on 0.5 s marks of the source clock,
+/// and every window's beat fit reads the true sample times. A
+/// variable-rate source keeps its groove through a rate change
+/// instead of losing the window arithmetic to the declared rate.
+pub fn groove_scan_timed(
+    hip_y: &[f32],
+    extent: &[f32],
+    times_s: &[f64],
+    observable: &[bool],
+) -> GrooveResult {
     let mut result = GrooveResult {
         best_r2: 0.0,
         bpm: 0.0,
         sharpness: 0.0,
         windows_scored: 0,
     };
-    if hip_y.len() < win || win == 0 {
+    let n = hip_y.len();
+    if n == 0 || times_s.len() != n || extent.len() != n || observable.len() != n {
         return result;
     }
-    let mut starts: Vec<usize> = Vec::new();
-    let mut start = 0_usize;
-    while start + win <= hip_y.len() {
-        let obs = observable[start..start + win]
-            .iter()
-            .filter(|o| **o)
-            .count();
-        if obs * 5 >= win * 4 {
-            starts.push(start);
+    if times_s[n - 1] - times_s[0] < 3.0 {
+        return result;
+    }
+    // Window starts on 0.5 s marks of the source clock; a window
+    // holds every frame within 3.0 s of its start and must itself
+    // span the full 3.0 s (the last frame proves coverage).
+    let mut starts: Vec<(usize, usize)> = Vec::new();
+    let mut mark = times_s[0];
+    let last_start_mark = times_s[n - 1] - 3.0;
+    while mark <= last_start_mark + 1e-9 {
+        let start = times_s.partition_point(|t| *t < mark);
+        if start < n && starts.last().map(|&(s0, _)| s0) != Some(start) {
+            let end = times_s.partition_point(|t| *t <= times_s[start] + 3.0);
+            if end > start && times_s[end - 1] - times_s[start] >= 3.0 - 1e-6 {
+                let obs = observable[start..end].iter().filter(|o| **o).count();
+                if obs * 5 >= (end - start) * 4 {
+                    starts.push((start, end));
+                }
+            }
         }
-        start += step;
+        mark += 0.5;
     }
     result.windows_scored = starts.len();
     if starts.is_empty() {
@@ -423,9 +512,9 @@ pub fn groove_scan(hip_y: &[f32], extent: &[f32], fps: f64, observable: &[bool])
     let q75_r2_at = |bpm: f64| -> f64 {
         let mut values: Vec<f64> = starts
             .iter()
-            .map(|&s| {
-                let hip = beat_fit_r2(&hip_y[s..s + win], fps, bpm);
-                let ext = beat_fit_r2(&extent[s..s + win], fps, bpm);
+            .map(|&(s0, e0)| {
+                let hip = beat_fit_r2_timed(&hip_y[s0..e0], &times_s[s0..e0], bpm);
+                let ext = beat_fit_r2_timed(&extent[s0..e0], &times_s[s0..e0], bpm);
                 hip.max(ext)
             })
             .collect();
@@ -726,5 +815,108 @@ mod tests {
         let noise = series_from(400, |i| ((i * 7919 % 89) as f32) / 89.0);
         let cn = coupling(&noise, &driver, 4);
         assert!(cn < 0.5, "noise coupling was {cn}");
+    }
+
+    // --- Presentation-time clock (variable-rate sources) ---
+
+    /// The VFR fixture timeline: 60 fps for 2 s, then 10 fps for
+    /// 3 s — 150 frames over 5 s — and a block bobbing at exactly
+    /// 2 Hz (120 BPM) in true time, sampled on that clock.
+    fn vfr_fixture() -> (Vec<f64>, Vec<f32>) {
+        let mut times: Vec<f64> = (0..120).map(|i| i as f64 / 60.0).collect();
+        for k in 0..30 {
+            times.push(2.0 + k as f64 / 10.0);
+        }
+        let series: Vec<f32> = times
+            .iter()
+            .map(|&t| 60.0 + 20.0 * (2.0 * std::f64::consts::PI * 2.0 * t).sin() as f32)
+            .collect();
+        (times, series)
+    }
+
+    #[test]
+    fn validation_groove_timed_finds_the_beat_on_a_variable_clock() {
+        let (times, series) = vfr_fixture();
+        let observable = vec![true; series.len()];
+        let hit = groove_scan_timed(&series, &series, &times, &observable);
+        assert!(hit.windows_scored >= 1, "windows: {}", hit.windows_scored);
+        assert!(
+            (hit.bpm - 120.0).abs() <= 4.0,
+            "bpm was {} (truth 120)",
+            hit.bpm
+        );
+        assert!(hit.best_r2 > 0.6, "R2 was {}", hit.best_r2);
+    }
+
+    #[test]
+    fn validation_groove_nominal_clock_loses_the_beat() {
+        // Control: the defect the timed clock removes. Timed by the
+        // declared 60 fps, the 3 s window needs 180 frames and the
+        // whole 5 s clip has 150, so the groove reads unobserved.
+        let (_times, series) = vfr_fixture();
+        let observable = vec![true; series.len()];
+        let miss = groove_scan(&series, &series, 60.0, &observable);
+        assert_eq!(miss.windows_scored, 0);
+    }
+
+    #[test]
+    fn validation_groove_timed_matches_nominal_on_a_constant_clock() {
+        let fps = 30.0;
+        let n = 360;
+        let bounce = series_from(n, |i| {
+            100.0 + 6.0 * (2.0 * std::f32::consts::PI * 2.5 * i as f32 / fps as f32).sin()
+        });
+        let times: Vec<f64> = (0..n).map(|i| i as f64 / fps).collect();
+        let observable = vec![true; n];
+        let nominal = groove_scan(&bounce, &bounce, fps, &observable);
+        let timed = groove_scan_timed(&bounce, &bounce, &times, &observable);
+        assert!(
+            (timed.bpm - nominal.bpm).abs() <= 1.0,
+            "{} vs {}",
+            timed.bpm,
+            nominal.bpm
+        );
+        assert!(
+            (timed.best_r2 - nominal.best_r2).abs() < 0.02,
+            "{} vs {}",
+            timed.best_r2,
+            nominal.best_r2
+        );
+        assert_eq!(timed.windows_scored, nominal.windows_scored);
+    }
+
+    #[test]
+    fn validation_jerk_timed_searches_the_true_clock() {
+        // Jerk impulses every 5 samples on a 100 ms clock: the true
+        // key spacing is 500 ms, inside the 0.25..1.2 s band.
+        let diffs = series_from(300, |i| ((i / 5) % 2) as f32 * 2.0);
+        let times: Vec<f64> = (0..=300).map(|i| i as f64 * 0.1).collect();
+        let timed = jerk_stats_timed(&diffs, &times);
+        assert_eq!(
+            timed.ac_lag_frames, 5,
+            "peak lag {} ms {}",
+            timed.ac_lag_ms, timed.ac_peak
+        );
+        assert!(
+            (timed.ac_lag_ms - 500.0).abs() < 1.0,
+            "lag ms was {}",
+            timed.ac_lag_ms
+        );
+        // Control: the declared-rate path (60 fps for a 10 fps
+        // clock) starts its search at lag 15 and cannot see lag 5.
+        let nominal = jerk_stats(&diffs, 60.0);
+        assert_ne!(nominal.ac_lag_frames, 5);
+    }
+
+    #[test]
+    fn validation_lag_within_seconds_reads_the_true_clock() {
+        // Intervals repeat 10, 10, 30 ms: lag 6 spans exactly
+        // 100 ms, lag 7 spans 110+ ms.
+        let mut times = vec![0.0_f64];
+        for i in 1..240 {
+            let dt = [10.0, 10.0, 30.0][i % 3] / 1000.0;
+            times.push(times[i - 1] + dt);
+        }
+        assert_eq!(lag_within_seconds(&times, 0.1), 6);
     }
 }

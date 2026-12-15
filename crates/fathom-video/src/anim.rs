@@ -18,6 +18,14 @@
 //! ffprobe sibling), then pure feature mathematics
 //! (`animfeat`). No wall-clock value enters the artefact, so
 //! twin runs over the same bytes are byte-identical.
+//!
+//! Timing discipline: frames are decoded once each with their
+//! presentation times (no constant-rate padding), and every
+//! index-to-seconds conversion in the census reads that clock —
+//! a variable-rate source is timed by its own presentation
+//! times, never by the container's declared average rate. The
+//! artefact's `media.timebase` block states the clock and its
+//! interval spread.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -35,7 +43,8 @@ use fathom_core::registry::{Registry, optional_str, require_str};
 
 use crate::animfeat::{
     GrayFrames, band_centroid_y, band_energy, coupling, cut_count, extent_series, global_shifts,
-    groove_scan, held_stats, jerk_stats, motion_series, shading_stats, subject_series,
+    groove_scan_timed, held_stats, jerk_stats_timed, lag_within_seconds, motion_series,
+    shading_stats, subject_series,
 };
 use crate::fetch::process_run_with;
 
@@ -165,6 +174,13 @@ pub(crate) fn probe_media(
 }
 
 /// Decode gray8 frames at the requested scale into memory.
+///
+/// Kept nominal-clock form over the shared `decode_gray_with` core
+/// (census-VFR cure design). Production callers migrated to
+/// `decode_gray_timed` with the PTS landing, so this wrapper has no
+/// caller in the merged tree; it stays as the crate's nominal-clock
+/// entry until that form is retired.
+#[allow(dead_code)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decode_gray(
     config: &Config,
@@ -372,6 +388,30 @@ fn round3(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0
 }
 
+/// Which clock timed the census, with the source interval spread:
+/// the census always decodes on presentation times, so the clock
+/// is the source's own; the spread is the evidence of how far the
+/// source's rate wandered from a constant one.
+fn census_timebase(frame_ms: &[f64]) -> Value {
+    let mut deltas: Vec<f64> = frame_ms.windows(2).map(|w| w[1] - w[0]).collect();
+    if deltas.is_empty() {
+        return json!({"clock": "presentation_time", "frames": frame_ms.len()});
+    }
+    deltas.sort_by(f64::total_cmp);
+    let mut distinct: Vec<i64> = deltas.iter().map(|d| (d * 100.0).round() as i64).collect();
+    distinct.dedup();
+    json!({
+        "clock": "presentation_time",
+        "frames": frame_ms.len(),
+        "interval_ms": {
+            "min": round3(deltas[0]),
+            "median": round3(deltas[deltas.len() / 2]),
+            "max": round3(deltas[deltas.len() - 1]),
+            "distinct_at_10us": distinct.len(),
+        },
+    })
+}
+
 // ----------------------------------------------------------------
 // Face stage: eye-pair template over the close-up window.
 // ----------------------------------------------------------------
@@ -442,29 +482,60 @@ fn face_box_score(frame: &[u8], w: usize, x: usize, y: usize, bw: usize) -> (f32
 /// Step events in an eye-openness series: short excursions
 /// from the median baseline — the register-before-the-change
 /// signature of an authored morph track.
+#[cfg(test)]
 fn step_events(series: &[f32], fps: f64) -> (usize, f32) {
-    if series.len() < 10 {
+    let times: Vec<f64> = (0..series.len()).map(|i| i as f64 / fps).collect();
+    step_events_timed(series, &times)
+}
+
+/// Whether an excursion spanning samples [start, end) of a
+/// presentation-time clock reads as a step event: at least two
+/// samples wide, with a true duration in the 0.03..=0.5 s band.
+/// The duration runs to the first sample after the excursion
+/// (the frame that ends it); a trailing excursion closes with
+/// its last interval.
+fn step_run_counts(times_s: &[f64], start: usize, end: usize) -> bool {
+    if end - start < 2 {
+        return false;
+    }
+    let n = times_s.len();
+    let dur = if end < n {
+        times_s[end] - times_s[start]
+    } else if n >= 2 {
+        times_s[n - 1] - times_s[start] + (times_s[n - 1] - times_s[n - 2])
+    } else {
+        0.0
+    };
+    (0.03..=0.5).contains(&dur)
+}
+
+/// Step events on a presentation-time clock: excursion durations
+/// are read from the source clock, so an authored morph keeps
+/// its true length through a rate change.
+fn step_events_timed(series: &[f32], times_s: &[f64]) -> (usize, f32) {
+    if series.len() < 10 || times_s.len() != series.len() {
         return (0, 0.0);
     }
     let base = median(series);
     let devs: Vec<f32> = series.iter().map(|v| (v - base).abs()).collect();
     let mad = median(&devs);
     let thr = (3.5 * mad).max(0.03);
-    let min_len = ((0.03 * fps) as usize).max(2);
-    let max_len = ((0.5 * fps) as usize).max(min_len + 1);
     let mut events = 0_usize;
-    let mut run = 0_usize;
-    for d in &devs {
+    let mut run_start: Option<usize> = None;
+    for (i, d) in devs.iter().enumerate() {
         if *d > thr {
-            run += 1;
-        } else {
-            if (min_len..=max_len).contains(&run) {
-                events += 1;
+            if run_start.is_none() {
+                run_start = Some(i);
             }
-            run = 0;
+        } else if let Some(s0) = run_start.take()
+            && step_run_counts(times_s, s0, i)
+        {
+            events += 1;
         }
     }
-    if (min_len..=max_len).contains(&run) {
+    if let Some(s0) = run_start.take()
+        && step_run_counts(times_s, s0, series.len())
+    {
         events += 1;
     }
     (events, thr)
@@ -478,7 +549,7 @@ fn face_stage(
     probe: &Probe,
     subject: &crate::animfeat::SubjectSeries,
     analysis_h: usize,
-    fps: f64,
+    frame_ms: &[f64],
 ) -> FaceOutcome {
     let unobserved = |reason: &str| FaceOutcome {
         verdict: "unobserved".into(),
@@ -489,10 +560,9 @@ fn face_stage(
     if n == 0 || analysis_h == 0 {
         return unobserved("no subject geometry to locate a face window from");
     }
-    // The production's own close-up: the 3 s window where the
-    // subject stands largest in frame.
-    let win = ((fps * 3.0) as usize).max(1);
-    if n < win {
+    // The production's own close-up: the 3 s window (of
+    // presentation time) where the subject stands largest in frame.
+    if frame_ms.len() != n || frame_ms[n - 1] - frame_ms[0] < 3000.0 {
         return unobserved("the clip is shorter than one face window");
     }
     let heights: Vec<f32> = subject
@@ -501,16 +571,30 @@ fn face_stage(
         .zip(subject.bot.iter())
         .map(|(t, b)| b - t)
         .collect();
-    let mut best: (f32, usize) = (0.0, 0);
-    let mut start = 0_usize;
-    while start + win <= n {
-        let med = median(&heights[start..start + win]);
-        if med > best.0 {
-            best = (med, start);
+    // Window starts on 0.5 s marks of the presentation clock; a
+    // window holds every frame within 3.0 s of its start and must
+    // span the full 3.0 s with at least 10 frames to read a median.
+    let mut best: (f32, usize, usize) = (0.0, 0, 0);
+    let mut mark = frame_ms[0];
+    let last_mark = frame_ms[n - 1] - 3000.0;
+    while mark <= last_mark + 1.0 {
+        let start = frame_ms.partition_point(|t| *t < mark);
+        if start < n {
+            let end = frame_ms.partition_point(|t| *t <= frame_ms[start] + 3000.0);
+            if end - start >= 10 && frame_ms[end - 1] - frame_ms[start] >= 2999.0 {
+                let med = median(&heights[start..end]);
+                if med > best.0 {
+                    best = (med, start, end);
+                }
+            }
         }
-        start += (win / 6).max(1);
+        mark += 500.0;
     }
-    let (win_height, win_start) = best;
+    let (win_height, win_start, win_end) = best;
+    let win = win_end - win_start;
+    if win == 0 {
+        return unobserved("no 3 s window is fully covered by frames");
+    }
     if win_height < 0.45 * analysis_h as f32 {
         return FaceOutcome {
             verdict: "unobserved".into(),
@@ -528,24 +612,24 @@ fn face_stage(
         .filter(|k| subject.top[win_start + k] <= 1.5)
         .count() as f32
         / win as f32;
-    let start_s = win_start as f64 / fps;
+    let start_s = frame_ms[win_start] / 1000.0;
     // Native-resolution decode of the window's top band.
     let scale = (768.0 / probe.width as f64).min(1.0);
     let dw = (((probe.width as f64 * scale) as usize) / 2 * 2).max(16);
     let dh_full = (((probe.height as f64 * scale) as usize) / 2 * 2).max(16);
     let dh = ((dh_full as f64 * 0.48) as usize / 2 * 2).max(16);
-    let decoded = decode_gray(
+    let decoded = decode_gray_with(
         config,
         target,
         scratch,
-        dw,
-        dh,
+        (dw, dh),
         Some(start_s),
         Some(3.2),
         Some(0.48),
+        true,
     );
-    let hi = match decoded {
-        Ok(frames) => frames,
+    let (hi, hi_ms) = match decoded {
+        Ok(pair) => pair,
         Err(_) => {
             return FaceOutcome {
                 verdict: "unobserved".into(),
@@ -691,8 +775,12 @@ fn face_stage(
             }
         }
     }
-    let valid_count = valid.iter().filter(|v| **v).count();
-    let tracked_seconds = valid_count as f64 / fps;
+    // Seconds of presentation time the track actually covers:
+    // each valid sample covers the interval to the next sample.
+    let tracked_seconds: f64 = (0..hi.len().saturating_sub(1))
+        .filter(|&i| valid[i])
+        .map(|i| (hi_ms[i + 1] - hi_ms[i]) / 1000.0)
+        .sum();
     if tracked_seconds < 0.75 {
         if cropped >= 0.5 {
             return FaceOutcome {
@@ -718,10 +806,24 @@ fn face_stage(
             }),
         };
     }
-    let clean =
-        |series: &[f32]| -> Vec<f32> { series.iter().filter(|v| !v.is_nan()).copied().collect() };
-    let (events_l, _) = step_events(&clean(&open_l), fps);
-    let (events_r, _) = step_events(&clean(&open_r), fps);
+    // Valid samples keep their presentation times: an
+    // excursion's duration is read on the source clock, not the
+    // declared rate.
+    let timed_clean = |series: &[f32]| -> (Vec<f32>, Vec<f64>) {
+        let mut values = Vec::new();
+        let mut times = Vec::new();
+        for (i, v) in series.iter().enumerate() {
+            if !v.is_nan() {
+                values.push(*v);
+                times.push(hi_ms[i] / 1000.0);
+            }
+        }
+        (values, times)
+    };
+    let (clean_l, times_l) = timed_clean(&open_l);
+    let (clean_r, times_r) = timed_clean(&open_r);
+    let (events_l, _) = step_events_timed(&clean_l, &times_l);
+    let (events_r, _) = step_events_timed(&clean_r, &times_r);
     let base_diff: Vec<f32> = open_l
         .iter()
         .zip(open_r.iter())
@@ -1012,17 +1114,10 @@ fn run_census(
             ANIM_FRAMES_MAX
         });
     let seconds_cap = wanted as f64 / probe.fps;
-    let mut frames = decode_gray(
-        config,
-        target,
-        scratch,
-        aw,
-        ah,
-        None,
-        Some(seconds_cap),
-        None,
-    )?;
+    let (mut frames, frame_ms) =
+        decode_gray_timed(config, target, scratch, (aw, ah), None, Some(seconds_cap))?;
     frames.fps = probe.fps;
+    let times_s: Vec<f64> = frame_ms.iter().map(|ms| ms / 1000.0).collect();
     let analyzed = frames.len();
     if analyzed < 24 {
         return Err(invalid(
@@ -1035,7 +1130,7 @@ fn run_census(
     let diffs = motion_series(&frames);
     let held = held_stats(&diffs);
     let cuts = cut_count(&diffs);
-    let jerk = jerk_stats(&diffs, probe.fps);
+    let jerk = jerk_stats_timed(&diffs, &times_s);
     let bg = crate::animfeat::background(&frames, 60);
     let subject = subject_series(&frames, &bg);
     let hip_y = band_centroid_y(&subject, 0.42, 0.62);
@@ -1047,7 +1142,7 @@ fn run_census(
         .zip(extent.iter())
         .map(|(_, e)| *e >= 0.5 * median_extent)
         .collect();
-    let groove = groove_scan(&hip_y, &extent, probe.fps, &observable);
+    let groove = groove_scan_timed(&hip_y, &extent, &times_s, &observable);
     // Fixed bands from the median bbox for the coupling stage.
     let med_top = median(&subject.top);
     let med_bot = median(&subject.bot);
@@ -1064,13 +1159,13 @@ fn run_census(
     let hair_energy = band_energy(&frames, h0, h1);
     let (s0, s1) = band_rows(0.58, 0.92);
     let skirt_energy = band_energy(&frames, s0, s1);
-    let max_lag = ((probe.fps * 0.1) as usize).max(1);
+    let max_lag = lag_within_seconds(&times_s, 0.1);
     let hair_couple = coupling(&hair_energy, &torso_energy, max_lag);
     let skirt_couple = coupling(&skirt_energy, &torso_energy, max_lag);
     let secondary_score = 0.6 * hair_couple + 0.4 * skirt_couple;
     let shading = shading_stats(&frames, &subject);
     let shifts = global_shifts(&frames);
-    let face = face_stage(config, target, scratch, &probe, &subject, ah, probe.fps);
+    let face = face_stage(config, target, scratch, &probe, &subject, ah, &frame_ms);
 
     // Optional pose-track inventory.
     let pose_inventory = match optional_str(args, "pose_track") {
@@ -1214,6 +1309,7 @@ fn run_census(
             "jerk_top5_share": round3(jerk.top5_share as f64),
             "jerk_autocorr_peak": round3(jerk.ac_peak as f64),
             "jerk_autocorr_lag_frames": jerk.ac_lag_frames,
+            "jerk_autocorr_lag_ms": round3(jerk.ac_lag_ms),
             "held_frac": round3(held.held_frac as f64),
             "held_run_max_frames": held.max_run,
             "exact_dup_frac": round3(held.dup_frac as f64),
@@ -1296,6 +1392,7 @@ fn run_census(
             "frames_declared": declared_frames,
             "frames_analyzed": analyzed,
             "truncated": truncated,
+            "timebase": census_timebase(&frame_ms),
         },
         "parameters": params,
         "axes": axes,
@@ -1407,5 +1504,62 @@ mod tests {
         let mut stamped = a.clone();
         stamped["document_digest"] = json!("anything");
         assert_eq!(census_digest(&a), census_digest(&stamped));
+    }
+
+    // --- Presentation-time clock (variable-rate sources) ---
+
+    #[test]
+    fn validation_parse_showinfo_reads_presentation_times() {
+        let log = "\
+[info] some unrelated line
+[Parsed_showinfo_1 @ 0x55] n:   0 pts:   1024 pts_time:1.024 duration: 512
+[Parsed_showinfo_1 @ 0x55] n:   1 pts:   1536 pts_time:1.536 duration: 512
+[Parsed_showinfo_1 @ 0x55] n:   2 pts:   2560 pts_time:2.560 duration: 512
+";
+        let times = parse_showinfo_pts_ms(log).unwrap();
+        assert_eq!(times.len(), 3);
+        assert!(times[0].abs() < 1e-9, "first frame rebases to 0: {times:?}");
+        assert!((times[1] - 512.0).abs() < 1e-6, "{times:?}");
+        assert!((times[2] - 1536.0).abs() < 1e-6, "{times:?}");
+    }
+
+    #[test]
+    fn validation_parse_showinfo_refuses_a_broken_clock() {
+        // Non-increasing times are refused, never patched.
+        let flat = "\
+[Parsed_showinfo_1 @ 0x55] n:   0 pts: 0 pts_time:0.500
+[Parsed_showinfo_1 @ 0x55] n:   1 pts: 0 pts_time:0.500
+";
+        assert!(parse_showinfo_pts_ms(flat).is_err());
+        // An unparseable time token is refused.
+        let garbage = "[Parsed_showinfo_1 @ 0x55] n: 0 pts_time:soon\n";
+        assert!(parse_showinfo_pts_ms(garbage).is_err());
+    }
+
+    #[test]
+    fn validation_step_events_timed_reads_durations_on_the_true_clock() {
+        // A 6-sample excursion on a sparse (100 ms) clock lasts
+        // 0.6 s of presentation time: too long for the 0.03..=0.5 s
+        // band, so the timed path counts no event...
+        let mut series = vec![0.10_f32; 300];
+        for v in series.iter_mut().skip(100).take(6) {
+            *v = 0.45;
+        }
+        let sparse: Vec<f64> = (0..300).map(|i| i as f64 * 0.1).collect();
+        assert_eq!(step_events_timed(&series, &sparse).0, 0);
+        // ...where the nominal path at a declared 60 fps sees a
+        // 0.1 s excursion and counts it (the control: the defect).
+        assert_eq!(step_events(&series, 60.0).0, 1);
+        // The same excursion on a dense (10 ms) clock lasts
+        // 0.06 s: inside the band on the true clock.
+        let dense: Vec<f64> = (0..300).map(|i| i as f64 * 0.01).collect();
+        assert_eq!(step_events_timed(&series, &dense).0, 1);
+        // And on a constant 30 fps clock the timed path agrees
+        // with the nominal path exactly.
+        let uniform: Vec<f64> = (0..300).map(|i| i as f64 / 30.0).collect();
+        assert_eq!(
+            step_events_timed(&series, &uniform).0,
+            step_events(&series, 30.0).0
+        );
     }
 }
