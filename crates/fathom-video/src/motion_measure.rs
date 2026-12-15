@@ -26,6 +26,17 @@
 //!   the previous sample becomes the anchor; `reanchors` counts this
 //!   per region. Matching error adds up across re-anchors, so a track
 //!   with many of them is weaker evidence than one with none.
+//!   Before a new anchor is installed, its base is verified
+//!   against the first frame by normalised cross-correlation —
+//!   invariant to the brightness offset and gain changes that
+//!   degrade SSD — and when the origin content is still
+//!   recognised, the verified position becomes the base
+//!   (`anchor_corrections` counts these), so a stitch between
+//!   anchors carries one match's error instead of an accumulated
+//!   one. A region that re-anchored on most steps while
+//!   travelling only a few pixels, with most anchors unverified,
+//!   is labelled `reliability: unreliable`: its silences are not
+//!   findings.
 //! - With `include_track`, each region also returns its per-sample
 //!   track — presentation time, the tracked window's 2D offset from
 //!   the authored origin, the axis position, and whether the step
@@ -386,6 +397,22 @@ fn close_run(samples: &mut Samples, run: usize, last_frame: usize) {
 /// much for the anchor template to stand for it.
 const REANCHOR_MSE: f64 = 64.0;
 
+/// A re-anchor's base is verified against the first frame when the
+/// origin window still correlates with the anchor frame at this
+/// normalised cross-correlation or better. Calibrated on the
+/// near-still defect of record: there the origin template's best
+/// correlation stayed at or above 0.7 on every sample (median 0.80)
+/// while raw SSD against the first frame sat in the thousands — the
+/// light had changed, not the content.
+const ORIGIN_CORR_MIN: f64 = 0.7;
+
+/// The reliability label's terms: a track that re-anchored on more
+/// than this share of its steps, travelled less than this many axis
+/// pixels, and had most of its anchors go unverified is labelled
+/// unreliable.
+const UNRELIABLE_REANCHOR_SHARE: f64 = 0.5;
+const UNRELIABLE_TRAVEL_MAX_PX: f64 = 8.0;
+
 /// Sum of squared differences between the window at (ax, ay) in
 /// frame `a` and the window displaced by (dx, dy) in frame `b`.
 /// Squared (not absolute) so the cost is locally quadratic and the
@@ -482,6 +509,84 @@ fn match_from_anchor(
     )
 }
 
+/// Normalised cross-correlation between the window at (ax, ay)
+/// in frame `a` and the window displaced by (dx, dy) in frame `b`:
+/// the Pearson correlation of the two windows' pixels. Invariant to
+/// a global brightness offset and gain, so it still recognises
+/// content after the light has changed — the change that defeats
+/// SSD and forces re-anchors. A flat window correlates with nothing
+/// and reports 0.
+fn window_ncc(
+    frames: &GrayFrames,
+    a: usize,
+    b: usize,
+    roi: &Roi,
+    ax: i64,
+    ay: i64,
+    d: (i64, i64),
+) -> f64 {
+    let (dx, dy) = d;
+    let (fa, fb) = (frames.frame(a), frames.frame(b));
+    let (w, h) = (frames.width as i64, frames.height as i64);
+    let at = |f: &[u8], x: i64, y: i64| -> f64 {
+        let (cx, cy) = (x.clamp(0, w - 1), y.clamp(0, h - 1));
+        f64::from(f[(cy * w + cx) as usize])
+    };
+    let n = (roi.w * roi.h) as f64;
+    let (mut sa, mut sb) = (0.0_f64, 0.0_f64);
+    for row in 0..roi.h as i64 {
+        for col in 0..roi.w as i64 {
+            sa += at(fa, ax + col, ay + row);
+            sb += at(fb, ax + col + dx, ay + row + dy);
+        }
+    }
+    let (ma, mb) = (sa / n, sb / n);
+    let (mut num, mut da, mut db) = (0.0_f64, 0.0_f64, 0.0_f64);
+    for row in 0..roi.h as i64 {
+        for col in 0..roi.w as i64 {
+            let va = at(fa, ax + col, ay + row) - ma;
+            let vb = at(fb, ax + col + dx, ay + row + dy) - mb;
+            num += va * vb;
+            da += va * va;
+            db += vb * vb;
+        }
+    }
+    let den = (da * db).sqrt();
+    if den <= f64::EPSILON { 0.0 } else { num / den }
+}
+
+/// Where the origin window's content (frame `origin` at the
+/// region's authored position) sits in frame `b`, searched within
+/// `SEARCH_PX` of `centre` by normalised cross-correlation and
+/// refined to sub-pixel. Returns (dx, dy, correlation at the best
+/// integer displacement).
+fn match_origin(
+    frames: &GrayFrames,
+    origin: usize,
+    b: usize,
+    roi: &Roi,
+    centre: (i64, i64),
+) -> (f64, f64, f64) {
+    let (ax, ay) = (roi.x as i64, roi.y as i64);
+    let mut best = (centre.0, centre.1, f64::NEG_INFINITY);
+    for dy in centre.1 - SEARCH_PX..=centre.1 + SEARCH_PX {
+        for dx in centre.0 - SEARCH_PX..=centre.0 + SEARCH_PX {
+            let c = window_ncc(frames, origin, b, roi, ax, ay, (dx, dy));
+            // Ties break toward the centre, then scan order.
+            let closer = (dx - centre.0).abs() + (dy - centre.1).abs()
+                < (best.0 - centre.0).abs() + (best.1 - centre.1).abs();
+            if c > best.2 || (c == best.2 && closer) {
+                best = (dx, dy, c);
+            }
+        }
+    }
+    let at = |dx: i64, dy: i64| window_ncc(frames, origin, b, roi, ax, ay, (dx, dy));
+    let (bx, by, corr) = best;
+    let fx = parabola(at(bx - 1, by), corr, at(bx + 1, by));
+    let fy = parabola(at(bx, by - 1), corr, at(bx, by + 1));
+    (bx as f64 + fx, by as f64 + fy, corr)
+}
+
 /// One region's measured track over the samples: per-sample axis
 /// positions and 2D window offsets (analysis px, relative to the
 /// start), per-step frozen flags, and the search diagnostic (steps
@@ -494,6 +599,7 @@ struct TrackData {
     boundary_steps: usize,
     max_step_px: f64,
     reanchors: usize,
+    anchor_corrections: usize,
 }
 
 /// Track one region over the samples. Each sample is matched
@@ -512,6 +618,7 @@ fn track(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> TrackData {
     let mut boundary_steps = 0_usize;
     let mut max_step_px = 0.0_f64;
     let mut reanchors = 0_usize;
+    let mut anchor_corrections = 0_usize;
     for pair in samples.index.windows(2) {
         let (frame_a, pos_a, base) = anchor;
         let centre = (
@@ -527,7 +634,29 @@ fn track(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> TrackData {
             );
             // The window sits on whole pixels; the running total must
             // keep its fraction, or each re-anchor drops it.
-            anchor = (pair[0], at, last);
+            let mut base = last;
+            // Verify the new anchor's base against the first frame
+            // before the anchor is installed. SSD anchors chase
+            // appearance, so on a near-still region every anchor's
+            // base is read by a different, light-shifted ruler, and
+            // the stitches between tenures carry errors as large as
+            // the motion itself. Cross-correlation against the
+            // origin window is blind to the light change; when it
+            // still recognises the content, its position is the
+            // base, and the stitch carries one match's error instead
+            // of an accumulated one.
+            let (gx, gy, corr) = match_origin(
+                frames,
+                samples.index[0],
+                pair[0],
+                roi,
+                (last.0.round() as i64, last.1.round() as i64),
+            );
+            if corr >= ORIGIN_CORR_MIN {
+                base = (gx, gy);
+                anchor_corrections += 1;
+            }
+            anchor = (pair[0], at, base);
             let (rx, ry, _, rb) = match_from_anchor(frames, pair[0], pair[1], roi, at, (0, 0));
             (dx, dy) = (rx, ry);
             boundary = rb;
@@ -559,6 +688,7 @@ fn track(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> TrackData {
         boundary_steps,
         max_step_px,
         reanchors,
+        anchor_corrections,
     }
 }
 
@@ -720,6 +850,28 @@ fn transition(grid: &[f64], dt_ms: f64) -> Value {
     })
 }
 
+/// Remove the least-squares linear trend (and with it the mean).
+/// Drift is measured and reported as its own quantity; a period
+/// read from a trending series fights the trend's autocorrelation.
+fn detrend(series: &[f64]) -> Vec<f64> {
+    let n = series.len().max(1) as f64;
+    let (sx, sy) = ((n - 1.0) * n / 2.0, series.iter().sum::<f64>());
+    let sxx = (n - 1.0) * n * (2.0 * n - 1.0) / 6.0;
+    let sxy: f64 = series.iter().enumerate().map(|(i, v)| i as f64 * v).sum();
+    let denom = n * sxx - sx * sx;
+    let slope = if denom.abs() > f64::EPSILON {
+        (n * sxy - sx * sy) / denom
+    } else {
+        0.0
+    };
+    let intercept = (sy - slope * sx) / n;
+    series
+        .iter()
+        .enumerate()
+        .map(|(i, v)| v - (intercept + slope * i as f64))
+        .collect()
+}
+
 fn demean(series: &[f64]) -> Vec<f64> {
     let mean = series.iter().sum::<f64>() / series.len().max(1) as f64;
     series.iter().map(|v| v - mean).collect()
@@ -739,7 +891,7 @@ fn oscillation(grid: &[f64], dt_ms: f64) -> Value {
     if grid.len() < OSC_SAMPLES_MIN {
         return json!({"verdict": "insufficient_samples"});
     }
-    let series = demean(grid);
+    let series = detrend(grid);
     let max_lag = series.len() / 2;
     let ac: Vec<f64> = (0..=max_lag).map(|lag| autocorr(&series, lag)).collect();
     let Some(zero) = ac.iter().position(|v| *v < 0.0) else {
@@ -875,6 +1027,11 @@ fn lag(driver: &[f64], secondary: &[f64], dt_ms: f64) -> Value {
 
 fn sad_ops(samples: &Samples, doc: &RoiDoc) -> u64 {
     let side = (2 * SEARCH_PX + 1) as u64;
+    // The budget funds the nominal per-step match. A re-anchoring
+    // step costs more (the re-match, and now the first-frame
+    // verification), as the pre-cure re-match always did; that
+    // extra is absorbed, not funded — funding the worst step would
+    // refuse jobs the nominal budget has always admitted.
     let per_step: u64 = doc
         .rois
         .iter()
@@ -947,6 +1104,7 @@ fn measure_impl(
             boundary_steps,
             max_step_px,
             reanchors,
+            anchor_corrections,
         } = track(frames, &samples, roi);
         let grid = if positions.len() >= 2 {
             uniform(&positions, &samples, dt_ms)
@@ -960,11 +1118,32 @@ fn measure_impl(
             "net_travel_px": round3(positions.last().copied().unwrap_or(0.0)),
             "drift_px_per_s": if end_s > 0.0 { round3(positions.last().copied().unwrap_or(0.0) / end_s) } else { 0.0 },
             "reanchors": reanchors,
+            "anchor_corrections": anchor_corrections,
             "spacing": spacing(&positions),
             "holds": holds(&positions, &frozen, &samples),
             "oscillation": oscillation(&grid, dt_ms),
             "transition": transition(&grid, dt_ms),
         });
+        // The reliability label: a track that re-anchored on most
+        // steps while travelling only a few pixels, with most of
+        // its anchors unverified against the first frame, cannot
+        // support a negative finding — its silences are labelled,
+        // not hidden.
+        let steps = positions.len().saturating_sub(1);
+        let axis_range = positions.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+            - positions.iter().copied().fold(f64::INFINITY, f64::min);
+        if steps >= OSC_SAMPLES_MIN
+            && (reanchors as f64) > UNRELIABLE_REANCHOR_SHARE * steps as f64
+            && axis_range < UNRELIABLE_TRAVEL_MAX_PX
+            && anchor_corrections * 2 < reanchors
+        {
+            region["reliability"] = json!({
+                "verdict": "unreliable",
+                "reason": format!(
+                    "re-anchored on {reanchors} of {steps} steps while travelling                      {axis_range:.1} axis px, and only {anchor_corrections} of those                      anchors verified against the first frame; a 'none' oscillation                      verdict on this track is not a finding"
+                ),
+            });
+        }
         if include_track {
             // The verification artefact: where the tracked window
             // sat at every sample, so a person (or an overlay render)
@@ -1501,6 +1680,164 @@ pub(crate) mod tests {
             let (got, want) = (s["dx_px"].as_f64().unwrap(), at(i) - 48.0);
             assert!((got - want).abs() <= 0.5, "sample {i}: {got} vs {want}");
         }
+    }
+
+    /// A patch with a known small cycle under changing light and
+    /// deformation: a gaussian blob whose centre rides `amp` px
+    /// either way on the y axis with the given period in frames,
+    /// whose width breathes twice per cycle, under the same light
+    /// ramp as `fading_clip`. The near-still defect of record, as a
+    /// fixture.
+    fn deforming_clip(count: usize, period_frames: f64, amp: f64) -> GrayFrames {
+        let mut data = Vec::with_capacity(SIZE * SIZE * count);
+        for i in 0..count {
+            let t = i as f64;
+            let y = 48.0 + amp * (std::f64::consts::TAU * t / period_frames).sin();
+            let sigma = 3.0 + 0.6 * (std::f64::consts::TAU * t / (period_frames * 0.5)).sin();
+            let mut frame = vec![0_u8; SIZE * SIZE];
+            for yy in 0..SIZE {
+                for xx in 0..SIZE {
+                    let d2 = (xx as f64 - 48.0).powi(2) / (2.0 * sigma * sigma)
+                        + (yy as f64 - y).powi(2) / (2.0 * 3.0 * 3.0);
+                    frame[yy * SIZE + xx] =
+                        (BG + 150.0 * (-d2).exp()).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+            data.extend(frame);
+        }
+        let mut out = GrayFrames {
+            width: SIZE,
+            height: SIZE,
+            fps: 60.0,
+            data,
+        };
+        let (frames, _) = out.data.as_chunks_mut::<{ SIZE * SIZE }>();
+        for (i, px) in frames.iter_mut().enumerate() {
+            let phase = i % 12;
+            let light = 6 * phase.min(12 - phase) as u8;
+            px.iter_mut().for_each(|v| *v = v.saturating_add(light));
+        }
+        out
+    }
+
+    #[test]
+    fn a_small_cycle_under_changing_light_is_recovered_within_two_percent() {
+        // The defect of record, as a fixture: a 3 px peak-to-peak
+        // cycle of 550 ms (33 frames at 60 fps) under changing light
+        // and a deforming patch. The tracker must live in the
+        // re-anchor regime here, verify most anchors against the
+        // first frame, and still read the period.
+        let frames = deforming_clip(660, 33.0, 1.5);
+        let out = measure(
+            &frames,
+            &doc(vec![roi("bob", "primary", 36, 36, "y")], None),
+        )
+        .unwrap();
+        let bob = &out["regions"]["bob"];
+        let reanchors = bob["reanchors"].as_u64().unwrap();
+        let corrections = bob["anchor_corrections"].as_u64().unwrap();
+        println!("fixture reanchors={reanchors} corrections={corrections}");
+        assert!(
+            reanchors * 2 > 659,
+            "the fixture must force re-anchoring on most steps, got {reanchors}"
+        );
+        assert!(
+            corrections * 2 >= reanchors,
+            "most anchors must verify against the first frame, got {corrections} of {reanchors}"
+        );
+        let period = bob["oscillation"]["period_ms"]
+            .as_f64()
+            .expect("the cycle is seen");
+        assert!(within(period, 550.0, 0.02), "period {period} ms");
+        assert!(
+            bob.get("reliability").is_none(),
+            "a verified track is not labelled unreliable"
+        );
+    }
+
+    /// A patch that churns in place: a static fine checkerboard
+    /// locks the SSD position to the true origin while a smooth
+    /// random field, redrawn every frame, keeps the match error
+    /// past the re-anchor threshold and the origin window's
+    /// correlation with later frames low — motion no position
+    /// series can be trusted from, because there is none.
+    fn churning_clip(count: usize) -> GrayFrames {
+        // Static part: a fine checkerboard, +-6 around 128. Its
+        // shift penalty locks the SSD position to the true origin,
+        // but its variance is small. Moving part: a smooth random
+        // field (4x4 control grid, bilinear), redrawn independently
+        // every frame at +-32. The field keeps the match error far
+        // past the re-anchor threshold and the origin window's
+        // correlation with later frames low, while its smoothness
+        // and size keep the frame-to-frame change under the
+        // hard-cut detector.
+        let mut data = Vec::with_capacity(SIZE * SIZE * count);
+        for i in 0..count {
+            let mut state = 0x2545_F491_u64 ^ (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut next = move || {
+                state ^= state >> 12;
+                state ^= state << 25;
+                state ^= state >> 27;
+                (state.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 59) as i32 // 0..32
+            };
+            let mut grid = [[0.0_f64; 4]; 4];
+            for row in grid.iter_mut() {
+                for v in row.iter_mut() {
+                    *v = (next() - 16) as f64 * 2.0; // -32..+30
+                }
+            }
+            let mut frame = vec![BG as u8; SIZE * SIZE];
+            for yy in 0..24_usize {
+                for xx in 0..24_usize {
+                    let gx = xx as f64 * 3.0 / 23.0;
+                    let gy = yy as f64 * 3.0 / 23.0;
+                    let (x0, y0) = (gx as usize, gy as usize);
+                    let (x1, y1) = ((x0 + 1).min(3), (y0 + 1).min(3));
+                    let (fx, fy) = (gx - x0 as f64, gy - y0 as f64);
+                    let blob = grid[y0][x0] * (1.0 - fx) * (1.0 - fy)
+                        + grid[y0][x1] * fx * (1.0 - fy)
+                        + grid[y1][x0] * (1.0 - fx) * fy
+                        + grid[y1][x1] * fx * fy;
+                    let checker = if (xx + yy) % 2 == 0 { 6.0 } else { -6.0 };
+                    frame[(36 + yy) * SIZE + (36 + xx)] =
+                        (128.0 + checker + blob).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+            data.extend(frame);
+        }
+        GrayFrames {
+            width: SIZE,
+            height: SIZE,
+            fps: 60.0,
+            data,
+        }
+    }
+
+    #[test]
+    fn an_unverifiable_near_still_track_is_labelled_unreliable() {
+        let frames = churning_clip(330);
+        let out = measure(
+            &frames,
+            &doc(vec![roi("bob", "primary", 36, 36, "y")], None),
+        )
+        .unwrap();
+        let bob = &out["regions"]["bob"];
+        let reanchors = bob["reanchors"].as_u64().unwrap();
+        let corrections = bob["anchor_corrections"].as_u64().unwrap();
+        println!("guard reanchors={reanchors} corrections={corrections}");
+        assert!(
+            reanchors * 2 > 329,
+            "the guard fixture must churn anchors, got {reanchors}"
+        );
+        assert!(
+            corrections * 2 < reanchors,
+            "the guard fixture must mostly fail verification, got {corrections} of {reanchors}"
+        );
+        assert_eq!(
+            bob["reliability"]["verdict"],
+            json!("unreliable"),
+            "the track is labelled unreliable"
+        );
     }
 
     #[test]
