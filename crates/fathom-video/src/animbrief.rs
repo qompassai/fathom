@@ -88,7 +88,10 @@ fn unobserved_axes(census: &Value) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(axes) = census["axes"].as_object() {
         for (name, axis) in axes {
-            if axis["verdict"].as_str() == Some("unobserved") {
+            if matches!(
+                axis["verdict"].as_str(),
+                Some("unobserved" | crate::anim::FACE_DECODE_FAILED)
+            ) {
                 out.push(name.clone());
             }
         }
@@ -257,6 +260,16 @@ pub fn build_animation_rebuild_brief(
                 "note": "This is a statement about framing, not about the performer's face rig.",
             }));
             unevidenced.push("face performance (head not framed in the analyzed span)".into());
+        }
+        crate::anim::FACE_DECODE_FAILED => {
+            technique_map.push(json!({
+                "axis": "face_track",
+                "source_verdict": crate::anim::FACE_DECODE_FAILED,
+                "estate_technique": "The census could not decode its face window, so it never looked at the face. Re-run the census before planning face work.",
+                "note": "This is a tool failure, not a statement about the source.",
+            }));
+            unevidenced
+                .push("face performance (the census failed to decode its face window)".into());
         }
         other => {
             technique_map.push(json!({
@@ -568,5 +581,12 @@ mod tests {
             Some(152.0)
         );
         assert!(unobserved_axes(&census).is_empty());
+    }
+
+    #[test]
+    fn adversarial_a_failed_face_window_is_not_an_evidenced_axis() {
+        let mut census = sample_census();
+        census["axes"]["face_track"]["verdict"] = json!(crate::anim::FACE_DECODE_FAILED);
+        assert_eq!(unobserved_axes(&census), ["face_track"]);
     }
 }

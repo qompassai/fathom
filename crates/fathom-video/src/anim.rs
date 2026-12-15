@@ -49,6 +49,9 @@ use crate::animfeat::{
 use crate::fetch::process_run_with;
 
 pub const CENSUS_FORMAT: &str = "fathom-anim-census/1";
+/// The face-axis verdict when the tool failed to decode the face
+/// window: nothing was looked at, unlike `unobserved`.
+pub(crate) const FACE_DECODE_FAILED: &str = "decode_failed";
 pub const POSE_TRACK_FORMAT: &str = "fathom-pose-track/1";
 
 fn invalid(message: impl Into<String>) -> FathomError {
@@ -630,14 +633,32 @@ fn face_stage(
         Some(0.48),
         true,
     );
+    // The window was chosen for holding at least 10 analyzed frames, so
+    // a shorter decode is a failure too, never a reading of the face.
+    let decoded = decoded.and_then(|(hi, hi_ms)| {
+        if hi.len() < 10 {
+            return Err(FathomError::new(
+                ErrorCode::Truncated,
+                format!(
+                    "the window decoded {} frames, of at least 10 it holds",
+                    hi.len()
+                ),
+            ));
+        }
+        Ok((hi, hi_ms))
+    });
     let (hi, hi_ms) = match decoded {
         Ok(pair) => pair,
-        Err(_) => {
+        Err(error) => {
             return FaceOutcome {
-                verdict: "unobserved".into(),
+                verdict: FACE_DECODE_FAILED.into(),
                 confidence: 0.0,
                 evidence: json!({
                     "reason": "the face-window decode failed",
+                    "error_code": error.code.as_str(),
+                    // Past a colon is raw decoder output, which carries
+                    // addresses; the census must stay byte-stable.
+                    "error": error.message.split(": ").next(),
                     "window_start_s": round3(start_s),
                     "window_subject_height_frac": diag["window_subject_height_frac"],
                     "head_cropped_frac_in_closeup_window": round3(cropped as f64),
@@ -645,18 +666,6 @@ fn face_stage(
             };
         }
     };
-    if hi.len() < 10 {
-        return FaceOutcome {
-            verdict: "unobserved".into(),
-            confidence: 0.0,
-            evidence: json!({
-                "reason": "the face window decoded too few frames",
-                "window_start_s": round3(start_s),
-                "window_subject_height_frac": diag["window_subject_height_frac"],
-                "head_cropped_frac_in_closeup_window": round3(cropped as f64),
-            }),
-        };
-    }
     // Median frame of the window for the box search.
     let stride = hi.width * hi.height;
     let mut med_frame = vec![0_u8; stride];
@@ -1440,7 +1449,10 @@ fn run_census(
     ));
     if let Some(axes_object) = census["axes"].as_object() {
         for (name, axis_value) in axes_object {
-            let confidence = if axis_value["verdict"].as_str() == Some("unobserved") {
+            let confidence = if matches!(
+                axis_value["verdict"].as_str(),
+                Some("unobserved" | FACE_DECODE_FAILED)
+            ) {
                 Confidence::Inferred
             } else {
                 Confidence::Derived
@@ -1458,7 +1470,7 @@ fn run_census(
             "no full-body-observable window was available to score the groove channel",
         );
     }
-    if face.verdict == "unobserved" {
+    if face.verdict == "unobserved" || face.verdict == FACE_DECODE_FAILED {
         evidence.add_unknown(
             "face_track",
             face.evidence["reason"].as_str().unwrap_or("unobserved"),
@@ -1630,13 +1642,25 @@ mod tests {
 
     /// A decoder that runs ffmpeg, then logs `extra` more times.
     fn decoder_logging_extra_times(dir: &Path, extra: &str) -> Config {
+        decoder_script(
+            dir,
+            &format!("ffmpeg \"$@\" || exit 1\nprintf '{extra}' >&2\n"),
+        )
+    }
+
+    /// A decoder that is ffmpeg, except on the face window (the one
+    /// call that crops), where it runs `body`.
+    fn decoder_failing_the_face_window(dir: &Path, body: &str) -> Config {
+        decoder_script(
+            dir,
+            &format!("case \"$*\" in *crop=*) ;; *) exec ffmpeg \"$@\" ;; esac\n{body}\n"),
+        )
+    }
+
+    fn decoder_script(dir: &Path, body: &str) -> Config {
         let text = dir.join("decoder.txt");
         let script = dir.join("decoder.sh");
-        std::fs::write(
-            &text,
-            format!("#!/bin/sh\nffmpeg \"$@\" || exit 1\nprintf '{extra}' >&2\n"),
-        )
-        .unwrap();
+        std::fs::write(&text, format!("#!/bin/sh\n{body}")).unwrap();
         // A child makes the executable: a file this process wrote can
         // still be open for writing in another test's fork (ETXTBSY).
         let status = std::process::Command::new("install")
@@ -1648,6 +1672,34 @@ mod tests {
         let mut config = Config::from_toml_str("").unwrap();
         config.video.sampler_program = script;
         config
+    }
+
+    /// The whole census result and its face axis, over a 12 s clip.
+    fn census_face(dir: &Path, config: &Config, run: &str) -> (Value, Value) {
+        let media = dir.join(format!("{}.{}", CLIPS[4].0, CLIPS[4].3));
+        if !media.exists() {
+            window_clip(dir, CLIPS[4]);
+        }
+        let subject = subject_for_file_with_bound(&media, VIDEO_BYTES_MAX).unwrap();
+        let mut config = config.clone();
+        config.state_dir = dir.join(format!("state-{run}"));
+        let out = run_census(
+            &config,
+            &media,
+            &subject,
+            90,
+            &json!({}),
+            &run_dir(dir, run),
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message));
+        let face = out["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|finding| finding.to_string().contains("\"anim_axis_face_track\""))
+            .unwrap()
+            .clone();
+        (out, face)
     }
 
     #[test]
@@ -1704,7 +1756,8 @@ mod tests {
         let media = window_clip(&dir, CLIPS[4]);
         let subject = subject_for_file_with_bound(&media, VIDEO_BYTES_MAX).unwrap();
         let args = json!({});
-        let config = Config::from_toml_str("").unwrap();
+        let mut config = Config::from_toml_str("").unwrap();
+        config.state_dir = dir.join("state");
         let capped = run_census(
             &config,
             &media,
@@ -1777,6 +1830,99 @@ mod tests {
         if let Ok((frames, times)) = decoded {
             assert_eq!((frames.len(), times.len()), (0, 0));
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn validation_a_readable_face_window_is_never_a_decode_failure() {
+        let dir = window_dir("face-readable");
+        let (_, face) = census_face(&dir, &Config::from_toml_str("").unwrap(), "plain");
+        // The window was reached and decoded: its evidence says where.
+        assert!(face.to_string().contains("window_start_s"), "{face}");
+        assert!(!face.to_string().contains(FACE_DECODE_FAILED), "{face}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn validation_a_failed_face_window_leaves_the_other_axes_alone() {
+        let dir = window_dir("face-others");
+        let plain = Config::from_toml_str("").unwrap();
+        let broken = decoder_failing_the_face_window(&dir, "exit 1");
+        let others = |out: &Value| -> Vec<Value> {
+            let findings = out["findings"].as_array().unwrap();
+            findings
+                .iter()
+                .filter(|finding| {
+                    let text = finding.to_string();
+                    text.contains("\"anim_axis_") && !text.contains("\"anim_axis_face_track\"")
+                })
+                .map(|finding| finding["facts"].clone())
+                .collect()
+        };
+        let (good, _) = census_face(&dir, &plain, "plain");
+        let (bad, face) = census_face(&dir, &broken, "broken");
+        assert!(face.to_string().contains(FACE_DECODE_FAILED), "{face}");
+        assert!(others(&good).len() >= 5 && others(&good).iter().all(Value::is_object));
+        assert_eq!(others(&good), others(&bad));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn adversarial_a_truncated_face_window_is_a_named_failure() {
+        let dir = window_dir("face-truncated");
+        // The same call, cut from 3.2 s to a few frames.
+        let config = decoder_failing_the_face_window(
+            &dir,
+            "for a do shift; [ \"$a\" = 3.200 ] && a=0.050; set -- \"$@\" \"$a\"; done\nexec ffmpeg \"$@\"",
+        );
+        let (out, face) = census_face(&dir, &config, "run");
+        let text = face.to_string();
+        assert!(text.contains("\"verdict\":\"decode_failed\""), "{text}");
+        assert!(text.contains("\"error_code\":\"truncated\""), "{text}");
+        assert!(!text.contains("unobserved"), "{text}");
+        // It is also listed among what the census does not know.
+        assert!(
+            out["unknowns"]
+                .to_string()
+                .contains("the face-window decode failed"),
+            "{}",
+            out["unknowns"]
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn adversarial_a_broken_face_window_clock_is_a_named_failure() {
+        let dir = window_dir("face-clock");
+        // What an output-side cut did: one frame time too many.
+        let config = decoder_failing_the_face_window(
+            &dir,
+            "ffmpeg \"$@\" || exit 1\nprintf '[Parsed_showinfo_0 @ 0x0] n:0 pts:0 pts_time:9999 x\\n' >&2",
+        );
+        let (_, face) = census_face(&dir, &config, "run");
+        let text = face.to_string();
+        assert!(text.contains("\"verdict\":\"decode_failed\""), "{text}");
+        assert!(
+            text.contains("\"error_code\":\"unreadable_output\""),
+            "{text}"
+        );
+        assert!(text.contains("refusing to guess the timeline"), "{text}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn adversarial_raw_decoder_output_stays_out_of_the_census() {
+        let dir = window_dir("face-crash");
+        // $$ differs on every run, as ffmpeg's log addresses do.
+        let config =
+            decoder_failing_the_face_window(&dir, "echo \"[mov @ 0x$$] broken\" >&2; exit 1");
+        let (_, first) = census_face(&dir, &config, "first");
+        let (_, second) = census_face(&dir, &config, "second");
+        let text = first.to_string();
+        assert!(text.contains("\"verdict\":\"decode_failed\""), "{text}");
+        assert!(!text.contains("0x"), "{text}");
+        assert!(first["facts"].is_object());
+        assert_eq!(first["facts"], second["facts"]);
         std::fs::remove_dir_all(&dir).ok();
     }
 }
