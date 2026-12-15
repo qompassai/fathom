@@ -1954,4 +1954,49 @@ pub(crate) mod tests {
             .to_string();
         assert!(err.contains("strictly increase"), "{err}");
     }
+
+    /// A dot orbiting on grey: motion in every region, no cut.
+    fn orbit_clip(dir: &Path) -> std::path::PathBuf {
+        let media = dir.join("orbit.mp4");
+        let status = std::process::Command::new("ffmpeg")
+            .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
+            .arg(
+                "color=gray:s=128x128:r=60:d=6[bg];testsrc2=s=48x48:r=60:d=6,loop=-1:1[dot];\
+                 [bg][dot]overlay=x='40+12*sin(6.2832*t)':y=40:shortest=1",
+            )
+            .args(["-c:v", "libx264", "-pix_fmt", "yuv420p"])
+            .arg(&media)
+            .status()
+            .expect("ffmpeg is the lane's sampler and must exist");
+        assert!(status.success(), "clip generation failed");
+        media
+    }
+
+    #[test]
+    fn a_window_ending_inside_the_clip_is_measured() {
+        let dir = std::env::temp_dir().join(format!("fathom-mid-window-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let media = orbit_clip(&dir);
+        let doc = json!({"schema": ROI_SCHEMA, "rois": [
+            {"name": "dot", "role": "primary", "x": 24, "y": 32, "w": 80, "h": 64, "axis": "x"}
+        ]});
+        for (start_s, seconds) in [(0.0, 3.0), (1.0, 3.0), (1.0, 60.0)] {
+            let opts = RunOptions {
+                start_s,
+                seconds,
+                edge: 128,
+                include_track: false,
+            };
+            let scratch = dir.join(format!("{start_s}+{seconds}"));
+            std::fs::create_dir_all(&scratch).unwrap();
+            let config = Config::from_toml_str("").unwrap();
+            let measured = run(&config, &media, &doc, &opts, &scratch);
+            assert!(
+                measured.is_ok(),
+                "{start_s}+{seconds}: {:?}",
+                measured.err().map(|e| e.message)
+            );
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

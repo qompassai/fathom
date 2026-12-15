@@ -288,12 +288,14 @@ fn decode_gray_with(
         args.push("-ss".into());
         args.push(format!("{start:.3}"));
     }
-    args.push("-i".into());
-    args.push(media.to_string_lossy().into_owned());
+    // Before -i: as an output option, -t cuts after the filters, and
+    // showinfo has then logged a frame that the cut drops.
     if let Some(seconds) = seconds {
         args.push("-t".into());
         args.push(format!("{seconds:.3}"));
     }
+    args.push("-i".into());
+    args.push(media.to_string_lossy().into_owned());
     let mut filter = String::new();
     if let Some(frac) = crop_top_frac {
         filter.push_str(&format!("crop=iw:floor(ih*{frac}/2)*2:0:0,"));
@@ -1561,5 +1563,220 @@ mod tests {
             step_events_timed(&series, &uniform).0,
             step_events(&series, 30.0).0
         );
+    }
+
+    // --- Windows that end inside the clip ---
+
+    /// (tag, rate filter, B-frames, container): the stream shapes
+    /// the clock must hold on.
+    const CLIPS: [(&str, &str, &str, &str); 7] = [
+        ("cfr24", "fps=24000/1001", "2", "mp4"),
+        ("cfr30", "fps=30", "0", "mp4"),
+        ("cfr30-ms-clock", "fps=30000/1001", "2", "mkv"),
+        ("cfr50", "fps=50", "3", "mp4"),
+        ("cfr60", "fps=60", "2", "mp4"),
+        ("cfr60-no-b", "fps=60", "0", "mkv"),
+        // Two frames in three kept: gaps alternate 1/60 and 1/30 s.
+        ("vfr", "fps=60,select='mod(n,3)'", "2", "mp4"),
+    ];
+    /// (start, seconds): three end inside a 12 s clip, two at or
+    /// past its end.
+    const WINDOWS: [(f64, f64); 5] = [
+        (1.0, 2.0),
+        (1.0, 2.01),
+        (0.0, 2.0),
+        (3.0, 17.0),
+        (1.0, 600.0),
+    ];
+
+    fn window_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("fathom-window-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A fresh scratch dir, as each tool call has.
+    fn run_dir(dir: &Path, name: &str) -> PathBuf {
+        let run = dir.join(name);
+        std::fs::create_dir_all(&run).unwrap();
+        run
+    }
+
+    fn window_clip(
+        dir: &Path,
+        (tag, rate, b_frames, container): (&str, &str, &str, &str),
+    ) -> PathBuf {
+        let path = dir.join(format!("{tag}.{container}"));
+        let status = std::process::Command::new("ffmpeg")
+            .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
+            .arg("testsrc2=s=128x128:r=120:d=12")
+            .args(["-vf", rate, "-fps_mode", "passthrough", "-c:v", "libx264"])
+            .args(["-enc_time_base", "1/90000"])
+            .args([
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-bf",
+                b_frames,
+            ])
+            .arg(&path)
+            .status()
+            .expect("ffmpeg is the lane's sampler and must exist");
+        assert!(status.success(), "{tag}: clip generation failed");
+        path
+    }
+
+    /// A decoder that runs ffmpeg, then logs `extra` more times.
+    fn decoder_logging_extra_times(dir: &Path, extra: &str) -> Config {
+        let text = dir.join("decoder.txt");
+        let script = dir.join("decoder.sh");
+        std::fs::write(
+            &text,
+            format!("#!/bin/sh\nffmpeg \"$@\" || exit 1\nprintf '{extra}' >&2\n"),
+        )
+        .unwrap();
+        // A child makes the executable: a file this process wrote can
+        // still be open for writing in another test's fork (ETXTBSY).
+        let status = std::process::Command::new("install")
+            .args(["-m", "755"])
+            .args([&text, &script])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let mut config = Config::from_toml_str("").unwrap();
+        config.video.sampler_program = script;
+        config
+    }
+
+    #[test]
+    fn validation_every_window_has_one_time_per_frame() {
+        let dir = window_dir("matrix");
+        let config = Config::from_toml_str("").unwrap();
+        for clip in CLIPS {
+            let media = window_clip(&dir, clip);
+            // The whole clip, decoded with no window, is the schedule.
+            let (_, schedule) = decode_gray_timed(
+                &config,
+                &media,
+                &run_dir(&dir, clip.0),
+                (16, 16),
+                None,
+                None,
+            )
+            .unwrap();
+            for (start_s, seconds) in WINDOWS {
+                let what = format!("{} {start_s}+{seconds}", clip.0);
+                let scratch = run_dir(&dir, &what);
+                let (frames, times) = decode_gray_timed(
+                    &config,
+                    &media,
+                    &scratch,
+                    (16, 16),
+                    Some(start_s),
+                    Some(seconds),
+                )
+                .unwrap_or_else(|error| panic!("{what}: {}", error.message));
+                let (from, to) = (start_s * 1000.0, (start_s + seconds) * 1000.0);
+                // 0.1 ms: ffmpeg logs rounded times.
+                let inside: Vec<f64> = schedule
+                    .iter()
+                    .copied()
+                    .filter(|t| *t >= from - 0.1 && *t < to - 0.1)
+                    .collect();
+                assert_eq!(frames.len(), times.len(), "{what}");
+                assert_eq!(times.len(), inside.len(), "{what}");
+                for (time, scheduled) in times.iter().zip(&inside) {
+                    assert!(
+                        (time - (scheduled - inside[0])).abs() < 0.1,
+                        "{what}: {time}"
+                    );
+                }
+            }
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn validation_a_census_cap_inside_the_clip_is_a_truncation() {
+        let dir = window_dir("census");
+        let media = window_clip(&dir, CLIPS[4]);
+        let subject = subject_for_file_with_bound(&media, VIDEO_BYTES_MAX).unwrap();
+        let args = json!({});
+        let config = Config::from_toml_str("").unwrap();
+        let capped = run_census(
+            &config,
+            &media,
+            &subject,
+            10,
+            &args,
+            &run_dir(&dir, "capped"),
+        );
+        let capped = capped.unwrap_or_else(|error| panic!("{}", error.message));
+        assert!(capped.to_string().contains("\"truncated\":true"));
+        assert!(
+            run_census(
+                &config,
+                &media,
+                &subject,
+                90,
+                &args,
+                &run_dir(&dir, "whole")
+            )
+            .is_ok()
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn adversarial_a_frame_just_inside_the_end_is_kept() {
+        let dir = window_dir("edge");
+        // Frame 180 moves from 3 s to 0.2 ms before it.
+        let edge = "fps=60,settb=1/90000,setpts='PTS-18*eq(N,180)'";
+        let media = window_clip(&dir, ("edge", edge, "2", "mp4"));
+        let config = Config::from_toml_str("").unwrap();
+        let (frames, times) =
+            decode_gray_timed(&config, &media, &dir, (16, 16), Some(1.0), Some(2.0)).unwrap();
+        assert_eq!((frames.len(), times.len()), (121, 121));
+        assert!((times[120] - 1999.8).abs() < 0.1, "{}", times[120]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn adversarial_a_surplus_time_is_refused() {
+        let dir = window_dir("surplus");
+        let media = window_clip(&dir, CLIPS[4]);
+        let config = decoder_logging_extra_times(
+            &dir,
+            "[Parsed_showinfo_2 @ 0x1] n: 999 pts: 1 pts_time:99.5\\n",
+        );
+        let error = decode_gray_timed(&config, &media, &dir, (16, 16), Some(1.0), Some(2.0))
+            .err()
+            .expect("121 times for 120 frames must be refused");
+        assert!(
+            error.message.contains("121 frame times for 120"),
+            "{}",
+            error.message
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn adversarial_a_window_past_the_end_yields_no_frames() {
+        let dir = window_dir("past");
+        let media = window_clip(&dir, CLIPS[1]);
+        let decoded = decode_gray_timed(
+            &Config::from_toml_str("").unwrap(),
+            &media,
+            &dir,
+            (16, 16),
+            Some(60.0),
+            Some(2.0),
+        );
+        if let Ok((frames, times)) = decoded {
+            assert_eq!((frames.len(), times.len()), (0, 0));
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
