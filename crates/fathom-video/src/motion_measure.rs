@@ -11,6 +11,9 @@
 //! way every time. Nothing here knows any particular title.
 //!
 //! Method, stated once (every number in the output cites it):
+//! - Frames are decoded once each with their presentation times
+//!   (no constant-rate padding), so a variable-rate source is timed
+//!   by its own clock; `cadence.timebase` says which clock was used.
 //! - Frames are gray8 at an analysis scale. A frame identical to its
 //!   predecessor (mean abs diff < `DUP_EPS`) is a duplicate. A run of
 //!   duplicates up to `CAPTURE_DUP_RUN_MAX` container frames is
@@ -253,6 +256,9 @@ fn parse_roi(entry: &Value, scale: f64, width: usize, height: usize) -> Result<R
 pub struct Samples {
     pub index: Vec<usize>,
     pub container_fps: f64,
+    /// Per-container-frame presentation time (ms, first = 0) when the
+    /// decoder reported it; `None` means the nominal rate is the clock.
+    pub frame_ms: Option<Vec<f64>>,
     pub duplicate_frames: usize,
     pub capture_dup_runs: Vec<usize>,
     pub hold_runs_frames: Vec<usize>,
@@ -260,12 +266,27 @@ pub struct Samples {
 
 impl Samples {
     fn t_ms(&self, sample: usize) -> f64 {
-        self.index[sample] as f64 * 1000.0 / self.container_fps
+        let frame = self.index[sample];
+        match &self.frame_ms {
+            Some(times) => times[frame],
+            None => frame as f64 * 1000.0 / self.container_fps,
+        }
     }
 
     /// Content frames per second: changing samples over the time not
-    /// spent in authored holds.
+    /// spent in authored holds. On a presentation-time clock this is
+    /// the reciprocal median interval of the non-hold sample steps.
     pub fn effective_fps(&self, frames: usize) -> f64 {
+        if self.frame_ms.is_some() {
+            let mut steps: Vec<f64> = (1..self.index.len())
+                .filter(|k| self.index[*k] - self.index[k - 1] <= CAPTURE_DUP_RUN_MAX + 1)
+                .map(|k| self.t_ms(k) - self.t_ms(k - 1))
+                .collect();
+            if !steps.is_empty() {
+                steps.sort_by(f64::total_cmp);
+                return 1000.0 / steps[steps.len() / 2];
+            }
+        }
         let held: usize = self.hold_runs_frames.iter().sum();
         let moving_frames = frames.saturating_sub(held).max(1);
         let changes = self
@@ -277,8 +298,27 @@ impl Samples {
     }
 }
 
-/// Choose sample frames; refuse a hard cut inside the range.
-pub fn sample_frames(frames: &GrayFrames) -> Result<Samples, FathomError> {
+/// Choose sample frames; refuse a hard cut inside the range. Times
+/// come from `frame_ms` when given (one per frame, strictly
+/// increasing), else from the nominal rate.
+pub fn sample_frames_timed(
+    frames: &GrayFrames,
+    frame_ms: Option<&[f64]>,
+) -> Result<Samples, FathomError> {
+    if let Some(times) = frame_ms {
+        if times.len() != frames.len() {
+            return Err(invalid(format!(
+                "{} frame times for {} frames; the timeline is truncated or padded",
+                times.len(),
+                frames.len()
+            )));
+        }
+        if times.iter().any(|t| !t.is_finite()) || times.windows(2).any(|w| w[1] <= w[0]) {
+            return Err(invalid(
+                "frame times must be finite and strictly increasing",
+            ));
+        }
+    }
     let diffs = motion_series(frames);
     if let Some(cut) = diffs.iter().position(|d| *d > CUT_EPS) {
         return Err(invalid(format!(
@@ -290,6 +330,7 @@ pub fn sample_frames(frames: &GrayFrames) -> Result<Samples, FathomError> {
     let mut samples = Samples {
         index: vec![0],
         container_fps: frames.fps,
+        frame_ms: frame_ms.map(<[f64]>::to_vec),
         duplicate_frames: 0,
         capture_dup_runs: Vec::new(),
         hold_runs_frames: Vec::new(),
@@ -789,9 +830,21 @@ fn sad_ops(samples: &Samples, doc: &RoiDoc) -> u64 {
 
 /// Measure every region of `doc` over `frames`. Pure and
 /// deterministic: the same frames and document give the same bytes.
+#[cfg(test)]
 pub fn measure(frames: &GrayFrames, doc: &RoiDoc) -> Result<Value, FathomError> {
+    measure_timed(frames, None, doc)
+}
+
+/// As `measure`, with per-frame presentation times (ms) when the
+/// source is variable-rate: every time in the output then comes from
+/// the source clock, not from the nominal rate.
+pub fn measure_timed(
+    frames: &GrayFrames,
+    frame_ms: Option<&[f64]>,
+    doc: &RoiDoc,
+) -> Result<Value, FathomError> {
     assert!(frames.fps > 0.0, "the caller stamps a positive frame rate");
-    let samples = sample_frames(frames)?;
+    let samples = sample_frames_timed(frames, frame_ms)?;
     let ops = sad_ops(&samples, doc);
     if ops > SAD_OPS_MAX {
         return Err(FathomError::new(
@@ -829,7 +882,7 @@ pub fn measure(frames: &GrayFrames, doc: &RoiDoc) -> Result<Value, FathomError> 
     let face_order = face_order(doc, &regions);
     let mut body = json!({
         "schema": MEASURE_SCHEMA,
-        "method": "gray8 analysis scale; dup runs <= 3 container frames = capture cadence; anchored SSD block match ±8 px with parabolic refinement; autocorrelation periodicity, extremum-spacing period; span²-weighted log-decrement damping over half-cycle spans; cross-correlation lag; transition onset/rise at 10/90 % of travel, settle within ±5 % of travel, overshoot past the settled tail mean",
+        "method": "every source frame decoded once, timed by its presentation time when reported (cadence.timebase), else the nominal rate; gray8 analysis scale; dup runs <= 3 container frames = capture cadence; anchored SSD block match ±8 px with parabolic refinement; autocorrelation periodicity, extremum-spacing period; span²-weighted log-decrement damping over half-cycle spans; cross-correlation lag; transition onset/rise at 10/90 % of travel, settle within ±5 % of travel, overshoot past the settled tail mean",
         "cadence": {
             "container_fps": round3(frames.fps),
             "frames": frames.len(),
@@ -838,6 +891,7 @@ pub fn measure(frames: &GrayFrames, doc: &RoiDoc) -> Result<Value, FathomError> 
             "capture_dup_runs": samples.capture_dup_runs.len(),
             "authored_hold_runs": samples.hold_runs_frames.len(),
             "effective_fps": round3(effective_fps),
+            "timebase": timebase(frame_ms),
         },
         "regions": regions,
         "coupling": coupling,
@@ -867,6 +921,31 @@ fn face_order(doc: &RoiDoc, regions: &serde_json::Map<String, Value>) -> Value {
             .map(|(onset, name)| json!({"name": name, "onset_ms": onset}))
             .collect::<Vec<_>>()
     )
+}
+
+/// Which clock timed the samples, with the source interval spread
+/// when it is presentation time.
+fn timebase(frame_ms: Option<&[f64]>) -> Value {
+    let Some(times) = frame_ms else {
+        return json!({"clock": "nominal_fps"});
+    };
+    let mut deltas: Vec<f64> = times.windows(2).map(|w| w[1] - w[0]).collect();
+    if deltas.is_empty() {
+        return json!({"clock": "presentation_time", "frames": times.len()});
+    }
+    deltas.sort_by(f64::total_cmp);
+    let mut distinct: Vec<i64> = deltas.iter().map(|d| (d * 100.0).round() as i64).collect();
+    distinct.dedup();
+    json!({
+        "clock": "presentation_time",
+        "frames": times.len(),
+        "interval_ms": {
+            "min": round3(deltas[0]),
+            "median": round3(deltas[deltas.len() / 2]),
+            "max": round3(deltas[deltas.len() - 1]),
+            "distinct_at_10us": distinct.len(),
+        },
+    })
 }
 
 fn coupling_block(doc: &RoiDoc, tracks: &[(String, Vec<f64>)], dt_ms: f64) -> Value {
@@ -956,21 +1035,21 @@ fn run(
     let w = (((probe.width as f64 * scale) as usize) / 2 * 2).max(16);
     let h = (((probe.height as f64 * scale) as usize) / 2 * 2).max(16);
     let doc = parse_roi_doc(roi_doc, scale, w, h)?;
-    let mut frames = crate::anim::decode_gray(
+    // Every source frame once, with its presentation time: a
+    // variable-rate source is never timed by its nominal rate.
+    let (mut frames, frame_ms) = crate::anim::decode_gray_timed(
         config,
         target,
         scratch,
-        w,
-        h,
+        (w, h),
         Some(start_s),
         Some(seconds),
-        None,
     )?;
     frames.fps = probe.fps;
     if frames.len() < OSC_SAMPLES_MIN {
         return Err(invalid("the range decodes to too few frames to measure"));
     }
-    let mut out = measure(&frames, &doc)?;
+    let mut out = measure_timed(&frames, Some(&frame_ms), &doc)?;
     out["range"] = json!({"start_s": round3(start_s), "seconds": round3(seconds), "analysis": [w, h], "scale": round3(scale)});
     Ok(out)
 }
@@ -1487,5 +1566,183 @@ pub(crate) mod tests {
             .map(|e| e["name"].as_str().unwrap())
             .collect();
         assert_eq!(order, ["lid"], "{}", out["face_order"]);
+    }
+
+    // --- ASTRA 07: presentation-time clock (variable-rate sources) ---
+
+    /// Deterministic irregular frame times: intervals cycle through
+    /// 8.3, 16.7, 12.5 and 4.3 ms (a variable-rate screen capture).
+    fn irregular_times(count: usize) -> Vec<f64> {
+        let pattern = [8.3, 16.7, 12.5, 4.3];
+        let mut t = 0.0;
+        (0..count)
+            .map(|i| {
+                let now = t;
+                t += pattern[i % pattern.len()];
+                now
+            })
+            .collect()
+    }
+
+    fn sine_at(times: &[f64], period_ms: f64) -> GrayFrames {
+        let mut f = clip(120.0, times.len(), |i| {
+            vec![(
+                48.0 + 10.0 * (2.0 * std::f64::consts::PI * times[i] / period_ms).sin(),
+                48.0,
+            )]
+        });
+        f.fps = 120.0; // the nominal label; the true mean rate is ~96 fps
+        f
+    }
+
+    #[test]
+    fn a_variable_rate_sine_is_timed_by_its_presentation_clock() {
+        let times = irregular_times(480);
+        let frames = sine_at(&times, 800.0);
+        let out = measure_timed(
+            &frames,
+            Some(&times),
+            &doc(vec![roi("bob", "primary", 30, 36, "x")], None),
+        )
+        .unwrap();
+        let period = out["regions"]["bob"]["oscillation"]["period_ms"]
+            .as_f64()
+            .unwrap();
+        assert!(within(period, 800.0, 0.02), "period {period}");
+        assert_eq!(out["cadence"]["timebase"]["clock"], "presentation_time");
+        assert_eq!(
+            out["cadence"]["timebase"]["interval_ms"]["distinct_at_10us"],
+            4
+        );
+    }
+
+    #[test]
+    fn the_same_frames_on_the_nominal_clock_are_mistimed() {
+        // Control: the defect the presentation clock exists to remove.
+        let times = irregular_times(480);
+        let frames = sine_at(&times, 800.0);
+        let out = measure(
+            &frames,
+            &doc(vec![roi("bob", "primary", 30, 36, "x")], None),
+        )
+        .unwrap();
+        let period = out["regions"]["bob"]["oscillation"]["period_ms"]
+            .as_f64()
+            .unwrap();
+        let error = (period - 800.0).abs() / 800.0;
+        println!("ASTRA07 nominal-clock period={period} rel_error={error:.3}");
+        assert!(
+            error > 0.10,
+            "nominal timing should be visibly wrong, got {period}"
+        );
+        assert_eq!(out["cadence"]["timebase"]["clock"], "nominal_fps");
+    }
+
+    #[test]
+    fn a_constant_rate_clock_matches_the_nominal_path() {
+        let times: Vec<f64> = (0..240).map(|i| i as f64 * 1000.0 / 60.0).collect();
+        let frames = clip(60.0, 240, |i| {
+            vec![(
+                48.0 + 10.0 * (2.0 * std::f64::consts::PI * (i as f64 / 60.0) / 0.8).sin(),
+                48.0,
+            )]
+        });
+        let d = doc(vec![roi("bob", "primary", 30, 36, "x")], None);
+        let timed = measure_timed(&frames, Some(&times), &d).unwrap();
+        let nominal = measure(&frames, &d).unwrap();
+        assert_eq!(timed["regions"], nominal["regions"]);
+        assert_eq!(
+            timed["cadence"]["effective_fps"],
+            nominal["cadence"]["effective_fps"]
+        );
+    }
+
+    #[test]
+    fn a_hold_on_a_variable_clock_carries_its_true_duration() {
+        // Moves 0.4 px/frame, holds from frame 100 until frame 140
+        // moves (40 intervals of exactly 10 ms = 400 ms), moves back.
+        // Elsewhere the clock alternates 8 / 16 ms.
+        let mut times = vec![0.0];
+        for i in 1..300 {
+            let dt = if (101..=140).contains(&i) {
+                10.0
+            } else {
+                [8.0, 16.0][i % 2]
+            };
+            times.push(times[i - 1] + dt);
+        }
+        let x = |i: usize| match i {
+            0..100 => 30.0 + 0.4 * i as f64,
+            100..140 => 70.0,
+            _ => 70.0 - 0.4 * (i - 139) as f64,
+        };
+        let mut frames = clip(120.0, 300, |i| vec![(x(i), 48.0)]);
+        frames.fps = 120.0;
+        let out = measure_timed(
+            &frames,
+            Some(&times),
+            &doc(vec![roi("arm", "primary", 18, 36, "x")], None),
+        )
+        .unwrap();
+        let runs = out["regions"]["arm"]["holds"]["runs_ms"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        println!("ASTRA07 hold runs {runs:?}");
+        assert!(
+            runs.iter()
+                .any(|r| (r.as_f64().unwrap() - 400.0).abs() < 1e-6),
+            "{runs:?}"
+        );
+    }
+
+    #[test]
+    fn a_truncated_or_padded_timeline_is_refused() {
+        let frames = sine_at(&irregular_times(100), 800.0);
+        let d = doc(vec![roi("bob", "primary", 30, 36, "x")], None);
+        for times in [irregular_times(99), irregular_times(101)] {
+            let err = measure_timed(&frames, Some(&times), &d)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("truncated or padded"), "{err}");
+        }
+    }
+
+    #[test]
+    fn non_increasing_or_non_finite_times_are_refused() {
+        let frames = sine_at(&irregular_times(100), 800.0);
+        let d = doc(vec![roi("bob", "primary", 30, 36, "x")], None);
+        let mut equal = irregular_times(100);
+        equal[50] = equal[49];
+        let mut nan = irregular_times(100);
+        nan[10] = f64::NAN;
+        for times in [equal, nan] {
+            let err = measure_timed(&frames, Some(&times), &d)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("strictly increasing"), "{err}");
+        }
+    }
+
+    #[test]
+    fn showinfo_times_are_parsed_and_rebased_to_zero() {
+        let log = "[Parsed_showinfo_2 @ 0x1] n:   0 pts:   383 pts_time:0.004256 duration:699\n\
+                   frame=    1 fps=0.0 q=-0.0 size=N/A\n\
+                   [Parsed_showinfo_2 @ 0x1] n:   1 pts:  1082 pts_time:0.012022 duration:1500\n";
+        let pts = crate::anim::parse_showinfo_pts_ms(log).unwrap();
+        assert_eq!(pts.len(), 2);
+        assert_eq!(pts[0], 0.0);
+        assert!((pts[1] - 7.766).abs() < 1e-9, "{pts:?}");
+    }
+
+    #[test]
+    fn a_malformed_or_backwards_showinfo_log_is_refused() {
+        let bad = "[Parsed_showinfo_2 @ 0x1] n: 0 pts: 1 pts_time:abc\n";
+        assert!(crate::anim::parse_showinfo_pts_ms(bad).is_err());
+        let back = "[Parsed_showinfo_2 @ 0x1] n: 0 pts: 9 pts_time:0.5\n[Parsed_showinfo_2 @ 0x1] n: 1 pts: 2 pts_time:0.1\n";
+        let err = crate::anim::parse_showinfo_pts_ms(back)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("strictly increase"), "{err}");
     }
 }

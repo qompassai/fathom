@@ -176,13 +176,98 @@ pub(crate) fn decode_gray(
     seconds: Option<f64>,
     crop_top_frac: Option<f64>,
 ) -> Result<GrayFrames, FathomError> {
+    decode_gray_with(
+        config,
+        media,
+        scratch,
+        (out_w, out_h),
+        start_s,
+        seconds,
+        crop_top_frac,
+        false,
+    )
+    .map(|(frames, _)| frames)
+}
+
+/// Decode every source frame exactly once (no constant-rate padding or
+/// dropping) and return each frame's presentation time in ms,
+/// relative to the first decoded frame. The times come from the same
+/// ffmpeg run that produced the frames, so they cannot drift apart;
+/// a count disagreement (for example a truncated log) or a time that
+/// does not strictly increase is refused, never patched.
+pub(crate) fn decode_gray_timed(
+    config: &Config,
+    media: &Path,
+    scratch: &Path,
+    dims: (usize, usize),
+    start_s: Option<f64>,
+    seconds: Option<f64>,
+) -> Result<(GrayFrames, Vec<f64>), FathomError> {
+    decode_gray_with(config, media, scratch, dims, start_s, seconds, None, true)
+}
+
+/// Presentation times (ms, first frame = 0) from ffmpeg `showinfo`
+/// lines; other stderr lines are ignored.
+pub(crate) fn parse_showinfo_pts_ms(stderr: &str) -> Result<Vec<f64>, FathomError> {
+    let mut out = Vec::new();
+    for line in stderr.lines().filter(|l| l.contains("Parsed_showinfo")) {
+        let Some(rest) = line.split(" pts_time:").nth(1) else {
+            continue;
+        };
+        let token = rest.split_whitespace().next().unwrap_or("");
+        let seconds: f64 = token.parse().map_err(|_| {
+            FathomError::new(
+                ErrorCode::UnreadableOutput,
+                format!("unparseable frame time {token:?} in the decoder log"),
+            )
+        })?;
+        if !seconds.is_finite() {
+            return Err(FathomError::new(
+                ErrorCode::UnreadableOutput,
+                format!("non-finite frame time {token:?} in the decoder log"),
+            ));
+        }
+        out.push(seconds * 1000.0);
+    }
+    if let Some(first) = out.first().copied() {
+        for t in &mut out {
+            *t -= first;
+        }
+    }
+    if out.windows(2).any(|w| w[1] <= w[0]) {
+        return Err(FathomError::new(
+            ErrorCode::UnreadableOutput,
+            "decoded frame times do not strictly increase",
+        ));
+    }
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decode_gray_with(
+    config: &Config,
+    media: &Path,
+    scratch: &Path,
+    (out_w, out_h): (usize, usize),
+    start_s: Option<f64>,
+    seconds: Option<f64>,
+    crop_top_frac: Option<f64>,
+    timed: bool,
+) -> Result<(GrayFrames, Vec<f64>), FathomError> {
     let raw_path = scratch.join(format!(
         "frames-{}-{}-{}.gray",
         out_w,
         out_h,
         start_s.map(|s| (s * 1000.0) as u64).unwrap_or(0)
     ));
-    let mut args: Vec<String> = vec!["-v".into(), "error".into()];
+    // showinfo reports at info level; -nostats keeps progress lines out.
+    let level = if timed { "info" } else { "error" };
+    let mut args: Vec<String> = Vec::new();
+    if timed {
+        args.push("-nostats".into());
+    }
+    args.push("-v".into());
+    args.push(level.into());
     if let Some(start) = start_s {
         args.push("-ss".into());
         args.push(format!("{start:.3}"));
@@ -198,8 +283,15 @@ pub(crate) fn decode_gray(
         filter.push_str(&format!("crop=iw:floor(ih*{frac}/2)*2:0:0,"));
     }
     filter.push_str(&format!("scale={out_w}:{out_h}:flags=area,format=gray"));
+    if timed {
+        filter.push_str(",showinfo");
+    }
     args.push("-vf".into());
     args.push(filter);
+    if timed {
+        args.push("-fps_mode".into());
+        args.push("passthrough".into());
+    }
     args.push("-f".into());
     args.push("rawvideo".into());
     args.push(raw_path.to_string_lossy().into_owned());
@@ -235,12 +327,27 @@ pub(crate) fn decode_gray(
             "the decoded frame buffer is not a whole number of frames",
         ));
     }
-    Ok(GrayFrames {
+    let frames = GrayFrames {
         width: out_w,
         height: out_h,
         fps: 0.0, // caller stamps the rate
         data,
-    })
+    };
+    if !timed {
+        return Ok((frames, Vec::new()));
+    }
+    let pts_ms = parse_showinfo_pts_ms(&String::from_utf8_lossy(&outcome.stderr))?;
+    if pts_ms.len() != frames.len() {
+        return Err(FathomError::new(
+            ErrorCode::UnreadableOutput,
+            format!(
+                "the decoder logged {} frame times for {} decoded frames; refusing to guess the timeline",
+                pts_ms.len(),
+                frames.len()
+            ),
+        ));
+    }
+    Ok((frames, pts_ms))
 }
 
 fn analysis_dims(width: usize, height: usize) -> (usize, usize) {
