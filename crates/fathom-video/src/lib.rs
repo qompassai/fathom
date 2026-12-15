@@ -190,6 +190,8 @@ pub fn register(registry: &mut Registry) {
                         "description": "Range length in seconds (default 20)"},
                     "analysis_edge": {"type": "integer", "minimum": 64, "maximum": 960,
                         "description": "Analysis long edge in pixels (default 480)"},
+                    "include_track": {"type": "boolean",
+                        "description": "Also return each region's per-sample track (t_ms, dx/dy window offsets, axis position, frozen step) and its search-radius saturation diagnostic, for visual verification that the tracked window followed the region (default false)"},
                 },
                 "required": ["target", "roi"],
                 "additionalProperties": false,
