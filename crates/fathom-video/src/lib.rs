@@ -43,6 +43,7 @@ mod fetch;
 mod frames;
 mod guide;
 mod ingest;
+mod motion_measure;
 mod observe;
 mod read;
 mod url;
@@ -168,6 +169,32 @@ pub fn register(registry: &mut Registry) {
             }),
         ),
         Arc::new(anim::census_animation_techniques),
+    );
+    registry.register(
+        descriptor(
+            "measure_reference_motion",
+            ToolClass::Observe,
+            "video",
+            "Measure one local video's motion in the regions a fathom-motion-roi/1 document names: true cadence under capture duplication, per-region spacing histogram, holds (run lengths, frozen vs living), oscillation period and damping ratio, drift rate, and driver-to-secondary lag; returns a digest-bound fathom-motion-measure/1 document whose every number states its method. A hard cut inside the range is refused, not averaged across",
+            json!({
+                "type": "object",
+                "properties": {
+                    "target": {"type": "string",
+                        "description": "Video file under a configured target root"},
+                    "roi": {"type": "object",
+                        "description": "fathom-motion-roi/1: {schema, rois:[{name, role: primary|secondary|face|plane, x, y, w, h (source pixels), axis: x|y}], driver?}"},
+                    "start_s": {"type": "number", "minimum": 0,
+                        "description": "Range start in seconds (default 0)"},
+                    "seconds": {"type": "number", "minimum": 0, "maximum": 120,
+                        "description": "Range length in seconds (default 20)"},
+                    "analysis_edge": {"type": "integer", "minimum": 64, "maximum": 960,
+                        "description": "Analysis long edge in pixels (default 480)"},
+                },
+                "required": ["target", "roi"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(motion_measure::measure_reference_motion),
     );
     registry.register(
         descriptor(

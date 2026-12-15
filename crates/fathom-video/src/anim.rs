@@ -70,15 +70,19 @@ fn parse_frame_rate(raw: Option<&str>) -> Option<f64> {
     raw.parse::<f64>().ok().filter(|value| *value > 0.0)
 }
 
-struct Probe {
-    width: usize,
-    height: usize,
-    fps: f64,
-    duration_s: f64,
-    frames_declared: Option<usize>,
+pub(crate) struct Probe {
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) fps: f64,
+    pub(crate) duration_s: f64,
+    pub(crate) frames_declared: Option<usize>,
 }
 
-fn probe_media(config: &Config, media: &Path, scratch: &Path) -> Result<Probe, FathomError> {
+pub(crate) fn probe_media(
+    config: &Config,
+    media: &Path,
+    scratch: &Path,
+) -> Result<Probe, FathomError> {
     let program = ffprobe_program(config);
     let args: Vec<String> = vec![
         "-v".into(),
@@ -162,7 +166,7 @@ fn probe_media(config: &Config, media: &Path, scratch: &Path) -> Result<Probe, F
 
 /// Decode gray8 frames at the requested scale into memory.
 #[allow(clippy::too_many_arguments)]
-fn decode_gray(
+pub(crate) fn decode_gray(
     config: &Config,
     media: &Path,
     scratch: &Path,

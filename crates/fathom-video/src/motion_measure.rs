@@ -1,0 +1,1153 @@
+//! `measure_reference_motion` — the reference-motion measurement
+//! instrument (`fathom-motion-measure/1`).
+//!
+//! `census_animation_techniques` classifies a video's techniques;
+//! this tool measures the numbers an animator reproduces: true
+//! cadence under capture duplication, per-region spacing, hold
+//! structure (frozen vs living), oscillation period and damping,
+//! and driver→secondary lag. Regions of interest are named by a
+//! hand-authored `fathom-motion-roi/1` document, so a person picks
+//! what to measure and the instrument measures it exactly the same
+//! way every time. Nothing here knows any particular title.
+//!
+//! Method, stated once (every number in the output cites it):
+//! - Frames are gray8 at an analysis scale. A frame identical to its
+//!   predecessor (mean abs diff < `DUP_EPS`) is a duplicate. A run of
+//!   duplicates up to `CAPTURE_DUP_RUN_MAX` container frames is
+//!   capture cadence and is dropped; a longer run is an authored
+//!   hold, and its end frame is kept as a sample so the hold carries
+//!   its duration.
+//! - Each region is tracked sample-to-sample by SAD block matching
+//!   within `SEARCH_PX`, with parabolic sub-pixel refinement; the
+//!   window follows the tracked content.
+//! - Oscillation: the mean-removed position on the region's axis,
+//!   resampled to a uniform grid, autocorrelated; damping from the
+//!   log decrement of successive maxima.
+//! - Lag: cross-correlation of secondary against driver position.
+//!
+//! Limits of the method, stated rather than hidden: block matching
+//! measures the region's content as a whole, so a region that mixes
+//! a moving feature with a static background under-reads the
+//! feature's travel; author regions tight on the feature. A hard cut
+//! inside the measured range is refused, not averaged across.
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use fathom_core::config::Config;
+use fathom_core::error::{ErrorCode, FathomError};
+use fathom_core::evidence::{sha256_hex, subject_for_file_with_bound};
+use fathom_core::limits::VIDEO_BYTES_MAX;
+use fathom_core::paths;
+use fathom_core::registry::{Registry, require_str};
+
+use crate::animfeat::{CUT_EPS, DUP_EPS, GrayFrames, motion_series};
+
+pub const MEASURE_SCHEMA: &str = "fathom-motion-measure/1";
+pub const ROI_SCHEMA: &str = "fathom-motion-roi/1";
+
+/// Identical-frame runs up to this many container frames are capture
+/// cadence (a 120 Hz capture of 40–60 Hz content repeats 1–2
+/// frames); longer runs are authored holds.
+const CAPTURE_DUP_RUN_MAX: usize = 3;
+/// Block-matching search radius, analysis pixels.
+const SEARCH_PX: i64 = 8;
+/// A step below this many analysis pixels is a held step.
+const HOLD_PX: f64 = 0.25;
+/// Regions per document, and region size bounds (analysis pixels).
+const ROIS_MAX: usize = 16;
+const ROI_EDGE_MIN: usize = 8;
+const ROI_EDGE_MAX: usize = 96;
+/// Total block-matching work budget, SAD pixel operations.
+const SAD_OPS_MAX: u64 = 6_000_000_000;
+/// Oscillation needs this many uniform samples and this much
+/// normalised autocorrelation at the period peak.
+const OSC_SAMPLES_MIN: usize = 16;
+const OSC_PEAK_MIN: f64 = 0.3;
+/// Damping uses peak-to-trough spans down to this size (analysis
+/// px); smaller spans are dominated by sub-pixel tracking error.
+const DAMPING_SPAN_MIN_PX: f64 = 2.0;
+/// Lag search window, seconds.
+const LAG_WINDOW_S: f64 = 0.5;
+/// Hold-run list cap in the output.
+const HOLD_RUNS_LISTED_MAX: usize = 64;
+/// Spacing histogram bin edges, analysis pixels per sample step.
+const SPACING_EDGES: [f64; 6] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
+/// Tool bounds: analysed seconds and analysis long edge (pixels).
+const SECONDS_DEFAULT: f64 = 20.0;
+const SECONDS_MAX: f64 = 120.0;
+const EDGE_DEFAULT: usize = 480;
+const EDGE_MAX: usize = 960;
+
+fn invalid(message: impl Into<String>) -> FathomError {
+    FathomError::new(ErrorCode::InvalidRequest, message)
+}
+
+fn round3(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0
+}
+
+// ----------------------------------------------------------------
+// The ROI document.
+// ----------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Role {
+    Primary,
+    Secondary,
+    Face,
+    Plane,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Axis {
+    X,
+    Y,
+}
+
+/// One region, in analysis pixels.
+#[derive(Clone, Debug)]
+pub struct Roi {
+    pub name: String,
+    pub role: Role,
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+    pub axis: Axis,
+}
+
+#[derive(Clone, Debug)]
+pub struct RoiDoc {
+    pub rois: Vec<Roi>,
+    pub driver: Option<String>,
+}
+
+fn field_usize(entry: &Value, key: &str, name: &str) -> Result<usize, FathomError> {
+    entry[key]
+        .as_u64()
+        .and_then(|v| usize::try_from(v).ok())
+        .ok_or_else(|| {
+            invalid(format!(
+                "roi '{name}': '{key}' must be a non-negative integer"
+            ))
+        })
+}
+
+fn parse_role(raw: Option<&str>, name: &str) -> Result<Role, FathomError> {
+    match raw {
+        Some("primary") => Ok(Role::Primary),
+        Some("secondary") => Ok(Role::Secondary),
+        Some("face") => Ok(Role::Face),
+        Some("plane") => Ok(Role::Plane),
+        _ => Err(invalid(format!(
+            "roi '{name}': role must be primary | secondary | face | plane"
+        ))),
+    }
+}
+
+fn parse_axis(raw: Option<&str>, name: &str) -> Result<Axis, FathomError> {
+    match raw {
+        None | Some("y") => Ok(Axis::Y),
+        Some("x") => Ok(Axis::X),
+        _ => Err(invalid(format!("roi '{name}': axis must be x | y"))),
+    }
+}
+
+/// Parse and bound-check a ROI document whose coordinates are in
+/// source pixels, scaling them by `scale` onto a `width`×`height`
+/// analysis frame. Every refusal names the region.
+pub fn parse_roi_doc(
+    doc: &Value,
+    scale: f64,
+    width: usize,
+    height: usize,
+) -> Result<RoiDoc, FathomError> {
+    if doc["schema"].as_str() != Some(ROI_SCHEMA) {
+        return Err(invalid(format!(
+            "the ROI document's schema must be {ROI_SCHEMA}"
+        )));
+    }
+    let entries = doc["rois"]
+        .as_array()
+        .ok_or_else(|| invalid("the ROI document needs a 'rois' array"))?;
+    if entries.is_empty() || entries.len() > ROIS_MAX {
+        return Err(invalid(format!(
+            "the ROI document needs 1..={ROIS_MAX} regions"
+        )));
+    }
+    let mut rois: Vec<Roi> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let roi = parse_roi(entry, scale, width, height)?;
+        if rois.iter().any(|other| other.name == roi.name) {
+            return Err(invalid(format!("roi '{}' is named twice", roi.name)));
+        }
+        rois.push(roi);
+    }
+    let driver = doc["driver"].as_str().map(str::to_string);
+    if let Some(name) = &driver
+        && !rois.iter().any(|roi| &roi.name == name)
+    {
+        return Err(invalid(format!("driver '{name}' names no region")));
+    }
+    Ok(RoiDoc { rois, driver })
+}
+
+fn parse_roi(entry: &Value, scale: f64, width: usize, height: usize) -> Result<Roi, FathomError> {
+    let name = entry["name"]
+        .as_str()
+        .filter(|n| !n.is_empty() && n.len() <= 64)
+        .ok_or_else(|| invalid("every roi needs a name of 1..=64 bytes"))?
+        .to_string();
+    let role = parse_role(entry["role"].as_str(), &name)?;
+    let axis = parse_axis(entry["axis"].as_str(), &name)?;
+    let scaled = |key: &str| -> Result<usize, FathomError> {
+        Ok((field_usize(entry, key, &name)? as f64 * scale).round() as usize)
+    };
+    let (x, y, w, h) = (scaled("x")?, scaled("y")?, scaled("w")?, scaled("h")?);
+    if !(ROI_EDGE_MIN..=ROI_EDGE_MAX).contains(&w) || !(ROI_EDGE_MIN..=ROI_EDGE_MAX).contains(&h) {
+        return Err(invalid(format!(
+            "roi '{name}': size {w}x{h} at the analysis scale is outside \
+             {ROI_EDGE_MIN}..={ROI_EDGE_MAX} pixels per edge"
+        )));
+    }
+    let inside = x.checked_add(w).is_some_and(|right| right <= width)
+        && y.checked_add(h).is_some_and(|bottom| bottom <= height);
+    if !inside {
+        return Err(invalid(format!(
+            "roi '{name}' lies outside the {width}x{height} analysis frame"
+        )));
+    }
+    Ok(Roi {
+        name,
+        role,
+        x,
+        y,
+        w,
+        h,
+        axis,
+    })
+}
+
+// ----------------------------------------------------------------
+// Cadence: which frames are samples.
+// ----------------------------------------------------------------
+
+/// Sample frames with their container index, and the cadence facts.
+pub struct Samples {
+    pub index: Vec<usize>,
+    pub container_fps: f64,
+    pub duplicate_frames: usize,
+    pub capture_dup_runs: Vec<usize>,
+    pub hold_runs_frames: Vec<usize>,
+}
+
+impl Samples {
+    fn t_ms(&self, sample: usize) -> f64 {
+        self.index[sample] as f64 * 1000.0 / self.container_fps
+    }
+
+    /// Content frames per second: changing samples over the time not
+    /// spent in authored holds.
+    pub fn effective_fps(&self, frames: usize) -> f64 {
+        let held: usize = self.hold_runs_frames.iter().sum();
+        let moving_frames = frames.saturating_sub(held).max(1);
+        let changes = self
+            .index
+            .len()
+            .saturating_sub(self.hold_runs_frames.len())
+            .max(1);
+        changes as f64 * self.container_fps / moving_frames as f64
+    }
+}
+
+/// Choose sample frames; refuse a hard cut inside the range.
+pub fn sample_frames(frames: &GrayFrames) -> Result<Samples, FathomError> {
+    let diffs = motion_series(frames);
+    if let Some(cut) = diffs.iter().position(|d| *d > CUT_EPS) {
+        return Err(invalid(format!(
+            "a hard cut lies inside the measured range (between frames {cut} and {}); \
+             measure each shot as its own range",
+            cut + 1
+        )));
+    }
+    let mut samples = Samples {
+        index: vec![0],
+        container_fps: frames.fps,
+        duplicate_frames: 0,
+        capture_dup_runs: Vec::new(),
+        hold_runs_frames: Vec::new(),
+    };
+    let mut run = 0_usize;
+    for (step, diff) in diffs.iter().enumerate() {
+        let frame = step + 1;
+        if *diff < DUP_EPS {
+            run += 1;
+            samples.duplicate_frames += 1;
+            continue;
+        }
+        close_run(&mut samples, run, frame - 1);
+        run = 0;
+        samples.index.push(frame);
+    }
+    close_run(&mut samples, run, frames.len().saturating_sub(1));
+    Ok(samples)
+}
+
+fn close_run(samples: &mut Samples, run: usize, last_frame: usize) {
+    if run == 0 {
+        return;
+    }
+    if run + 1 > CAPTURE_DUP_RUN_MAX {
+        // An authored hold: keep its end frame so it carries time.
+        samples.hold_runs_frames.push(run + 1);
+        if samples.index.last() != Some(&last_frame) {
+            samples.index.push(last_frame);
+        }
+    } else {
+        samples.capture_dup_runs.push(run);
+    }
+}
+
+// ----------------------------------------------------------------
+// Tracking.
+// ----------------------------------------------------------------
+
+/// Re-anchor when the best match's mean squared error per pixel
+/// exceeds this (gray levels squared): the feature has changed too
+/// much for the anchor template to stand for it.
+const REANCHOR_MSE: f64 = 64.0;
+
+/// Sum of squared differences between the window at (ax, ay) in
+/// frame `a` and the window displaced by (dx, dy) in frame `b`.
+/// Squared (not absolute) so the cost is locally quadratic and the
+/// parabolic sub-pixel fit is unbiased.
+#[allow(clippy::too_many_arguments)]
+fn ssd(
+    frames: &GrayFrames,
+    a: usize,
+    b: usize,
+    roi: &Roi,
+    ax: i64,
+    ay: i64,
+    dx: i64,
+    dy: i64,
+) -> u64 {
+    let (fa, fb) = (frames.frame(a), frames.frame(b));
+    let (w, h) = (frames.width as i64, frames.height as i64);
+    let mut total = 0_u64;
+    for row in 0..roi.h as i64 {
+        for col in 0..roi.w as i64 {
+            let (xa, ya) = ((ax + col).clamp(0, w - 1), (ay + row).clamp(0, h - 1));
+            let (xb, yb) = (
+                (ax + col + dx).clamp(0, w - 1),
+                (ay + row + dy).clamp(0, h - 1),
+            );
+            let d = u64::from(fa[(ya * w + xa) as usize].abs_diff(fb[(yb * w + xb) as usize]));
+            total += d * d;
+        }
+    }
+    total
+}
+
+/// Mean absolute difference of the window between two frames, no
+/// displacement: the frozen-vs-living test.
+fn window_mad(frames: &GrayFrames, a: usize, b: usize, roi: &Roi, ax: i64, ay: i64) -> f64 {
+    let (fa, fb) = (frames.frame(a), frames.frame(b));
+    let (w, h) = (frames.width as i64, frames.height as i64);
+    let mut total = 0_u64;
+    for row in 0..roi.h as i64 {
+        for col in 0..roi.w as i64 {
+            let (x, y) = ((ax + col).clamp(0, w - 1), (ay + row).clamp(0, h - 1));
+            let i = (y * w + x) as usize;
+            total += u64::from(fa[i].abs_diff(fb[i]));
+        }
+    }
+    total as f64 / (roi.w * roi.h) as f64
+}
+
+/// Parabolic vertex offset in -0.5..=0.5 from three samples.
+fn parabola(left: f64, mid: f64, right: f64) -> f64 {
+    let denom = left - 2.0 * mid + right;
+    if denom.abs() < f64::EPSILON {
+        return 0.0;
+    }
+    (0.5 * (left - right) / denom).clamp(-0.5, 0.5)
+}
+
+/// Best displacement of the anchor window (anchor frame `a` at
+/// (ax, ay)) in frame `b`, searched within `SEARCH_PX` of `centre`,
+/// refined to sub-pixel. Returns (dx, dy, mse at the best integer).
+fn match_from_anchor(
+    frames: &GrayFrames,
+    a: usize,
+    b: usize,
+    roi: &Roi,
+    (ax, ay): (i64, i64),
+    centre: (i64, i64),
+) -> (f64, f64, f64) {
+    let mut best = (centre.0, centre.1, u64::MAX);
+    for dy in centre.1 - SEARCH_PX..=centre.1 + SEARCH_PX {
+        for dx in centre.0 - SEARCH_PX..=centre.0 + SEARCH_PX {
+            let cost = ssd(frames, a, b, roi, ax, ay, dx, dy);
+            // Ties break toward the centre, then scan order.
+            let closer = (dx - centre.0).abs() + (dy - centre.1).abs()
+                < (best.0 - centre.0).abs() + (best.1 - centre.1).abs();
+            if cost < best.2 || (cost == best.2 && closer) {
+                best = (dx, dy, cost);
+            }
+        }
+    }
+    let at = |dx: i64, dy: i64| ssd(frames, a, b, roi, ax, ay, dx, dy) as f64;
+    let (bx, by, cost) = best;
+    let mid = cost as f64;
+    let fx = parabola(at(bx - 1, by), mid, at(bx + 1, by));
+    let fy = parabola(at(bx, by - 1), mid, at(bx, by + 1));
+    (bx as f64 + fx, by as f64 + fy, mid / (roi.w * roi.h) as f64)
+}
+
+/// Position track (axis value, analysis px, relative to the start)
+/// and per-step frozen flags for one region over the samples. Each
+/// sample is matched against an anchor frame (no step-to-step error
+/// accumulation); the anchor moves forward when the match degrades.
+fn track(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> (Vec<f64>, Vec<bool>) {
+    let mut anchor = (
+        samples.index[0],
+        (roi.x as i64, roi.y as i64),
+        (0.0_f64, 0.0_f64),
+    );
+    let mut last = (0.0_f64, 0.0_f64);
+    let mut positions = vec![0.0];
+    let mut frozen = Vec::with_capacity(samples.index.len());
+    for pair in samples.index.windows(2) {
+        let (frame_a, pos_a, base) = anchor;
+        let centre = (
+            (last.0 - base.0).round() as i64,
+            (last.1 - base.1).round() as i64,
+        );
+        let (mut dx, mut dy, mse) = match_from_anchor(frames, frame_a, pair[1], roi, pos_a, centre);
+        if mse > REANCHOR_MSE && frame_a != pair[0] {
+            let at = (
+                roi.x as i64 + last.0.round() as i64,
+                roi.y as i64 + last.1.round() as i64,
+            );
+            anchor = (pair[0], at, (last.0.round(), last.1.round()));
+            let (rx, ry, _) = match_from_anchor(frames, pair[0], pair[1], roi, at, (0, 0));
+            (dx, dy) = (rx, ry);
+        }
+        let base = anchor.2;
+        last = (base.0 + dx, base.1 + dy);
+        positions.push(match roi.axis {
+            Axis::X => last.0,
+            Axis::Y => last.1,
+        });
+        let here = (
+            roi.x as i64 + last.0.round() as i64,
+            roi.y as i64 + last.1.round() as i64,
+        );
+        frozen.push(window_mad(frames, pair[0], pair[1], roi, here.0, here.1) < f64::from(DUP_EPS));
+    }
+    (positions, frozen)
+}
+
+// ----------------------------------------------------------------
+// Statistics over one track.
+// ----------------------------------------------------------------
+
+fn spacing(positions: &[f64]) -> Value {
+    let mut bins = [0_u64; SPACING_EDGES.len() + 1];
+    let (mut micro, mut large) = (0_u64, 0_u64);
+    for pair in positions.windows(2) {
+        let step = (pair[1] - pair[0]).abs();
+        let bin = SPACING_EDGES
+            .iter()
+            .position(|edge| step < *edge)
+            .unwrap_or(SPACING_EDGES.len());
+        bins[bin] += 1;
+        micro += u64::from(step < 0.5);
+        large += u64::from(step >= 2.0);
+    }
+    json!({
+        "unit": "analysis px per sample step",
+        "bin_upper_edges": SPACING_EDGES,
+        "counts": bins,
+        "micro_large_ratio": if large == 0 { Value::Null } else { json!(round3(micro as f64 / large as f64)) },
+    })
+}
+
+fn holds(positions: &[f64], frozen: &[bool], samples: &Samples) -> Value {
+    let steps = positions.len().saturating_sub(1);
+    let (mut held_ms, mut total_ms) = (0.0, 0.0);
+    let (mut frozen_steps, mut living_steps) = (0_u64, 0_u64);
+    let mut runs_ms: Vec<f64> = Vec::new();
+    let mut run_start: Option<usize> = None;
+    for step in 0..steps {
+        let dt = samples.t_ms(step + 1) - samples.t_ms(step);
+        total_ms += dt;
+        let held = (positions[step + 1] - positions[step]).abs() < HOLD_PX;
+        if held {
+            held_ms += dt;
+            if frozen[step] {
+                frozen_steps += 1
+            } else {
+                living_steps += 1
+            }
+            run_start.get_or_insert(step);
+        } else if let Some(start) = run_start.take() {
+            // The hold lasts until the first sample that moves.
+            runs_ms.push(round3(samples.t_ms(step + 1) - samples.t_ms(start)));
+        }
+    }
+    if let Some(start) = run_start {
+        runs_ms.push(round3(samples.t_ms(steps) - samples.t_ms(start)));
+    }
+    let listed = runs_ms.len().min(HOLD_RUNS_LISTED_MAX);
+    json!({
+        "held_fraction_of_time": if total_ms > 0.0 { round3(held_ms / total_ms) } else { 0.0 },
+        "runs": runs_ms.len(),
+        "runs_ms": runs_ms[..listed],
+        "runs_truncated": runs_ms.len() > listed,
+        "frozen_held_steps": frozen_steps,
+        "living_held_steps": living_steps,
+    })
+}
+
+/// Resample the track onto a uniform grid of `dt_ms`.
+fn uniform(positions: &[f64], samples: &Samples, dt_ms: f64) -> Vec<f64> {
+    let end = samples.t_ms(positions.len() - 1);
+    let count = (end / dt_ms).floor() as usize + 1;
+    let mut out = Vec::with_capacity(count);
+    let mut seg = 0_usize;
+    for k in 0..count {
+        let t = k as f64 * dt_ms;
+        while seg + 2 < positions.len() && samples.t_ms(seg + 1) < t {
+            seg += 1;
+        }
+        let (t0, t1) = (samples.t_ms(seg), samples.t_ms(seg + 1));
+        let f = if t1 > t0 {
+            ((t - t0) / (t1 - t0)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        out.push(positions[seg] + f * (positions[seg + 1] - positions[seg]));
+    }
+    out
+}
+
+fn demean(series: &[f64]) -> Vec<f64> {
+    let mean = series.iter().sum::<f64>() / series.len().max(1) as f64;
+    series.iter().map(|v| v - mean).collect()
+}
+
+fn autocorr(series: &[f64], lag: usize) -> f64 {
+    let n = series.len();
+    let energy: f64 = series.iter().map(|v| v * v).sum();
+    if lag >= n || energy <= f64::EPSILON {
+        return 0.0;
+    }
+    let sum: f64 = (0..n - lag).map(|i| series[i] * series[i + lag]).sum();
+    sum / energy * n as f64 / (n - lag) as f64
+}
+
+fn oscillation(grid: &[f64], dt_ms: f64) -> Value {
+    if grid.len() < OSC_SAMPLES_MIN {
+        return json!({"verdict": "insufficient_samples"});
+    }
+    let series = demean(grid);
+    let max_lag = series.len() / 2;
+    let ac: Vec<f64> = (0..=max_lag).map(|lag| autocorr(&series, lag)).collect();
+    let Some(zero) = ac.iter().position(|v| *v < 0.0) else {
+        return json!({"verdict": "none"});
+    };
+    let peak = (zero..max_lag).max_by(|a, b| ac[*a].total_cmp(&ac[*b]));
+    let Some(peak) = peak.filter(|p| *p > 0 && ac[*p] >= OSC_PEAK_MIN) else {
+        return json!({"verdict": "none"});
+    };
+    let refined = peak as f64 + parabola(ac[peak - 1], ac[peak], ac[peak + 1]);
+    // Autocorrelation decides periodicity; the period itself comes
+    // from extremum spacing when the motion is a measurable damped
+    // swing (a decaying signal pulls the autocorrelation peak early).
+    let fit = damped_fit(&series);
+    let period_ms = fit.map_or(refined, |(period, _)| period) * dt_ms;
+    let omega = 2.0 * std::f64::consts::PI / (period_ms / 1000.0);
+    json!({
+        "verdict": "periodic",
+        "period_ms": round3(period_ms),
+        "period_method": if fit.is_some() { "extremum_spacing" } else { "autocorrelation" },
+        "autocorr_at_period": round3(ac[peak]),
+        "damping_ratio": fit.map(|(_, z)| round3(z)),
+        "natural_omega_rad_s": fit.map(|(_, z)| round3(omega / (1.0 - z * z).max(1e-9).sqrt())),
+    })
+}
+
+/// Value at the parabolic vertex through three samples.
+fn vertex_value(left: f64, mid: f64, right: f64) -> f64 {
+    let denom = left - 2.0 * mid + right;
+    if denom.abs() < f64::EPSILON {
+        return mid;
+    }
+    mid - (left - right).powi(2) / (8.0 * denom)
+}
+
+/// Alternating extrema of a series: (refined time in samples,
+/// refined value, is_max).
+fn extrema(series: &[f64]) -> Vec<(f64, f64, bool)> {
+    let mut out: Vec<(f64, f64, bool)> = Vec::new();
+    for i in 1..series.len().saturating_sub(1) {
+        let (l, m, r) = (series[i - 1], series[i], series[i + 1]);
+        let is_max = m > l && m >= r;
+        let is_min = m < l && m <= r;
+        if (is_max || is_min) && out.last().is_none_or(|e| e.2 != is_max) {
+            out.push((i as f64 + parabola(l, m, r), vertex_value(l, m, r), is_max));
+        }
+    }
+    out
+}
+
+/// Half-cycle spans down to `DAMPING_SPAN_MIN_PX`, with the time of
+/// each span's first extremum.
+fn half_spans(points: &[(f64, f64, bool)]) -> Vec<(f64, f64)> {
+    points
+        .windows(2)
+        .map(|pair| (pair[0].0, (pair[0].1 - pair[1].1).abs()))
+        .take_while(|(_, span)| *span >= DAMPING_SPAN_MIN_PX)
+        .collect()
+}
+
+/// Weighted least-squares slope of y on x.
+fn wls_slope(points: &[(f64, f64, f64)]) -> f64 {
+    let total: f64 = points.iter().map(|p| p.2).sum();
+    let mx = points.iter().map(|p| p.2 * p.0).sum::<f64>() / total;
+    let my = points.iter().map(|p| p.2 * p.1).sum::<f64>() / total;
+    let num: f64 = points.iter().map(|p| p.2 * (p.0 - mx) * (p.1 - my)).sum();
+    let den: f64 = points.iter().map(|p| p.2 * (p.0 - mx).powi(2)).sum();
+    if den <= f64::EPSILON { 0.0 } else { num / den }
+}
+
+/// Damped period (samples) from extremum spacing, and the damping
+/// ratio from the log decrement of successive half-cycle spans
+/// (offset-invariant; weighted by span², the inverse variance of
+/// ln(span) under constant absolute tracking error). `None` with
+/// fewer than three spans.
+fn damped_fit(series: &[f64]) -> Option<(f64, f64)> {
+    let points = extrema(series);
+    let spans = half_spans(&points);
+    if spans.len() < 3 {
+        return None;
+    }
+    let used = &points[..=spans.len()];
+    let times: Vec<(f64, f64, f64)> = used
+        .iter()
+        .enumerate()
+        .map(|(k, e)| (k as f64, e.0, 1.0))
+        .collect();
+    let half_period = wls_slope(&times);
+    let logs: Vec<(f64, f64, f64)> = spans
+        .iter()
+        .enumerate()
+        .map(|(k, (_, span))| (k as f64, span.ln(), span * span))
+        .collect();
+    // The slope is per half cycle; the log decrement is per cycle.
+    let delta = -2.0 * wls_slope(&logs);
+    let two_pi = 2.0 * std::f64::consts::PI;
+    Some((
+        2.0 * half_period,
+        (delta / (two_pi * two_pi + delta * delta).sqrt()).max(0.0),
+    ))
+}
+
+fn lag(driver: &[f64], secondary: &[f64], dt_ms: f64) -> Value {
+    let (d, s) = (demean(driver), demean(secondary));
+    let n = d.len().min(s.len());
+    let window = ((LAG_WINDOW_S * 1000.0 / dt_ms) as usize).min(n / 2);
+    if window < 2 {
+        return json!({"verdict": "insufficient_samples"});
+    }
+    let corr =
+        |k: usize| -> f64 { (0..n - k).map(|i| d[i] * s[i + k]).sum::<f64>() / (n - k) as f64 };
+    let scores: Vec<f64> = (0..=window).map(corr).collect();
+    let best = (0..=window)
+        .max_by(|a, b| scores[*a].total_cmp(&scores[*b]))
+        .unwrap_or(0);
+    let refined = if best > 0 && best < window {
+        best as f64 + parabola(scores[best - 1], scores[best], scores[best + 1])
+    } else {
+        best as f64
+    };
+    let std = |v: &[f64]| (v.iter().map(|x| x * x).sum::<f64>() / v.len().max(1) as f64).sqrt();
+    json!({
+        "verdict": "measured",
+        "lag_ms": round3(refined * dt_ms),
+        "lag_grid_steps": round3(refined),
+        "amplitude_ratio": if std(&d) > 0.0 { json!(round3(std(&s) / std(&d))) } else { Value::Null },
+    })
+}
+
+// ----------------------------------------------------------------
+// The measurement.
+// ----------------------------------------------------------------
+
+fn sad_ops(samples: &Samples, doc: &RoiDoc) -> u64 {
+    let side = (2 * SEARCH_PX + 1) as u64;
+    let per_step: u64 = doc
+        .rois
+        .iter()
+        .map(|r| (r.w * r.h) as u64 * (side * side + 1))
+        .sum();
+    per_step * samples.index.len().saturating_sub(1) as u64
+}
+
+/// Measure every region of `doc` over `frames`. Pure and
+/// deterministic: the same frames and document give the same bytes.
+pub fn measure(frames: &GrayFrames, doc: &RoiDoc) -> Result<Value, FathomError> {
+    assert!(frames.fps > 0.0, "the caller stamps a positive frame rate");
+    let samples = sample_frames(frames)?;
+    let ops = sad_ops(&samples, doc);
+    if ops > SAD_OPS_MAX {
+        return Err(FathomError::new(
+            ErrorCode::ResourceConstraint,
+            format!(
+                "the measurement needs {ops} SAD operations (max {SAD_OPS_MAX}); shorten the range or shrink the regions"
+            ),
+        ));
+    }
+    let effective_fps = samples.effective_fps(frames.len());
+    let dt_ms = 1000.0 / effective_fps;
+    let mut tracks: Vec<(String, Vec<f64>)> = Vec::new();
+    let mut regions = serde_json::Map::new();
+    for roi in &doc.rois {
+        let (positions, frozen) = track(frames, &samples, roi);
+        let grid = if positions.len() >= 2 {
+            uniform(&positions, &samples, dt_ms)
+        } else {
+            positions.clone()
+        };
+        let end_s = samples.t_ms(positions.len() - 1) / 1000.0;
+        regions.insert(roi.name.clone(), json!({
+            "role": format!("{:?}", roi.role).to_lowercase(),
+            "axis": format!("{:?}", roi.axis).to_lowercase(),
+            "net_travel_px": round3(positions.last().copied().unwrap_or(0.0)),
+            "drift_px_per_s": if end_s > 0.0 { round3(positions.last().copied().unwrap_or(0.0) / end_s) } else { 0.0 },
+            "spacing": spacing(&positions),
+            "holds": holds(&positions, &frozen, &samples),
+            "oscillation": oscillation(&grid, dt_ms),
+        }));
+        tracks.push((roi.name.clone(), grid));
+    }
+    let coupling = coupling_block(doc, &tracks, dt_ms);
+    let mut body = json!({
+        "schema": MEASURE_SCHEMA,
+        "method": "gray8 analysis scale; dup runs <= 3 container frames = capture cadence; SAD block match ±8 px with parabolic refinement; autocorrelation period; log-decrement damping; cross-correlation lag",
+        "cadence": {
+            "container_fps": round3(frames.fps),
+            "frames": frames.len(),
+            "samples": samples.index.len(),
+            "duplicate_frames": samples.duplicate_frames,
+            "capture_dup_runs": samples.capture_dup_runs.len(),
+            "authored_hold_runs": samples.hold_runs_frames.len(),
+            "effective_fps": round3(effective_fps),
+        },
+        "regions": regions,
+        "coupling": coupling,
+    });
+    let digest = sha256_hex(&serde_json::to_vec(&body).unwrap_or_default());
+    body["digest"] = json!(format!("sha256:{digest}"));
+    Ok(body)
+}
+
+fn coupling_block(doc: &RoiDoc, tracks: &[(String, Vec<f64>)], dt_ms: f64) -> Value {
+    let Some(driver_name) = &doc.driver else {
+        return json!({});
+    };
+    let Some((_, driver)) = tracks.iter().find(|(name, _)| name == driver_name) else {
+        return json!({});
+    };
+    let mut out = serde_json::Map::new();
+    for roi in doc.rois.iter().filter(|r| r.role == Role::Secondary) {
+        if let Some((_, track)) = tracks.iter().find(|(name, _)| *name == roi.name) {
+            out.insert(roi.name.clone(), lag(driver, track, dt_ms));
+        }
+    }
+    json!({"driver": driver_name, "secondaries": out})
+}
+
+// ----------------------------------------------------------------
+// The tool.
+// ----------------------------------------------------------------
+
+fn bounded_f64(args: &Value, key: &str, default: f64, max: f64) -> Result<f64, FathomError> {
+    match args.get(key) {
+        None => Ok(default),
+        Some(value) => value
+            .as_f64()
+            .filter(|v| *v >= 0.0 && *v <= max)
+            .ok_or_else(|| {
+                invalid(format!(
+                    "argument '{key}' must be a number within 0..={max}"
+                ))
+            }),
+    }
+}
+
+/// `measure_reference_motion`: decode the range, parse the ROI
+/// document at the analysis scale, measure.
+pub fn measure_reference_motion(
+    _registry: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let target = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let _subject = subject_for_file_with_bound(&target, VIDEO_BYTES_MAX)?;
+    let roi_doc = args
+        .get("roi")
+        .ok_or_else(|| invalid("argument 'roi' (a fathom-motion-roi/1 document) is required"))?;
+    let start_s = bounded_f64(args, "start_s", 0.0, 86_400.0)?;
+    let seconds = bounded_f64(args, "seconds", SECONDS_DEFAULT, SECONDS_MAX)?;
+    let edge = match args.get("analysis_edge") {
+        None => EDGE_DEFAULT,
+        Some(value) => value
+            .as_u64()
+            .and_then(|v| usize::try_from(v).ok())
+            .filter(|v| (64..=EDGE_MAX).contains(v))
+            .ok_or_else(|| {
+                invalid(format!(
+                    "argument 'analysis_edge' must be within 64..={EDGE_MAX}"
+                ))
+            })?,
+    };
+    let scratch = paths::state_subdir(config, "motion-measure-scratch")?
+        .join(format!("run-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ExecutionFailure,
+            format!("cannot create the scratch dir: {error}"),
+        )
+    })?;
+    let result = run(config, &target, roi_doc, start_s, seconds, edge, &scratch);
+    std::fs::remove_dir_all(&scratch).ok();
+    result
+}
+
+fn run(
+    config: &Config,
+    target: &Path,
+    roi_doc: &Value,
+    start_s: f64,
+    seconds: f64,
+    edge: usize,
+    scratch: &Path,
+) -> Result<Value, FathomError> {
+    let probe = crate::anim::probe_media(config, target, scratch)?;
+    let scale = (edge as f64 / probe.width.max(probe.height) as f64).min(1.0);
+    let w = (((probe.width as f64 * scale) as usize) / 2 * 2).max(16);
+    let h = (((probe.height as f64 * scale) as usize) / 2 * 2).max(16);
+    let doc = parse_roi_doc(roi_doc, scale, w, h)?;
+    let mut frames = crate::anim::decode_gray(
+        config,
+        target,
+        scratch,
+        w,
+        h,
+        Some(start_s),
+        Some(seconds),
+        None,
+    )?;
+    frames.fps = probe.fps;
+    if frames.len() < OSC_SAMPLES_MIN {
+        return Err(invalid("the range decodes to too few frames to measure"));
+    }
+    let mut out = measure(&frames, &doc)?;
+    out["range"] = json!({"start_s": round3(start_s), "seconds": round3(seconds), "analysis": [w, h], "scale": round3(scale)});
+    Ok(out)
+}
+
+// ----------------------------------------------------------------
+// Battery: synthetic fixtures with known constants. Half
+// validation, half adversarial.
+// ----------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: usize = 96;
+    const BG: f64 = 64.0;
+
+    /// One frame: flat background plus gaussian blobs at (x, y).
+    fn frame(blobs: &[(f64, f64)]) -> Vec<u8> {
+        let mut out = vec![0_u8; SIZE * SIZE];
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                let mut v = BG;
+                for (bx, by) in blobs {
+                    let d2 = (x as f64 - bx).powi(2) + (y as f64 - by).powi(2);
+                    v += 150.0 * (-d2 / (2.0 * 3.0 * 3.0)).exp();
+                }
+                out[y * SIZE + x] = v.round().clamp(0.0, 255.0) as u8;
+            }
+        }
+        out
+    }
+
+    fn clip(fps: f64, count: usize, at: impl Fn(usize) -> Vec<(f64, f64)>) -> GrayFrames {
+        let mut data = Vec::with_capacity(SIZE * SIZE * count);
+        for i in 0..count {
+            data.extend(frame(&at(i)));
+        }
+        GrayFrames {
+            width: SIZE,
+            height: SIZE,
+            fps,
+            data,
+        }
+    }
+
+    fn roi(name: &str, role: &str, x: usize, y: usize, axis: &str) -> Value {
+        json!({"name": name, "role": role, "x": x, "y": y, "w": 24, "h": 24, "axis": axis})
+    }
+
+    fn doc(rois: Vec<Value>, driver: Option<&str>) -> RoiDoc {
+        let mut v = json!({"schema": ROI_SCHEMA, "rois": rois});
+        if let Some(d) = driver {
+            v["driver"] = json!(d);
+        }
+        parse_roi_doc(&v, 1.0, SIZE, SIZE).expect("fixture document parses")
+    }
+
+    /// Relative-tolerance check; prints the measured value as the run
+    /// artefact (collect with --nocapture).
+    fn within(actual: f64, expected: f64, rel: f64) -> bool {
+        let error = (actual - expected).abs() / expected.abs();
+        println!("G1 measured={actual} expected={expected} rel_error={error:.4} tol={rel}");
+        error <= rel
+    }
+
+    // --- validation ---
+
+    #[test]
+    fn sine_period_is_recovered_within_two_percent() {
+        let t = |i: usize| i as f64 / 60.0;
+        let frames = clip(60.0, 240, |i| {
+            vec![(
+                48.0 + 10.0 * (2.0 * std::f64::consts::PI * t(i) / 0.8).sin(),
+                48.0,
+            )]
+        });
+        let out = measure(
+            &frames,
+            &doc(vec![roi("bob", "primary", 30, 36, "x")], None),
+        )
+        .unwrap();
+        let period = out["regions"]["bob"]["oscillation"]["period_ms"]
+            .as_f64()
+            .unwrap();
+        assert!(within(period, 800.0, 0.02), "period {period} ms");
+    }
+
+    #[test]
+    fn damped_spring_constants_are_recovered_within_five_percent() {
+        let (zeta, f_n) = (0.08_f64, 1.5_f64);
+        let w_n = 2.0 * std::f64::consts::PI * f_n;
+        let w_d = w_n * (1.0 - zeta * zeta).sqrt();
+        let frames = clip(60.0, 240, |i| {
+            let t = i as f64 / 60.0;
+            vec![(
+                48.0 + 14.0 * (-zeta * w_n * t).exp() * (w_d * t).cos(),
+                48.0,
+            )]
+        });
+        let out = measure(
+            &frames,
+            &doc(vec![roi("hair", "primary", 50, 36, "x")], None),
+        )
+        .unwrap();
+        let osc = &out["regions"]["hair"]["oscillation"];
+        let z = osc["damping_ratio"].as_f64().unwrap();
+        let w = osc["natural_omega_rad_s"].as_f64().unwrap();
+        assert!(within(z, zeta, 0.05), "zeta {z}");
+        assert!(within(w, w_n, 0.05), "omega {w}");
+    }
+
+    #[test]
+    fn a_second_unseen_spring_on_the_other_axis_is_recovered() {
+        // Not the fixture the method was developed against: heavier
+        // damping, lower frequency, vertical axis.
+        let (zeta, f_n) = (0.15_f64, 1.0_f64);
+        let w_n = 2.0 * std::f64::consts::PI * f_n;
+        let w_d = w_n * (1.0 - zeta * zeta).sqrt();
+        let frames = clip(60.0, 300, |i| {
+            let t = i as f64 / 60.0;
+            vec![(
+                48.0,
+                46.0 + 18.0 * (-zeta * w_n * t).exp() * (w_d * t).cos(),
+            )]
+        });
+        let out = measure(
+            &frames,
+            &doc(vec![roi("tail", "primary", 36, 52, "y")], None),
+        )
+        .unwrap();
+        let osc = &out["regions"]["tail"]["oscillation"];
+        let z = osc["damping_ratio"].as_f64().unwrap();
+        let w = osc["natural_omega_rad_s"].as_f64().unwrap();
+        assert!(within(z, zeta, 0.05), "zeta {z} ({osc})");
+        assert!(within(w, w_n, 0.05), "omega {w} ({osc})");
+    }
+
+    #[test]
+    fn authored_hold_runs_are_recovered_exactly() {
+        // Move 20 frames, hold 30, move 20, hold 45, move 20 (60 fps).
+        let x = |i: usize| -> f64 {
+            match i {
+                0..20 => 30.0 + i as f64,
+                20..50 => 50.0,
+                50..70 => 49.0 - (i - 50) as f64 * 0.9,
+                70..115 => 30.0,
+                _ => 30.0 + (i - 114) as f64,
+            }
+        };
+        let frames = clip(60.0, 135, |i| vec![(x(i), 48.0)]);
+        let out = measure(
+            &frames,
+            &doc(vec![roi("hand", "primary", 18, 36, "x")], None),
+        )
+        .unwrap();
+        let holds = &out["regions"]["hand"]["holds"];
+        assert_eq!(holds["runs_ms"], json!([500.0, 750.0]), "{holds}");
+        assert_eq!(out["cadence"]["authored_hold_runs"], 2);
+    }
+
+    #[test]
+    fn secondary_lag_is_recovered_within_one_frame() {
+        let pos = |i: f64| 10.0 * (2.0 * std::f64::consts::PI * i / 60.0 / 0.9).sin();
+        let frames = clip(60.0, 240, |i| {
+            vec![
+                (30.0 + pos(i as f64), 24.0),
+                (66.0 + pos(i as f64 - 6.0), 72.0),
+            ]
+        });
+        let rois = vec![
+            roi("hips", "primary", 6, 12, "x"),
+            roi("skirt", "secondary", 42, 60, "x"),
+        ];
+        let out = measure(&frames, &doc(rois, Some("hips"))).unwrap();
+        let lag = out["coupling"]["secondaries"]["skirt"]["lag_ms"]
+            .as_f64()
+            .unwrap();
+        println!("G1 lag_ms={lag} expected=100 tol_ms=16.667");
+        assert!((lag - 100.0).abs() <= 1000.0 / 60.0, "lag {lag} ms");
+    }
+
+    #[test]
+    fn measurement_is_byte_identical_across_runs() {
+        let frames = clip(60.0, 120, |i| {
+            vec![(48.0 + 8.0 * (i as f64 / 9.0).sin(), 48.0)]
+        });
+        let d = doc(vec![roi("bob", "primary", 30, 36, "x")], None);
+        let a = serde_json::to_vec(&measure(&frames, &d).unwrap()).unwrap();
+        let b = serde_json::to_vec(&measure(&frames, &d).unwrap()).unwrap();
+        assert_eq!(a, b);
+    }
+
+    // --- adversarial ---
+
+    #[test]
+    fn capture_duplication_reports_the_true_cadence_and_period() {
+        // 40 fps content captured at 120 fps: every frame shown 3 times.
+        let frames = clip(120.0, 480, |i| {
+            let t = (i / 3) as f64 / 40.0;
+            vec![(
+                48.0 + 10.0 * (2.0 * std::f64::consts::PI * t / 0.8).sin(),
+                48.0,
+            )]
+        });
+        let out = measure(
+            &frames,
+            &doc(vec![roi("bob", "primary", 30, 36, "x")], None),
+        )
+        .unwrap();
+        let fps = out["cadence"]["effective_fps"].as_f64().unwrap();
+        assert!(within(fps, 40.0, 0.02), "effective fps {fps}");
+        assert_eq!(
+            out["cadence"]["authored_hold_runs"], 0,
+            "capture dups are not holds"
+        );
+        let period = out["regions"]["bob"]["oscillation"]["period_ms"]
+            .as_f64()
+            .unwrap();
+        assert!(within(period, 800.0, 0.02), "period {period} ms");
+    }
+
+    #[test]
+    fn a_hard_cut_inside_the_range_is_refused_by_frame() {
+        let frames = clip(
+            60.0,
+            60,
+            |i| if i < 30 { vec![(30.0, 30.0)] } else { vec![] },
+        );
+        let mut data = frames.data;
+        for px in data[30 * SIZE * SIZE..].iter_mut() {
+            *px = 220;
+        }
+        let cut = GrayFrames {
+            width: SIZE,
+            height: SIZE,
+            fps: 60.0,
+            data,
+        };
+        let error =
+            measure(&cut, &doc(vec![roi("bob", "primary", 30, 36, "x")], None)).unwrap_err();
+        assert!(
+            error.to_string().contains("between frames 29 and 30"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_static_clip_is_all_hold_and_no_oscillation() {
+        let frames = clip(60.0, 90, |_| vec![(48.0, 48.0)]);
+        let out = measure(
+            &frames,
+            &doc(vec![roi("bob", "primary", 30, 36, "x")], None),
+        )
+        .unwrap();
+        let region = &out["regions"]["bob"];
+        assert_ne!(region["oscillation"]["verdict"], "periodic");
+        assert_eq!(region["holds"]["held_fraction_of_time"], 1.0);
+        assert_eq!(region["holds"]["living_held_steps"], 0);
+    }
+
+    #[test]
+    fn regions_outside_the_frame_or_misnamed_are_refused_by_name() {
+        let outside = json!({"schema": ROI_SCHEMA, "rois": [roi("arm", "primary", 80, 80, "x")]});
+        let error = parse_roi_doc(&outside, 1.0, SIZE, SIZE).unwrap_err();
+        assert!(
+            error.to_string().contains("roi 'arm' lies outside"),
+            "{error}"
+        );
+        let dangling = json!({"schema": ROI_SCHEMA, "rois": [roi("arm", "primary", 0, 0, "x")], "driver": "hips"});
+        let error = parse_roi_doc(&dangling, 1.0, SIZE, SIZE).unwrap_err();
+        assert!(error.to_string().contains("driver 'hips'"), "{error}");
+        let wrong = json!({"schema": "other/1", "rois": []});
+        assert!(parse_roi_doc(&wrong, 1.0, SIZE, SIZE).is_err());
+    }
+
+    #[test]
+    fn living_holds_are_told_from_frozen_holds() {
+        // A hold whose content shimmers (brightness wobble) while the
+        // feature stays put: held steps, but not frozen.
+        let mut frames = clip(60.0, 60, |_| vec![(48.0, 48.0)]);
+        for i in 0..60 {
+            let delta = if i % 2 == 0 { 0 } else { 3 };
+            let stride = SIZE * SIZE;
+            for px in frames.data[i * stride..(i + 1) * stride].iter_mut() {
+                *px = px.saturating_add(delta);
+            }
+        }
+        let out = measure(&frames, &doc(vec![roi("face", "face", 36, 36, "x")], None)).unwrap();
+        let holds = &out["regions"]["face"]["holds"];
+        assert!(holds["living_held_steps"].as_u64().unwrap() > 0, "{holds}");
+        assert_eq!(holds["frozen_held_steps"], 0, "{holds}");
+    }
+}
