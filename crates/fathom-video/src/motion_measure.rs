@@ -27,6 +27,10 @@
 //!   damping from a span²-weighted least-squares log decrement over
 //!   half-cycle spans.
 //! - Lag: cross-correlation of secondary against driver position.
+//! - Transition: travel = settled tail mean − first sample; onset and
+//!   rise at 10 % / 90 % of travel, settle on entering ±5 % of travel
+//!   for good, overshoot = peak excursion past the end value over
+//!   travel. Face regions are ordered by onset (`face_order`).
 //!
 //! Limits of the method, stated rather than hidden: block matching
 //! measures the region's content as a whole, so a region that mixes
@@ -73,6 +77,14 @@ const OSC_PEAK_MIN: f64 = 0.3;
 const DAMPING_SPAN_MIN_PX: f64 = 2.0;
 /// Lag search window, seconds.
 const LAG_WINDOW_S: f64 = 0.5;
+/// Transition timing: onset at this fraction of travel (and rise
+/// ends at its complement), settled inside this fraction of travel,
+/// end value from this tail fraction, and a move below this many
+/// analysis pixels is no travel.
+const ONSET_FRAC: f64 = 0.10;
+const SETTLE_FRAC: f64 = 0.05;
+const TAIL_FRAC: f64 = 0.10;
+const TRAVEL_MIN_PX: f64 = 1.0;
 /// Hold-run list cap in the output.
 const HOLD_RUNS_LISTED_MAX: usize = 64;
 /// Spacing histogram bin edges, analysis pixels per sample step.
@@ -538,6 +550,80 @@ fn uniform(positions: &[f64], samples: &Samples, dt_ms: f64) -> Vec<f64> {
     out
 }
 
+/// Time (ms) at which the uniform series first reaches `level` along
+/// `sign` from index `from`, linearly interpolated between samples.
+fn crossing(grid: &[f64], from: usize, level: f64, sign: f64, dt_ms: f64) -> Option<f64> {
+    (from.max(1)..grid.len())
+        .find(|k| sign * (grid[*k] - level) >= 0.0)
+        .map(|k| {
+            let (a, b) = (grid[k - 1], grid[k]);
+            let f = if b != a {
+                ((level - a) / (b - a)).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            (k as f64 - 1.0 + f) * dt_ms
+        })
+}
+
+/// Onset → settle timing and overshoot of one region's net move.
+/// Travel is the settled end value minus the first sample; the end
+/// value is the mean of the tail, and the tail must sit inside the
+/// settle band or the region is reported `not_settled` (never given
+/// an invented settle time).
+fn transition(grid: &[f64], dt_ms: f64) -> Value {
+    if grid.len() < OSC_SAMPLES_MIN {
+        return json!({"verdict": "insufficient_samples"});
+    }
+    let tail_len = (grid.len() as f64 * TAIL_FRAC).ceil().max(3.0) as usize;
+    let tail = &grid[grid.len() - tail_len..];
+    let end = tail.iter().sum::<f64>() / tail_len as f64;
+    let travel = end - grid[0];
+    if travel.abs() < TRAVEL_MIN_PX {
+        return json!({"verdict": "no_travel", "travel_px": round3(travel)});
+    }
+    let sign = travel.signum();
+    let band = (SETTLE_FRAC * travel.abs()).max(HOLD_PX);
+    if tail.iter().any(|v| (v - end).abs() > band) {
+        return json!({"verdict": "not_settled", "travel_px": round3(travel)});
+    }
+    let at = |frac: f64| grid[0] + frac * travel;
+    let onset = crossing(grid, 1, at(ONSET_FRAC), sign, dt_ms);
+    let rise_end = crossing(grid, 1, at(1.0 - ONSET_FRAC), sign, dt_ms);
+    // Settle: the sample after the last one outside the band, timed
+    // at the band edge it crossed inward.
+    let last_out = (0..grid.len())
+        .rev()
+        .find(|k| (grid[*k] - end).abs() > band);
+    let settle = last_out.map_or(0.0, |k| {
+        let (a, b) = (grid[k] - end, grid[k + 1] - end);
+        let edge = band * a.signum();
+        let f = if b != a {
+            ((edge - a) / (b - a)).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        (k as f64 + f) * dt_ms
+    });
+    let (peak_k, peak) = grid
+        .iter()
+        .enumerate()
+        .map(|(k, v)| (k, sign * (v - end)))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap_or((0, 0.0));
+    let overshoot = peak.max(0.0);
+    json!({
+        "verdict": "measured",
+        "travel_px": round3(travel),
+        "onset_ms": onset.map(round3),
+        "rise_10_90_ms": onset.zip(rise_end).map(|(a, b)| round3(b - a)),
+        "settle_ms": round3(settle),
+        "onset_to_settle_ms": onset.map(|a| round3(settle - a)),
+        "overshoot_ratio": round3(overshoot / travel.abs()),
+        "overshoot_peak_ms": if overshoot > 0.0 { json!(round3(peak_k as f64 * dt_ms)) } else { Value::Null },
+    })
+}
+
 fn demean(series: &[f64]) -> Vec<f64> {
     let mean = series.iter().sum::<f64>() / series.len().max(1) as f64;
     series.iter().map(|v| v - mean).collect()
@@ -735,13 +821,15 @@ pub fn measure(frames: &GrayFrames, doc: &RoiDoc) -> Result<Value, FathomError> 
             "spacing": spacing(&positions),
             "holds": holds(&positions, &frozen, &samples),
             "oscillation": oscillation(&grid, dt_ms),
+            "transition": transition(&grid, dt_ms),
         }));
         tracks.push((roi.name.clone(), grid));
     }
     let coupling = coupling_block(doc, &tracks, dt_ms);
+    let face_order = face_order(doc, &regions);
     let mut body = json!({
         "schema": MEASURE_SCHEMA,
-        "method": "gray8 analysis scale; dup runs <= 3 container frames = capture cadence; anchored SSD block match ±8 px with parabolic refinement; autocorrelation periodicity, extremum-spacing period; span²-weighted log-decrement damping over half-cycle spans; cross-correlation lag",
+        "method": "gray8 analysis scale; dup runs <= 3 container frames = capture cadence; anchored SSD block match ±8 px with parabolic refinement; autocorrelation periodicity, extremum-spacing period; span²-weighted log-decrement damping over half-cycle spans; cross-correlation lag; transition onset/rise at 10/90 % of travel, settle within ±5 % of travel, overshoot past the settled tail mean",
         "cadence": {
             "container_fps": round3(frames.fps),
             "frames": frames.len(),
@@ -753,10 +841,32 @@ pub fn measure(frames: &GrayFrames, doc: &RoiDoc) -> Result<Value, FathomError> 
         },
         "regions": regions,
         "coupling": coupling,
+        "face_order": face_order,
     });
     let digest = sha256_hex(&serde_json::to_vec(&body).unwrap_or_default());
     body["digest"] = json!(format!("sha256:{digest}"));
     Ok(body)
+}
+
+/// Face regions with a measured transition, in onset order (ties by
+/// name), so expression feature ordering is read, not guessed.
+fn face_order(doc: &RoiDoc, regions: &serde_json::Map<String, Value>) -> Value {
+    let mut order: Vec<(f64, &str)> = doc
+        .rois
+        .iter()
+        .filter(|roi| roi.role == Role::Face)
+        .filter_map(|roi| {
+            let onset = regions.get(&roi.name)?["transition"]["onset_ms"].as_f64()?;
+            Some((onset, roi.name.as_str()))
+        })
+        .collect();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)));
+    json!(
+        order
+            .iter()
+            .map(|(onset, name)| json!({"name": name, "onset_ms": onset}))
+            .collect::<Vec<_>>()
+    )
 }
 
 fn coupling_block(doc: &RoiDoc, tracks: &[(String, Vec<f64>)], dt_ms: f64) -> Value {
@@ -1171,5 +1281,211 @@ pub(crate) mod tests {
         let holds = &out["regions"]["face"]["holds"];
         assert!(holds["living_held_steps"].as_u64().unwrap() > 0, "{holds}");
         assert_eq!(holds["frozen_held_steps"], 0, "{holds}");
+    }
+
+    // --- G1 increment 2: transition timing, overshoot, face order ---
+
+    /// Smoothstep ease from `x0` to `x0 + travel`, starting at `t0` s,
+    /// lasting `dur` s.
+    fn ease(t: f64, x0: f64, travel: f64, t0: f64, dur: f64) -> f64 {
+        let u = ((t - t0) / dur).clamp(0.0, 1.0);
+        x0 + travel * (3.0 * u * u - 2.0 * u * u * u)
+    }
+
+    /// Time (s) at which the smoothstep reaches `frac` of its travel.
+    fn ease_time(frac: f64, t0: f64, dur: f64) -> f64 {
+        let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+        for _ in 0..60 {
+            let mid = (lo + hi) / 2.0;
+            if 3.0 * mid * mid - 2.0 * mid * mid * mid < frac {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        t0 + dur * lo
+    }
+
+    fn near_ms(actual: f64, expected: f64, tol_ms: f64) -> bool {
+        println!(
+            "G1i2 measured={actual} expected={expected:.3} abs_error={:.3} tol={tol_ms}",
+            (actual - expected).abs()
+        );
+        (actual - expected).abs() <= tol_ms
+    }
+
+    #[test]
+    fn eased_transition_onset_rise_and_settle_are_recovered_within_a_frame() {
+        let frames = clip(60.0, 180, |i| {
+            vec![(ease(i as f64 / 60.0, 36.0, 16.0, 1.0, 0.4), 48.0)]
+        });
+        let out = measure(&frames, &doc(vec![roi("lid", "face", 24, 36, "x")], None)).unwrap();
+        let tr = &out["regions"]["lid"]["transition"];
+        assert_eq!(tr["verdict"], "measured", "{tr}");
+        let frame = 1000.0 / 60.0;
+        let onset = ease_time(0.10, 1.0, 0.4) * 1000.0;
+        let rise = (ease_time(0.90, 1.0, 0.4) - ease_time(0.10, 1.0, 0.4)) * 1000.0;
+        let settle = ease_time(0.95, 1.0, 0.4) * 1000.0;
+        assert!(
+            near_ms(tr["onset_ms"].as_f64().unwrap(), onset, frame),
+            "{tr}"
+        );
+        assert!(
+            near_ms(tr["rise_10_90_ms"].as_f64().unwrap(), rise, frame),
+            "{tr}"
+        );
+        assert!(
+            near_ms(tr["settle_ms"].as_f64().unwrap(), settle, frame),
+            "{tr}"
+        );
+        assert!(
+            within(tr["travel_px"].as_f64().unwrap(), 16.0, 0.05),
+            "{tr}"
+        );
+    }
+
+    #[test]
+    fn step_response_overshoot_matches_the_damping_closed_form() {
+        // Underdamped step: overshoot = exp(-pi*zeta/sqrt(1-zeta^2)).
+        let (zeta, f_n, travel, t0) = (0.3_f64, 2.0_f64, 16.0_f64, 0.5_f64);
+        let w_n = 2.0 * std::f64::consts::PI * f_n;
+        let w_d = w_n * (1.0 - zeta * zeta).sqrt();
+        let x = |t: f64| {
+            if t < t0 {
+                return 36.0;
+            }
+            let s = t - t0;
+            let env = (-zeta * w_n * s).exp();
+            36.0 + travel
+                * (1.0
+                    - env * ((w_d * s).cos() + zeta / (1.0 - zeta * zeta).sqrt() * (w_d * s).sin()))
+        };
+        let frames = clip(60.0, 240, |i| vec![(x(i as f64 / 60.0), 48.0)]);
+        let out = measure(
+            &frames,
+            &doc(vec![roi("skirt", "secondary", 24, 36, "x")], None),
+        )
+        .unwrap();
+        let tr = &out["regions"]["skirt"]["transition"];
+        let expected = (-std::f64::consts::PI * zeta / (1.0 - zeta * zeta).sqrt()).exp();
+        assert!(
+            within(tr["overshoot_ratio"].as_f64().unwrap(), expected, 0.05),
+            "{tr}"
+        );
+        // First peak at t0 + pi / w_d.
+        let peak = (t0 + std::f64::consts::PI / w_d) * 1000.0;
+        assert!(
+            near_ms(
+                tr["overshoot_peak_ms"].as_f64().unwrap(),
+                peak,
+                2.0 * 1000.0 / 60.0
+            ),
+            "{tr}"
+        );
+    }
+
+    #[test]
+    fn face_features_are_ordered_by_onset() {
+        let frames = clip(60.0, 180, |i| {
+            let t = i as f64 / 60.0;
+            vec![
+                (ease(t, 36.0, 12.0, 1.2, 0.3), 30.0),
+                (ease(t, 36.0, 12.0, 0.9, 0.3), 66.0),
+            ]
+        });
+        let out = measure(
+            &frames,
+            &doc(
+                vec![
+                    roi("brow", "face", 24, 18, "x"),
+                    roi("mouth", "face", 24, 54, "x"),
+                ],
+                None,
+            ),
+        )
+        .unwrap();
+        let order: Vec<&str> = out["face_order"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(order, ["mouth", "brow"], "{}", out["face_order"]);
+    }
+
+    #[test]
+    fn a_static_region_has_no_travel_and_no_invented_timing() {
+        let frames = clip(60.0, 120, |_| vec![(48.0, 48.0)]);
+        let out = measure(&frames, &doc(vec![roi("still", "face", 36, 36, "x")], None)).unwrap();
+        let tr = &out["regions"]["still"]["transition"];
+        assert_eq!(tr["verdict"], "no_travel", "{tr}");
+        assert!(
+            tr.get("settle_ms").is_none() && tr.get("onset_ms").is_none(),
+            "{tr}"
+        );
+        assert_eq!(out["face_order"], json!([]));
+    }
+
+    #[test]
+    fn a_motion_that_never_settles_is_not_given_a_settle_time() {
+        // A steady drift ending mid-move: the tail is not inside the band.
+        let frames = clip(60.0, 180, |i| vec![(36.0 + 16.0 * i as f64 / 180.0, 48.0)]);
+        let out = measure(
+            &frames,
+            &doc(vec![roi("drift", "primary", 24, 36, "x")], None),
+        )
+        .unwrap();
+        let tr = &out["regions"]["drift"]["transition"];
+        assert_eq!(tr["verdict"], "not_settled", "{tr}");
+        assert!(tr.get("settle_ms").is_none(), "{tr}");
+    }
+
+    #[test]
+    fn a_monotonic_ease_has_zero_overshoot_not_a_negative_one() {
+        let frames = clip(60.0, 180, |i| {
+            vec![(ease(i as f64 / 60.0, 36.0, 16.0, 0.5, 1.0), 48.0)]
+        });
+        let out = measure(
+            &frames,
+            &doc(vec![roi("arm", "primary", 24, 36, "x")], None),
+        )
+        .unwrap();
+        let tr = &out["regions"]["arm"]["transition"];
+        let ratio = tr["overshoot_ratio"].as_f64().unwrap();
+        assert!((0.0..=0.02).contains(&ratio), "{tr}");
+        if ratio == 0.0 {
+            assert!(tr["overshoot_peak_ms"].is_null(), "{tr}");
+        }
+    }
+
+    #[test]
+    fn face_order_lists_only_face_regions_that_moved() {
+        let frames = clip(60.0, 180, |i| {
+            let t = i as f64 / 60.0;
+            vec![
+                (ease(t, 36.0, 12.0, 1.0, 0.3), 18.0),
+                (48.0, 48.0),
+                (ease(t, 36.0, 12.0, 0.5, 0.3), 78.0),
+            ]
+        });
+        let out = measure(
+            &frames,
+            &doc(
+                vec![
+                    roi("lid", "face", 24, 6, "x"),
+                    roi("cheek", "face", 36, 36, "x"),
+                    roi("hand", "primary", 24, 66, "x"),
+                ],
+                None,
+            ),
+        )
+        .unwrap();
+        let order: Vec<&str> = out["face_order"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(order, ["lid"], "{}", out["face_order"]);
     }
 }
