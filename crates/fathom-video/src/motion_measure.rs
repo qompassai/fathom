@@ -23,6 +23,14 @@
 //! - Each region is tracked by SSD block matching against an anchor
 //!   frame within `SEARCH_PX`, with parabolic sub-pixel refinement;
 //!   the window follows the tracked content.
+//! - With `include_track`, each region also returns its per-sample
+//!   track — presentation time, the tracked window's 2D offset from
+//!   the authored origin, the axis position, and whether the step
+//!   arriving at that sample was frozen — plus a search diagnostic:
+//!   how many steps won their match on the `SEARCH_PX` boundary, the
+//!   signature of motion outrunning the search and clipping the
+//!   track. That is the artefact a person overlays on the frames to
+//!   verify the window followed the region.
 //! - Oscillation: the mean-removed position on the region's axis,
 //!   resampled to a uniform grid; autocorrelation decides
 //!   periodicity, the period comes from extremum spacing (the
@@ -434,7 +442,9 @@ fn parabola(left: f64, mid: f64, right: f64) -> f64 {
 
 /// Best displacement of the anchor window (anchor frame `a` at
 /// (ax, ay)) in frame `b`, searched within `SEARCH_PX` of `centre`,
-/// refined to sub-pixel. Returns (dx, dy, mse at the best integer).
+/// refined to sub-pixel. Returns (dx, dy, mse at the best integer,
+/// whether the best integer sits on the search boundary — the match
+/// wanted to look further than the radius allows).
 fn match_from_anchor(
     frames: &GrayFrames,
     a: usize,
@@ -442,7 +452,7 @@ fn match_from_anchor(
     roi: &Roi,
     (ax, ay): (i64, i64),
     centre: (i64, i64),
-) -> (f64, f64, f64) {
+) -> (f64, f64, f64, bool) {
     let mut best = (centre.0, centre.1, u64::MAX);
     for dy in centre.1 - SEARCH_PX..=centre.1 + SEARCH_PX {
         for dx in centre.0 - SEARCH_PX..=centre.0 + SEARCH_PX {
@@ -460,14 +470,32 @@ fn match_from_anchor(
     let mid = cost as f64;
     let fx = parabola(at(bx - 1, by), mid, at(bx + 1, by));
     let fy = parabola(at(bx, by - 1), mid, at(bx, by + 1));
-    (bx as f64 + fx, by as f64 + fy, mid / (roi.w * roi.h) as f64)
+    let boundary = (bx - centre.0).abs() == SEARCH_PX || (by - centre.1).abs() == SEARCH_PX;
+    (
+        bx as f64 + fx,
+        by as f64 + fy,
+        mid / (roi.w * roi.h) as f64,
+        boundary,
+    )
 }
 
-/// Position track (axis value, analysis px, relative to the start)
-/// and per-step frozen flags for one region over the samples. Each
-/// sample is matched against an anchor frame (no step-to-step error
-/// accumulation); the anchor moves forward when the match degrades.
-fn track(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> (Vec<f64>, Vec<bool>) {
+/// One region's measured track over the samples: per-sample axis
+/// positions and 2D window offsets (analysis px, relative to the
+/// start), per-step frozen flags, and the search diagnostic (steps
+/// whose winning match sat on the search boundary, and the largest
+/// single-step displacement).
+struct TrackData {
+    positions: Vec<f64>,
+    offsets: Vec<(f64, f64)>,
+    frozen: Vec<bool>,
+    boundary_steps: usize,
+    max_step_px: f64,
+}
+
+/// Track one region over the samples. Each sample is matched
+/// against an anchor frame (no step-to-step error accumulation);
+/// the anchor moves forward when the match degrades.
+fn track(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> TrackData {
     let mut anchor = (
         samples.index[0],
         (roi.x as i64, roi.y as i64),
@@ -475,36 +503,54 @@ fn track(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> (Vec<f64>, Vec<bo
     );
     let mut last = (0.0_f64, 0.0_f64);
     let mut positions = vec![0.0];
+    let mut offsets = vec![(0.0, 0.0)];
     let mut frozen = Vec::with_capacity(samples.index.len());
+    let mut boundary_steps = 0_usize;
+    let mut max_step_px = 0.0_f64;
     for pair in samples.index.windows(2) {
         let (frame_a, pos_a, base) = anchor;
         let centre = (
             (last.0 - base.0).round() as i64,
             (last.1 - base.1).round() as i64,
         );
-        let (mut dx, mut dy, mse) = match_from_anchor(frames, frame_a, pair[1], roi, pos_a, centre);
+        let (mut dx, mut dy, mse, mut boundary) =
+            match_from_anchor(frames, frame_a, pair[1], roi, pos_a, centre);
         if mse > REANCHOR_MSE && frame_a != pair[0] {
             let at = (
                 roi.x as i64 + last.0.round() as i64,
                 roi.y as i64 + last.1.round() as i64,
             );
             anchor = (pair[0], at, (last.0.round(), last.1.round()));
-            let (rx, ry, _) = match_from_anchor(frames, pair[0], pair[1], roi, at, (0, 0));
+            let (rx, ry, _, rb) = match_from_anchor(frames, pair[0], pair[1], roi, at, (0, 0));
             (dx, dy) = (rx, ry);
+            boundary = rb;
+        }
+        if boundary {
+            boundary_steps += 1;
         }
         let base = anchor.2;
+        let prev = last;
         last = (base.0 + dx, base.1 + dy);
+        max_step_px =
+            max_step_px.max(((last.0 - prev.0).powi(2) + (last.1 - prev.1).powi(2)).sqrt());
         positions.push(match roi.axis {
             Axis::X => last.0,
             Axis::Y => last.1,
         });
+        offsets.push(last);
         let here = (
             roi.x as i64 + last.0.round() as i64,
             roi.y as i64 + last.1.round() as i64,
         );
         frozen.push(window_mad(frames, pair[0], pair[1], roi, here.0, here.1) < f64::from(DUP_EPS));
     }
-    (positions, frozen)
+    TrackData {
+        positions,
+        offsets,
+        frozen,
+        boundary_steps,
+        max_step_px,
+    }
 }
 
 // ----------------------------------------------------------------
@@ -832,16 +878,42 @@ fn sad_ops(samples: &Samples, doc: &RoiDoc) -> u64 {
 /// deterministic: the same frames and document give the same bytes.
 #[cfg(test)]
 pub fn measure(frames: &GrayFrames, doc: &RoiDoc) -> Result<Value, FathomError> {
-    measure_timed(frames, None, doc)
+    measure_timed_with_track(frames, None, doc, false)
 }
 
 /// As `measure`, with per-frame presentation times (ms) when the
-/// source is variable-rate: every time in the output then comes from
-/// the source clock, not from the nominal rate.
+/// source is variable-rate: every time in the output then comes
+/// from the source clock, not from the nominal rate. Battery
+/// shorthand for `measure_timed_with_track(..., false)` — the
+/// tool path calls the track-aware entry directly.
+#[cfg(test)]
 pub fn measure_timed(
     frames: &GrayFrames,
     frame_ms: Option<&[f64]>,
     doc: &RoiDoc,
+) -> Result<Value, FathomError> {
+    measure_timed_with_track(frames, frame_ms, doc, false)
+}
+
+/// Measure with per-frame presentation times (ms) when the source
+/// is variable-rate: every time in the output then comes from the
+/// source clock, not from the nominal rate. With `include_track`,
+/// each region also carries its per-sample track and search
+/// diagnostic; without it the output carries no track block.
+pub fn measure_timed_with_track(
+    frames: &GrayFrames,
+    frame_ms: Option<&[f64]>,
+    doc: &RoiDoc,
+    include_track: bool,
+) -> Result<Value, FathomError> {
+    measure_impl(frames, frame_ms, doc, include_track)
+}
+
+fn measure_impl(
+    frames: &GrayFrames,
+    frame_ms: Option<&[f64]>,
+    doc: &RoiDoc,
+    include_track: bool,
 ) -> Result<Value, FathomError> {
     assert!(frames.fps > 0.0, "the caller stamps a positive frame rate");
     let samples = sample_frames_timed(frames, frame_ms)?;
@@ -859,14 +931,20 @@ pub fn measure_timed(
     let mut tracks: Vec<(String, Vec<f64>)> = Vec::new();
     let mut regions = serde_json::Map::new();
     for roi in &doc.rois {
-        let (positions, frozen) = track(frames, &samples, roi);
+        let TrackData {
+            positions,
+            offsets,
+            frozen,
+            boundary_steps,
+            max_step_px,
+        } = track(frames, &samples, roi);
         let grid = if positions.len() >= 2 {
             uniform(&positions, &samples, dt_ms)
         } else {
             positions.clone()
         };
         let end_s = samples.t_ms(positions.len() - 1) / 1000.0;
-        regions.insert(roi.name.clone(), json!({
+        let mut region = json!({
             "role": format!("{:?}", roi.role).to_lowercase(),
             "axis": format!("{:?}", roi.axis).to_lowercase(),
             "net_travel_px": round3(positions.last().copied().unwrap_or(0.0)),
@@ -875,7 +953,37 @@ pub fn measure_timed(
             "holds": holds(&positions, &frozen, &samples),
             "oscillation": oscillation(&grid, dt_ms),
             "transition": transition(&grid, dt_ms),
-        }));
+        });
+        if include_track {
+            // The verification artefact: where the tracked window
+            // sat at every sample, so a person (or an overlay render)
+            // can check the window followed the region. `frozen` on
+            // sample i is the frozen flag of the step arriving at i;
+            // the first sample has no arriving step.
+            let track_samples: Vec<Value> = (0..positions.len())
+                .map(|i| {
+                    json!({
+                        "t_ms": round3(samples.t_ms(i)),
+                        "dx_px": round3(offsets[i].0),
+                        "dy_px": round3(offsets[i].1),
+                        "axis_px": round3(positions[i]),
+                        "frozen": i > 0 && frozen[i - 1],
+                    })
+                })
+                .collect();
+            region["track"] = json!({
+                "roi_px": [roi.x, roi.y, roi.w, roi.h],
+                "search_radius_px": SEARCH_PX,
+                "samples": track_samples,
+                "search": {
+                    "steps": positions.len().saturating_sub(1),
+                    "boundary_steps": boundary_steps,
+                    "max_step_px": round3(max_step_px),
+                    "saturated": boundary_steps > 0,
+                },
+            });
+        }
+        regions.insert(roi.name.clone(), region);
         tracks.push((roi.name.clone(), grid));
     }
     let coupling = coupling_block(doc, &tracks, dt_ms);
@@ -1008,6 +1116,12 @@ pub fn measure_reference_motion(
                 ))
             })?,
     };
+    let include_track = match args.get("include_track") {
+        None => false,
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| invalid("argument 'include_track' must be a boolean"))?,
+    };
     let scratch = paths::state_subdir(config, "motion-measure-scratch")?
         .join(format!("run-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).map_err(|error| {
@@ -1016,20 +1130,44 @@ pub fn measure_reference_motion(
             format!("cannot create the scratch dir: {error}"),
         )
     })?;
-    let result = run(config, &target, roi_doc, start_s, seconds, edge, &scratch);
+    let result = run(
+        config,
+        &target,
+        roi_doc,
+        &RunOptions {
+            start_s,
+            seconds,
+            edge,
+            include_track,
+        },
+        &scratch,
+    );
     std::fs::remove_dir_all(&scratch).ok();
     result
+}
+
+/// The tool's range and output options, parsed once from the call.
+#[derive(Clone, Copy)]
+struct RunOptions {
+    start_s: f64,
+    seconds: f64,
+    edge: usize,
+    include_track: bool,
 }
 
 fn run(
     config: &Config,
     target: &Path,
     roi_doc: &Value,
-    start_s: f64,
-    seconds: f64,
-    edge: usize,
+    opts: &RunOptions,
     scratch: &Path,
 ) -> Result<Value, FathomError> {
+    let RunOptions {
+        start_s,
+        seconds,
+        edge,
+        include_track,
+    } = *opts;
     let probe = crate::anim::probe_media(config, target, scratch)?;
     let scale = (edge as f64 / probe.width.max(probe.height) as f64).min(1.0);
     let w = (((probe.width as f64 * scale) as usize) / 2 * 2).max(16);
@@ -1049,7 +1187,7 @@ fn run(
     if frames.len() < OSC_SAMPLES_MIN {
         return Err(invalid("the range decodes to too few frames to measure"));
     }
-    let mut out = measure_timed(&frames, Some(&frame_ms), &doc)?;
+    let mut out = measure_timed_with_track(&frames, Some(&frame_ms), &doc, include_track)?;
     out["range"] = json!({"start_s": round3(start_s), "seconds": round3(seconds), "analysis": [w, h], "scale": round3(scale)});
     Ok(out)
 }
@@ -1261,7 +1399,78 @@ pub(crate) mod tests {
         assert_eq!(a, b);
     }
 
+    #[test]
+    fn track_output_is_absent_by_default_and_additive_on_request() {
+        let frames = clip(60.0, 20, |i| vec![(48.0 + 1.5 * i as f64, 48.0)]);
+        let d = doc(vec![roi("dot", "primary", 36, 36, "x")], None);
+        let plain = measure(&frames, &d).unwrap();
+        assert!(
+            plain["regions"]["dot"].get("track").is_none(),
+            "the default output carries no track block"
+        );
+        let tracked = measure_timed_with_track(&frames, None, &d, true).unwrap();
+        // Additive only: removing the track block (and the digest,
+        // which is computed over the body) leaves the plain bytes.
+        let mut stripped = tracked.clone();
+        stripped["regions"]["dot"]
+            .as_object_mut()
+            .unwrap()
+            .remove("track");
+        stripped["digest"] = plain["digest"].clone();
+        assert_eq!(
+            serde_json::to_vec(&stripped).unwrap(),
+            serde_json::to_vec(&plain).unwrap(),
+            "include_track only adds the track block"
+        );
+        let track = &tracked["regions"]["dot"]["track"];
+        assert_eq!(track["roi_px"], json!([36, 36, 24, 24]));
+        assert_eq!(track["search_radius_px"], SEARCH_PX);
+        let samples = track["samples"].as_array().unwrap();
+        assert_eq!(samples.len(), 20);
+        assert_eq!(samples[0]["t_ms"], 0.0);
+        assert_eq!(samples[0]["dx_px"], 0.0);
+        assert_eq!(samples[0]["frozen"], false);
+        // The blob moves +1.5 px per frame along x and not at all
+        // along y: the tracked window must follow it sample by
+        // sample (that is what an overlay render checks visually).
+        for (i, s) in samples.iter().enumerate() {
+            let dx = s["dx_px"].as_f64().unwrap();
+            let expected = 1.5 * i as f64;
+            assert!(
+                (dx - expected).abs() <= 0.6,
+                "sample {i}: dx {dx} vs expected {expected}"
+            );
+            assert!(s["dy_px"].as_f64().unwrap().abs() <= 0.6);
+            assert_eq!(s["axis_px"], s["dx_px"], "axis is x: axis_px == dx_px");
+        }
+        let search = &track["search"];
+        assert_eq!(search["steps"], 19);
+        assert_eq!(search["boundary_steps"], 0);
+        assert_eq!(search["saturated"], false);
+        assert!(within(search["max_step_px"].as_f64().unwrap(), 1.5, 0.4));
+    }
+
     // --- adversarial ---
+
+    #[test]
+    fn track_search_diagnostic_fires_when_motion_outruns_the_radius() {
+        // The blob moves 12 px per frame; the search radius is 8.
+        // The window cannot keep up, so matches pile onto the search
+        // boundary: the diagnostic must say so, and the under-read
+        // travel must be visible — a clipped track is reported,
+        // never silently trusted.
+        let frames = clip(60.0, 6, |i| vec![(16.0 + 12.0 * i as f64, 48.0)]);
+        let d = doc(vec![roi("dot", "primary", 4, 36, "x")], None);
+        let out = measure_timed_with_track(&frames, None, &d, true).unwrap();
+        let search = &out["regions"]["dot"]["track"]["search"];
+        assert_eq!(search["saturated"], true);
+        assert!(
+            search["boundary_steps"].as_u64().unwrap() > 0,
+            "boundary steps counted: {search}"
+        );
+        let travel = out["regions"]["dot"]["net_travel_px"].as_f64().unwrap();
+        assert!(travel < 60.0, "clipped travel {travel} < the true 60 px");
+    }
 
     #[test]
     fn capture_duplication_reports_the_true_cadence_and_period() {
