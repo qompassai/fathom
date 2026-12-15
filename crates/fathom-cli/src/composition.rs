@@ -431,6 +431,14 @@ mod tests {
         // record fathom-ardor-cue-20261211). The landed count
         // here is re-measured mechanically at this landing,
         // not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 273);
+        // 274 at the Opal G1 landing on main, 2026-12-14:
+        // +1 for measure_reference_motion (the reference-
+        // motion measurement instrument, Opal G1, landed
+        // from claude/fathom-motion-measure-20261214). The
+        // merged count here is re-measured mechanically
+        // by this test at this landing (its failure printed
+        // left: 274 against the carried 273), not carried
+        // forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 274);
     }
 }
