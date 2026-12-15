@@ -5,9 +5,9 @@
         "description": "This agent's interface is MCP over stdio, not A2A. The card is a capability manifest and discovery record, not an A2A endpoint declaration; no A2A endpoint exists for this agent. The params carry the invocation facts a client config generator needs to wire this server from the card alone.",
         "params": {
           "generatedFrom": {
-            "date": "2026-12-12",
+            "date": "2026-12-14",
             "generator": "gunsmith 0.7.0",
-            "sourceCommit": "f2591b3"
+            "sourceCommit": "f9c1319"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -484,6 +484,7 @@
                 "capture_danbooru_media",
                 "census_animation_techniques",
                 "compare_artifacts",
+                "compare_motion_to_bar",
                 "delete_reconstruction_proof",
                 "delete_video_ingest",
                 "export_evidence_bundle",
@@ -493,6 +494,7 @@
                 "intake_preflight",
                 "intake_screen",
                 "intake_verify_declaration",
+                "measure_reference_motion",
                 "observe_captured_media",
                 "read_video_ingest",
                 "scan_gguf_artifact",
@@ -657,6 +659,7 @@
                 "clear_function_comments",
                 "clone_data_type",
                 "compare_artifacts",
+                "compare_motion_to_bar",
                 "compare_programs_documentation",
                 "convert_mv_android",
                 "convert_mv_desktop",
@@ -812,6 +815,7 @@
                 "list_strings",
                 "match_functions_across_builds",
                 "match_js_runtime_code",
+                "measure_reference_motion",
                 "merge_program_documentation",
                 "modify_struct_field",
                 "move_data_type_to_category",
@@ -935,6 +939,7 @@
             "clear_function_comments",
             "clone_data_type",
             "compare_artifacts",
+            "compare_motion_to_bar",
             "compare_programs_documentation",
             "convert_mv_android",
             "convert_mv_desktop",
@@ -1090,6 +1095,7 @@
             "list_strings",
             "match_functions_across_builds",
             "match_js_runtime_code",
+            "measure_reference_motion",
             "merge_program_documentation",
             "modify_struct_field",
             "move_data_type_to_category",
@@ -1164,7 +1170,7 @@
   "defaultOutputModes": [
     "application/json"
   ],
-  "description": "Reverse-engineering tools for agents over MCP/A2A, with evidence-carrying findings. Serving is profile-scoped: the default launch serves 16 tools; the other declared launches (apple, art, games, ghidra, js, managed, media, observe, web, full) serve their own profile surfaces; together the declared profiles cover the complete 273-tool catalog. Every launch profile is declared under params.profiles with its own invocation and tool set; each skill below declares one profile group's tools.",
+  "description": "Reverse-engineering tools for agents over MCP/A2A, with evidence-carrying findings. Serving is profile-scoped: the default launch serves 16 tools; the other declared launches (apple, art, games, ghidra, js, managed, media, observe, web, full) serve their own profile surfaces; together the declared profiles cover the complete 275-tool catalog. Every launch profile is declared under params.profiles with its own invocation and tool set; each skill below declares one profile group's tools.",
   "documentationUrl": "https://github.com/qompassai/fathom",
   "name": "Fathom",
   "provider": {
@@ -1229,7 +1235,7 @@
       ]
     },
     {
-      "description": "Launch profile media serves these tools beyond the launches before it (build_animation_original_brief, build_animation_rebuild_brief, build_video_guide, capture_danbooru_media, census_animation_techniques, delete_video_ingest, ingest_youtube_video, observe_captured_media, read_video_ingest).",
+      "description": "Launch profile media serves these tools beyond the launches before it (build_animation_original_brief, build_animation_rebuild_brief, build_video_guide, capture_danbooru_media, census_animation_techniques, compare_motion_to_bar, delete_video_ingest, ingest_youtube_video, measure_reference_motion, observe_captured_media, read_video_ingest).",
       "id": "media-pack",
       "name": "media pack",
       "tags": [
