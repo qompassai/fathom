@@ -439,6 +439,14 @@ mod tests {
         // by this test at this landing (its failure printed
         // left: 274 against the carried 273), not carried
         // forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 274);
+        // 275 at the Opal G3 landing on main, 2026-12-14:
+        // +1 for compare_motion_to_bar (the motion-bar/1
+        // bar checker, Opal G3, landed from
+        // claude/fathom-motion-bar-20261214). The merged
+        // count here is re-measured mechanically by this
+        // test at this landing (its failure printed left:
+        // 275 against the carried 274), not carried
+        // forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 275);
     }
 }
