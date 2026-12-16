@@ -2080,7 +2080,6 @@ mod tests {
         assert_eq!(category("archive"), Value::Null);
         let support = manifest["reader_support"].as_array().unwrap();
         assert_eq!(support.len(), 19);
-        assert_eq!(row("akpk")["census_tool"], "census_akpk_container");
         let row = |kind: &str| {
             support
                 .iter()
@@ -2088,6 +2087,7 @@ mod tests {
                 .unwrap()
                 .clone()
         };
+        assert_eq!(row("akpk")["census_tool"], "census_akpk_container");
         assert_eq!(row("afa")["census_tool"], "inspect_system4_afa");
         assert_eq!(row("ain")["census_tool"], "inspect_system4_ain");
         assert_eq!(row("ex")["census_tool"], "inspect_system4_ex");
