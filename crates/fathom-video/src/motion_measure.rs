@@ -65,7 +65,25 @@
 //!   the choice is inspectable, and the anchor discipline
 //!   (re-anchor on a degraded match, origin verification
 //!   before an anchor is installed) is the SSD path's, read on
-//!   the gradient representation.
+//!   the gradient representation. The selection is also
+//!   certified, because a mixed window can hand the region a
+//!   perfectly plausible track of the wrong channel: a winning
+//!   cell that never locked is `target_not_found`, a track
+//!   that locked and then spent 500 ms or more below the lock
+//!   floor is `target_lost`, and a winner whose channel is the
+//!   driver region's own channel point for point — while
+//!   another sub-window carries a coherent channel of its
+//!   own — is `carrier_ambiguous`. A refused region reports
+//!   the verdict in its `reliability` and nulls the quantities
+//!   the track would have carried (held fraction, period,
+//!   coupling): a measurement that cannot certify its target
+//!   does not report its quantities as measured. When no
+//!   second channel exists, the winner's channel is the only
+//!   one the window offers — a part riding its carrier
+//!   exactly is that channel, and its reading (a coupling of
+//!   1.0 included) stands. Held fractions, on every basis,
+//!   are counted on every frame of the window: the sampler's
+//!   repeated frames are held frames, not dropped steps.
 //! - Oscillation: the mean-removed position on the region's axis,
 //!   resampled to a uniform grid; autocorrelation decides
 //!   periodicity, the period comes from extremum spacing (the
@@ -475,6 +493,53 @@ const GRID_AXIS_MIN: usize = 24;
 const UNRELIABLE_REANCHOR_SHARE: f64 = 0.5;
 const UNRELIABLE_TRAVEL_MAX_PX: f64 = 8.0;
 
+/// Target certification (small-target basis). A region is only
+/// ever refused on evidence about its own track, never on the
+/// value the track reports: a certified track whose coupling
+/// ratio is 1.0 is a measurement, and an uncertified target is
+/// refused by name whatever it would have said. Calibrated on
+/// the C-05 control scenes (the Phase 12 bell re-rendered with
+/// only the bell changed), measured through this code: carrier
+/// sub-windows sit within 0.13 of the driver channel's spread
+/// (rms of the position difference), the part's own channel at
+/// 0.49; a lost target's below-floor stretch ran 2033 ms
+/// against a 17 ms single-step dip on an absent target's
+/// carrier track; the alternative channels in the refused
+/// regimes sustained 5.2 px or more of travel at correlations
+/// of 0.85 and better.
+/// Two channels are the same channel when their positions
+/// differ by at most this share of the reference's spread,
+/// and never on less than CHANNEL_MATCH_RMS_FLOOR_PX: two
+/// tracks of one rigid channel disagree by matcher bias
+/// alone (at most 0.65 px rms across the sub-windows of the
+/// C-05 scenes), while the alternative channels in the
+/// refused regimes sit 1.9 px and more from the winner.
+const CHANNEL_MATCH_RMS_FRAC: f64 = 0.25;
+const CHANNEL_MATCH_RMS_FLOOR_PX: f64 = 1.0;
+/// A winning channel whose spread also matches the driver's
+/// within this ratio band is the driver's channel in size as
+/// well as in shape.
+const CARRIER_STD_RATIO_MIN: f64 = 0.8;
+const CARRIER_STD_RATIO_MAX: f64 = 1.25;
+/// An alternative channel must sustain at least this much
+/// travel (and at least ALT_RANGE_FRAC of the winner's) to
+/// count as a channel at all, not texture noise.
+const ALT_RANGE_FLOOR_PX: f64 = 2.0;
+const ALT_RANGE_FRAC: f64 = 0.2;
+/// A below-floor stretch at least this long is a loss, not a
+/// wobble, when the track was locked before it.
+const LOST_MIN_MS: f64 = 500.0;
+/// The lost test reads a stretch's density below the floor,
+/// not an unbroken run: on incoherent content the best of the
+/// search's candidate displacements spikes above the floor
+/// every few steps (the winner's curse), fragmenting any run,
+/// while the stretch as a whole stays lost. The C-05 hidden
+/// stretch is 100% below the floor; an incoherent cover runs
+/// about five steps in six below it.
+const LOST_BELOW_SHARE: f64 = 0.8;
+/// The lock before a loss must span at least this many steps.
+const LOST_LOCK_MIN_STEPS: usize = 10;
+
 /// Sum of squared differences between the window at (ax, ay) in
 /// frame `a` and the window displaced by (dx, dy) in frame `b`.
 /// Squared (not absolute) so the cost is locally quadratic and the
@@ -834,6 +899,58 @@ struct TrackData {
     /// (column, row) into its sub-window grid. `None` on the
     /// SSD basis.
     subwindow: Option<(usize, usize)>,
+    /// Gradient basis only: the winning match correlation of
+    /// every step, in step order. Empty on the SSD basis.
+    step_corrs: Vec<f64>,
+    /// Gradient basis only: every re-anchor as (step index,
+    /// verified against the first frame). Empty on the SSD basis.
+    reanchor_events: Vec<(usize, bool)>,
+    /// Small-target basis only: the winning sub-window's mean
+    /// match correlation (the selection's coherence term).
+    mean_corr: Option<f64>,
+    /// Small-target basis only: the channel census' finding —
+    /// the strongest sub-window, other than the winner, that
+    /// carries a coherent channel of its own (locked at the
+    /// re-anchor floor or better, sustained travel, positions
+    /// apart from the winner's channel), as (mean correlation,
+    /// sustained range). `None` when the window holds no second
+    /// channel: the winner's channel is then the only one the
+    /// window offers, which is what certifies a part that rides
+    /// its carrier exactly.
+    distinct_alt: Option<(f64, f64)>,
+}
+
+/// One sub-window's track in a small-target census.
+struct CellTrack {
+    positions: Vec<f64>,
+    mean_corr: f64,
+    range: f64,
+}
+
+/// Spread (standard deviation) of a position series.
+fn std_dev(positions: &[f64]) -> f64 {
+    if positions.is_empty() {
+        return 0.0;
+    }
+    let n = positions.len() as f64;
+    let mean = positions.iter().sum::<f64>() / n;
+    (positions.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / n).sqrt()
+}
+
+/// Root-mean-square difference of two position series over
+/// their shared length.
+fn rms_diff(a: &[f64], b: &[f64]) -> f64 {
+    let n = a.len().min(b.len());
+    if n == 0 {
+        return 0.0;
+    }
+    (a[..n]
+        .iter()
+        .zip(&b[..n])
+        .map(|(x, y)| (x - y) * (x - y))
+        .sum::<f64>()
+        / n as f64)
+        .sqrt()
 }
 
 /// Track one region over the samples. Each sample is matched
@@ -924,6 +1041,10 @@ fn track(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> TrackData {
         reanchors,
         anchor_corrections,
         subwindow: None,
+        step_corrs: Vec::new(),
+        reanchor_events: Vec::new(),
+        mean_corr: None,
+        distinct_alt: None,
     }
 }
 
@@ -946,6 +1067,8 @@ fn track_grad(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> (TrackData, 
     let mut reanchors = 0_usize;
     let mut anchor_corrections = 0_usize;
     let mut corr_total = 0.0_f64;
+    let mut step_corrs: Vec<f64> = Vec::with_capacity(samples.index.len().saturating_sub(1));
+    let mut reanchor_events: Vec<(usize, bool)> = Vec::new();
     for pair in samples.index.windows(2) {
         let (frame_a, pos_a, base) = anchor;
         let centre = (
@@ -955,6 +1078,7 @@ fn track_grad(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> (TrackData, 
         let (mut dx, mut dy, corr, mut boundary) =
             match_grad(frames, frame_a, pair[1], roi, pos_a, centre);
         corr_total += corr;
+        step_corrs.push(corr);
         if corr < GRAD_REANCHOR_CORR && frame_a != pair[0] {
             let at = (
                 roi.x as i64 + last.0.round() as i64,
@@ -973,10 +1097,12 @@ fn track_grad(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> (TrackData, 
                 roi,
                 (last.0.round() as i64, last.1.round() as i64),
             );
-            if vcorr >= ORIGIN_CORR_MIN {
+            let verified = vcorr >= ORIGIN_CORR_MIN;
+            if verified {
                 base = (gx, gy);
                 anchor_corrections += 1;
             }
+            reanchor_events.push((step_corrs.len() - 1, verified));
             anchor = (pair[0], at, base);
             let (rx, ry, _, rb) = match_grad(frames, pair[0], pair[1], roi, at, (0, 0));
             (dx, dy) = (rx, ry);
@@ -1018,6 +1144,10 @@ fn track_grad(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> (TrackData, 
             reanchors,
             anchor_corrections,
             subwindow: None,
+            step_corrs,
+            reanchor_events,
+            mean_corr: None,
+            distinct_alt: None,
         },
         mean_corr,
     )
@@ -1069,6 +1199,7 @@ fn track_small_target(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> Trac
     let cols = if roi.w >= GRID_AXIS_MIN { 3 } else { 1 };
     let rows = if roi.h >= GRID_AXIS_MIN { 3 } else { 1 };
     let mut best: Option<(f64, TrackData)> = None;
+    let mut census: Vec<CellTrack> = Vec::new();
     for (ri, (oy, sh)) in split_span(roi.h, rows).into_iter().enumerate() {
         for (ci, (ox, sw)) in split_span(roi.w, cols).into_iter().enumerate() {
             let sub = Roi {
@@ -1083,13 +1214,42 @@ fn track_small_target(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> Trac
             };
             let (mut td, mean_corr) = track_grad(frames, samples, &sub);
             let score = robust_range(&td.positions) * mean_corr;
+            census.push(CellTrack {
+                positions: td.positions.clone(),
+                mean_corr,
+                range: robust_range(&td.positions),
+            });
             if best.as_ref().is_none_or(|(s, _)| score > *s) {
                 td.subwindow = Some((ci, ri));
+                td.mean_corr = Some(mean_corr);
                 best = Some((score, td));
             }
         }
     }
-    best.expect("the grid always has at least one sub-window").1
+    let mut winner = best.expect("the grid always has at least one sub-window").1;
+    // The channel census: does any other sub-window carry a
+    // coherent channel of its own — locked, sustained motion
+    // that is not the winner's channel? The census is what a
+    // later carrier-ambiguity judgement is made from; it is
+    // recorded either way, so the selection can be audited.
+    let w_std = std_dev(&winner.positions);
+    let alt_floor = ALT_RANGE_FLOOR_PX.max(ALT_RANGE_FRAC * robust_range(&winner.positions));
+    let mut alt: Option<(f64, f64)> = None;
+    for (idx, cell) in census.iter().enumerate() {
+        if Some((idx % cols, idx / cols)) == winner.subwindow {
+            continue;
+        }
+        if cell.mean_corr < GRAD_REANCHOR_CORR || cell.range < alt_floor {
+            continue;
+        }
+        let apart = rms_diff(&cell.positions, &winner.positions)
+            > (CHANNEL_MATCH_RMS_FRAC * w_std).max(CHANNEL_MATCH_RMS_FLOOR_PX);
+        if apart && alt.is_none_or(|(_, r)| cell.range > r) {
+            alt = Some((cell.mean_corr, cell.range));
+        }
+    }
+    winner.distinct_alt = alt;
+    winner
 }
 
 // ----------------------------------------------------------------
@@ -1117,31 +1277,126 @@ fn spacing(positions: &[f64]) -> Value {
     })
 }
 
+/// The lost test on a gradient track's per-step correlations:
+/// the track was locked before the stretch (at least
+/// LOST_LOCK_MIN_STEPS steps averaging at or above the
+/// re-anchor floor), then spent at least LOST_MIN_MS below the
+/// floor. Returns (lost_from_ms, stretch_ms) of the first such
+/// stretch. Whether an anchor verified again afterwards is
+/// reported by the caller in the reason, not used to acquit:
+/// the window's quantities integrate the lost stretch either
+/// way, so they are refused either way.
+/// The lost test on a gradient track's per-step correlations:
+/// the track was locked before the stretch (at least
+/// LOST_LOCK_MIN_STEPS steps averaging at or above the
+/// re-anchor floor), then spent a stretch of at least
+/// LOST_MIN_MS with at least LOST_BELOW_SHARE of its steps
+/// below the floor. Returns (lost_from_ms, stretch_ms) of the
+/// first such stretch, the stretch extended while its density
+/// holds. Whether an anchor verified again afterwards is
+/// reported by the caller in the reason, not used to acquit:
+/// the window's quantities integrate the lost stretch either
+/// way, so they are refused either way.
+fn target_lost(step_corrs: &[f64], samples: &Samples) -> Option<(f64, f64)> {
+    let n = step_corrs.len();
+    if n == 0 {
+        return None;
+    }
+    // Prefix count of below-floor steps, for span shares.
+    let mut below = vec![0_usize; n + 1];
+    for (i, c) in step_corrs.iter().enumerate() {
+        below[i + 1] = below[i] + usize::from(*c < GRAD_REANCHOR_CORR);
+    }
+    let share = |a: usize, b: usize| -> f64 {
+        if b <= a {
+            0.0
+        } else {
+            (below[b] - below[a]) as f64 / (b - a) as f64
+        }
+    };
+    for a in LOST_LOCK_MIN_STEPS..n {
+        if step_corrs[a] >= GRAD_REANCHOR_CORR {
+            continue;
+        }
+        let locked_before = step_corrs[..a].iter().sum::<f64>() / a as f64
+            >= GRAD_REANCHOR_CORR;
+        if !locked_before {
+            continue;
+        }
+        // The first span end reaching LOST_MIN_MS from a; if
+        // even the span to the last step is shorter, there is
+        // no lost stretch starting here.
+        let mut b = a + 1;
+        while b < n && samples.t_ms(b) - samples.t_ms(a) < LOST_MIN_MS {
+            b += 1;
+        }
+        if samples.t_ms(b) - samples.t_ms(a) < LOST_MIN_MS {
+            continue;
+        }
+        if share(a, b) < LOST_BELOW_SHARE {
+            continue;
+        }
+        // Extend the stretch while its density holds.
+        let mut end = b;
+        while end < n && share(a, end + 1) >= LOST_BELOW_SHARE {
+            end += 1;
+        }
+        return Some((samples.t_ms(a), samples.t_ms(end) - samples.t_ms(a)));
+    }
+    None
+}
+
 fn holds(positions: &[f64], frozen: &[bool], samples: &Samples) -> Value {
+    // Holds are counted on every frame of the measured window,
+    // never on the kept samples alone. The sampler drops a
+    // repeated frame because the frame is identical to its
+    // predecessor — which makes the dropped frame's step a held
+    // step by construction, and dropping it before counting
+    // charged the whole span between two kept samples to the
+    // arriving step's verdict: a step spanning two repeated
+    // frames and one moving frame read as three frames of
+    // motion. (The C-05 bell: sample-step counting read 0.331,
+    // the trace's every-frame truth is 0.360, and which sample
+    // the window started on moved the reading by more than the
+    // gap.) Each sample step therefore expands to its frame
+    // steps: the interior steps are the repeated frames (held,
+    // and frozen — the content is the previous frame), and the
+    // arriving step carries the sample step's own displacement
+    // and frozen flag.
     let steps = positions.len().saturating_sub(1);
+    let frame_t = |frame: usize| -> f64 {
+        match &samples.frame_ms {
+            Some(times) => times[frame],
+            None => frame as f64 * 1000.0 / samples.container_fps,
+        }
+    };
     let (mut held_ms, mut total_ms) = (0.0, 0.0);
     let (mut frozen_steps, mut living_steps) = (0_u64, 0_u64);
     let mut runs_ms: Vec<f64> = Vec::new();
     let mut run_start: Option<usize> = None;
     for step in 0..steps {
-        let dt = samples.t_ms(step + 1) - samples.t_ms(step);
-        total_ms += dt;
-        let held = (positions[step + 1] - positions[step]).abs() < HOLD_PX;
-        if held {
-            held_ms += dt;
-            if frozen[step] {
-                frozen_steps += 1
-            } else {
-                living_steps += 1
+        let (f0, f1) = (samples.index[step], samples.index[step + 1]);
+        let moved = (positions[step + 1] - positions[step]).abs() >= HOLD_PX;
+        for frame in f0..f1 {
+            let dt = frame_t(frame + 1) - frame_t(frame);
+            total_ms += dt;
+            let arriving = frame + 1 == f1;
+            if !arriving || !moved {
+                held_ms += dt;
+                if !arriving || frozen[step] {
+                    frozen_steps += 1;
+                } else {
+                    living_steps += 1;
+                }
+                run_start.get_or_insert(frame);
+            } else if let Some(start) = run_start.take() {
+                // The hold lasts until the first frame that moves.
+                runs_ms.push(round3(frame_t(frame + 1) - frame_t(start)));
             }
-            run_start.get_or_insert(step);
-        } else if let Some(start) = run_start.take() {
-            // The hold lasts until the first sample that moves.
-            runs_ms.push(round3(samples.t_ms(step + 1) - samples.t_ms(start)));
         }
     }
     if let Some(start) = run_start {
-        runs_ms.push(round3(samples.t_ms(steps) - samples.t_ms(start)));
+        runs_ms.push(round3(frame_t(samples.index[steps]) - frame_t(start)));
     }
     let listed = runs_ms.len().min(HOLD_RUNS_LISTED_MAX);
     json!({
@@ -1502,6 +1757,14 @@ fn measure_impl(
     let dt_ms = 1000.0 / effective_fps;
     let mut tracks: Vec<(String, Vec<f64>)> = Vec::new();
     let mut regions = serde_json::Map::new();
+    // Certification side data: every region's sample positions
+    // and small-target census finding, for the carrier-ambiguity
+    // pass after the loop (the driver may be authored after its
+    // secondaries), and the refusals of record, which the
+    // coupling block then honours.
+    let mut sides: Vec<(String, Vec<f64>, Option<(f64, f64)>)> = Vec::new();
+    let mut refusals: std::collections::HashMap<String, (String, String)> =
+        std::collections::HashMap::new();
     for roi in &doc.rois {
         let TrackData {
             positions,
@@ -1512,6 +1775,10 @@ fn measure_impl(
             reanchors,
             anchor_corrections,
             subwindow,
+            step_corrs,
+            reanchor_events,
+            mean_corr,
+            distinct_alt,
         } = match roi.basis {
             Basis::Ssd => track(frames, &samples, roi),
             Basis::SmallTarget => track_small_target(frames, &samples, roi),
@@ -1538,6 +1805,51 @@ fn measure_impl(
             "oscillation": oscillation(&grid, dt_ms),
             "transition": transition(&grid, dt_ms),
         });
+        // Target certification, first tier (this region's own
+        // track): a small-target winner that never locked, or
+        // that locked and then lost its target, does not carry
+        // the region's quantities. The refusal nulls the held
+        // fraction and the period here and is recorded for the
+        // coupling block; the track itself stays in the output
+        // as the diagnostic it is.
+        if roi.basis == Basis::SmallTarget {
+            let refusal = match mean_corr {
+                Some(mc) if mc < GRAD_REANCHOR_CORR => Some((
+                    "target_not_found",
+                    format!(
+                        "the winning sub-window's mean match correlation is {mc:.3}, \
+                         below the {GRAD_REANCHOR_CORR} lock floor the tracker itself \
+                         re-anchors at; no sub-window locked onto a target, so this \
+                         region's quantities are not measurements of one"
+                    ),
+                )),
+                Some(_) => target_lost(&step_corrs, &samples).map(|(from_ms, stretch_ms)| {
+                    let reacquired = reanchor_events
+                        .iter()
+                        .any(|(step, verified)| *verified && samples.t_ms(step + 1) > from_ms + stretch_ms);
+                    (
+                        "target_lost",
+                        format!(
+                            "the track was locked, then spent {stretch_ms:.0} ms below \
+                             the {GRAD_REANCHOR_CORR} lock floor from {from_ms:.0} ms; \
+                             {}an anchor verified against the first frame again after \
+                             the stretch, and the window's quantities integrate the \
+                             lost stretch either way, so they are refused, not \
+                             reported from a track that was elsewhere",
+                            if reacquired { "" } else { "no " }
+                        ),
+                    )
+                }),
+                None => None,
+            };
+            if let Some((verdict, reason)) = refusal {
+                region["reliability"] =
+                    json!({"verdict": verdict, "reason": reason});
+                region["holds"]["held_fraction_of_time"] = Value::Null;
+                region["oscillation"]["period_ms"] = Value::Null;
+                refusals.insert(roi.name.clone(), (verdict.to_string(), reason));
+            }
+        }
         // The reliability label: a track that re-anchored on most
         // steps while travelling only a few pixels, with most of
         // its anchors unverified against the first frame, cannot
@@ -1546,7 +1858,7 @@ fn measure_impl(
         let steps = positions.len().saturating_sub(1);
         let axis_range = positions.iter().copied().fold(f64::NEG_INFINITY, f64::max)
             - positions.iter().copied().fold(f64::INFINITY, f64::min);
-        if steps >= OSC_SAMPLES_MIN
+        if region["reliability"].is_null() && steps >= OSC_SAMPLES_MIN
             && (reanchors as f64) > UNRELIABLE_REANCHOR_SHARE * steps as f64
             && axis_range < UNRELIABLE_TRAVEL_MAX_PX
             && anchor_corrections * 2 < reanchors
@@ -1592,14 +1904,84 @@ fn measure_impl(
                 },
             });
         }
+        sides.push((roi.name.clone(), positions.clone(), distinct_alt));
         regions.insert(roi.name.clone(), region);
         tracks.push((roi.name.clone(), grid));
     }
-    let coupling = coupling_block(doc, &tracks, dt_ms);
+    // Target certification, second tier: carrier ambiguity. A
+    // small-target secondary whose winning channel is the
+    // driver's own channel, point for point and in spread,
+    // while the region's census found another coherent channel
+    // in the same window, cannot be certified as the part's
+    // channel — the selection may have measured the carrier
+    // with the part's channel present and unmeasured. When the
+    // census found no second channel, the window holds one
+    // channel only and the winner's reading stands, a coupling
+    // of 1.0 included: certification judges the track, never
+    // the value.
+    if let Some(driver_name) = &doc.driver {
+        let driver_side = sides.iter().find(|(n, _, _)| n == driver_name);
+        if let Some((_, dpos, _)) = driver_side {
+            let d_std = std_dev(dpos);
+            if d_std > 0.0 {
+                for roi in doc.rois.iter().filter(|r| {
+                    r.role == Role::Secondary && r.basis == Basis::SmallTarget
+                }) {
+                    if refusals.contains_key(&roi.name) {
+                        continue;
+                    }
+                    let Some((_, pos, alt)) =
+                        sides.iter().find(|(n, _, _)| n == &roi.name)
+                    else {
+                        continue;
+                    };
+                    let Some((alt_corr, alt_range)) = alt else {
+                        continue;
+                    };
+                    let ratio = std_dev(pos) / d_std;
+                    let rms = rms_diff(pos, dpos);
+                    if rms <= CHANNEL_MATCH_RMS_FRAC * d_std
+                        && (CARRIER_STD_RATIO_MIN..=CARRIER_STD_RATIO_MAX).contains(&ratio)
+                    {
+                        let reason = format!(
+                            "the winning sub-window's channel is the driver \
+                             '{driver_name}' channel point for point (rms {rms:.2} px \
+                             against a driver spread of {d_std:.2} px, spread ratio \
+                             {ratio:.2}), while another sub-window carries a \
+                             coherent channel of its own (mean correlation \
+                             {alt_corr:.2}, sustained travel {alt_range:.1} px) that \
+                             was not measured; the reported channel cannot be \
+                             certified as the part's own, so the coupling is \
+                             refused rather than reported as the carrier's motion"
+                        );
+                        let region = regions
+                            .get_mut(&roi.name)
+                            .expect("every authored region was measured");
+                        region["reliability"] = json!({
+                            "verdict": "carrier_ambiguous",
+                            "reason": reason,
+                        });
+                        region["holds"]["held_fraction_of_time"] = Value::Null;
+                        region["oscillation"]["period_ms"] = Value::Null;
+                        refusals.insert(
+                            roi.name.clone(),
+                            ("carrier_ambiguous".to_string(), reason),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    let driver_refusal = doc
+        .driver
+        .as_ref()
+        .and_then(|d| refusals.get(d))
+        .cloned();
+    let coupling = coupling_block(doc, &tracks, dt_ms, &refusals, driver_refusal.as_ref());
     let face_order = face_order(doc, &regions);
     let mut body = json!({
         "schema": MEASURE_SCHEMA,
-        "method": "every source frame decoded once, timed by its presentation time when reported (cadence.timebase), else the nominal rate; gray8 analysis scale; dup runs <= 3 container frames = capture cadence; anchored SSD block match ±8 px with parabolic refinement; autocorrelation periodicity, extremum-spacing period; span²-weighted log-decrement damping over half-cycle spans; cross-correlation lag; transition onset/rise at 10/90 % of travel, settle within ±5 % of travel, overshoot past the settled tail mean; regions authored with basis small_target are tracked by anchored gradient-lattice correlation over a sub-window grid, the cell with the largest coherence-weighted sustained travel speaking for the region",
+        "method": "every source frame decoded once, timed by its presentation time when reported (cadence.timebase), else the nominal rate; gray8 analysis scale; dup runs <= 3 container frames = capture cadence (the repeated frames still count in hold accounting: held fractions are counted on every frame of the window, never on the kept samples alone); anchored SSD block match ±8 px with parabolic refinement; autocorrelation periodicity, extremum-spacing period; span²-weighted log-decrement damping over half-cycle spans; cross-correlation lag; transition onset/rise at 10/90 % of travel, settle within ±5 % of travel, overshoot past the settled tail mean; regions authored with basis small_target are tracked by anchored gradient-lattice correlation over a sub-window grid, the cell with the largest coherence-weighted sustained travel speaking for the region; a small-target region whose winning cell never locked is labelled target_not_found, one that locked and then spent 500 ms or more below the lock floor is labelled target_lost, and one whose winning channel is the driver's own channel while another sub-window carries a coherent channel of its own is labelled carrier_ambiguous — in each case the region's reliability carries the verdict and its held fraction, period and coupling are refused (null), never reported from an uncertified track; certification judges the track, never the reported value, so a certified channel whose coupling is 1.0 stands as measured",
         "cadence": {
             "container_fps": round3(frames.fps),
             "frames": frames.len(),
@@ -1665,7 +2047,13 @@ fn timebase(frame_ms: Option<&[f64]>) -> Value {
     })
 }
 
-fn coupling_block(doc: &RoiDoc, tracks: &[(String, Vec<f64>)], dt_ms: f64) -> Value {
+fn coupling_block(
+    doc: &RoiDoc,
+    tracks: &[(String, Vec<f64>)],
+    dt_ms: f64,
+    refusals: &std::collections::HashMap<String, (String, String)>,
+    driver_refusal: Option<&(String, String)>,
+) -> Value {
     let Some(driver_name) = &doc.driver else {
         return json!({});
     };
@@ -1675,7 +2063,24 @@ fn coupling_block(doc: &RoiDoc, tracks: &[(String, Vec<f64>)], dt_ms: f64) -> Va
     let mut out = serde_json::Map::new();
     for roi in doc.rois.iter().filter(|r| r.role == Role::Secondary) {
         if let Some((_, track)) = tracks.iter().find(|(name, _)| *name == roi.name) {
-            out.insert(roi.name.clone(), lag(driver, track, dt_ms));
+            // A refused region — or a refused driver, whose
+            // channel no coupling can be computed against —
+            // reports the refusal, never a number computed from
+            // the uncertified track.
+            if let Some((verdict, reason)) = refusals.get(&roi.name).or(driver_refusal) {
+                out.insert(
+                    roi.name.clone(),
+                    json!({
+                        "verdict": verdict,
+                        "reason": reason,
+                        "lag_ms": Value::Null,
+                        "lag_grid_steps": Value::Null,
+                        "amplitude_ratio": Value::Null,
+                    }),
+                );
+            } else {
+                out.insert(roi.name.clone(), lag(driver, track, dt_ms));
+            }
         }
     }
     json!({"driver": driver_name, "secondaries": out})
@@ -3092,4 +3497,295 @@ pub(crate) mod tests {
             err_percentile(&st.positions, &truth, 0.9)
         );
     }
+    // --- Target certification: the C-05 regimes, planted. ---
+
+    /// The bell window of `bell_fixture` — carrier bands, a disc
+    /// whose rim rides the carrier — with the interior's channel
+    /// set by `part`: "own" (its own spring), "glued" (the
+    /// carrier's channel exactly), "slower" (half the carrier's),
+    /// "absent" (no disc; the window holds the carrier and one
+    /// unrelated patch on its own channel), "occluded" (its own
+    /// spring, covered by incoherent speckle for frames
+    /// 160..280). The driver is a plain band window.
+    fn carrier_scene(count: usize, part: &str) -> GrayFrames {
+        use std::f64::consts::PI;
+        // The carrier texture: soft blobs fixed in carrier
+        // space (a rigid field translating on c(t)), precomputed
+        // once on a canvas taller than the frame and sampled at
+        // (x, y - c). Smooth analytic bands are not used for the
+        // carrier: a periodic texture lets a match slip a full
+        // period and still correlate, and a shallow sinusoidal
+        // peak lets cells wander -- fixture pathologies the
+        // photographic carrier of the real scenes does not have.
+        let canvas_h = SIZE + 16;
+        let mut canvas = vec![0.0_f64; SIZE * canvas_h];
+        let mut blobs: Vec<(f64, f64, f64)> = Vec::new();
+        for gy in 0..8_i64 {
+            for gx in 0..8_i64 {
+                let h = (gx as u64)
+                    .wrapping_mul(73856093)
+                    ^ (gy as u64).wrapping_mul(19349663)
+                    ^ 0x9e3779b9_u64;
+                let bx = 6.0 + gx as f64 * 12.0 + (h % 7) as f64;
+                let by = 6.0 + gy as f64 * 12.0 + ((h >> 4) % 7) as f64;
+                let amp = 34.0 + (h % 5) as f64 * 11.0;
+                blobs.push((bx, by, if (h >> 8) % 2 == 0 { amp } else { -0.7 * amp }));
+            }
+        }
+        for cy in 0..canvas_h {
+            for cx in 0..SIZE {
+                let (fx, fy) = (cx as f64, cy as f64 - 8.0);
+                let mut v = 105.0 + 15.0 * (fy * 0.45 + fx * 0.11).sin();
+                for (bx, by, a) in &blobs {
+                    let d2 = (fx - bx).powi(2) + (fy - by).powi(2);
+                    v += a * (-d2 / 18.0).exp();
+                }
+                // Per-pixel grain, fixed in carrier space: soft
+                // blobs alone leave the correlation peak too
+                // flat for a sub-pixel read (a pure-blob cell
+                // reads as static), which is a fixture pathology
+                // -- photographic carrier texture has grain.
+                let g = (cx as u64).wrapping_mul(2246822519)
+                    ^ (cy as u64).wrapping_mul(3266489917);
+                v += (g % 41) as f64 - 20.0;
+                canvas[cy * SIZE + cx] = v;
+            }
+        }
+        let carrier_at = |fx: f64, fy: f64, c: f64| -> f64 {
+            let sy = (fy - c + 8.0).clamp(0.0, (canvas_h - 2) as f64);
+            let y0 = sy.floor() as usize;
+            let f = sy - y0 as f64;
+            let x = (fx as usize).min(SIZE - 1);
+            canvas[y0 * SIZE + x] * (1.0 - f) + canvas[(y0 + 1) * SIZE + x] * f
+        };
+        let mut data = Vec::with_capacity(SIZE * SIZE * count);
+        for i in 0..count {
+            let c = 3.0 * (2.0 * PI * i as f64 / 240.0).sin();
+            let own = 5.0 * (2.0 * PI * i as f64 / 150.0).sin();
+            let interior = match part {
+                "glued" => c,
+                "slower" => 0.5 * c,
+                _ => c + own,
+            };
+            let occluded = part == "occluded" && (160..280).contains(&i);
+            for y in 0..SIZE {
+                for x in 0..SIZE {
+                    let (fx, fy) = (x as f64, y as f64);
+                    let mut v = carrier_at(fx, fy, c);
+                    if part == "absent" {
+                        // The unrelated patch fills most of its
+                        // sub-window cell: a small patch in a
+                        // large cell leaves the cell's track on
+                        // the carrier texture showing through
+                        // around it, and there is no distinct
+                        // channel to find.
+                        let d = 2.5 * (2.0 * PI * i as f64 / 170.0 + 1.0).sin();
+                        let (u, pv) = (fx - 26.0, fy - 26.0 - d);
+                        let alpha = ((9.0 - u.abs().max(pv.abs())) / 2.0).clamp(0.0, 1.0);
+                        let mut p = 105.0 + 45.0 / (1.0 + (-(pv + 0.7 * u) / 1.2).exp());
+                        p -= 35.0 * (-(((u - 2.0).powi(2) + (pv - 2.0).powi(2)) / 6.0)).exp();
+                        v = v * (1.0 - alpha) + p * alpha;
+                    } else {
+                        let (u, vv) = (fx - 48.0, fy - 48.0 - c);
+                        let r = (u * u + vv * vv).sqrt();
+                        if r <= 20.0 {
+                            if r > 18.0 {
+                                v = 205.0;
+                            } else {
+                                let pv = fy - 48.0 - interior;
+                                v = 118.0
+                                    + 6.0 * (u * 0.2 + 0.7).sin()
+                                    + 4.0 * (pv * 0.2).cos()
+                                    + 50.0 / (1.0 + (-(pv + 0.8 * u) / 3.0).exp())
+                                    + 50.0 * (-(((u - 0.25 * pv - 3.0) / 3.5).powi(2))).exp()
+                                    - 40.0
+                                        * (-(((u - 4.0).powi(2) + (pv - 8.0).powi(2)) / 12.0))
+                                            .exp();
+                            }
+                        }
+                    }
+                    if occluded && (30..66).contains(&x) && (30..66).contains(&y) {
+                        // Incoherent cover: per-pixel, per-frame
+                        // hash noise over the disc's interior, so
+                        // no displacement matches it two frames
+                        // running (blocky speckle games the
+                        // best-of-search maximum instead).
+                        let h = (x as u64)
+                            .wrapping_mul(73856093)
+                            ^ (y as u64).wrapping_mul(19349663)
+                            ^ (i as u64).wrapping_mul(83492791);
+                        v = 90.0 + (h % 101) as f64;
+                    }
+                    data.push(v.round().clamp(0.0, 255.0) as u8);
+                }
+            }
+        }
+        GrayFrames {
+            width: SIZE,
+            height: SIZE,
+            fps: 60.0,
+            data,
+        }
+    }
+
+    fn carrier_doc() -> RoiDoc {
+        doc(
+            vec![
+                roi("torso", "primary", 2, 2, "y"),
+                roi_with_basis("bell", "small_target", 15, 15, 66, 66),
+            ],
+            Some("torso"),
+        )
+    }
+
+    #[test]
+    fn own_channel_target_is_measured() {
+        let frames = carrier_scene(240, "own");
+        let out = measure(&frames, &carrier_doc()).unwrap();
+        let bell = &out["regions"]["bell"];
+        assert!(bell.get("reliability").is_none(), "{bell}");
+        let coupling = &out["coupling"]["secondaries"]["bell"];
+        assert_eq!(coupling["verdict"], "measured", "{coupling}");
+        let ratio = coupling["amplitude_ratio"].as_f64().unwrap();
+        assert!(ratio > 1.2, "own-channel ratio {ratio}");
+    }
+
+    #[test]
+    fn glued_target_is_a_certified_one() {
+        // The anti-lazy-cure control (C-05's b320): the part is
+        // present and rides its carrier exactly, so its coupling
+        // truly is 1.0 — and it must come back measured. A
+        // refusal keyed on the reported value, rather than on
+        // the track's certification, fails here.
+        let frames = carrier_scene(240, "glued");
+        let out = measure(&frames, &carrier_doc()).unwrap();
+        let bell = &out["regions"]["bell"];
+        assert!(bell.get("reliability").is_none(), "{bell}");
+        let coupling = &out["coupling"]["secondaries"]["bell"];
+        assert_eq!(coupling["verdict"], "measured", "{coupling}");
+        let ratio = coupling["amplitude_ratio"].as_f64().unwrap();
+        assert!((0.9..=1.1).contains(&ratio), "glued ratio {ratio}");
+    }
+
+    #[test]
+    fn slower_target_is_refused_as_carrier_ambiguous() {
+        // C-05's b160: the part moves at half the carrier's
+        // gain; the selection hands the region a carrier
+        // sub-window and a plausible ratio near 1.0. The window
+        // holds the part's own channel, unmeasured — the
+        // coupling is refused by name, not reported.
+        let frames = carrier_scene(240, "slower");
+        let out = measure(&frames, &carrier_doc()).unwrap();
+        let bell = &out["regions"]["bell"];
+        assert_eq!(
+            bell["reliability"]["verdict"], "carrier_ambiguous",
+            "{bell}"
+        );
+        assert!(bell["holds"]["held_fraction_of_time"].is_null(), "{bell}");
+        assert!(bell["oscillation"]["period_ms"].is_null(), "{bell}");
+        let coupling = &out["coupling"]["secondaries"]["bell"];
+        assert_eq!(coupling["verdict"], "carrier_ambiguous", "{coupling}");
+        assert!(coupling["amplitude_ratio"].is_null(), "{coupling}");
+        assert!(coupling["lag_ms"].is_null(), "{coupling}");
+    }
+
+    #[test]
+    fn absent_target_is_refused_as_carrier_ambiguous() {
+        // C-05's gone: no part in the window at all — the
+        // carrier and one unrelated channel. Same refusal: the
+        // measured channel cannot be certified as the part's.
+        let frames = carrier_scene(240, "absent");
+        let out = measure(&frames, &carrier_doc()).unwrap();
+        let bell = &out["regions"]["bell"];
+        assert_eq!(
+            bell["reliability"]["verdict"], "carrier_ambiguous",
+            "{bell}"
+        );
+        let coupling = &out["coupling"]["secondaries"]["bell"];
+        assert_eq!(coupling["verdict"], "carrier_ambiguous", "{coupling}");
+        assert!(coupling["amplitude_ratio"].is_null(), "{coupling}");
+    }
+
+    #[test]
+    fn occluded_target_is_refused_as_target_lost() {
+        // C-05's hidden: locked, covered for two seconds, never
+        // certified again. The refusal names the loss; the
+        // quantities spanning it are not reported.
+        let frames = carrier_scene(480, "occluded");
+        let out = measure(&frames, &carrier_doc()).unwrap();
+        let bell = &out["regions"]["bell"];
+        assert_eq!(bell["reliability"]["verdict"], "target_lost", "{bell}");
+        let coupling = &out["coupling"]["secondaries"]["bell"];
+        assert_eq!(coupling["verdict"], "target_lost", "{coupling}");
+        assert!(coupling["amplitude_ratio"].is_null(), "{coupling}");
+    }
+
+    #[test]
+    fn flat_target_is_refused_as_target_not_found() {
+        // C-05's flat: no lockable content in the window. The
+        // region is refused by name, and its coupling no longer
+        // reports "measured" over a track of nothing (the
+        // pre-cure flat coupling read lag 483 ms, ratio 0.0,
+        // verdict measured, against its own region's
+        // unreliable label). The flat area is painted past the
+        // window's edges: a flat rectangle the size of the
+        // window would hand the tracker its own border as a
+        // static target, which is a fixture artefact, not the
+        // regime.
+        let mut frames = carrier_scene(240, "glued");
+        let stride = SIZE * SIZE;
+        for i in 0..240 {
+            for y in 11..85 {
+                for x in 11..85 {
+                    frames.data[i * stride + y * SIZE + x] = 150;
+                }
+            }
+        }
+        let out = measure(&frames, &carrier_doc()).unwrap();
+        let bell = &out["regions"]["bell"];
+        assert_eq!(
+            bell["reliability"]["verdict"], "target_not_found",
+            "{bell}"
+        );
+        let coupling = &out["coupling"]["secondaries"]["bell"];
+        assert_eq!(coupling["verdict"], "target_not_found", "{coupling}");
+        assert!(coupling["amplitude_ratio"].is_null(), "{coupling}");
+    }
+
+    #[test]
+    fn holds_are_counted_on_every_frame_not_on_kept_samples() {
+        // One sample step spans two repeated frames and a
+        // moving arrival; the next is a held arrival. Counted
+        // on every frame, 3 of the 4 frame steps are held
+        // (0.75) and the repeated frames are frozen steps;
+        // sample-step accounting charged the whole first span
+        // to the arrival and read 0.25.
+        let samples = Samples {
+            index: vec![0, 3, 4],
+            container_fps: 50.0,
+            frame_ms: None,
+            duplicate_frames: 2,
+            capture_dup_runs: vec![2],
+            hold_runs_frames: Vec::new(),
+        };
+        let out = holds(&[0.0, 5.0, 5.0], &[false, false], &samples);
+        assert_eq!(out["held_fraction_of_time"], 0.75, "{out}");
+        assert_eq!(out["frozen_held_steps"], 2, "{out}");
+        assert_eq!(out["living_held_steps"], 1, "{out}");
+        // The same scene measured from one frame later reads
+        // the same: the pre-cure accounting flipped verdicts on
+        // exactly this shift (the C-05 bell read 0.331 from
+        // frame 0 and 0.453 from frame 2).
+        let shifted = Samples {
+            index: vec![1, 4, 5],
+            container_fps: 50.0,
+            frame_ms: None,
+            duplicate_frames: 2,
+            capture_dup_runs: vec![2],
+            hold_runs_frames: Vec::new(),
+        };
+        let out = holds(&[0.0, 5.0, 5.0], &[false, false], &shifted);
+        assert_eq!(out["held_fraction_of_time"], 0.75, "{out}");
+    }
+
 }
