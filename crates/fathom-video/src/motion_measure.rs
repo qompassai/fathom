@@ -45,6 +45,27 @@
 //!   signature of motion outrunning the search and clipping the
 //!   track. That is the artefact a person overlays on the frames to
 //!   verify the window followed the region.
+//! - A region may name `basis: "small_target"` for a small,
+//!   low-texture part — a bell, a tail tip — whose window mixes
+//!   the part's own spring motion with the motion of what
+//!   carries it. Whole-window matchers read the mixture's
+//!   majority (on the Phase 12 bell window, SSD, NCC and
+//!   gradient-NCC alike read the torso channel the window's rim
+//!   and surround follow, not the bell's). The small-target
+//!   basis tiles the window into a grid of sub-windows (three
+//!   per axis once that axis reaches 24 px), tracks each by
+//!   normalised correlation of gradient magnitude — the facet
+//!   edges, rim and specular structure a smooth part still
+//!   offers — on a stride-2 lattice, and reports the sub-window
+//!   whose sustained motion (interdecile range of its axis
+//!   positions) weighted by its mean match correlation is
+//!   largest: the part's own channel, when the window contains
+//!   it, is the largest coherent motion in the window. The
+//!   region's `subwindow` output names the cell that spoke, so
+//!   the choice is inspectable, and the anchor discipline
+//!   (re-anchor on a degraded match, origin verification
+//!   before an anchor is installed) is the SSD path's, read on
+//!   the gradient representation.
 //! - Oscillation: the mean-removed position on the region's axis,
 //!   resampled to a uniform grid; autocorrelation decides
 //!   periodicity, the period comes from extremum spacing (the
@@ -146,6 +167,16 @@ pub enum Axis {
     Y,
 }
 
+/// Which tracking basis a region is measured with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Basis {
+    /// Anchored SSD block match (the original basis).
+    Ssd,
+    /// Anchored gradient-correlation over a sub-window grid,
+    /// for small low-texture parts whose window mixes motions.
+    SmallTarget,
+}
+
 /// One region, in analysis pixels.
 #[derive(Clone, Debug)]
 pub struct Roi {
@@ -156,6 +187,7 @@ pub struct Roi {
     pub w: usize,
     pub h: usize,
     pub axis: Axis,
+    pub basis: Basis,
 }
 
 #[derive(Clone, Debug)]
@@ -192,6 +224,16 @@ fn parse_axis(raw: Option<&str>, name: &str) -> Result<Axis, FathomError> {
         None | Some("y") => Ok(Axis::Y),
         Some("x") => Ok(Axis::X),
         _ => Err(invalid(format!("roi '{name}': axis must be x | y"))),
+    }
+}
+
+fn parse_basis(raw: Option<&str>, name: &str) -> Result<Basis, FathomError> {
+    match raw {
+        None | Some("ssd") => Ok(Basis::Ssd),
+        Some("small_target") => Ok(Basis::SmallTarget),
+        _ => Err(invalid(format!(
+            "roi '{name}': basis must be ssd | small_target"
+        ))),
     }
 }
 
@@ -242,6 +284,7 @@ fn parse_roi(entry: &Value, scale: f64, width: usize, height: usize) -> Result<R
         .to_string();
     let role = parse_role(entry["role"].as_str(), &name)?;
     let axis = parse_axis(entry["axis"].as_str(), &name)?;
+    let basis = parse_basis(entry["basis"].as_str(), &name)?;
     let scaled = |key: &str| -> Result<usize, FathomError> {
         Ok((field_usize(entry, key, &name)? as f64 * scale).round() as usize)
     };
@@ -267,6 +310,7 @@ fn parse_roi(entry: &Value, scale: f64, width: usize, height: usize) -> Result<R
         w,
         h,
         axis,
+        basis,
     })
 }
 
@@ -405,6 +449,24 @@ const REANCHOR_MSE: f64 = 64.0;
 /// while raw SSD against the first frame sat in the thousands — the
 /// light had changed, not the content.
 const ORIGIN_CORR_MIN: f64 = 0.7;
+
+/// Re-anchor a gradient-basis tenure when its best lattice
+/// correlation falls below this. Calibrated on the material the
+/// basis exists for (the Phase 12 bell): the bell band's
+/// gradient template at its true displacement correlated 0.81
+/// or better on every sampled frame, while the same template
+/// held at zero displacement — the carrier lock the basis must
+/// not settle into — sat at a 0.44 median. 0.55 sits between.
+const GRAD_REANCHOR_CORR: f64 = 0.55;
+
+/// The gradient lattice stride: template and candidate windows
+/// are sampled every second pixel on both axes.
+const GRAD_STRIDE: usize = 2;
+
+/// A small-target axis at least this long is tiled into three
+/// sub-windows; a shorter axis stays whole — the window is
+/// already sub-window sized.
+const GRID_AXIS_MIN: usize = 24;
 
 /// The reliability label's terms: a track that re-anchored on more
 /// than this share of its steps, travelled less than this many axis
@@ -587,6 +649,174 @@ fn match_origin(
     (bx as f64 + fx, by as f64 + fy, corr)
 }
 
+/// Gradient magnitude (L1 Sobel) at one pixel, neighbours
+/// clamped to the frame edge like every other sampler here.
+fn grad_at(f: &[u8], w: i64, h: i64, x: i64, y: i64) -> f64 {
+    let px = |xx: i64, yy: i64| -> f64 {
+        let (cx, cy) = (xx.clamp(0, w - 1), yy.clamp(0, h - 1));
+        f64::from(f[(cy * w + cx) as usize])
+    };
+    (px(x + 1, y) - px(x - 1, y)).abs() + (px(x, y + 1) - px(x, y - 1)).abs()
+}
+
+/// How many lattice samples a window of this size carries.
+fn lattice_len(roi: &Roi) -> usize {
+    roi.h.div_ceil(GRAD_STRIDE) * roi.w.div_ceil(GRAD_STRIDE)
+}
+
+/// The template side of a gradient match: the anchor window's
+/// gradient-magnitude lattice, mean-centred, with its norm.
+/// Gradient magnitude is what a smooth shiny part still offers
+/// a matcher — facet edges, the rim, the specular stripe —
+/// where raw gray levels are flat facets that SSD and plain
+/// NCC slide across.
+struct GradTemplate {
+    centred: Vec<f64>,
+    norm: f64,
+}
+
+fn grad_template(frames: &GrayFrames, fi: usize, roi: &Roi, ax: i64, ay: i64) -> GradTemplate {
+    let f = frames.frame(fi);
+    let (fw, fh) = (frames.width as i64, frames.height as i64);
+    let mut raw = Vec::with_capacity(lattice_len(roi));
+    let mut row = 0;
+    while row < roi.h {
+        let mut col = 0;
+        while col < roi.w {
+            raw.push(grad_at(f, fw, fh, ax + col as i64, ay + row as i64));
+            col += GRAD_STRIDE;
+        }
+        row += GRAD_STRIDE;
+    }
+    let mean = raw.iter().sum::<f64>() / raw.len() as f64;
+    let centred: Vec<f64> = raw.iter().map(|v| v - mean).collect();
+    let norm = centred.iter().map(|v| v * v).sum::<f64>().sqrt();
+    GradTemplate { centred, norm }
+}
+
+/// A rectangle of gradient magnitudes from one frame: the
+/// candidate side of one gradient match, computed once per
+/// match so its (2·SEARCH_PX+1)² candidate evaluations read
+/// values instead of recomputing gradients per candidate.
+struct GradField {
+    origin: (i64, i64),
+    w: usize,
+    vals: Vec<f64>,
+}
+
+fn grad_field(frames: &GrayFrames, fi: usize, origin: (i64, i64), w: usize, h: usize) -> GradField {
+    let f = frames.frame(fi);
+    let (fw, fh) = (frames.width as i64, frames.height as i64);
+    let mut vals = Vec::with_capacity(w * h);
+    for row in 0..h as i64 {
+        for col in 0..w as i64 {
+            vals.push(grad_at(f, fw, fh, origin.0 + col, origin.1 + row));
+        }
+    }
+    GradField { origin, w, vals }
+}
+
+/// The lattice samples of the window whose top-left sits at
+/// frame position (x, y), read from a gradient field.
+fn lattice_from_field(field: &GradField, roi: &Roi, x: i64, y: i64) -> Vec<f64> {
+    let mut vals = Vec::with_capacity(lattice_len(roi));
+    let mut row = 0;
+    while row < roi.h {
+        let mut col = 0;
+        while col < roi.w {
+            let fx = (x + col as i64 - field.origin.0) as usize;
+            let fy = (y + row as i64 - field.origin.1) as usize;
+            vals.push(field.vals[fy * field.w + fx]);
+            col += GRAD_STRIDE;
+        }
+        row += GRAD_STRIDE;
+    }
+    vals
+}
+
+/// Pearson correlation of a centred template lattice against a
+/// raw candidate lattice. A flat side correlates with nothing
+/// and reports 0.
+fn lattice_corr(tmpl: &GradTemplate, cand: &[f64]) -> f64 {
+    let mean = cand.iter().sum::<f64>() / cand.len() as f64;
+    let (mut num, mut dc) = (0.0_f64, 0.0_f64);
+    for (t, c) in tmpl.centred.iter().zip(cand) {
+        let v = c - mean;
+        num += t * v;
+        dc += v * v;
+    }
+    let den = tmpl.norm * dc.sqrt();
+    if den <= f64::EPSILON { 0.0 } else { num / den }
+}
+
+/// Best displacement of the anchor window (anchor frame `a` at
+/// (ax, ay)) in frame `b`, searched within `SEARCH_PX` of
+/// `centre` by gradient-lattice correlation and refined to
+/// sub-pixel. Returns (dx, dy, correlation at the best integer,
+/// whether the best integer sits on the search boundary).
+/// `match_from_anchor` on the gradient representation.
+fn match_grad(
+    frames: &GrayFrames,
+    a: usize,
+    b: usize,
+    roi: &Roi,
+    (ax, ay): (i64, i64),
+    centre: (i64, i64),
+) -> (f64, f64, f64, bool) {
+    let tmpl = grad_template(frames, a, roi, ax, ay);
+    // One gradient field covers every candidate window: the
+    // anchor window displaced anywhere within centre ± SEARCH_PX,
+    // plus the one-pixel ring the parabolic refinement reads.
+    let origin = (ax + centre.0 - SEARCH_PX - 1, ay + centre.1 - SEARCH_PX - 1);
+    let field = grad_field(
+        frames,
+        b,
+        origin,
+        roi.w + 2 * (SEARCH_PX as usize) + 2,
+        roi.h + 2 * (SEARCH_PX as usize) + 2,
+    );
+    let corr_at = |dx: i64, dy: i64| {
+        let cand = lattice_from_field(&field, roi, ax + dx, ay + dy);
+        lattice_corr(&tmpl, &cand)
+    };
+    let mut best = (centre.0, centre.1, f64::NEG_INFINITY);
+    for dy in centre.1 - SEARCH_PX..=centre.1 + SEARCH_PX {
+        for dx in centre.0 - SEARCH_PX..=centre.0 + SEARCH_PX {
+            let c = corr_at(dx, dy);
+            // Ties break toward the centre, then scan order.
+            let closer = (dx - centre.0).abs() + (dy - centre.1).abs()
+                < (best.0 - centre.0).abs() + (best.1 - centre.1).abs();
+            if c > best.2 || (c == best.2 && closer) {
+                best = (dx, dy, c);
+            }
+        }
+    }
+    let (bx, by, corr) = best;
+    let fx = parabola(corr_at(bx - 1, by), corr, corr_at(bx + 1, by));
+    let fy = parabola(corr_at(bx, by - 1), corr, corr_at(bx, by + 1));
+    let boundary = (bx - centre.0).abs() == SEARCH_PX || (by - centre.1).abs() == SEARCH_PX;
+    (bx as f64 + fx, by as f64 + fy, corr, boundary)
+}
+
+/// Where the origin window's gradient content (frame `origin`
+/// at the region's authored position) sits in frame `b`:
+/// `match_origin` on the gradient lattice. The small-target
+/// basis verifies anchors with it — a small part's gray window
+/// can be two near-flat facets while its gradient window is
+/// structured, so verification reads the representation the
+/// tracker matches.
+fn match_origin_grad(
+    frames: &GrayFrames,
+    origin: usize,
+    b: usize,
+    roi: &Roi,
+    centre: (i64, i64),
+) -> (f64, f64, f64) {
+    let (dx, dy, corr, _) =
+        match_grad(frames, origin, b, roi, (roi.x as i64, roi.y as i64), centre);
+    (dx, dy, corr)
+}
+
 /// One region's measured track over the samples: per-sample axis
 /// positions and 2D window offsets (analysis px, relative to the
 /// start), per-step frozen flags, and the search diagnostic (steps
@@ -600,6 +830,10 @@ struct TrackData {
     max_step_px: f64,
     reanchors: usize,
     anchor_corrections: usize,
+    /// The grid cell that spoke for a small-target region:
+    /// (column, row) into its sub-window grid. `None` on the
+    /// SSD basis.
+    subwindow: Option<(usize, usize)>,
 }
 
 /// Track one region over the samples. Each sample is matched
@@ -689,7 +923,173 @@ fn track(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> TrackData {
         max_step_px,
         reanchors,
         anchor_corrections,
+        subwindow: None,
     }
+}
+
+/// Track one sub-window with the gradient basis: `track`'s
+/// anchor discipline read on gradient-lattice correlation.
+/// Returns the track and the mean best-match correlation over
+/// its steps (the selection statistic's coherence term).
+fn track_grad(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> (TrackData, f64) {
+    let mut anchor = (
+        samples.index[0],
+        (roi.x as i64, roi.y as i64),
+        (0.0_f64, 0.0_f64),
+    );
+    let mut last = (0.0_f64, 0.0_f64);
+    let mut positions = vec![0.0];
+    let mut offsets = vec![(0.0, 0.0)];
+    let mut frozen = Vec::with_capacity(samples.index.len());
+    let mut boundary_steps = 0_usize;
+    let mut max_step_px = 0.0_f64;
+    let mut reanchors = 0_usize;
+    let mut anchor_corrections = 0_usize;
+    let mut corr_total = 0.0_f64;
+    for pair in samples.index.windows(2) {
+        let (frame_a, pos_a, base) = anchor;
+        let centre = (
+            (last.0 - base.0).round() as i64,
+            (last.1 - base.1).round() as i64,
+        );
+        let (mut dx, mut dy, corr, mut boundary) =
+            match_grad(frames, frame_a, pair[1], roi, pos_a, centre);
+        corr_total += corr;
+        if corr < GRAD_REANCHOR_CORR && frame_a != pair[0] {
+            let at = (
+                roi.x as i64 + last.0.round() as i64,
+                roi.y as i64 + last.1.round() as i64,
+            );
+            // The window sits on whole pixels; the running total
+            // must keep its fraction, or each re-anchor drops it.
+            let mut base = last;
+            // Verify the new anchor's base against the first
+            // frame before the anchor is installed, on the
+            // gradient representation (see match_origin_grad).
+            let (gx, gy, vcorr) = match_origin_grad(
+                frames,
+                samples.index[0],
+                pair[0],
+                roi,
+                (last.0.round() as i64, last.1.round() as i64),
+            );
+            if vcorr >= ORIGIN_CORR_MIN {
+                base = (gx, gy);
+                anchor_corrections += 1;
+            }
+            anchor = (pair[0], at, base);
+            let (rx, ry, _, rb) = match_grad(frames, pair[0], pair[1], roi, at, (0, 0));
+            (dx, dy) = (rx, ry);
+            boundary = rb;
+            reanchors += 1;
+        }
+        if boundary {
+            boundary_steps += 1;
+        }
+        let base = anchor.2;
+        let prev = last;
+        last = (base.0 + dx, base.1 + dy);
+        max_step_px =
+            max_step_px.max(((last.0 - prev.0).powi(2) + (last.1 - prev.1).powi(2)).sqrt());
+        positions.push(match roi.axis {
+            Axis::X => last.0,
+            Axis::Y => last.1,
+        });
+        offsets.push(last);
+        let here = (
+            roi.x as i64 + last.0.round() as i64,
+            roi.y as i64 + last.1.round() as i64,
+        );
+        frozen.push(window_mad(frames, pair[0], pair[1], roi, here.0, here.1) < f64::from(DUP_EPS));
+    }
+    let steps = samples.index.len().saturating_sub(1);
+    let mean_corr = if steps == 0 {
+        0.0
+    } else {
+        corr_total / steps as f64
+    };
+    (
+        TrackData {
+            positions,
+            offsets,
+            frozen,
+            boundary_steps,
+            max_step_px,
+            reanchors,
+            anchor_corrections,
+            subwindow: None,
+        },
+        mean_corr,
+    )
+}
+
+/// Split `len` into `parts` consecutive spans whose sizes
+/// differ by at most one (the first `len % parts` spans take
+/// the extra pixel): one axis of the sub-window grid's tiling.
+fn split_span(len: usize, parts: usize) -> Vec<(usize, usize)> {
+    let (base, rem) = (len / parts, len % parts);
+    let mut spans = Vec::with_capacity(parts);
+    let mut at = 0;
+    for i in 0..parts {
+        let size = base + usize::from(i < rem);
+        spans.push((at, size));
+        at += size;
+    }
+    spans
+}
+
+/// The sustained travel of a track: the 90th minus the 10th
+/// percentile of its axis positions (percentile index =
+/// q·(n−1), rounded). A plain max−min range is inflated by the
+/// few samples where a slipping match jumped; the interdecile
+/// range prices the motion the track actually sustained.
+fn robust_range(positions: &[f64]) -> f64 {
+    if positions.len() < 2 {
+        return 0.0;
+    }
+    let mut sorted = positions.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let q =
+        |p: f64| sorted[((p * (sorted.len() - 1) as f64).round() as usize).min(sorted.len() - 1)];
+    q(0.9) - q(0.1)
+}
+
+/// Track a small-target region. The window is tiled into a
+/// grid of sub-windows, each tracked with the gradient basis,
+/// and the region's track is the sub-window whose sustained
+/// travel weighted by its mean match correlation is largest.
+/// The weighting is the selection's honesty: on the Phase 12
+/// bell window the part's band and a slipping mixture cell
+/// carried near-equal sustained travel (17.6 vs 17.5 px), and
+/// only the coherence term (mean correlation 0.92 vs 0.81)
+/// separates the part's channel from the mixture's. Ties break
+/// in scan order (top-left first), so the choice is
+/// deterministic.
+fn track_small_target(frames: &GrayFrames, samples: &Samples, roi: &Roi) -> TrackData {
+    let cols = if roi.w >= GRID_AXIS_MIN { 3 } else { 1 };
+    let rows = if roi.h >= GRID_AXIS_MIN { 3 } else { 1 };
+    let mut best: Option<(f64, TrackData)> = None;
+    for (ri, (oy, sh)) in split_span(roi.h, rows).into_iter().enumerate() {
+        for (ci, (ox, sw)) in split_span(roi.w, cols).into_iter().enumerate() {
+            let sub = Roi {
+                name: roi.name.clone(),
+                role: roi.role,
+                x: roi.x + ox,
+                y: roi.y + oy,
+                w: sw,
+                h: sh,
+                axis: roi.axis,
+                basis: Basis::SmallTarget,
+            };
+            let (mut td, mean_corr) = track_grad(frames, samples, &sub);
+            let score = robust_range(&td.positions) * mean_corr;
+            if best.as_ref().is_none_or(|(s, _)| score > *s) {
+                td.subwindow = Some((ci, ri));
+                best = Some((score, td));
+            }
+        }
+    }
+    best.expect("the grid always has at least one sub-window").1
 }
 
 // ----------------------------------------------------------------
@@ -1032,6 +1432,12 @@ fn sad_ops(samples: &Samples, doc: &RoiDoc) -> u64 {
     // verification), as the pre-cure re-match always did; that
     // extra is absorbed, not funded — funding the worst step would
     // refuse jobs the nominal budget has always admitted.
+    // A small-target region funds at the same rate: per step it
+    // builds one gradient field per sub-window and evaluates the
+    // same (2·SEARCH_PX+1)² displacements per sub-window on a
+    // quarter-density lattice, and the sub-windows tile the
+    // region, so a step of the gradient basis costs about a step
+    // of SSD on the same window, not a multiple of it.
     let per_step: u64 = doc
         .rois
         .iter()
@@ -1105,7 +1511,11 @@ fn measure_impl(
             max_step_px,
             reanchors,
             anchor_corrections,
-        } = track(frames, &samples, roi);
+            subwindow,
+        } = match roi.basis {
+            Basis::Ssd => track(frames, &samples, roi),
+            Basis::SmallTarget => track_small_target(frames, &samples, roi),
+        };
         let grid = if positions.len() >= 2 {
             uniform(&positions, &samples, dt_ms)
         } else {
@@ -1115,6 +1525,10 @@ fn measure_impl(
         let mut region = json!({
             "role": format!("{:?}", roi.role).to_lowercase(),
             "axis": format!("{:?}", roi.axis).to_lowercase(),
+            "basis": match roi.basis {
+                Basis::Ssd => "ssd",
+                Basis::SmallTarget => "small_target",
+            },
             "net_travel_px": round3(positions.last().copied().unwrap_or(0.0)),
             "drift_px_per_s": if end_s > 0.0 { round3(positions.last().copied().unwrap_or(0.0) / end_s) } else { 0.0 },
             "reanchors": reanchors,
@@ -1143,6 +1557,11 @@ fn measure_impl(
                     "re-anchored on {reanchors} of {steps} steps while travelling                      {axis_range:.1} axis px, and only {anchor_corrections} of those                      anchors verified against the first frame; a 'none' oscillation                      verdict on this track is not a finding"
                 ),
             });
+        }
+        if let Some((col, row)) = subwindow {
+            // Which grid cell spoke for a small-target region,
+            // so the selection is inspectable after the fact.
+            region["subwindow"] = json!([col, row]);
         }
         if include_track {
             // The verification artefact: where the tracked window
@@ -1180,7 +1599,7 @@ fn measure_impl(
     let face_order = face_order(doc, &regions);
     let mut body = json!({
         "schema": MEASURE_SCHEMA,
-        "method": "every source frame decoded once, timed by its presentation time when reported (cadence.timebase), else the nominal rate; gray8 analysis scale; dup runs <= 3 container frames = capture cadence; anchored SSD block match ±8 px with parabolic refinement; autocorrelation periodicity, extremum-spacing period; span²-weighted log-decrement damping over half-cycle spans; cross-correlation lag; transition onset/rise at 10/90 % of travel, settle within ±5 % of travel, overshoot past the settled tail mean",
+        "method": "every source frame decoded once, timed by its presentation time when reported (cadence.timebase), else the nominal rate; gray8 analysis scale; dup runs <= 3 container frames = capture cadence; anchored SSD block match ±8 px with parabolic refinement; autocorrelation periodicity, extremum-spacing period; span²-weighted log-decrement damping over half-cycle spans; cross-correlation lag; transition onset/rise at 10/90 % of travel, settle within ±5 % of travel, overshoot past the settled tail mean; regions authored with basis small_target are tracked by anchored gradient-lattice correlation over a sub-window grid, the cell with the largest coherence-weighted sustained travel speaking for the region",
         "cadence": {
             "container_fps": round3(frames.fps),
             "frames": frames.len(),
@@ -2448,5 +2867,229 @@ pub(crate) mod tests {
             );
         }
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // --------------------------------------------------------
+    // The small-target basis: planted fixtures.
+    // --------------------------------------------------------
+
+    fn roi_with_basis(name: &str, basis: &str, x: usize, y: usize, w: usize, h: usize) -> Value {
+        json!({"name": name, "role": "secondary", "x": x, "y": y, "w": w, "h": h, "axis": "y", "basis": basis})
+    }
+
+    fn err_percentile(track: &[f64], truth: &[f64], q: f64) -> f64 {
+        let mut errs: Vec<f64> = track
+            .iter()
+            .zip(truth)
+            .map(|(a, b)| (a - b).abs())
+            .collect();
+        errs.sort_by(f64::total_cmp);
+        errs[((q * (errs.len() - 1) as f64).round() as usize).min(errs.len() - 1)]
+    }
+
+    #[test]
+    fn small_target_basis_parses_and_unknown_basis_is_refused() {
+        let d = doc(
+            vec![roi_with_basis("bell", "small_target", 30, 30, 36, 36)],
+            None,
+        );
+        assert_eq!(d.rois[0].basis, Basis::SmallTarget);
+        let d = doc(vec![roi("bell", "secondary", 30, 30, "y")], None);
+        assert_eq!(d.rois[0].basis, Basis::Ssd);
+        let bad = json!({"schema": ROI_SCHEMA, "rois": [
+            {"name": "bell", "role": "secondary", "x": 30, "y": 30, "w": 36, "h": 36, "axis": "y", "basis": "phase"}
+        ]});
+        let err = parse_roi_doc(&bad, 1.0, SIZE, SIZE).unwrap_err();
+        assert!(err.message.contains("basis"), "{}", err.message);
+    }
+
+    #[test]
+    fn split_span_tiles_axes_evenly() {
+        assert_eq!(split_span(46, 3), vec![(0, 16), (16, 15), (31, 15)]);
+        assert_eq!(split_span(49, 3), vec![(0, 17), (17, 16), (33, 16)]);
+        assert_eq!(split_span(24, 3), vec![(0, 8), (8, 8), (16, 8)]);
+        assert_eq!(split_span(10, 1), vec![(0, 10)]);
+    }
+
+    /// The bell disease, planted: a carrier texture translating
+    /// on C(t); a disc whose rim and mask ride the carrier while
+    /// its interior rides C(t) + B(t) — the part's own spring
+    /// channel added inside a carrier-pinned outline, as the
+    /// Phase 12 warp paints the bell. The part is 40 px across
+    /// with the real bell's structure at scale: soft shading, a
+    /// softened diagonal facet step, a wide soft specular
+    /// stripe, a soft clapper shadow. (A mathematically pure
+    /// two-flat-facet interior defeats the basis at travel
+    /// extremes — its correlation peak compresses — which the
+    /// lane record states; rendered parts carry the shading
+    /// structure used here.) Returns the frames and the two
+    /// truth series (carrier, interior), each relative to its
+    /// first frame.
+    fn bell_fixture(count: usize) -> (GrayFrames, Vec<f64>, Vec<f64>) {
+        use std::f64::consts::PI;
+        let carrier: Vec<f64> = (0..count)
+            .map(|i| 3.0 * (2.0 * PI * i as f64 / 240.0).sin())
+            .collect();
+        let own: Vec<f64> = (0..count)
+            .map(|i| 5.0 * (2.0 * PI * i as f64 / 150.0).sin())
+            .collect();
+        let interior_abs: Vec<f64> = carrier.iter().zip(&own).map(|(c, o)| c + o).collect();
+        let mut data = Vec::with_capacity(SIZE * SIZE * count);
+        for i in 0..count {
+            let (c, b) = (carrier[i], interior_abs[i]);
+            for y in 0..SIZE {
+                for x in 0..SIZE {
+                    let (fx, fy) = (x as f64, y as f64);
+                    // Carrier: wavy bands translating on C(t).
+                    let mut v = 100.0 + 45.0 * ((fy - c) * 0.45 + fx * 0.11).sin();
+                    let (u, vv) = (fx - 48.0, fy - 48.0 - c);
+                    let r = (u * u + vv * vv).sqrt();
+                    if r <= 20.0 {
+                        if r > 18.0 {
+                            v = 205.0; // the rim rides the carrier
+                        } else {
+                            // The interior pattern rides C(t) + B(t).
+                            let pv = fy - 48.0 - b;
+                            v = 118.0
+                                + 6.0 * (u * 0.2 + 0.7).sin()
+                                + 4.0 * (pv * 0.2).cos()
+                                + 50.0 / (1.0 + (-(pv + 0.8 * u) / 1.6).exp())
+                                + 50.0 * (-(((u - 0.25 * pv - 3.0) / 3.5).powi(2))).exp()
+                                - 40.0 * (-(((u - 4.0).powi(2) + (pv - 8.0).powi(2)) / 12.0)).exp();
+                        }
+                    }
+                    data.push(v.round().clamp(0.0, 255.0) as u8);
+                }
+            }
+        }
+        let frames = GrayFrames {
+            width: SIZE,
+            height: SIZE,
+            fps: 60.0,
+            data,
+        };
+        let base = interior_abs[0];
+        let interior: Vec<f64> = interior_abs.iter().map(|v| v - base).collect();
+        (frames, carrier, interior)
+    }
+
+    #[test]
+    fn small_target_basis_reads_the_parts_own_channel() {
+        let (frames, carrier, interior) = bell_fixture(240);
+        let samples = sample_frames_timed(&frames, None).unwrap();
+        let at_samples =
+            |series: &[f64]| -> Vec<f64> { samples.index.iter().map(|&fi| series[fi]).collect() };
+        let (carrier, interior) = (at_samples(&carrier), at_samples(&interior));
+        // The SSD basis reads the carrier, not the part: the
+        // planted failure, reproduced in the battery.
+        let ssd_doc = doc(vec![roi_with_basis("bell", "ssd", 27, 27, 42, 42)], None);
+        let ssd = track(&frames, &samples, &ssd_doc.rois[0]);
+        assert!(
+            err_percentile(&ssd.positions, &carrier, 0.5) <= 0.35,
+            "ssd vs carrier p50 {}",
+            err_percentile(&ssd.positions, &carrier, 0.5)
+        );
+        assert!(
+            err_percentile(&ssd.positions, &interior, 0.5) > 1.5,
+            "ssd vs interior p50 {}",
+            err_percentile(&ssd.positions, &interior, 0.5)
+        );
+        // The small-target basis reads the part's own channel.
+        let st_doc = doc(
+            vec![roi_with_basis("bell", "small_target", 27, 27, 42, 42)],
+            None,
+        );
+        let st = track_small_target(&frames, &samples, &st_doc.rois[0]);
+        assert_eq!(
+            st.subwindow,
+            Some((1, 1)),
+            "the centre cell carries the part"
+        );
+        assert!(
+            err_percentile(&st.positions, &interior, 0.5) <= 0.35,
+            "small-target vs interior p50 {}",
+            err_percentile(&st.positions, &interior, 0.5)
+        );
+        assert!(
+            err_percentile(&st.positions, &interior, 0.9) <= 0.75,
+            "small-target vs interior p90 {}",
+            err_percentile(&st.positions, &interior, 0.9)
+        );
+        // The measure document names the basis and the cell, and
+        // the measurement is deterministic.
+        let out = measure(&frames, &st_doc).unwrap();
+        assert_eq!(out["regions"]["bell"]["basis"], "small_target");
+        assert_eq!(out["regions"]["bell"]["subwindow"], json!([1, 1]));
+        let again = measure(&frames, &st_doc).unwrap();
+        assert_eq!(out["digest"], again["digest"]);
+    }
+
+    #[test]
+    fn small_target_basis_agrees_with_ssd_on_a_clean_target() {
+        // A lone rigid patch oscillating inside its window: both
+        // bases must read the same motion — the new basis invents
+        // nothing when the window is not mixed.
+        use std::f64::consts::PI;
+        // Soft edges: a hard-edged patch under sub-pixel motion
+        // renders identical consecutive frames, which the
+        // sampler reads as capture duplication.
+        let mut data = Vec::with_capacity(SIZE * SIZE * 180);
+        for i in 0..180 {
+            let cy = 48.0 + 4.0 * (2.0 * PI * i as f64 / 90.0).sin();
+            for y in 0..SIZE {
+                for x in 0..SIZE {
+                    let (u, pv) = (x as f64 - 48.0, y as f64 - cy);
+                    let alpha = ((7.5 - u.abs().max(pv.abs())) / 2.0).clamp(0.0, 1.0);
+                    let mut p = 105.0 + 45.0 / (1.0 + (-(pv + 0.7 * u) / 1.2).exp());
+                    p -= 35.0 * (-(((u - 2.0).powi(2) + (pv - 2.0).powi(2)) / 6.0)).exp();
+                    let v = 64.0 + alpha * (p - 64.0);
+                    data.push(v.round().clamp(0.0, 255.0) as u8);
+                }
+            }
+        }
+        let frames = GrayFrames {
+            width: SIZE,
+            height: SIZE,
+            fps: 60.0,
+            data,
+        };
+        let samples = sample_frames_timed(&frames, None).unwrap();
+        let truth: Vec<f64> = samples
+            .index
+            .iter()
+            .map(|&fi| 4.0 * (2.0 * PI * fi as f64 / 90.0).sin())
+            .collect();
+        let ssd_doc = doc(vec![roi_with_basis("dot", "ssd", 33, 33, 30, 30)], None);
+        let ssd = track(&frames, &samples, &ssd_doc.rois[0]);
+        assert!(
+            err_percentile(&ssd.positions, &truth, 0.9) <= 0.75,
+            "ssd vs truth p90 {}",
+            err_percentile(&ssd.positions, &truth, 0.9)
+        );
+        let st_doc = doc(
+            vec![roi_with_basis("dot", "small_target", 33, 33, 30, 30)],
+            None,
+        );
+        let st = track_small_target(&frames, &samples, &st_doc.rois[0]);
+        assert!(st.subwindow.is_some());
+        // The bound is a full pixel, not the planted bell
+        // fixture's 0.35: on noiseless synthetic content a rim
+        // cell can out-score the part's own cell (its apparent
+        // motion is the same channel, distorted by up to ~0.9 px
+        // median as the rim's profile morphs across the cell) --
+        // on rendered material the coherence term separates the
+        // two (0.92 vs 0.81 on the Phase 12 bell). The claim here
+        // is the basis reads the same motion SSD reads, not a
+        // different one.
+        assert!(
+            err_percentile(&st.positions, &truth, 0.5) <= 1.0,
+            "small-target vs truth p50 {}",
+            err_percentile(&st.positions, &truth, 0.5)
+        );
+        assert!(
+            err_percentile(&st.positions, &truth, 0.9) <= 1.5,
+            "small-target vs truth p90 {}",
+            err_percentile(&st.positions, &truth, 0.9)
+        );
     }
 }

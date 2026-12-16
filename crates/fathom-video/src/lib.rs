@@ -183,7 +183,7 @@ pub fn register(registry: &mut Registry) {
                     "target": {"type": "string",
                         "description": "Video file under a configured target root"},
                     "roi": {"type": "object",
-                        "description": "fathom-motion-roi/1: {schema, rois:[{name, role: primary|secondary|face|plane, x, y, w, h (source pixels), axis: x|y}], driver?}"},
+                        "description": "fathom-motion-roi/1: {schema, rois:[{name, role: primary|secondary|face|plane, x, y, w, h (source pixels), axis: x|y, basis: ssd|small_target (optional; small_target = gradient-correlation sub-window grid, for small low-texture parts whose window mixes the part motion with its carrier)}], driver?}"},
                     "start_s": {"type": "number", "minimum": 0,
                         "description": "Range start in seconds (default 0)"},
                     "seconds": {"type": "number", "minimum": 0, "maximum": 120,
