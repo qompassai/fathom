@@ -422,9 +422,7 @@ fn identify(head: &[u8], file_len: u64, file_name: &str, pe: &PeCheck) -> Identi
             offset: 0,
             confidence: grade(0.97, &checks),
             reader: Some("decode_godot_textures"),
-            pending_note: Some(
-                "decode_godot_textures is built on branch pax/fathom-godot-textures-20261216 and is not registered in this build until Pax lands it",
-            ),
+            pending_note: None,
             wraps: None,
             evidence: json!({
                 "checks": checks,
@@ -1247,7 +1245,12 @@ mod tests {
     }
 
     #[test]
-    fn handler_reports_pending_reader_for_ctex() {
+    fn handler_routes_ctex_and_records_reader_error() {
+        // decode_godot_textures landed with the Godot texture rung
+        // (vanguard L-1): the ctex claim's reader is registered in
+        // this build, so the dispatcher routes the fixture to it;
+        // the 64-byte fixture is not a decodable texture, so the
+        // reader error is what is recorded.
         let dir = scratch("ctex");
         let file = dir.join("tex.ctex");
         let mut bytes = Vec::new();
@@ -1257,12 +1260,13 @@ mod tests {
         std::fs::write(&file, &bytes).unwrap();
         let value = route(&full_registry(), &config_with_root(&dir), &file);
         let facts = facts(&value);
+        assert_eq!(facts["identification"]["outcome"], json!("routed"));
         assert_eq!(
-            facts["identification"]["outcome"],
-            json!("identified_reader_pending")
+            facts["identification"]["primary"]["family"],
+            json!("godot_ctex")
         );
         assert_eq!(facts["reader"]["tool"], json!("decode_godot_textures"));
-        assert_eq!(facts["reader"]["status"], json!("pending"));
+        assert_eq!(facts["reader"]["status"], json!("error"));
     }
 
     #[test]

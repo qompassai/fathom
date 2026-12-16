@@ -237,6 +237,23 @@ pub const GAME_WALK_DEPTH_MAX: usize = 24;
 /// Files inventoried by one game-tree census.
 pub const GAME_WALK_FILES_MAX: usize = 200_000;
 
+/// Files decoded by one Godot texture decode run
+/// (`decode_godot_textures`).
+pub const GODOT_TEXTURE_FILES_MAX: usize = 100_000;
+
+/// Bytes in one Godot texture container read by the
+/// texture decoder. The measured corpus's largest `.ctex`
+/// is under 1 MiB; the bound admits large VRAM textures
+/// from other titles while keeping one file's read and
+/// decode work finite.
+pub const GODOT_TEXTURE_BYTES_MAX: u64 = 268_435_456;
+
+/// Pixels in one decoded Godot texture (Godot's own
+/// `MAX_PIXELS`, 16384^2). Decode work is proportional
+/// to pixels, so this bound is also the per-file time
+/// bound.
+pub const GODOT_TEXTURE_PIXELS_MAX: u64 = 268_435_456;
+
 /// Total bytes one game-archive extraction may write.
 /// Raised from 4 GiB when the corpus produced a pak whose
 /// SHA-1-verified index declares 9,866,322,647 B

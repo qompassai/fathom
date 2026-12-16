@@ -2433,6 +2433,24 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "decode_godot_textures",
+            ToolClass::Observe,
+            "godot",
+            "Decode Godot GST2 texture containers (.ctex CompressedTexture2D and the custom .scaledtex ScaledCompressedTexture2D layout) from one file or a directory tree to PNG files under an output directory, with a manifest accounting for every texture found: source and decoded SHA-256, dimensions, payload format, or the named refusal (truncated, lying dimensions, unknown or unimplemented format, raw or Basis payload). Per-file byte and pixel bounds and a total output byte bound apply",
+            target_and(
+                json!({
+                    "output_dir": {
+                        "type": "string",
+                        "description": "Output directory under a configured target root",
+                    },
+                }),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(godot::decode_godot_textures),
+    );
+    registry.register(
+        descriptor(
             "inspect_gpu_code_object",
             ToolClass::Read,
             "gpu",

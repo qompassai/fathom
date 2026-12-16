@@ -535,6 +535,13 @@ mod tests {
         // The count here is re-measured mechanically
         // by this test at this landing, not carried
         // forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 290);
+        // 291 at the Godot texture decode landing on main,
+        // 2026-12-16: +1 for decode_godot_textures
+        // (fathom-native, the GST2 .ctex/.scaledtex -> PNG
+        // rung, vanguard distance item L-1; branch rebased
+        // from base 1b122dc onto 579f016). The count here is
+        // re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 291);
     }
 }

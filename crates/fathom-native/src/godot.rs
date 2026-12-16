@@ -48,7 +48,10 @@ use crate::aes;
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
 use fathom_core::evidence::{Confidence, Evidence, Finding, sha256_hex, subject_for_file};
-use fathom_core::limits::{GAME_EXTRACT_BYTES_MAX, PCK_ENTRIES_MAX};
+use fathom_core::limits::{
+    GAME_EXTRACT_BYTES_MAX, GAME_WALK_DEPTH_MAX, GODOT_TEXTURE_BYTES_MAX, GODOT_TEXTURE_FILES_MAX,
+    GODOT_TEXTURE_PIXELS_MAX, PCK_ENTRIES_MAX,
+};
 use fathom_core::paths;
 use fathom_core::proof;
 use fathom_core::registry::{Registry, optional_str, require_str};
@@ -739,6 +742,677 @@ fn texture_fact(path: &str, data: &[u8]) -> Option<Value> {
         }),
         Err(error) => json!({"unwrap_error": error.message}),
     })
+}
+
+/// Which GST2 layout a texture file carries. The two are
+/// not interchangeable: they place the same facts at
+/// different offsets, and each is validated against its
+/// own layout's cross-checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GodotTextureKind {
+    /// `.ctex` — Godot's own `CompressedTexture2D` writer.
+    Ctex,
+    /// `.scaledtex` — the custom `ScaledCompressedTexture2D`
+    /// importer measured in the corpus (a game addon, not
+    /// an engine writer).
+    ScaledTex,
+}
+
+/// The parsed header of one GST2 texture container, with
+/// the payload's span. Pixel decoding is a separate step
+/// ([`decode_godot_texture_png`]).
+#[derive(Debug)]
+pub struct GodotTexture {
+    /// "ctex" or "scaledtex".
+    pub container: &'static str,
+    /// The header's data-format word: 1 = PNG payload,
+    /// 2 = WebP payload (0 = raw image data and
+    /// 3 = Basis Universal refuse at parse).
+    pub data_format: u32,
+    /// The texture flags word (`.ctex` only; the scaled
+    /// layout packs its header differently and carries no
+    /// aligned flags word to report).
+    pub flags: Option<u32>,
+    /// The original image height (`.ctex` only; the
+    /// scaled layout does not record it).
+    pub height: Option<u32>,
+    /// The Godot `Image::Format` word of the stored
+    /// image: 4 = RGB8, 5 = RGBA8. Other formats refuse
+    /// at parse — the population carries only these two.
+    pub image_format: u32,
+    /// Payload span within the source bytes.
+    pub payload_len: usize,
+    pub payload_offset: usize,
+    /// The scale divisor the scaled importer recorded
+    /// (`.scaledtex` only).
+    pub scale_divisor: Option<u32>,
+    /// Dimensions of the image actually stored.
+    pub stored_height: u32,
+    pub stored_width: u32,
+    /// The original image width (`.ctex` only).
+    pub width: Option<u32>,
+}
+
+fn tex_refusal(message: String) -> FathomError {
+    FathomError::new(ErrorCode::CapabilityUnavailable, message).with_target("godot texture")
+}
+
+fn tex_mismatch(message: String) -> FathomError {
+    FathomError::new(ErrorCode::ArtifactIntegrityMismatch, message).with_target("godot texture")
+}
+
+fn tex_truncated(message: &str) -> FathomError {
+    FathomError::new(ErrorCode::Truncated, message.to_string()).with_target("godot texture")
+}
+
+/// The payload encoding name for a data-format word, or
+/// the refusal for the words that carry no decodable
+/// image file (raw pixels, Basis Universal, unknown ids).
+fn data_format_payload(data_format: u32) -> Result<&'static str, FathomError> {
+    match data_format {
+        0 => Err(tex_refusal(
+            "data format 0 stores raw image data; decoding raw GPU formats \
+             is not implemented in this rung"
+                .to_string(),
+        )),
+        1 => Ok("png"),
+        2 => Ok("webp"),
+        3 => Err(tex_refusal(
+            "data format 3 stores a Basis Universal payload; transcoding is \
+             not implemented"
+                .to_string(),
+        )),
+        other => Err(tex_refusal(format!(
+            "data format {other} is not a recognised GST2 data format"
+        ))),
+    }
+}
+
+/// The channel shape name for the `Image::Format` words
+/// this decoder implements.
+fn image_format_channels(image_format: u32) -> Result<&'static str, FathomError> {
+    match image_format {
+        4 => Ok("rgb8"),
+        5 => Ok("rgba8"),
+        other => Err(tex_refusal(format!(
+            "image format {other} is not implemented for GST2 decode \
+             (implemented: 4 = RGB8, 5 = RGBA8)"
+        ))),
+    }
+}
+
+/// Parse one GST2 texture container's header under the
+/// layout its kind declares. Every cross-check the
+/// layout affords is applied: the payload length must
+/// span the file exactly, the payload must carry its
+/// declared encoding's signature, and (`.scaledtex`) the
+/// packed dimension words must agree with the stored
+/// dimension fields. A contradiction is an integrity
+/// mismatch; an unimplemented format is a named refusal;
+/// nothing is partially parsed.
+pub fn parse_godot_texture(
+    bytes: &[u8],
+    kind: GodotTextureKind,
+) -> Result<GodotTexture, FathomError> {
+    let word = |at: usize| -> u32 { u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) };
+    let half = |at: usize| -> u32 { u16::from_le_bytes(bytes[at..at + 2].try_into().unwrap()) as u32 };
+    match kind {
+        GodotTextureKind::Ctex => {
+            if bytes.len() < 56 {
+                return Err(tex_truncated("ctex header is truncated"));
+            }
+            if &bytes[..4] != b"GST2" {
+                return Err(FathomError::new(
+                    ErrorCode::UnsupportedTarget,
+                    "not a GST2 texture container (magic missing)",
+                )
+                .with_target("godot texture"));
+            }
+            let version = word(4);
+            if version != 1 {
+                return Err(FathomError::new(
+                    ErrorCode::UnsupportedTarget,
+                    format!("ctex version {version} is not implemented (supported: 1)"),
+                )
+                .with_target("godot texture"));
+            }
+            let (width, height) = (word(8), word(12));
+            if width == 0 || height == 0 {
+                return Err(tex_mismatch(format!(
+                    "ctex declares a zero original dimension ({width}x{height})"
+                )));
+            }
+            let data_format = word(36);
+            let payload_name = data_format_payload(data_format)?;
+            let (stored_width, stored_height) = (half(40), half(42));
+            if stored_width == 0 || stored_height == 0 {
+                return Err(tex_mismatch(format!(
+                    "ctex declares a zero stored dimension ({stored_width}x{stored_height})"
+                )));
+            }
+            if stored_width > width || stored_height > height {
+                return Err(tex_mismatch(format!(
+                    "ctex stored dimensions {stored_width}x{stored_height} exceed \
+                     the declared original {width}x{height}"
+                )));
+            }
+            let image_format = word(48);
+            image_format_channels(image_format)?;
+            let payload_len = word(52) as usize;
+            if 56_usize.checked_add(payload_len) != Some(bytes.len()) {
+                return Err(tex_mismatch(format!(
+                    "ctex payload length {payload_len} does not span the file \
+                     ({} bytes follow the header)",
+                    bytes.len() - 56
+                )));
+            }
+            let payload = &bytes[56..];
+            check_image_payload(payload, payload_name)?;
+            Ok(GodotTexture {
+                container: "ctex",
+                data_format,
+                flags: Some(word(16)),
+                height: Some(height),
+                image_format,
+                payload_len,
+                payload_offset: 56,
+                scale_divisor: None,
+                stored_height,
+                stored_width,
+                width: Some(width),
+            })
+        }
+        GodotTextureKind::ScaledTex => {
+            if bytes.len() < 58 {
+                return Err(tex_truncated("scaledtex header is truncated"));
+            }
+            if &bytes[..4] != b"GST2" {
+                return Err(FathomError::new(
+                    ErrorCode::UnsupportedTarget,
+                    "not a GST2 texture container (magic missing)",
+                )
+                .with_target("godot texture"));
+            }
+            let version = word(4);
+            if version != 1 {
+                return Err(FathomError::new(
+                    ErrorCode::UnsupportedTarget,
+                    format!("scaledtex version {version} is not implemented (supported: 1)"),
+                )
+                .with_target("godot texture"));
+            }
+            // The scaled layout packs each dimension into
+            // one word: the stored size in the high half,
+            // and — for the width word — the scale divisor
+            // in the low half. Measured over all 1,882
+            // corpus files: the height word's low half is
+            // always zero and the packed sizes always
+            // equal the stored-dimension fields at 42/44.
+            let packed_width = word(8);
+            let packed_height = word(12);
+            let (stored_width, scale_divisor) = (packed_width >> 16, packed_width & 0xffff);
+            let stored_height = packed_height >> 16;
+            if scale_divisor == 0 {
+                return Err(tex_mismatch(
+                    "scaledtex width word carries a zero scale divisor".to_string(),
+                ));
+            }
+            if packed_height & 0xffff != 0 {
+                return Err(tex_mismatch(format!(
+                    "scaledtex height word carries a nonzero low half ({})",
+                    packed_height & 0xffff
+                )));
+            }
+            if stored_width == 0 || stored_height == 0 {
+                return Err(tex_mismatch(format!(
+                    "scaledtex declares a zero stored dimension ({stored_width}x{stored_height})"
+                )));
+            }
+            if (half(42), half(44)) != (stored_width, stored_height) {
+                return Err(tex_mismatch(format!(
+                    "scaledtex packed dimensions {stored_width}x{stored_height} contradict \
+                     the stored-dimension fields {}x{}",
+                    half(42),
+                    half(44)
+                )));
+            }
+            let data_format = word(38);
+            let payload_name = data_format_payload(data_format)?;
+            let image_format = word(50);
+            image_format_channels(image_format)?;
+            let payload_len = word(54) as usize;
+            if 58_usize.checked_add(payload_len) != Some(bytes.len()) {
+                return Err(tex_mismatch(format!(
+                    "scaledtex payload length {payload_len} does not span the file \
+                     ({} bytes follow the header)",
+                    bytes.len() - 58
+                )));
+            }
+            let payload = &bytes[58..];
+            check_image_payload(payload, payload_name)?;
+            Ok(GodotTexture {
+                container: "scaledtex",
+                data_format,
+                flags: None,
+                height: None,
+                image_format,
+                payload_len,
+                payload_offset: 58,
+                scale_divisor: Some(scale_divisor),
+                stored_height,
+                stored_width,
+                width: None,
+            })
+        }
+    }
+}
+
+/// The data-format word a header declares, read without
+/// a full parse, so a refused file's manifest row can
+/// still classify what it claimed to be.
+fn peek_data_format(bytes: &[u8], kind: GodotTextureKind) -> Option<u32> {
+    let at = match kind {
+        GodotTextureKind::Ctex => 36,
+        GodotTextureKind::ScaledTex => 38,
+    };
+    bytes
+        .get(at..at + 4)
+        .map(|span| u32::from_le_bytes(span.try_into().unwrap()))
+}
+
+/// Decode one GST2 texture container to PNG bytes. The
+/// decoded image must match the header's stored
+/// dimensions and channel shape: a header that lies
+/// about either is an integrity mismatch, and no PNG is
+/// produced. PNG output is the lossless form — the
+/// corpus's payloads are lossless WebP (VP8L), so the
+/// transcode is pixel-exact.
+pub fn decode_godot_texture_png(
+    bytes: &[u8],
+    kind: GodotTextureKind,
+) -> Result<(GodotTexture, Vec<u8>), FathomError> {
+    let info = parse_godot_texture(bytes, kind)?;
+    let pixels = (info.stored_width as u64).saturating_mul(info.stored_height as u64);
+    if pixels > GODOT_TEXTURE_PIXELS_MAX {
+        return Err(FathomError::new(
+            ErrorCode::ResourceConstraint,
+            format!(
+                "texture declares {pixels} pixels, over GODOT_TEXTURE_PIXELS_MAX \
+                 ({GODOT_TEXTURE_PIXELS_MAX})"
+            ),
+        )
+        .with_target("godot texture"));
+    }
+    let payload = &bytes[info.payload_offset..info.payload_offset + info.payload_len];
+    let format = if info.data_format == 1 {
+        image::ImageFormat::Png
+    } else {
+        image::ImageFormat::WebP
+    };
+    let decoded = image::load_from_memory_with_format(payload, format).map_err(|error| {
+        tex_mismatch(format!(
+            "payload does not decode as {}: {error}",
+            data_format_payload(info.data_format).unwrap_or("image")
+        ))
+    })?;
+    if decoded.width() != info.stored_width || decoded.height() != info.stored_height {
+        return Err(tex_mismatch(format!(
+            "decoded dimensions {}x{} contradict the header's stored dimensions \
+             {}x{}",
+            decoded.width(),
+            decoded.height(),
+            info.stored_width,
+            info.stored_height
+        )));
+    }
+    let shaped = match info.image_format {
+        5 => image::DynamicImage::ImageRgba8(decoded.to_rgba8()),
+        4 => {
+            let rgba = decoded.to_rgba8();
+            if rgba.pixels().any(|pixel| pixel[3] != u8::MAX) {
+                return Err(tex_mismatch(
+                    "header declares RGB8 but the decoded pixels carry non-opaque \
+                     alpha"
+                        .to_string(),
+                ));
+            }
+            image::DynamicImage::ImageRgb8(decoded.to_rgb8())
+        }
+        _ => unreachable!("parse gates the image format to 4 or 5"),
+    };
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    shaped
+        .write_to(&mut cursor, image::ImageFormat::Png)
+        .map_err(|error| {
+            FathomError::new(
+                ErrorCode::ArtifactOperationFailed,
+                format!("PNG encode failed: {error}"),
+            )
+            .with_target("godot texture")
+        })?;
+    Ok((info, cursor.into_inner()))
+}
+
+/// The texture kind a file path names, if any.
+fn texture_kind(path: &Path) -> Option<GodotTextureKind> {
+    let extension = path.extension()?.to_str()?;
+    if extension.eq_ignore_ascii_case("ctex") {
+        Some(GodotTextureKind::Ctex)
+    } else if extension.eq_ignore_ascii_case("scaledtex") {
+        Some(GodotTextureKind::ScaledTex)
+    } else {
+        None
+    }
+}
+
+/// One file's decode row in the run manifest.
+struct TextureDecodeRow {
+    row: Value,
+    decoded_bytes: u64,
+}
+
+/// Process one texture file: read (bounded), parse,
+/// decode, and — on success — write the PNG under the
+/// output directory at the file's relative path with
+/// the extension replaced. Every failure is a refused
+/// row with the reason; nothing is partially written.
+#[allow(clippy::too_many_arguments)]
+fn decode_texture_file(
+    path: &Path,
+    relative: &Path,
+    kind: GodotTextureKind,
+    output_dir: &Path,
+    output_cap_hit: bool,
+) -> TextureDecodeRow {
+    let mut row = json!({
+        "container": match kind {
+            GodotTextureKind::Ctex => "ctex",
+            GodotTextureKind::ScaledTex => "scaledtex",
+        },
+        "data_format": Value::Null,
+        "data_format_id": Value::Null,
+        "decoded_bytes": Value::Null,
+        "decoded_sha256": Value::Null,
+        "height": Value::Null,
+        "image_format": Value::Null,
+        "image_format_id": Value::Null,
+        "output": Value::Null,
+        "payload_bytes": Value::Null,
+        "payload_sha256": Value::Null,
+        "refusal": Value::Null,
+        "scale_divisor": Value::Null,
+        "source": relative.display().to_string(),
+        "source_bytes": Value::Null,
+        "source_sha256": Value::Null,
+        "status": "refused",
+        "stored_height": Value::Null,
+        "stored_width": Value::Null,
+        "width": Value::Null,
+    });
+    let refuse = |row: &mut Value, reason: String| {
+        row["refusal"] = json!(reason);
+        TextureDecodeRow {
+            row: row.clone(),
+            decoded_bytes: 0,
+        }
+    };
+    let metadata = match std::fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) => return refuse(&mut row, format!("cannot stat the file: {error}")),
+    };
+    row["source_bytes"] = json!(metadata.len());
+    if metadata.len() > GODOT_TEXTURE_BYTES_MAX {
+        return refuse(
+            &mut row,
+            format!(
+                "file is {} bytes, over GODOT_TEXTURE_BYTES_MAX ({GODOT_TEXTURE_BYTES_MAX})",
+                metadata.len()
+            ),
+        );
+    }
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) => return refuse(&mut row, format!("cannot read the file: {error}")),
+    };
+    row["source_sha256"] = json!(sha256_hex(&bytes));
+    if let Some(data_format) = peek_data_format(&bytes, kind) {
+        row["data_format_id"] = json!(data_format);
+        if let Ok(name) = data_format_payload(data_format) {
+            row["data_format"] = json!(name);
+        }
+    }
+    if output_cap_hit {
+        return refuse(
+            &mut row,
+            format!(
+                "the run's output byte cap (GAME_EXTRACT_BYTES_MAX, \
+                 {GAME_EXTRACT_BYTES_MAX}) is already reached"
+            ),
+        );
+    }
+    let (info, png) = match decode_godot_texture_png(&bytes, kind) {
+        Ok(pair) => pair,
+        Err(error) => return refuse(&mut row, error.message),
+    };
+    row["data_format"] = json!(data_format_payload(info.data_format).unwrap_or("unknown"));
+    row["data_format_id"] = json!(info.data_format);
+    row["height"] = json!(info.height);
+    row["image_format"] = json!(image_format_channels(info.image_format).unwrap_or("unknown"));
+    row["image_format_id"] = json!(info.image_format);
+    row["payload_bytes"] = json!(info.payload_len);
+    row["payload_sha256"] = json!(sha256_hex(
+        &bytes[info.payload_offset..info.payload_offset + info.payload_len]
+    ));
+    row["scale_divisor"] = json!(info.scale_divisor);
+    row["stored_height"] = json!(info.stored_height);
+    row["stored_width"] = json!(info.stored_width);
+    row["width"] = json!(info.width);
+    let output_relative = relative.with_extension("png");
+    let destination = output_dir.join(&output_relative);
+    if let Some(parent) = destination.parent()
+        && let Err(error) = std::fs::create_dir_all(parent)
+    {
+        return refuse(&mut row, format!("cannot create the output directory: {error}"));
+    }
+    if let Err(error) = write_atomic(&destination, &png) {
+        return refuse(&mut row, error.message);
+    }
+    row["decoded_bytes"] = json!(png.len());
+    row["decoded_sha256"] = json!(sha256_hex(&png));
+    row["output"] = json!(output_relative.display().to_string());
+    row["status"] = json!("decoded");
+    TextureDecodeRow {
+        row,
+        decoded_bytes: png.len() as u64,
+    }
+}
+
+/// Decode Godot GST2 textures (`.ctex` and `.scaledtex`)
+/// from one file or a directory tree to PNG files under
+/// an output directory, with a manifest accounting for
+/// every texture file found: decoded, or refused with
+/// the reason. Fleet-general: the layouts are Godot's
+/// and the scaled importer's, not any one title's.
+pub fn decode_godot_textures(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let target = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let output_dir =
+        paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
+    // Inventory: (absolute path, path relative to the
+    // walk root, kind). A single file is its own root.
+    let mut files: Vec<(PathBuf, PathBuf, GodotTextureKind)> = Vec::new();
+    if target.is_file() {
+        let kind = texture_kind(&target).ok_or_else(|| {
+            FathomError::new(
+                ErrorCode::InvalidRequest,
+                "target file is not a .ctex or .scaledtex texture",
+            )
+        })?;
+        let name = target
+            .file_name()
+            .map(|name| PathBuf::from(name.to_os_string()))
+            .unwrap_or_default();
+        files.push((target.clone(), name, kind));
+    } else if target.is_dir() {
+        let mut stack: Vec<(PathBuf, usize)> = vec![(target.clone(), 0)];
+        while let Some((dir, depth)) = stack.pop() {
+            let entries = std::fs::read_dir(&dir).map_err(|error| {
+                FathomError::new(
+                    ErrorCode::TargetUnavailable,
+                    format!("cannot list {}: {error}", dir.display()),
+                )
+            })?;
+            for entry in entries {
+                let entry = entry.map_err(|error| {
+                    FathomError::new(
+                        ErrorCode::TargetUnavailable,
+                        format!("cannot read a directory entry: {error}"),
+                    )
+                })?;
+                let path = entry.path();
+                let file_type = entry.file_type().map_err(|error| {
+                    FathomError::new(
+                        ErrorCode::TargetUnavailable,
+                        format!("cannot stat {}: {error}", path.display()),
+                    )
+                })?;
+                if file_type.is_dir() {
+                    if depth < GAME_WALK_DEPTH_MAX {
+                        stack.push((path, depth + 1));
+                    }
+                } else if file_type.is_file()
+                    && let Some(kind) = texture_kind(&path)
+                {
+                    let relative = path
+                        .strip_prefix(&target)
+                        .unwrap_or(&path)
+                        .to_path_buf();
+                    files.push((path, relative, kind));
+                }
+            }
+        }
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+    } else {
+        return Err(FathomError::new(
+            ErrorCode::TargetUnavailable,
+            "target is neither a file nor a directory",
+        ));
+    }
+    if files.len() > GODOT_TEXTURE_FILES_MAX {
+        return Err(FathomError::new(
+            ErrorCode::ResourceConstraint,
+            format!(
+                "{} texture files found, over GODOT_TEXTURE_FILES_MAX \
+                 ({GODOT_TEXTURE_FILES_MAX})",
+                files.len()
+            ),
+        ));
+    }
+    let mut rows: Vec<Value> = Vec::new();
+    let mut decoded: u64 = 0;
+    let mut refused: u64 = 0;
+    let mut written: u64 = 0;
+    let mut source_hashes: Vec<String> = Vec::new();
+    for (path, relative, kind) in &files {
+        let result = decode_texture_file(
+            path,
+            relative,
+            *kind,
+            &output_dir,
+            written >= GAME_EXTRACT_BYTES_MAX,
+        );
+        if let Some(hash) = result.row["source_sha256"].as_str() {
+            source_hashes.push(hash.to_string());
+        }
+        match result.row["status"].as_str() {
+            Some("decoded") => {
+                decoded += 1;
+                written += result.decoded_bytes;
+            }
+            _ => refused += 1,
+        }
+        rows.push(result.row);
+    }
+    // The run's retention identity: the ordered source
+    // hashes, hashed. For a single file this is a hash of
+    // that file's hash; the manifest carries both.
+    let mut run_material = String::new();
+    for hash in &source_hashes {
+        run_material.push_str(hash);
+    }
+    let run_sha256 = sha256_hex(run_material.as_bytes());
+    let manifest = json!({
+        "notes": [
+            "every texture file found is accounted: decoded to PNG, or refused with the reason",
+            "ctex payloads in the measured corpus are lossless WebP (VP8L); the PNG transcode is pixel-exact",
+            "scaledtex original dimensions are not recorded in the container; the manifest carries the stored dimensions and the scale divisor",
+        ],
+        "run_sha256": run_sha256,
+        "target": target.display().to_string(),
+        "textures": rows,
+        "tool": "decode_godot_textures",
+        "totals": {
+            "bytes_written": written,
+            "decoded": decoded,
+            "files": rows.len(),
+            "refused": refused,
+        },
+    });
+    write_atomic(
+        &output_dir.join("manifest.json"),
+        serde_json::to_string_pretty(&manifest)
+            .unwrap_or_default()
+            .as_bytes(),
+    )?;
+    let (digest, retention_note) =
+        match proof::retain_export(config, &run_sha256, "godot_texture_decode", &manifest) {
+            Ok(digest) => (Some(digest), None),
+            Err(error) => (None, Some(error.message)),
+        };
+    let mut evidence = Evidence::new("decode_godot_textures", "godot");
+    if target.is_file() {
+        evidence.subject = subject_for_file(&target).ok();
+    }
+    evidence.add_finding(Finding::new(
+        "godot_texture_decode",
+        Confidence::Observed,
+        json!({
+            "bytes_written": written,
+            "decoded": decoded,
+            "export_digest": digest,
+            "files": rows.len(),
+            "output_dir": output_dir.display().to_string(),
+            "refused": refused,
+            "run_sha256": run_sha256,
+        }),
+    ));
+    evidence.add_finding(Finding::new(
+        "textures",
+        Confidence::Observed,
+        json!({"returned": rows.len(), "textures": rows, "total": rows.len()}),
+    ));
+    if refused > 0 {
+        evidence.add_unknown(
+            "refusals",
+            format!(
+                "{refused} of {} texture files refused; the per-file reasons are in the manifest",
+                rows.len()
+            ),
+        );
+    }
+    if let Some(note) = retention_note {
+        evidence.add_unknown(
+            "retention",
+            format!(
+                "retention failed ({note}); the decode facts stand, but no proof can bind this run"
+            ),
+        );
+    }
+    evidence.coverage.exhaustive = true;
+    Ok(evidence.to_value())
 }
 
 pub fn inspect_godot_pck(
@@ -2988,5 +3662,144 @@ mod tests {
         garbage.extend_from_slice(b"not an image");
         let err = unwrap_texture(&garbage).unwrap_err();
         assert_eq!(err.code, ErrorCode::CapabilityUnavailable);
+    }
+
+    /// The 2x2 RGBA lossless WebP fixture: `cwebp
+    /// -lossless` over the pixel set below (red, green,
+    /// blue, half-alpha yellow). It proves the decode
+    /// path pixel-exactly, the way the corpus's VP8L
+    /// payloads must decode.
+    const WEBP_2X2_HEX: &str =
+        "524946461c000000574542505650384c0f0000002f0140001098fff99fff03fe87260f00";
+    const WEBP_2X2_PIXELS: [[u8; 4]; 4] = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 255],
+        [255, 255, 0, 128],
+    ];
+
+    fn unhex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// A `.scaledtex` in the shape the corpus measures:
+    /// 58-byte header, dimensions packed into the high
+    /// halves of the words at 8/12 (scale divisor in the
+    /// width word's low half), data format at 38, stored
+    /// dimensions at 42/44, image format at 50, payload
+    /// length at 54.
+    fn make_scaledtex(
+        data_format: u32,
+        payload: &[u8],
+        width: u32,
+        height: u32,
+        scale: u32,
+    ) -> Vec<u8> {
+        let mut out = vec![0_u8; 58];
+        out[0..4].copy_from_slice(b"GST2");
+        write_u32(&mut out, 4, 1);
+        write_u32(&mut out, 8, (width << 16) | scale);
+        write_u32(&mut out, 12, height << 16);
+        write_u32(&mut out, 38, data_format);
+        out[42..44].copy_from_slice(&(width as u16).to_le_bytes());
+        out[44..46].copy_from_slice(&(height as u16).to_le_bytes());
+        write_u32(&mut out, 50, 5);
+        write_u32(&mut out, 54, payload.len() as u32);
+        out.extend_from_slice(payload);
+        out
+    }
+
+    fn assert_png_pixels(png: &[u8], width: u32, height: u32, pixels: &[[u8; 4]]) {
+        let decoded = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+            .unwrap()
+            .to_rgba8();
+        assert_eq!((decoded.width(), decoded.height()), (width, height));
+        assert_eq!(
+            decoded.pixels().map(|pixel| pixel.0).collect::<Vec<_>>(),
+            pixels.to_vec()
+        );
+    }
+
+    #[test]
+    fn texture_ctex_webp_decodes_to_png_pixels() {
+        let webp = unhex(WEBP_2X2_HEX);
+        let ctex = make_ctex(2, &webp, 2, 2);
+        let (info, png) = decode_godot_texture_png(&ctex, GodotTextureKind::Ctex).unwrap();
+        assert_eq!(info.container, "ctex");
+        assert_eq!((info.stored_width, info.stored_height), (2, 2));
+        assert_eq!((info.width, info.height), (Some(2), Some(2)));
+        assert_png_pixels(&png, 2, 2, &WEBP_2X2_PIXELS);
+    }
+
+    #[test]
+    fn texture_scaledtex_webp_decodes_to_png_pixels() {
+        let webp = unhex(WEBP_2X2_HEX);
+        let scaled = make_scaledtex(2, &webp, 2, 2, 2);
+        let (info, png) =
+            decode_godot_texture_png(&scaled, GodotTextureKind::ScaledTex).unwrap();
+        assert_eq!(info.container, "scaledtex");
+        assert_eq!(info.scale_divisor, Some(2));
+        assert_eq!(info.width, None);
+        assert_eq!((info.stored_width, info.stored_height), (2, 2));
+        assert_png_pixels(&png, 2, 2, &WEBP_2X2_PIXELS);
+    }
+
+    #[test]
+    fn texture_ctex_png_payload_decodes() {
+        let source = image::DynamicImage::ImageRgba8(
+            image::RgbaImage::from_raw(
+                2,
+                2,
+                WEBP_2X2_PIXELS.iter().flatten().copied().collect(),
+            )
+            .unwrap(),
+        );
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        source
+            .write_to(&mut cursor, image::ImageFormat::Png)
+            .unwrap();
+        let ctex = make_ctex(1, &cursor.into_inner(), 2, 2);
+        let (_, png) = decode_godot_texture_png(&ctex, GodotTextureKind::Ctex).unwrap();
+        assert_png_pixels(&png, 2, 2, &WEBP_2X2_PIXELS);
+    }
+
+    #[test]
+    fn texture_decode_refusals_are_typed() {
+        let webp = unhex(WEBP_2X2_HEX);
+        // Truncated headers, both layouts.
+        let ctex = make_ctex(2, &webp, 2, 2);
+        let err = decode_godot_texture_png(&ctex[..40], GodotTextureKind::Ctex).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Truncated);
+        let scaled = make_scaledtex(2, &webp, 2, 2, 2);
+        let err =
+            decode_godot_texture_png(&scaled[..40], GodotTextureKind::ScaledTex).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Truncated);
+        // Lying stored dimensions: the header claims 3x3
+        // stored (under a 4x4 original, so the parse
+        // stands) but the payload decodes to 2x2.
+        let mut lying = make_ctex(2, &webp, 4, 4);
+        lying[40..42].copy_from_slice(&3_u16.to_le_bytes());
+        lying[42..44].copy_from_slice(&3_u16.to_le_bytes());
+        let err = decode_godot_texture_png(&lying, GodotTextureKind::Ctex).unwrap_err();
+        assert_eq!(err.code, ErrorCode::ArtifactIntegrityMismatch);
+        // Unknown data-format id.
+        let err =
+            decode_godot_texture_png(&make_ctex(9, &webp, 2, 2), GodotTextureKind::Ctex)
+                .unwrap_err();
+        assert_eq!(err.code, ErrorCode::CapabilityUnavailable);
+        // Unknown image-format id.
+        let mut unknown_image = make_ctex(2, &webp, 2, 2);
+        write_u32(&mut unknown_image, 48, 99);
+        let err = decode_godot_texture_png(&unknown_image, GodotTextureKind::Ctex).unwrap_err();
+        assert_eq!(err.code, ErrorCode::CapabilityUnavailable);
+        // Scaledtex packed/stored dimension contradiction.
+        let mut contradiction = make_scaledtex(2, &webp, 2, 2, 2);
+        contradiction[42] = 3;
+        let err =
+            decode_godot_texture_png(&contradiction, GodotTextureKind::ScaledTex).unwrap_err();
+        assert_eq!(err.code, ErrorCode::ArtifactIntegrityMismatch);
     }
 }

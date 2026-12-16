@@ -16,6 +16,7 @@ aes = "0.8"
 fathom-managed = { version = "0.2.0", path = "../fathom-managed" }
 flate2.workspace = true
 goblin = "0.10"
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
 lz4_flex.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
