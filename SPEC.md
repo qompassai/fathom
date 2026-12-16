@@ -114,6 +114,7 @@ Tools (alphabetical; status = this run):
 | `census_combined_app` | read | core | built (Python/JS app-RE rung, 2026-12-15: the joint census of a Python app with a built JS frontend, and the seam — template→bundle references, shared static manifests, API routes joined across both sides) |
 | `census_js_bundle` | read | js | built (Python/JS app-RE rung, 2026-12-15: build-output census — inventory, entry points, chunk graph, source-map pairing, recovered-source census, structural census for unmapped files) |
 | `census_media_file` | read | art | built (media-discernment amendment, 2026-11-27) |
+| `census_pe_exception_directory` | read | pe | built (PE exception-directory census rung, 2026-12-15: the RUNTIME_FUNCTION table parsed at the exception directory's declared location and at the .pdata section's raw bytes, with the divergence verdict agree / relocated / invalid and the violation counts behind it — relocated is the protection-marker signal) |
 | `census_python_app` | read | python | built (Python/JS app-RE rung, 2026-12-15: tree census — .pyc inventory with versions identified by magic, module graph from imports, distribution metadata and entry points, route literals) |
 | `compare_artifacts` | read | core | built |
 | `delete_reconstruction_proof` | execute | core | built (§4.1) |

@@ -459,6 +459,13 @@ mod tests {
         // on the core spine). The count here is
         // re-measured mechanically by this test on this
         // branch, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 278);
+        // 279 on the PE exception-directory census
+        // branch, 2026-12-15: +1 for
+        // census_pe_exception_directory (fathom-native,
+        // the exception-directory divergence census).
+        // The count here is re-measured mechanically by
+        // this test at this landing, not carried forward
+        // by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 279);
     }
 }

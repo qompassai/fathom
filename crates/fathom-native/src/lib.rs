@@ -53,6 +53,7 @@ pub mod mpab;
 pub mod mvconvert;
 pub mod mvmz;
 pub mod nwjs;
+pub mod pe_exception;
 pub mod pgmmv;
 pub mod pycensus;
 pub mod python;
@@ -2338,6 +2339,23 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(pycensus::census_python_app),
+    );
+    registry.register(
+        descriptor(
+            "census_pe_exception_directory",
+            ToolClass::Read,
+            "pe",
+            "PE exception-directory census: the section table (names, \
+             sizes, entropy class), all sixteen data directories, a \
+             validity parse of the RUNTIME_FUNCTION table at the \
+             exception directory's declared location and at the .pdata \
+             section's raw bytes, and the divergence verdict — agree, \
+             relocated (the genuine table lives under another section \
+             name: the protection-marker signal), or invalid — with the \
+             violation counts behind it",
+            target_schema(),
+        ),
+        Arc::new(pe_exception::census_pe_exception_directory),
     );
     registry.register(
         descriptor(
