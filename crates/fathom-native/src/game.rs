@@ -185,7 +185,48 @@ struct Candidate {
 /// lowercased relative paths, `dirs` likewise. Returns
 /// the winning candidate (if any), every candidate's
 /// evidence lines, and the losing engines' names.
-fn fingerprint(files: &[String], dirs: &[String]) -> (Option<Candidate>, Vec<String>, Vec<String>) {
+/// What the `.pck` files in a walked tree actually
+/// are, counted by the magic bytes at their heads —
+/// never by the extension the two formats share.
+/// `akpk` counts Wwise AKPK packages, `godot` counts
+/// Godot PCK packs (GDPC magic), `unknown` counts
+/// `.pck` files whose head matches neither.
+#[derive(Clone, Copy, Default)]
+struct PckMagicFacts {
+    akpk: usize,
+    godot: usize,
+    unknown: usize,
+}
+
+/// Read the first four bytes of a file, if it has them.
+fn read_magic(path: &Path) -> Option<[u8; 4]> {
+    let mut file = File::open(path).ok()?;
+    let mut buffer = [0u8; 4];
+    file.read_exact(&mut buffer).ok()?;
+    Some(buffer)
+}
+
+/// Count a walked tree's `.pck` files by magic.
+fn pck_magic_facts(root: &Path, files: &[WalkedFile]) -> PckMagicFacts {
+    let mut facts = PckMagicFacts::default();
+    for file in files {
+        if file.ext != "pck" {
+            continue;
+        }
+        match read_magic(&root.join(&file.rel)) {
+            Some(magic) if &magic == crate::akpk::AKPK_MAGIC => facts.akpk += 1,
+            Some(magic) if &magic == crate::akpk::GODOT_PCK_MAGIC => facts.godot += 1,
+            _ => facts.unknown += 1,
+        }
+    }
+    facts
+}
+
+fn fingerprint(
+    files: &[String],
+    dirs: &[String],
+    pck_magic: Option<&PckMagicFacts>,
+) -> (Option<Candidate>, Vec<String>, Vec<String>) {
     let mut candidates: Vec<Candidate> = Vec::new();
     let has_file = |pred: &dyn Fn(&str) -> bool| files.iter().any(|f| pred(f));
     let has_dir = |name: &str| {
@@ -400,12 +441,47 @@ fn fingerprint(files: &[String], dirs: &[String]) -> (Option<Candidate>, Vec<Str
             variant: "godot",
         });
     } else if has_file(&|f| f.ends_with(".pck")) {
-        candidates.push(Candidate {
-            engine: "godot",
-            evidence: "Godot .pck data pack present".to_string(),
-            strength: 80,
-            variant: "godot",
-        });
+        // The .pck extension alone is not Godot evidence:
+        // Wwise AKPK audio packages share it, and a tree
+        // full of AKPK packages (Zenless Zone Zero's
+        // StreamingAssets/Audio is the case of record) is
+        // not a Godot tree. When the census walked real
+        // files it read their magics; route by those. A
+        // bare archive listing cannot be sniffed, so it
+        // keeps the name-based reading.
+        match pck_magic {
+            Some(facts) if facts.godot > 0 => {
+                candidates.push(Candidate {
+                    engine: "godot",
+                    evidence: format!(
+                        "Godot .pck data pack present ({} pack(s) with GDPC magic)",
+                        facts.godot
+                    ),
+                    strength: 80,
+                    variant: "godot",
+                });
+            }
+            Some(facts) if facts.akpk > 0 => {
+                candidates.push(Candidate {
+                    engine: "wwise",
+                    evidence: format!(
+                        "{} Wwise AKPK .pck audio package(s) present (AKPK magic) — not Godot packs",
+                        facts.akpk
+                    ),
+                    strength: 40,
+                    variant: "wwise-akpk",
+                });
+            }
+            Some(_) => {}
+            None => {
+                candidates.push(Candidate {
+                    engine: "godot",
+                    evidence: "Godot .pck data pack present".to_string(),
+                    strength: 80,
+                    variant: "godot",
+                });
+            }
+        }
     } else if has_file(&|f| f.ends_with("project.godot")) {
         candidates.push(Candidate {
             engine: "godot",
@@ -534,7 +610,13 @@ pub fn engine_fingerprint(target: &Path) -> Value {
         } else {
             (Vec::new(), Vec::new(), Vec::new())
         };
-    let (winner, evidence, also_detected) = fingerprint(&fp_files, &fp_dirs);
+    let pck_facts = if target.is_dir() {
+        Some(pck_magic_facts(target, &walked_files))
+    } else {
+        None
+    };
+    let (winner, evidence, also_detected) =
+        fingerprint(&fp_files, &fp_dirs, pck_facts.as_ref());
     let (name, variant) = match &winner {
         Some(candidate) => (candidate.engine, candidate.variant),
         None => ("unknown", "unknown"),
@@ -746,6 +828,7 @@ fn hex_bytes(bytes: &[u8]) -> String {
 fn container_tool(kind: &str) -> Option<&'static str> {
     match kind {
         "acb" => Some("census_cri_acb"),
+        "akpk" => Some("census_akpk_container"),
         "data_win" => Some("inspect_gamemaker_datawin"),
         "fsb5" => Some("census_fsb5_container"),
         "pab" => Some("inspect_protected_bundle"),
@@ -801,6 +884,9 @@ fn reader_support_note(kind: &str) -> Option<&'static str> {
         "pab" => Some(
             "structural census only; the body is encrypted and no key ships with the title (decryption is a named gap)",
         ),
+        "akpk" => Some(
+            "census only: AKPK header/tables, per-bank section inventory with DIDX/HIRC facts, and the wem tables; no decode — vgmstream is the named decode oracle for a later rung",
+        ),
         "pck" => {
             Some("no standalone extract tool; the census reader verifies entry contents in place")
         }
@@ -830,9 +916,9 @@ fn reader_support_note(kind: &str) -> Option<&'static str> {
 /// none. Tool names are the registry's, verified
 /// against the registrations, never aspirational.
 fn reader_support_rows() -> Vec<Value> {
-    const KINDS: [&str; 18] = [
-        "7z", "afa", "ain", "apk", "asar", "data_win", "ex", "pab", "pak", "pck", "pscn", "rar",
-        "rgss3a", "rpa", "ucas", "utoc", "xp3", "zip",
+    const KINDS: [&str; 19] = [
+        "7z", "afa", "ain", "akpk", "apk", "asar", "data_win", "ex", "pab", "pak", "pck", "pscn",
+        "rar", "rgss3a", "rpa", "ucas", "utoc", "xp3", "zip",
     ];
     KINDS
         .iter()
@@ -1183,9 +1269,27 @@ pub fn census_game_tree(
                 entry.0 += 1;
                 entry.1 += file.bytes;
                 if let Some(kind) = container_kind(file) {
+                    // A .pck file's kind is its magic, not
+                    // its extension: AKPK packages route to
+                    // the Wwise census, GDPC packs to the
+                    // Godot reader, and a .pck matching
+                    // neither claims no reader.
+                    let (kind, census_tool) = if kind == "pck" {
+                        match read_magic(&target.join(&file.rel)) {
+                            Some(magic) if &magic == crate::akpk::AKPK_MAGIC => {
+                                ("akpk", container_tool("akpk"))
+                            }
+                            Some(magic) if &magic == crate::akpk::GODOT_PCK_MAGIC => {
+                                ("pck", container_tool("pck"))
+                            }
+                            _ => ("pck", None),
+                        }
+                    } else {
+                        (kind, container_tool(kind))
+                    };
                     containers.push(json!({
                         "bytes": file.bytes,
-                        "census_tool": container_tool(kind),
+                        "census_tool": census_tool,
                         "kind": kind,
                         "path": file.rel,
                         "sha256": sha256_file(&target.join(&file.rel)),
@@ -1280,7 +1384,13 @@ pub fn census_game_tree(
             }
         };
 
-    let (winner, evidence, also_detected) = fingerprint(&fp_files, &fp_dirs);
+    let pck_facts = if metadata.is_dir() {
+        Some(pck_magic_facts(&target, &walked))
+    } else {
+        None
+    };
+    let (winner, evidence, also_detected) =
+        fingerprint(&fp_files, &fp_dirs, pck_facts.as_ref());
     let (engine, variant) = match &winner {
         Some(candidate) => (candidate.engine, candidate.variant),
         None => {
@@ -2029,6 +2139,40 @@ mod tests {
         let containers = manifest["containers"].as_array().unwrap();
         let pck = containers.iter().find(|row| row["kind"] == "pck").unwrap();
         assert_eq!(pck["census_tool"], "inspect_godot_pck");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn validation_akpk_pck_is_wwise_never_godot() {
+        // The taxonomy cure of record (ZZZ RE programme
+        // rung D4): a .pck file whose head is AKPK magic
+        // is a Wwise package. It must route to the AKPK
+        // census and must not put godot in the engine
+        // verdict or the also-detected list.
+        let (root, result) = run_game(
+            "akpk-pck",
+            &[
+                ("Audio/SoundBank_SFX_0.pck", b"AKPK".to_vec()),
+                ("Audio/Streamed_SFX_0.pck", b"AKPK".to_vec()),
+            ],
+        );
+        let value = result.unwrap();
+        let manifest = manifest_of(&value);
+        let containers = manifest["containers"].as_array().unwrap();
+        assert_eq!(containers.len(), 2);
+        for row in containers {
+            assert_eq!(row["kind"], "akpk");
+            assert_eq!(row["census_tool"], "census_akpk_container");
+        }
+        assert_ne!(manifest["engine"]["name"], "godot");
+        let also = manifest["engine"]["also_detected"].as_array().unwrap();
+        assert!(
+            !also.iter().any(|engine| engine == "godot"),
+            "godot must not be also-detected for AKPK packages: {also:?}"
+        );
+        assert!(
+            also.iter().any(|engine| engine == "wwise") || manifest["engine"]["name"] == "wwise"
+        );
         fs::remove_dir_all(&root).ok();
     }
 
