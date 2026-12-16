@@ -87,6 +87,7 @@ use fathom_core::registry::{Registry, require_str};
 use serde_json::{Value, json};
 
 use crate::iostore::decode_oodle_block;
+use crate::kraken::kraken_decompress;
 type Result<T> = std::result::Result<T, FathomError>;
 
 use crate::mhy1_tables::{
@@ -1309,6 +1310,397 @@ pub fn decode_mhy1_container(
     Ok(evidence.to_value())
 }
 
+/// Per-block uncompressed-size cap for the estate payload
+/// decoder (the bounded-work rule): the population's full
+/// blocks carry 131,072 uncompressed bytes; the cap sits
+/// two orders of magnitude above that, far below the point
+/// where a lying index could exhaust memory. The decoder's
+/// running time is linear in the capped sizes, so the caps
+/// are also the time bound; no separate ratio cap is needed
+/// because the absolute caps govern every allocation.
+const BLOCK_UNCOMPRESSED_MAX: usize = 16 * 1024 * 1024;
+
+/// Per-sub-container cap on accumulated decoded bytes for
+/// the estate payload decoder; see BLOCK_UNCOMPRESSED_MAX.
+const SUB_CONTAINER_UNCOMPRESSED_MAX: usize = 512 * 1024 * 1024;
+
+/// The codec label for one descrambled block stream, or
+/// None when the stream does not lead with an Oodle header
+/// pattern. The stored form (lead-byte bit 6) is named
+/// after the decoder type it declares, as in the oracle
+/// rung's document.
+fn estate_codec_label(stream: &[u8]) -> Option<String> {
+    if stream.len() < 2 || (stream[0] & 0xF) != 0xC || ((stream[0] >> 4) & 3) != 0 {
+        return None;
+    }
+    let name = oodle_decoder_name(stream[1] & 0x7F);
+    if (stream[0] >> 6) & 1 == 1 {
+        Some(format!("{name} (stored)"))
+    } else {
+        Some(name)
+    }
+}
+
+/// Decode one descrambled payload block stream with the
+/// estate Kraken decoder (crate::kraken) — no external
+/// process, no oracle. Every failure is a named reason;
+/// the block's declared uncompressed size is capped before
+/// any decoding work happens.
+fn decode_block_estate(stream: &[u8], unc: usize) -> std::result::Result<Vec<u8>, String> {
+    if unc > BLOCK_UNCOMPRESSED_MAX {
+        return Err(format!(
+            "declared uncompressed size {unc} exceeds the estate payload cap of \
+             {BLOCK_UNCOMPRESSED_MAX} bytes"
+        ));
+    }
+    if stream.len() < 2 {
+        return Err(format!(
+            "stream of {} bytes is shorter than its 2-byte Oodle header",
+            stream.len()
+        ));
+    }
+    if (stream[0] & 0xF) != 0xC || ((stream[0] >> 4) & 3) != 0 {
+        return Err(format!(
+            "stream header {:#04x} {:#04x} is not an Oodle stream \
+             (0x8c compressed / 0xcc stored lead byte)",
+            stream[0], stream[1]
+        ));
+    }
+    kraken_decompress(stream, unc).map_err(|error| error.0)
+}
+
+/// One payload block's record in the estate decode
+/// document: identity (index, payload offset, stored and
+/// uncompressed sizes, stream lead, codec) is preserved
+/// whether the block decoded or failed with its reason —
+/// every block is accounted, never silently skipped.
+fn block_record(
+    block_index: usize,
+    payload_offset: usize,
+    stored_bytes: usize,
+    uncompressed_bytes: u32,
+    stream_lead: Option<String>,
+    codec: Option<String>,
+    status: &str,
+    sha256: Option<String>,
+    reason: Option<String>,
+) -> Value {
+    json!({
+        "block_index": block_index,
+        "codec": codec,
+        "payload_offset": payload_offset,
+        "reason": reason,
+        "sha256": sha256,
+        "status": status,
+        "stored_bytes": stored_bytes,
+        "stream_lead": stream_lead,
+        "uncompressed_bytes": uncompressed_bytes,
+    })
+}
+
+/// The estate counterpart of decode_container_bytes: the
+/// same container walk, the same index parsing and entry
+/// verification, but the index segment and every payload
+/// block are decompressed by the estate Kraken decoder
+/// (crate::kraken) instead of the configured ooz oracle,
+/// and every block carries a full record in the document.
+fn decode_container_bytes_estate(bytes: &[u8]) -> Result<(Value, Vec<UndecodedBlock>)> {
+    let mut sub_containers = Vec::new();
+    let mut undecoded: Vec<UndecodedBlock> = Vec::new();
+    let mut total_entries = 0usize;
+    let mut total_blocks = 0usize;
+    let mut total_decoded = 0usize;
+    let mut all_entries_verified = true;
+    let mut offset = 0usize;
+    let mut sub_index = 0usize;
+    while offset < bytes.len() {
+        // Sub-containers may be separated by NUL padding.
+        while offset < bytes.len() && bytes[offset] == 0 {
+            offset += 1;
+        }
+        if offset >= bytes.len() {
+            break;
+        }
+        if bytes.len() - offset < 8
+            || (&bytes[offset..offset + 4] != b"mhy0" && &bytes[offset..offset + 4] != b"mhy1")
+        {
+            return Err(integrity(format!(
+                "mhy1 sub-container {sub_index} at file offset {offset} does not start \
+                 with the mhy0/mhy1 magic"
+            )));
+        }
+        let head_len = 8 + u32::from_le_bytes([
+            bytes[offset + 4],
+            bytes[offset + 5],
+            bytes[offset + 6],
+            bytes[offset + 7],
+        ]) as usize;
+        if offset + head_len > bytes.len() {
+            return Err(integrity(format!(
+                "mhy1 sub-container {sub_index} at file offset {offset} is shorter \
+                 than its declared header"
+            )));
+        }
+        let segment = decode_index_segment(&bytes[offset..offset + head_len])?;
+        let table = kraken_decompress(&segment.segment, segment.table_len as usize).map_err(
+            |error| {
+                integrity(format!(
+                    "estate Kraken decoder rejected the index segment of sub-container \
+                     {sub_index}: {}",
+                    error.0
+                ))
+            },
+        )?;
+        let index = parse_index_table(&table)?;
+        let payload_start = offset + head_len;
+        let stored_total: u64 = index.blocks.iter().map(|(a, _)| u64::from(*a)).sum();
+        if payload_start + stored_total as usize > bytes.len() {
+            return Err(integrity(format!(
+                "mhy1 sub-container {sub_index} blocks overrun the file: {} stored \
+                 bytes from payload offset {payload_start} in a {}-byte file",
+                stored_total,
+                bytes.len()
+            )));
+        }
+        let mut uncompressed: Vec<u8> = Vec::new();
+        let mut codec_names: Vec<String> = Vec::new();
+        let mut blocks_json: Vec<Value> = Vec::new();
+        let mut blocks_decoded = 0usize;
+        let mut cap_tripped = false;
+        let mut cursor = payload_start;
+        for (block_index, (stored, unc)) in index.blocks.iter().enumerate() {
+            let stored = *stored as usize;
+            let payload_offset = cursor;
+            let raw = &bytes[cursor..cursor + stored];
+            cursor += stored;
+            total_blocks += 1;
+            let fail = |undecoded: &mut Vec<UndecodedBlock>,
+                        blocks_json: &mut Vec<Value>,
+                        stream_lead: Option<String>,
+                        codec: Option<String>,
+                        reason: String| {
+                undecoded.push(UndecodedBlock {
+                    sub_container: sub_index,
+                    block_index,
+                    stored_bytes: stored,
+                    uncompressed_bytes: *unc,
+                    reason: reason.clone(),
+                });
+                blocks_json.push(block_record(
+                    block_index,
+                    payload_offset,
+                    stored,
+                    *unc,
+                    stream_lead,
+                    codec,
+                    "failed",
+                    None,
+                    Some(reason),
+                ));
+            };
+            let mut block = raw.to_vec();
+            if let Err(error) = descramble_payload_block(&mut block) {
+                fail(
+                    &mut undecoded,
+                    &mut blocks_json,
+                    None,
+                    None,
+                    error.message.clone(),
+                );
+                continue;
+            }
+            if stored <= BLOCK_STREAM_OFFSET {
+                fail(
+                    &mut undecoded,
+                    &mut blocks_json,
+                    None,
+                    None,
+                    format!(
+                        "stored block of {stored} bytes has no room for a stream \
+                         past its 28-byte descramble head"
+                    ),
+                );
+                continue;
+            }
+            let stream = &block[BLOCK_STREAM_OFFSET..];
+            let stream_lead = if stream.len() >= 2 {
+                Some(format!("{:#04x} {:#04x}", stream[0], stream[1]))
+            } else {
+                None
+            };
+            let codec = estate_codec_label(stream);
+            if let Some(name) = &codec
+                && !codec_names.contains(name)
+            {
+                codec_names.push(name.clone());
+            }
+            if cap_tripped {
+                fail(
+                    &mut undecoded,
+                    &mut blocks_json,
+                    stream_lead,
+                    codec,
+                    format!(
+                        "sub-container decoded bytes exceed the estate payload cap of \
+                         {SUB_CONTAINER_UNCOMPRESSED_MAX} bytes"
+                    ),
+                );
+                continue;
+            }
+            if uncompressed.len() + *unc as usize > SUB_CONTAINER_UNCOMPRESSED_MAX {
+                cap_tripped = true;
+                fail(
+                    &mut undecoded,
+                    &mut blocks_json,
+                    stream_lead,
+                    codec,
+                    format!(
+                        "sub-container decoded bytes exceed the estate payload cap of \
+                         {SUB_CONTAINER_UNCOMPRESSED_MAX} bytes"
+                    ),
+                );
+                continue;
+            }
+            match decode_block_estate(stream, *unc as usize) {
+                Ok(decoded) => {
+                    let digest = fathom_core::evidence::sha256_hex(&decoded);
+                    uncompressed.extend_from_slice(&decoded);
+                    blocks_decoded += 1;
+                    total_decoded += 1;
+                    blocks_json.push(block_record(
+                        block_index,
+                        payload_offset,
+                        stored,
+                        *unc,
+                        stream_lead,
+                        codec,
+                        "decoded",
+                        Some(digest),
+                        None,
+                    ));
+                }
+                Err(reason) => {
+                    fail(&mut undecoded, &mut blocks_json, stream_lead, codec, reason);
+                }
+            }
+        }
+        let entries_total: u64 = index.entries.iter().map(|e| u64::from(e.size)).sum();
+        let space_matches = uncompressed.len() as u64 == entries_total;
+        let mut entries_json = Vec::new();
+        for entry in &index.entries {
+            total_entries += 1;
+            let start = entry.offset as usize;
+            let size = entry.size as usize;
+            let verified = space_matches
+                && start + size <= uncompressed.len()
+                && uncompressed.len() as u64 == entries_total;
+            if !verified {
+                all_entries_verified = false;
+            }
+            let digest = if verified {
+                Some(fathom_core::evidence::sha256_hex(
+                    &uncompressed[start..start + size],
+                ))
+            } else {
+                None
+            };
+            entries_json.push(json!({
+                "flag": entry.flag,
+                "name": entry.name,
+                "offset": entry.offset,
+                "sha256": digest,
+                "size": entry.size,
+                "verified": verified,
+            }));
+        }
+        sub_containers.push(json!({
+            "block_count": index.blocks.len(),
+            "blocks": blocks_json,
+            "blocks_decoded": blocks_decoded,
+            "codecs": codec_names,
+            "entries": entries_json,
+            "entry_count": index.entries.len(),
+            "file_offset": offset,
+            "header_bytes": segment.header_len,
+            "stored_block_bytes": stored_total,
+            "uncompressed_bytes": uncompressed.len(),
+            "uncompressed_expected": entries_total,
+            "uncompressed_space_matches_entries": space_matches,
+        }));
+        offset = payload_start + stored_total as usize;
+        sub_index += 1;
+    }
+    if sub_containers.is_empty() {
+        return Err(integrity(
+            "mhy1 file carries no sub-container".to_string(),
+        ));
+    }
+    let document = json!({
+        "all_entries_verified": all_entries_verified && undecoded.is_empty(),
+        "entry_count": total_entries,
+        "block_count": total_blocks,
+        "blocks_decoded": total_decoded,
+        "sub_container_count": sub_containers.len(),
+        "sub_containers": sub_containers,
+        "undecoded_block_count": undecoded.len(),
+        "undecoded_blocks": undecoded
+            .iter()
+            .map(|b| {
+                json!({
+                    "block_index": b.block_index,
+                    "reason": b.reason,
+                    "stored_bytes": b.stored_bytes,
+                    "sub_container": b.sub_container,
+                    "uncompressed_bytes": b.uncompressed_bytes,
+                })
+            })
+            .collect::<Vec<_>>(),
+    });
+    Ok((document, undecoded))
+}
+
+/// Decode one miHoYo mhy1 block container (.blk) end to
+/// end with the estate Kraken decoder: every sub-container's
+/// payload blocks are descrambled and decompressed
+/// in-process (no external decoder is configured or
+/// consulted), the entries are reassembled from the
+/// uncompressed space, and each entry is verified against
+/// its index size and hashed. Every block is accounted in
+/// the document — decoded with its SHA-256, or failed with
+/// its named reason; the decode never reports success on a
+/// partial result.
+pub fn decode_mhy1_payload(
+    _registry: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value> {
+    let (path, subject) = load_subject(config, args)?;
+    let sha256 = subject.sha256.clone();
+    let bytes = std::fs::read(&path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot read blk: {error}"),
+        )
+    })?;
+    let mut evidence = Evidence::new("decode_mhy1_payload", "unity_mhy1");
+    evidence.subject = Some(subject);
+    let (document, _undecoded) = decode_container_bytes_estate(&bytes)?;
+    let (digest, retention_note) =
+        match proof::retain_export(config, &sha256, "mhy1_payload", &document) {
+            Ok(digest) => (Some(digest), None),
+            Err(error) => (None, Some(error.message)),
+        };
+    let mut finding = document.clone();
+    finding["export_digest"] = json!(digest);
+    finding["retention_note"] = json!(retention_note);
+    evidence.add_finding(Finding::new(
+        "mhy1_payload_decode",
+        Confidence::Observed,
+        finding,
+    ));
+    Ok(evidence.to_value())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1501,4 +1893,115 @@ mod tests {
         assert!(walk.sub_containers[0].blocks_match_payload);
         assert!(walk.accounting_note.unwrap().contains("could not be read"));
     }
+
+    /// The sample container's single payload block (547
+    /// stored bytes), captured with SAMPLE_HEAD_HEX from
+    /// 3660096591.blk in the held population.
+    const SAMPLE_BLOCK_HEX: &str = "ba29034591634ebdfd4fd0af66951f8ae0f2989262851d41cf8eb9c18511a9f09ba7569b16cc99a83b337a6ab7f5c91fa59ff0107b2512d35972f96c43aaa1d80b695aefd0eb3c851e957fa55c58be861537431034e19cefabd90884d875c0df84b013d6c1f91b6034f56e90611f35817d46b8385496737fd80f55ba2207a62b3c655569bfcc09e1ff75d48fddf4100186e34eb8ee7642b089fb98c9d81dd9b08e97da5f4688e45a57c8b42d4f4249729705005188bc54b0a7369a780000004400016d54e37b169b3cb9c000000084000289d3d750c1ccb7d94843030085459a7b5f652bf70078019001d0040014546573744c797261536563746f724c6f616465722b556e6974792e52656e506970656c696e65732e76657273616c2e52756e74696d652e646c6c0000803f803f3a4173736574732f4e61705265736f75726365732f47492f53746167655f537562757262735f315f36010102001c5f011b31333536313037313238383639373939333439372e62756e646c650004011404010f00000000000000000047000206cb47d30bd3530b43864345c7c582470548150205d9f405bc054bf8fc85c7c7e7f002f8eaf4dcf40c05cbf393053d05e8e58805f400c9d88d05fff0dc05fd8805fc54fdec8080200d0f18120c0e1647150e0f47210c10081a47240b48481c202a1e2a281c2c221600001a0d02110e200e0e0b0b0606ff110b060711110e000e1a0b060811e02818a4ece0407000c010ce092fa86855";
+
+    fn sample_container_bytes() -> Vec<u8> {
+        let mut bytes = unhex(SAMPLE_HEAD_HEX);
+        bytes.extend_from_slice(&unhex(SAMPLE_BLOCK_HEX));
+        bytes
+    }
+
+    #[test]
+    fn estate_decode_of_sample_container_verifies_its_entry() {
+        let (document, undecoded) =
+            decode_container_bytes_estate(&sample_container_bytes()).unwrap();
+        assert!(undecoded.is_empty());
+        assert_eq!(document["all_entries_verified"], json!(true));
+        assert_eq!(document["block_count"], json!(1));
+        assert_eq!(document["blocks_decoded"], json!(1));
+        let sub = &document["sub_containers"][0];
+        let entry = &sub["entries"][0];
+        assert_eq!(entry["verified"], json!(true));
+        // The oracle rung's verified SHA-256 for this entry
+        // (decode_mhy1_container over the same container).
+        assert_eq!(
+            entry["sha256"],
+            json!("84afc6451b3abbccb0a02cec05dcc9d8b5b7447d642cbfccaaf3c8bb1eb23cc2")
+        );
+        let block = &sub["blocks"][0];
+        assert_eq!(block["status"], json!("decoded"));
+        assert_eq!(block["codec"], json!("Kraken"));
+        assert_eq!(block["stored_bytes"], json!(547));
+        assert_eq!(block["uncompressed_bytes"], json!(4704));
+        assert_eq!(block["payload_offset"], json!(155));
+        // One block carrying the whole entry: same bytes,
+        // same hash.
+        assert_eq!(block["sha256"], entry["sha256"]);
+    }
+
+    #[test]
+    fn estate_decode_truncated_block_fails() {
+        let bytes = sample_container_bytes();
+        let error = decode_container_bytes_estate(&bytes[..155 + 300])
+            .err()
+            .expect("truncated container must fail");
+        assert!(
+            error.message.contains("overrun the file"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn estate_decode_lying_header_size_fails() {
+        let mut bytes = sample_container_bytes();
+        bytes[4..8].copy_from_slice(&0x00ff_ffffu32.to_le_bytes());
+        let error = decode_container_bytes_estate(&bytes)
+            .err()
+            .expect("lying header must fail");
+        assert!(
+            error.message.contains("shorter than its declared header"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn estate_block_unknown_codec_id_is_named() {
+        // Type byte 99 is not an Oodle decoder type.
+        let error = decode_block_estate(&[0x8c, 0x63, 0, 0, 0], 4).unwrap_err();
+        assert!(error.contains("invalid Oodle stream header"), "{error}");
+    }
+
+    #[test]
+    fn estate_block_unimplemented_codec_is_named() {
+        // Mermaid (type 10) is a known Oodle decoder the
+        // estate Kraken decoder does not implement; the
+        // failure names it rather than misdecoding.
+        let error = decode_block_estate(&[0x8c, 0x0a, 0, 0, 0], 4).unwrap_err();
+        assert!(error.contains("not implemented"), "{error}");
+    }
+
+    #[test]
+    fn estate_block_lying_quantum_size_fails() {
+        // The quantum header claims 100 compressed bytes
+        // for a 10-byte output; the stream ends long
+        // before that.
+        let error = decode_block_estate(&[0x8c, 0x06, 0x00, 0x00, 0x63, 0xaa], 10).unwrap_err();
+        assert!(error.contains("quantum"), "{error}");
+    }
+
+    #[test]
+    fn estate_block_over_cap_is_refused_before_decoding() {
+        let error = decode_block_estate(&[0xcc, 0x06], BLOCK_UNCOMPRESSED_MAX + 1).unwrap_err();
+        assert!(error.contains("cap"), "{error}");
+    }
+
+    #[test]
+    fn estate_block_non_oodle_lead_is_named() {
+        let error = decode_block_estate(&[0x10, 0x06, 0, 0], 4).unwrap_err();
+        assert!(error.contains("not an Oodle stream"), "{error}");
+    }
+
+    #[test]
+    fn estate_block_stored_form_decodes() {
+        let mut stream = vec![0xcc, 0x06];
+        stream.extend_from_slice(b"HELLO");
+        assert_eq!(decode_block_estate(&stream, 5).unwrap(), b"HELLO");
+    }
+
 }

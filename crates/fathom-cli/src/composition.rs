@@ -504,6 +504,15 @@ mod tests {
         // inverter). The count here is re-measured
         // mechanically by this test at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 286);
+        // 287 at the mhy1 payload estate-decoder landing on
+        // main, 2026-12-16: +1 for
+        // decode_mhy1_payload (fathom-native, the estate
+        // Oodle payload decoder - Kraken (RE2) plus
+        // Mermaid/Selkie and Leviathan (RE2b); ooz remains
+        // the differential oracle, never a dependency).
+        // The count here is re-measured mechanically by
+        // this test at this landing, not carried forward
+        // by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 287);
     }
 }

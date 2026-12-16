@@ -47,6 +47,7 @@ pub mod iostore;
 pub mod jadart;
 pub mod keyhunt;
 pub mod kirikiri;
+pub mod kraken;
 pub mod layout;
 pub mod lzma1;
 pub mod mesh;
@@ -2483,6 +2484,16 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(mhy1::decode_mhy1_container),
+    );
+    registry.register(
+        descriptor(
+            "decode_mhy1_payload",
+            ToolClass::Read,
+            "unity",
+            "Decode one miHoYo mhy1 block container (.blk, Zenless Zone Zero) end to end with the estate Kraken decoder: every sub-container's payload blocks are descrambled and decompressed in-process (Oodle Kraken; no external decoder is configured or consulted), entries are reassembled from the uncompressed space, verified against their index sizes and SHA-256 hashed; every block is accounted in the document — decoded with its hash, or failed with its named reason",
+            target_schema(),
+        ),
+        Arc::new(mhy1::decode_mhy1_payload),
     );
     registry.register(
         descriptor(
