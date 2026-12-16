@@ -3,8 +3,8 @@
   "_meta": {
     "io.modelcontextprotocol.registry/publisher-provided": {
       "ai.qompass/fathom/generated-from": {
-        "date": "2026-12-14",
-        "generator": "gunsmith 0.7.0",
+        "date": "2026-12-16",
+        "generator": "gunsmith 0.8.0",
         "sourceCommit": "f9c1319"
       },
       "ai.qompass/identity": {
