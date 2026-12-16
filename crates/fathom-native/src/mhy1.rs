@@ -558,11 +558,251 @@ fn read_head(path: &Path) -> Result<Vec<u8>> {
     Ok(head)
 }
 
-/// Census one miHoYo mhy1 block container (.blk): the header
-/// facts, and — when an Oodle decoder is configured — the
-/// full bundle index: every entry's name, flag, payload
-/// offset and size, the trailing block records, and the
-/// block/entry/payload arithmetic checks.
+/// One sub-container whose index was read during the
+/// whole-file payload walk, with its placement in the file.
+struct WalkedSubContainer {
+    file_offset: u64,
+    header_len: u64,
+    /// NUL padding skipped immediately before this
+    /// sub-container (zero for the first).
+    separator_bytes: u64,
+    index: IndexTable,
+    /// Sum of the block stored sizes this sub-container's
+    /// index declares.
+    stored_total: u64,
+    /// The payload span the file gives this sub-container:
+    /// from its payload start to the next sub-container's
+    /// first byte, or to the end of the accounted file
+    /// (trailing separators excluded). Equals
+    /// `stored_total` exactly when this sub-container's
+    /// declared blocks tile its span.
+    payload_span: u64,
+    blocks_match_payload: bool,
+}
+
+/// The whole-file payload accounting for one .blk file:
+/// every sub-container's declared blocks checked against
+/// the payload bytes the file actually carries.
+struct PayloadWalk {
+    sub_containers: Vec<WalkedSubContainer>,
+    /// `Some(true)`: the sub-container headers, the NUL
+    /// separators, and the declared blocks tile the file
+    /// exactly. `Some(false)`: the accounting closes and
+    /// disagrees — unaccounted residue, or declared blocks
+    /// overrunning the file. `None`: a later
+    /// sub-container's index could not be read, so its
+    /// declared blocks are unknown — a refusal, not a
+    /// verdict.
+    blocks_match_payload: Option<bool>,
+    /// Why the verdict is false or refused; `None` when
+    /// the verdict is true.
+    accounting_note: Option<String>,
+    /// File bytes that are not sub-container headers or
+    /// NUL separators: declared payload plus any
+    /// unaccounted residue.
+    payload_bytes: u64,
+    /// Sum of the block stored sizes every read index
+    /// declares.
+    stored_block_bytes: u64,
+}
+
+/// Walk a whole .blk file's sub-containers, reading each
+/// one's index through `read_index` (the head slice and
+/// the sub-container's ordinal go in; the parsed index
+/// comes out). The first sub-container's read error
+/// propagates — a file whose first index cannot be read
+/// is refused whole, as before. A later sub-container's
+/// read error stops the walk with a refusal verdict:
+/// what was already accounted stands, and the note names
+/// the sub-container whose declared blocks are unknown.
+fn walk_payload<F>(bytes: &[u8], mut read_index: F) -> Result<PayloadWalk>
+where
+    F: FnMut(&[u8], usize) -> Result<IndexTable>,
+{
+    /// Per-sub-container facts gathered during the walk;
+    /// spans and per-sub-container verdicts are derived
+    /// afterwards, once each sub-container's successor (or
+    /// the walk's stopping point) is known.
+    struct RawSub {
+        file_offset: usize,
+        header_len: usize,
+        separator_bytes: u64,
+        index: IndexTable,
+        stored_total: u64,
+        payload_start: usize,
+    }
+    let len = bytes.len();
+    let mut raw: Vec<RawSub> = Vec::new();
+    let mut headers_total = 0u64;
+    let mut separators_total = 0u64;
+    let mut offset = 0usize;
+    // The offset up to which payload space is attributed
+    // to the last read sub-container.
+    let mut accounted_end = len;
+    let mut verdict: Option<bool> = Some(true);
+    let mut note: Option<String> = None;
+
+    loop {
+        let sep_start = offset;
+        while offset < len && bytes[offset] == 0 {
+            offset += 1;
+        }
+        let separator = (offset - sep_start) as u64;
+        if offset >= len {
+            // Clean end: only separators remain.
+            separators_total += separator;
+            accounted_end = sep_start;
+            break;
+        }
+        let sub_index = raw.len();
+        let remaining = len - offset;
+        let magic_ok = remaining >= 4
+            && (&bytes[offset..offset + 4] == b"mhy0" || &bytes[offset..offset + 4] == b"mhy1");
+        if !magic_ok {
+            if raw.is_empty() {
+                return Err(FathomError::new(
+                    ErrorCode::UnsupportedTarget,
+                    "mhy1 tools expect a .blk target (mhy0/mhy1 magic)",
+                ));
+            }
+            // Bytes no index accounts for, where a
+            // sub-container would have to start.
+            separators_total += separator;
+            verdict = Some(false);
+            note = Some(format!(
+                "{remaining} unaccounted byte(s) at file offset {offset}: \
+                 no sub-container starts there"
+            ));
+            accounted_end = offset;
+            break;
+        }
+        if remaining < 8 {
+            // A sub-container prefix cut off inside its
+            // first 8 bytes: its index is unknowable.
+            separators_total += separator;
+            verdict = None;
+            note = Some(format!(
+                "sub-container {sub_index} at file offset {offset} is truncated \
+                 inside its 8-byte prefix; its declared blocks are unknown, \
+                 so no whole-file payload verdict is given"
+            ));
+            accounted_end = offset;
+            break;
+        }
+        let header_len = u32::from_le_bytes([
+            bytes[offset + 4],
+            bytes[offset + 5],
+            bytes[offset + 6],
+            bytes[offset + 7],
+        ]) as usize;
+        let head_present = header_len >= INDEX_SEGMENT_OFFSET
+            && header_len <= HEADER_BYTES_MAX
+            && offset + 8 + header_len <= len;
+        let head_end = (offset + 8 + header_len).min(len);
+        let index = match read_index(&bytes[offset..head_end], sub_index) {
+            Ok(index) => index,
+            Err(error) => {
+                if sub_index == 0 {
+                    return Err(error);
+                }
+                if head_present {
+                    headers_total += (8 + header_len) as u64;
+                }
+                separators_total += separator;
+                verdict = None;
+                note = Some(format!(
+                    "sub-container {sub_index} at file offset {offset}: its index \
+                     could not be read ({}); its declared blocks are unknown, \
+                     so no whole-file payload verdict is given",
+                    error.message
+                ));
+                accounted_end = offset;
+                break;
+            }
+        };
+        separators_total += separator;
+        headers_total += (8 + header_len) as u64;
+        let stored_total: u64 = index.blocks.iter().map(|(a, _)| u64::from(*a)).sum();
+        let payload_start = offset + 8 + header_len;
+        raw.push(RawSub {
+            file_offset: offset,
+            header_len,
+            separator_bytes: separator,
+            index,
+            stored_total,
+            payload_start,
+        });
+        if payload_start + stored_total as usize > len {
+            verdict = Some(false);
+            note = Some(format!(
+                "sub-container {sub_index} declares {stored_total} payload bytes \
+                 at file offset {payload_start}, overrunning the {len}-byte file"
+            ));
+            accounted_end = len;
+            break;
+        }
+        offset = payload_start + stored_total as usize;
+    }
+
+    let stored_block_bytes: u64 = raw.iter().map(|sub| sub.stored_total).sum();
+    let payload_bytes = (len as u64).saturating_sub(headers_total + separators_total);
+    if verdict == Some(true) && payload_bytes != stored_block_bytes {
+        // The walk reached a clean end; the totals check
+        // is the verdict.
+        verdict = Some(false);
+        note = Some(format!(
+            "the sub-container indexes declare {stored_block_bytes} payload bytes \
+             but the file carries {payload_bytes} payload bytes outside its \
+             headers and separators"
+        ));
+    }
+    let spans: Vec<u64> = raw
+        .iter()
+        .enumerate()
+        .map(|(i, sub)| {
+            let end = if i + 1 < raw.len() {
+                raw[i + 1].file_offset - raw[i + 1].separator_bytes as usize
+            } else {
+                accounted_end
+            };
+            (end - sub.payload_start) as u64
+        })
+        .collect();
+    let sub_containers: Vec<WalkedSubContainer> = raw
+        .into_iter()
+        .enumerate()
+        .map(|(i, sub)| WalkedSubContainer {
+            file_offset: sub.file_offset as u64,
+            header_len: sub.header_len as u64,
+            separator_bytes: sub.separator_bytes,
+            stored_total: sub.stored_total,
+            payload_span: spans[i],
+            blocks_match_payload: spans[i] == sub.stored_total,
+            index: sub.index,
+        })
+        .collect();
+    Ok(PayloadWalk {
+        sub_containers,
+        blocks_match_payload: verdict,
+        accounting_note: note,
+        payload_bytes,
+        stored_block_bytes,
+    })
+}
+
+/// Census one miHoYo mhy1 block container (.blk): the
+/// header facts, and — when an Oodle decoder is
+/// configured — the full bundle index of every
+/// sub-container in the file: every entry's name, flag,
+/// payload offset and size, the trailing block records,
+/// and the block/entry/payload arithmetic checks. A .blk
+/// file is one or more sub-containers laid end to end
+/// (optionally NUL-separated), each with its own header,
+/// index, and payload; `blocks_match_payload` accounts
+/// every sub-container's declared blocks against the
+/// file's payload bytes, and refuses (null, with
+/// `payload_accounting_note`) when a later
+/// sub-container's index cannot be read.
 pub fn inspect_mhy1_container(
     _registry: &Registry,
     config: &Config,
@@ -570,10 +810,8 @@ pub fn inspect_mhy1_container(
 ) -> Result<Value> {
     let (path, subject) = load_subject(config, args)?;
     let sha256 = subject.sha256.clone();
-    let file_bytes = subject.size_bytes;
     let head = read_head(&path)?;
     let segment = decode_index_segment(&head)?;
-    let payload_bytes = file_bytes.saturating_sub(8 + segment.header_len as u64);
 
     let mut evidence = Evidence::new("inspect_mhy1_container", "unity_mhy1");
     evidence.subject = Some(subject);
@@ -585,60 +823,109 @@ pub fn inspect_mhy1_container(
             "header_bytes": segment.header_len,
             "index_segment_bytes": segment.segment.len(),
             "index_table_bytes": segment.table_len,
-            "payload_bytes": payload_bytes,
             "codec": "Oodle Kraken (stream header 8c 06, decoder type 6)",
         }),
     ));
 
     match config.ooz_decoder.as_deref() {
         Some(program) => {
+            let bytes = std::fs::read(&path).map_err(|error| {
+                FathomError::new(
+                    ErrorCode::TargetUnavailable,
+                    format!("cannot read blk: {error}"),
+                )
+            })?;
             let scratch_dir = config
                 .state_dir
                 .join(format!("mhy1-oodle-scratch-{}", std::process::id()));
-            let table = decode_oodle_block(
-                program,
-                &segment.segment,
-                segment.table_len as usize,
-                &scratch_dir,
-            )?;
-            let index = parse_index_table(&table)?;
-            let stored_total: u64 = index.blocks.iter().map(|(a, _)| u64::from(*a)).sum();
-            let uncompressed_total: u64 =
-                index.blocks.iter().map(|(_, b)| u64::from(*b)).sum();
-            let entries_total: u64 = index.entries.iter().map(|e| u64::from(e.size)).sum();
-            let mut sorted: Vec<&IndexEntry> = index.entries.iter().collect();
-            sorted.sort_by_key(|entry| entry.offset);
-            let mut cursor = 0u64;
+            let walk = walk_payload(&bytes, |head, sub_index| {
+                let segment = decode_index_segment(head)?;
+                let table = decode_oodle_block(
+                    program,
+                    &segment.segment,
+                    segment.table_len as usize,
+                    &scratch_dir.join(format!("sub{sub_index}")),
+                )?;
+                parse_index_table(&table)
+            })?;
+            let mut all_blocks: Vec<Value> = Vec::new();
+            let mut all_entries: Vec<Value> = Vec::new();
             let mut entries_tiled = true;
-            for entry in &sorted {
-                if u64::from(entry.offset) != cursor {
-                    entries_tiled = false;
-                    break;
+            let mut uncompressed_total = 0u64;
+            let mut entries_total = 0u64;
+            let mut block_count = 0usize;
+            let mut entry_count = 0usize;
+            let mut sub_json: Vec<Value> = Vec::new();
+            for (i, sub) in walk.sub_containers.iter().enumerate() {
+                let index = &sub.index;
+                let sub_uncompressed: u64 = index.blocks.iter().map(|(_, b)| u64::from(*b)).sum();
+                let sub_entries_total: u64 = index.entries.iter().map(|e| u64::from(e.size)).sum();
+                let mut sorted: Vec<&IndexEntry> = index.entries.iter().collect();
+                sorted.sort_by_key(|entry| entry.offset);
+                let mut cursor = 0u64;
+                let mut sub_tiled = true;
+                for entry in &sorted {
+                    if u64::from(entry.offset) != cursor {
+                        sub_tiled = false;
+                        break;
+                    }
+                    cursor += u64::from(entry.size);
                 }
-                cursor += u64::from(entry.size);
-            }
-            let blocks_match_payload = stored_total == payload_bytes;
-            let blocks_match_entries = uncompressed_total == entries_total;
-            let entries_json: Vec<Value> = index
-                .entries
-                .iter()
-                .map(|entry| {
-                    json!({
-                        "flag": entry.flag,
-                        "name": entry.name,
-                        "offset": entry.offset,
-                        "size": entry.size,
+                entries_tiled &= sub_tiled;
+                uncompressed_total += sub_uncompressed;
+                entries_total += sub_entries_total;
+                block_count += index.blocks.len();
+                entry_count += index.entries.len();
+                let entries_json: Vec<Value> = index
+                    .entries
+                    .iter()
+                    .map(|entry| {
+                        json!({
+                            "flag": entry.flag,
+                            "name": entry.name,
+                            "offset": entry.offset,
+                            "size": entry.size,
+                            "sub_container": i,
+                        })
                     })
-                })
-                .collect();
+                    .collect();
+                all_blocks.extend(
+                    index
+                        .blocks
+                        .iter()
+                        .map(|(a, b)| json!([a, b]))
+                        .collect::<Vec<_>>(),
+                );
+                all_entries.extend(entries_json.iter().cloned());
+                sub_json.push(json!({
+                    "block_count": index.blocks.len(),
+                    "blocks": index.blocks.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>(),
+                    "blocks_match_entries": sub_uncompressed == sub_entries_total,
+                    "blocks_match_payload": sub.blocks_match_payload,
+                    "entries": entries_json,
+                    "entries_tiled": sub_tiled,
+                    "entry_count": index.entries.len(),
+                    "file_offset": sub.file_offset,
+                    "header_bytes": sub.header_len,
+                    "payload_bytes": sub.payload_span,
+                    "separator_bytes": sub.separator_bytes,
+                    "stored_block_bytes": sub.stored_total,
+                    "uncompressed_bytes": sub_uncompressed,
+                }));
+            }
+            let blocks_match_entries = uncompressed_total == entries_total;
+            let blocks_match_payload = walk.blocks_match_payload;
             let document = json!({
-                "blocks": index.blocks.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>(),
+                "blocks": all_blocks,
                 "blocks_match_entries": blocks_match_entries,
                 "blocks_match_payload": blocks_match_payload,
-                "entries": entries_json,
+                "entries": all_entries,
                 "entries_tiled": entries_tiled,
-                "payload_bytes": payload_bytes,
-                "stored_block_bytes": stored_total,
+                "payload_accounting_note": walk.accounting_note,
+                "payload_bytes": walk.payload_bytes,
+                "stored_block_bytes": walk.stored_block_bytes,
+                "sub_container_count": walk.sub_containers.len(),
+                "sub_containers": sub_json,
                 "uncompressed_bytes": uncompressed_total,
             });
             let (digest, retention_note) =
@@ -650,14 +937,16 @@ pub fn inspect_mhy1_container(
                 "mhy1_index",
                 Confidence::Observed,
                 json!({
-                    "block_count": index.blocks.len(),
+                    "block_count": block_count,
                     "blocks_match_entries": blocks_match_entries,
                     "blocks_match_payload": blocks_match_payload,
                     "entries": document["entries"],
                     "entries_tiled": entries_tiled,
-                    "entry_count": index.entries.len(),
+                    "entry_count": entry_count,
                     "export_digest": digest,
+                    "payload_accounting_note": walk.accounting_note,
                     "retention_note": retention_note,
+                    "sub_container_count": walk.sub_containers.len(),
                     "uncompressed_bytes": uncompressed_total,
                 }),
             ));
@@ -672,7 +961,6 @@ pub fn inspect_mhy1_container(
     }
     Ok(evidence.to_value())
 }
-
 
 /// Offset inside a descrambled payload block where its
 /// compressed stream starts. Bytes [0..28) are the block's
@@ -1107,5 +1395,110 @@ mod tests {
         assert_eq!(oodle_decoder_name(10), "Mermaid/Selkie");
         assert_eq!(oodle_decoder_name(12), "Leviathan");
         assert_eq!(oodle_decoder_name(99), "Oodle decoder type 99");
+    }
+    /// Fabricate a .blk-shaped byte string for the
+    /// payload walk: per sub-container, a 55-byte header
+    /// whose first two header bytes carry the block sizes
+    /// for the fake index reader, then `stored` payload
+    /// bytes (0xaa, so the separator skip cannot eat
+    /// them), then the trailing NUL separator.
+    fn fake_blk(subs: &[(u32, u32, usize)]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for &(stored, unc, separator) in subs {
+            out.extend_from_slice(b"mhy1");
+            out.extend_from_slice(&55u32.to_le_bytes());
+            let mut head = vec![0u8; 55];
+            head[0] = stored as u8;
+            head[1] = unc as u8;
+            out.extend_from_slice(&head);
+            out.extend(std::iter::repeat(0xaau8).take(stored as usize));
+            out.extend(std::iter::repeat(0u8).take(separator));
+        }
+        out
+    }
+
+    /// Fake index reader: the head slice starts at the
+    /// sub-container's 8-byte prefix, so head[8] and
+    /// head[9] are the first two header bytes, carrying
+    /// the stored and uncompressed block sizes.
+    fn fake_read_index(head: &[u8], _sub: usize) -> Result<IndexTable> {
+        Ok(IndexTable {
+            entries: Vec::new(),
+            blocks: vec![(u32::from(head[8]), u32::from(head[9]))],
+        })
+    }
+
+    #[test]
+    fn payload_walk_single_sub_container_closes() {
+        let bytes = fake_blk(&[(10, 10, 0)]);
+        let walk = walk_payload(&bytes, fake_read_index).unwrap();
+        assert_eq!(walk.blocks_match_payload, Some(true));
+        assert_eq!(walk.sub_containers.len(), 1);
+        assert!(walk.sub_containers[0].blocks_match_payload);
+        assert_eq!(walk.payload_bytes, 10);
+        assert_eq!(walk.stored_block_bytes, 10);
+    }
+
+    #[test]
+    fn payload_walk_multi_sub_container_closes() {
+        // The defect's home ground: two sub-containers
+        // with a NUL separator. The old construction read
+        // the first index only and compared its blocks
+        // against the whole file's payload bytes, which
+        // is false by construction here.
+        let bytes = fake_blk(&[(10, 10, 3), (7, 7, 0)]);
+        let walk = walk_payload(&bytes, fake_read_index).unwrap();
+        assert_eq!(walk.blocks_match_payload, Some(true));
+        assert_eq!(walk.sub_containers.len(), 2);
+        assert_eq!(walk.sub_containers[1].separator_bytes, 3);
+        assert!(walk.sub_containers.iter().all(|s| s.blocks_match_payload));
+        assert_eq!(walk.payload_bytes, 17);
+        assert_eq!(walk.stored_block_bytes, 17);
+    }
+
+    #[test]
+    fn payload_walk_trailing_separators_close() {
+        let bytes = fake_blk(&[(10, 10, 5)]);
+        let walk = walk_payload(&bytes, fake_read_index).unwrap();
+        assert_eq!(walk.blocks_match_payload, Some(true));
+        assert_eq!(walk.payload_bytes, 10);
+    }
+
+    #[test]
+    fn payload_walk_unaccounted_residue_fails() {
+        let mut bytes = fake_blk(&[(10, 10, 0)]);
+        bytes.extend_from_slice(b"garbage!");
+        let walk = walk_payload(&bytes, fake_read_index).unwrap();
+        assert_eq!(walk.blocks_match_payload, Some(false));
+        assert!(walk.accounting_note.unwrap().contains("unaccounted"));
+    }
+
+    #[test]
+    fn payload_walk_overrunning_blocks_fail() {
+        // The header declares 10 stored bytes; the file
+        // carries only 6 of them.
+        let mut bytes = fake_blk(&[(10, 10, 0)]);
+        bytes.truncate(bytes.len() - 4);
+        let walk = walk_payload(&bytes, fake_read_index).unwrap();
+        assert_eq!(walk.blocks_match_payload, Some(false));
+        assert!(!walk.sub_containers[0].blocks_match_payload);
+        assert!(walk.accounting_note.unwrap().contains("overrunning"));
+    }
+
+    #[test]
+    fn payload_walk_unreadable_later_index_refuses() {
+        let bytes = fake_blk(&[(10, 10, 0), (7, 7, 0)]);
+        let walk = walk_payload(&bytes, |head, sub| {
+            if sub == 1 {
+                Err(integrity("planted index failure".to_string()))
+            } else {
+                fake_read_index(head, sub)
+            }
+        })
+        .unwrap();
+        assert_eq!(walk.blocks_match_payload, None);
+        assert_eq!(walk.sub_containers.len(), 1);
+        assert!(walk.sub_containers[0].blocks_match_payload);
+        assert!(walk.accounting_note.unwrap().contains("could not be read"));
     }
 }

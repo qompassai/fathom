@@ -2380,7 +2380,7 @@ pub fn register(registry: &mut Registry) {
             "inspect_mhy1_container",
             ToolClass::Read,
             "unity",
-            "Census one miHoYo mhy1 block container (.blk, Zenless Zone Zero):              the header facts after the mhynewec header transform, and — when              an Oodle decoder is configured — the full bundle index (entry              names, flags, payload offsets and sizes, the trailing block              records, and the block/entry/payload arithmetic)",
+            "Census one miHoYo mhy1 block container (.blk, Zenless Zone Zero): the header facts after the mhynewec header transform, and — when an Oodle decoder is configured — the full bundle index of every sub-container in the file (entry names, flags, payload offsets and sizes, the trailing block records, and the block/entry/payload arithmetic; blocks_match_payload accounts every sub-container's declared blocks against the file's payload bytes, and is null — refused, with the reason in payload_accounting_note — when a sub-container's index cannot be read)",
             target_schema(),
         ),
         Arc::new(mhy1::inspect_mhy1_container),
