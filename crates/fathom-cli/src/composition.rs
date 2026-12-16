@@ -478,6 +478,12 @@ mod tests {
         // reassembly). The count here is re-measured
         // mechanically by this test at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 281);
+        // 282 at the AKPK census landing on main,
+        // 2026-12-16: +1 for census_akpk_container
+        // (fathom-native, the Wwise AKPK package
+        // census). The count here is re-measured
+        // mechanically by this test at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 282);
     }
 }
