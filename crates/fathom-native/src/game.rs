@@ -2079,7 +2079,8 @@ mod tests {
         assert_eq!(category("unity_data"), "scenes");
         assert_eq!(category("archive"), Value::Null);
         let support = manifest["reader_support"].as_array().unwrap();
-        assert_eq!(support.len(), 18);
+        assert_eq!(support.len(), 19);
+        assert_eq!(row("akpk")["census_tool"], "census_akpk_container");
         let row = |kind: &str| {
             support
                 .iter()
