@@ -83,6 +83,8 @@ pub mod unity_expand;
 pub mod unity_odin;
 pub mod unity_payload;
 pub mod unreal;
+pub mod vp9;
+pub mod vp9_tables;
 pub mod usmap;
 pub mod vrm;
 pub mod vrm_census;
@@ -1350,6 +1352,28 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(audio_re::demux_cri_usm),
+    );
+    registry.register(
+        descriptor(
+            "repair_cri_usm_vp9",
+            ToolClass::Observe,
+            "cri",
+            "Repair the VP9 streams of one CRI Sofdec USM container: \
+             strip the CRI per-packet framing (the leading DKIF stream \
+             header and each packet's 12-byte frame header), restore \
+             any missing tile_size f(32) prefixes by deriving each \
+             tile's byte size from a full spec symbol decode of the \
+             tile itself, and write the repaired streams as IVF under \
+             an output directory with a manifest. Frames whose \
+             prefixes already verify pass through unchanged; a stream \
+             that cannot be repaired is named in the manifest with \
+             the failing frame and reason, and writes no artifact",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(audio_re::repair_cri_usm_vp9),
     );
     registry.register(
         descriptor(

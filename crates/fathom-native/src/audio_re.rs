@@ -2355,6 +2355,302 @@ pub fn demux_cri_usm(_registry: &Registry, config: &Config, args: &Value) -> Res
 
 
 // ----------------------------------------------------------------
+// CRI USM VP9 tile-prefix repair
+// ----------------------------------------------------------------
+
+/// Strip the CRI per-packet framing from one VP9 stream's data
+/// packets: the first packet opens with the 32-byte DKIF stream
+/// header the Sofdec encoder writes, and every packet carries a
+/// 12-byte frame header ([u32 LE raw frame size][u32 LE frame
+/// index][u32 0]). Returns the DKIF header (when present) and the
+/// raw VP9 frames. When the first packet carries no DKIF header
+/// the packets are treated as raw frames verbatim.
+fn cri_vp9_frames<'a>(
+    packets: &[&'a [u8]],
+) -> std::result::Result<(Option<[u8; 32]>, Vec<&'a [u8]>), String> {
+    let mut frames: Vec<&[u8]> = Vec::with_capacity(packets.len());
+    let Some(first) = packets.first() else {
+        return Ok((None, frames));
+    };
+    if !(first.len() >= 32 && &first[0..4] == b"DKIF") {
+        frames.extend_from_slice(packets);
+        return Ok((None, frames));
+    }
+    let dkif: [u8; 32] = first[..32].try_into().expect("32-byte slice");
+    for (index, packet) in packets.iter().enumerate() {
+        let mut body = *packet;
+        if index == 0 {
+            body = &body[32..];
+        }
+        if body.len() < 12 {
+            return Err(format!(
+                "packet {index}: shorter than the 12-byte CRI frame header"
+            ));
+        }
+        let raw_size = u32::from_le_bytes(body[0..4].try_into().expect("4-byte slice")) as usize;
+        let zero_word = u32::from_le_bytes(body[8..12].try_into().expect("4-byte slice"));
+        if zero_word != 0 || raw_size != body.len() - 12 {
+            return Err(format!(
+                "packet {index}: CRI frame header disagrees with the packet \
+                 (size field {raw_size}, trailing word {zero_word}, packet body {})",
+                body.len() - 12
+            ));
+        }
+        frames.push(&body[12..]);
+    }
+    Ok((Some(dkif), frames))
+}
+
+/// Repair one VP9 stream's packets and write the repaired IVF;
+/// returns the manifest repair block for the stream. Failures are
+/// named (stream label + reason) into `failures` and carried in
+/// the block itself — a failed stream writes no artifact.
+fn repair_vp9_stream(
+    stream: &UsmStream,
+    packets: &[&[u8]],
+    output_dir: &Path,
+    spent: &mut u64,
+    failures: &mut Vec<String>,
+) -> Value {
+    let label = format!("{} channel {}", stream.chunk_kind, stream.channel);
+    let (dkif, frames) = match cri_vp9_frames(packets) {
+        Ok(pair) => pair,
+        Err(reason) => {
+            failures.push(format!("{label}: {reason}"));
+            return json!({"frames": [], "reason": reason, "status": "failed"});
+        }
+    };
+    // Rebuild the IVF the encoder's framing describes: the DKIF
+    // header verbatim when present, else a synthesised header
+    // from the stream-header @UTF table.
+    let mut ivf_in = Vec::new();
+    match dkif {
+        Some(header) => ivf_in.extend_from_slice(&header),
+        None => {
+            ivf_in.extend_from_slice(b"DKIF");
+            ivf_in.extend_from_slice(&0u16.to_le_bytes());
+            ivf_in.extend_from_slice(&32u16.to_le_bytes());
+            ivf_in.extend_from_slice(b"VP90");
+            ivf_in.extend_from_slice(&(stream.width.unwrap_or(0) as u16).to_le_bytes());
+            ivf_in.extend_from_slice(&(stream.height.unwrap_or(0) as u16).to_le_bytes());
+            ivf_in.extend_from_slice(&(stream.framerate_n.unwrap_or(0) as u32).to_le_bytes());
+            ivf_in.extend_from_slice(&(stream.framerate_d.unwrap_or(0) as u32).to_le_bytes());
+            ivf_in.extend_from_slice(&(frames.len() as u32).to_le_bytes());
+            ivf_in.extend_from_slice(&0u32.to_le_bytes());
+        }
+    }
+    for (index, frame) in frames.iter().enumerate() {
+        ivf_in.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+        ivf_in.extend_from_slice(&(index as u64).to_le_bytes());
+        ivf_in.extend_from_slice(frame);
+    }
+    let (repaired, outcomes) = match crate::vp9::repair_ivf(&ivf_in) {
+        Ok(pair) => pair,
+        Err(error) => {
+            failures.push(format!("{label}: {}", error.0));
+            return json!({"frames": [], "reason": error.0, "status": "failed"});
+        }
+    };
+    let mut frame_rows: Vec<Value> = Vec::new();
+    let mut derived = 0u64;
+    let mut standard = 0u64;
+    let mut single = 0u64;
+    let mut existing = 0u64;
+    if outcomes.len() == frames.len() {
+        for (index, (frame, outcome)) in frames.iter().zip(outcomes.iter()).enumerate() {
+            if outcome.show_existing {
+                existing += 1;
+            } else if outcome.tile_count <= 1 {
+                single += 1;
+            } else if outcome.already_standard {
+                standard += 1;
+            } else {
+                derived += 1;
+            }
+            frame_rows.push(json!({
+                "already_standard": outcome.already_standard,
+                "frame_type": outcome.frame_type,
+                "index": index,
+                "input_bytes": frame.len(),
+                "output_bytes": outcome.repaired.len(),
+                "show_existing": outcome.show_existing,
+                "tile_count": outcome.tile_count,
+                "tile_sizes": outcome.tile_sizes,
+            }));
+        }
+    }
+    let status = if derived > 0 {
+        "repaired"
+    } else if standard > 0 {
+        "already_standard"
+    } else {
+        "verified"
+    };
+    let mut block = json!({
+        "frames": frame_rows,
+        "frames_already_standard": standard,
+        "frames_derived": derived,
+        "frames_in": frames.len(),
+        "frames_out": outcomes.len(),
+        "frames_show_existing": existing,
+        "frames_single_tile": single,
+        "status": status,
+    });
+    if *spent + repaired.len() as u64 > GAME_EXTRACT_BYTES_MAX {
+        block["status"] = json!("skipped_budget");
+        return block;
+    }
+    let name = format!("stream_{}_{}_repaired.ivf", stream.kind, stream.channel);
+    match write_atomic(&output_dir.join(&name), &repaired) {
+        Ok(digest) => {
+            *spent += repaired.len() as u64;
+            block["artifact"] = json!({
+                "bytes": repaired.len(),
+                "kind": "ivf",
+                "path": name,
+                "sha256": digest,
+            });
+        }
+        Err(_) => {
+            failures.push(format!("{label}: artifact write failed"));
+            block["reason"] = json!("artifact write failed");
+            block["status"] = json!("failed");
+        }
+    }
+    block
+}
+
+pub fn repair_cri_usm_vp9(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
+    let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let output_arg = require_str(args, "output_dir")?;
+    let output_dir = paths::validate_output_dir(config, Path::new(output_arg))?;
+    let (bytes, subject) = read_usm_target(&path)?;
+    let sha256 = subject.sha256.clone();
+    let mut evidence = Evidence::new("repair_cri_usm_vp9", "cri");
+    evidence.subject = Some(subject);
+    let parsed = parse_usm(&bytes).map_err(mismatch)?;
+    // Second walk: keep each data packet separate — the repair
+    // works per packet (one coded frame per packet).
+    let mut packets: BTreeMap<(String, u8), Vec<&[u8]>> = BTreeMap::new();
+    let mut offset = 0usize;
+    while offset + 8 <= bytes.len() {
+        let magic = &bytes[offset..offset + 4];
+        let size = u32_be(&bytes, offset + 4).map(|v| v as usize).unwrap_or(0);
+        if size == 0 || offset + 8 + size > bytes.len() {
+            break;
+        }
+        if (magic == b"@SFV" || magic == b"@SFA" || magic == b"@ALP" || magic == b"@SBT")
+            && bytes[offset + 15] == 0
+        {
+            let payload_offset_byte = bytes[offset + 9] as usize;
+            let padding = u16_be(&bytes, offset + 10).map(|v| v as usize).unwrap_or(0);
+            let payload_len = size.saturating_sub(payload_offset_byte + padding);
+            let payload_start = offset + payload_offset_byte + 8;
+            if let Some(payload) = bytes.get(payload_start..payload_start + payload_len) {
+                packets
+                    .entry((
+                        String::from_utf8_lossy(magic).into_owned(),
+                        bytes[offset + 12],
+                    ))
+                    .or_default()
+                    .push(payload);
+            }
+        }
+        offset += 8 + size;
+    }
+    let mut rows: Vec<Value> = Vec::new();
+    let mut failures: Vec<String> = Vec::new();
+    let mut spent: u64 = 0;
+    for stream in &parsed.streams {
+        let key = (stream.chunk_kind.clone(), stream.channel);
+        let stream_packets = packets.get(&key).cloned().unwrap_or_default();
+        let mut row = usm_stream_row(stream);
+        let repair = if stream.codec.as_deref() == Some("vp9") {
+            repair_vp9_stream(stream, &stream_packets, &output_dir, &mut spent, &mut failures)
+        } else {
+            json!({"frames": [], "status": "skipped_not_vp9"})
+        };
+        row["repair"] = repair;
+        rows.push(row);
+    }
+    for limitation in &parsed.limitations {
+        evidence.add_unknown("cri usm parse", limitation.clone());
+    }
+    for failure in &failures {
+        evidence.add_unknown("cri usm vp9 repair", failure.clone());
+    }
+    let streams_failed = failures.len() as u64;
+    let streams_repaired = rows
+        .iter()
+        .filter(|row| {
+            matches!(
+                row["repair"]["status"].as_str(),
+                Some("repaired" | "already_standard" | "verified")
+            )
+        })
+        .count() as u64;
+    let manifest = json!({
+        "format": "CRI Sofdec USM",
+        "notes": [
+            "each VP9 data packet carries CRI framing: the first packet opens with the 32-byte DKIF stream header the Sofdec encoder writes, and every packet carries a 12-byte frame header ([u32 LE raw frame size][u32 LE frame index][u32 0]); both are stripped before repair and the DKIF header heads the repaired IVF",
+            "tile sizes are recovered by decoding each tile's symbols with a spec VP9 bool decoder over an unbounded buffer: the bits a tile's symbols consume fix its byte extent to ceil(bits/8) or one byte more (the bool writer's flush byte); a candidate is accepted only when the tile's exit padding is all zero and the full tile chain closes the frame exactly at its end, the last tile taking the known remainder with all-zero padding of at most 23 bits",
+            "frames whose stored tile_size prefixes already verify against their tiles pass through unchanged (already_standard); single-tile frames carry no prefix and are verified in place",
+            "frames with error_resilient_mode=0 and frame_parallel_decoding_mode=0 require count-based probability adaptation (VP9 sections 8.4 and 9.3.4), which this rung does not implement; a stream holding such a frame is refused and named in its repair block",
+            "a stream that fails repair writes no artifact; its repair block names the failing frame and reason",
+        ],
+        "source_sha256": sha256,
+        "streams": rows,
+        "totals": {
+            "bytes_written": spent,
+            "streams": rows.len(),
+            "streams_failed": streams_failed,
+            "streams_repaired": streams_repaired,
+        },
+        "walk_complete": parsed.walk_complete,
+    });
+    let manifest_bytes = serde_json::to_vec_pretty(&manifest)
+        .map_err(|error| mismatch(format!("cannot serialise manifest: {error}")))?;
+    std::fs::write(output_dir.join("manifest.json"), &manifest_bytes)
+        .map_err(|error| mismatch(format!("cannot write manifest: {error}")))?;
+    let (digest, retention_note) =
+        match proof::retain_export(config, &sha256, "cri_usm_vp9_repair", &manifest) {
+            Ok(digest) => (Some(digest), None),
+            Err(error) => (None, Some(error.message)),
+        };
+    evidence.coverage.examined = rows.len() as u64;
+    evidence.coverage.total = rows.len() as u64;
+    evidence.coverage.exhaustive = evidence.unknowns.is_empty();
+    evidence.add_finding(Finding::new(
+        "cri_usm_vp9_repair",
+        Confidence::Observed,
+        json!({
+            "bytes_written": spent,
+            "export_digest": digest,
+            "format": "CRI Sofdec USM",
+            "output_dir": output_dir.display().to_string(),
+            "streams": rows.len(),
+            "streams_failed": streams_failed,
+            "streams_repaired": streams_repaired,
+        }),
+    ));
+    evidence.add_finding(Finding::new(
+        "streams",
+        Confidence::Observed,
+        json!({"entries": rows, "returned": rows.len(), "total": rows.len()}),
+    ));
+    if let Some(note) = retention_note {
+        evidence.add_unknown(
+            "retention",
+            format!(
+                "manifest retention failed ({note}); the on-disk manifest stands, but no proof can bind this run"
+            ),
+        );
+    }
+    Ok(evidence.to_value())
+}
+
+
+// ----------------------------------------------------------------
 // RPG Maker MV/MZ encrypted audio
 // ----------------------------------------------------------------
 
@@ -3925,5 +4221,569 @@ mod tests {
         assert_eq!(&written[44..48], &[1, 2, 3, 4]);
         assert!(value["findings"][0]["facts"]["streams"] == json!(1));
         std::fs::remove_dir_all(&dir).ok();
+    }
+    /// IVF stream header of the cal-box calibration encode
+    /// (128x128, VP9 profile 0), verbatim from the seat
+    /// calibration set.
+    const VP9_BOX_HEADER_HEX: &str = concat!(
+        "444b494600002000565039308000800018000000010000000300000000000000",
+    );
+    /// cal-box frame 0: a 68-byte single-tile keyframe.
+    const VP9_BOX_FRAME_HEX: &str = concat!(
+        "824983420007f007f60038241c1842000030600000673fffff59af1147f35655be7ffffb69afb5dbd9fffed52aee8563ff29",
+        "7fffff9c9f27fffdc0f0e1ba59c9419d6200",
+    );
+    /// IVF stream header of the cal-b calibration encode
+    /// (568x320, VP9 profile 0).
+    const VP9_WIDE_HEADER_HEX: &str = concat!(
+        "444b494600002000565039303802400118000000010000000c00000000000000",
+    );
+    /// cal-b frame 0: a 9,886-byte keyframe with two tile
+    /// columns and conformant stored tile_size prefixes
+    /// (derived sizes [2441, 7203] when stripped).
+    const VP9_WIDE_FRAME_HEX: &str = concat!(
+        "8249834200237013f60838241c185c1006e06fc5fd9f97e3ff9ff677bf6bf1fe4ffbadaeed5fef7e4fd5fe47c9f4df17f27c",
+        "af53fb3fe63f37eaff33e1eccf95fa3f37e8ff43f17e7da0f91fa3e4fe4fc7f9fc212b2f9ef7e7faeff9ffa8f69ef79cabab",
+        "fb4f5dd77d4757e69ae97d9bd8fbaf5dedfdd7f4a7aef7bfa5f57dd1a83d8fbdf69ec7dd748f7bf9ffce7b7ddda9babff8f7",
+        "b4f6ffb97aef7bd3bda4aef81ea3d77b4f51edfd47f39ed5b23f53e93a67adf5deafa7fd16eebb664fd62bdfc326a38070fe",
+        "08d03af7e4f2df7bdcb969e13c3509fdedfe7f0cec7f3fb37c0ed3c355548b63402c9dd48000000009897fc80837f86a4351",
+        "ee82c9be338c9a25c72bb2b8ccf4bf1dfaff3b363d06a086ea852b4518ab63ce4e052759e36867733c8ad939cc726df98acc",
+        "e14ff486e0f65029414d7cdc71a6858bfdceafd6af8c7a93d930e73d8958792bf6fea79fb59f583a3971c39abb0083ffb508",
+        "fc9958fef8ca480316b005aa5aea6d340c46a2dda34313d03669f1eee7fa891338e6801507ca880518d8c0f1df99e9d40151",
+        "e8811602932ba784dda6b4494e885101dbbbffc2dcfff36695a89a80c7fe35a351d38cc91b5aadf71d780950e59d19994188",
+        "8d66eee28f5d4236a0b8b0714b86db3e6599b5cfcf782218bed6be9b94112666596a794162f812a5f3692c1c9a412c46dbb2",
+        "8adad5ca5e94dff481ae7628cad330547fc9cdda960c75d44518c9de947cdfb5d3aff996de5c91a474cfea1d2090dbd5ec26",
+        "50b4e9496c4da35557c33243d00e3912b254cfa253dc9188453cec5ffd72ddaffe32d580c50b7ab5551eff251b9831eb4d2c",
+        "4da04800ab7814e2a36d157bd6dbd4e69a31f367ce63bda2be615ff48f92e07a8cb6c30d9edc8949825f0839666b696bfa03",
+        "be8546b806ba125fc555e2a81ddeb94eda37429c99c72fb862448c5c2bca4d89e33ef393c89785605f907df5575d7f68c72c",
+        "4746f4c79046dff8d5457fbe01ed57a11e7c3c652ebc51894aabde1d0bf896d4ab4d8bbdaaaea1e2a6891da9e34a12067666",
+        "2634d3702b189d21438185de765e470f8440e69e9557dbc5ace405f8341bb48988154e237cffa5ee21d69d0bb68de60738d9",
+        "a1f6197f624a64daff69635c4a9c6e6e01af2858ec13ffb5ae5f209fee739d324c310af4cba21b8468cc794758c1c2ef59f1",
+        "a884ace15d7a33983c250be372a452dcc39d51647dfccd33086e352237f1fba261aef813e5ad16b8e789625081cb0d167c2e",
+        "3746696e31ad5be1e08a3ddc88a91f093c948b0a841ea2a34badebf5d13c039a98d208e73b2f2be1313413dbbe8365e40b24",
+        "3e7886b7b2dad1dc6b4d7d584010c9e4d813c3b622253f01837cb5a1d3ca43e94b20fb05a09b139d23a0bf8bb5a6e6250b52",
+        "e6045a25b938a507201150d26a4670334e57140363bbdb04ed9cb8d02c2a9673068cdd0110dcc65eeb54c6a0c93f290fbc1b",
+        "b458974b03f4cf87ff38386ecec788215cf29e8848cff15393e2d19127785aad7c7e2e86351ad8445de4d2c6583d3922c6c3",
+        "52b07ffc70559ed1a3d2e6a2d9791611e5ac23935668eab6f3bdf7d890552e0bef9d0b7796d82ad948182a5cff9659f3ea6a",
+        "f75a52c986ca73073bdd1607d78d5409d7906f1fa03d7de685c3c41b8103b03ceaff2727752fc22b59edb2b883fcc356f890",
+        "8667763276cc0e102f59e0dcc44400a24ec5629c31924618f256dc29eabb234b5cb8b31798c18ca1f161321ba01751f1af4c",
+        "45c1143287df36372989cc0d0e253908f731d5b6dacded78b3b0856b3c576e7d5d16fbab81f985183452f3d5527d26469423",
+        "b345efd44c1c04552d38c7eff5dc8f6c1cba71f9f24ad2204f28f09a9d9ee2d9847db55ab360b250b43dc93776543adb3fca",
+        "28205d6f4f45046b54bd09f7f761f37d9ddd5fede5e7f6e1db6ee3f283e541c8195fb22cef4373177ca0364d3b7b2e192d3c",
+        "ea503e887eb81a08527fff3f112a5510f59d2d99659506d26d8ac9178d858e00f59fe6a7200f88109e984bdcfcd014b35fd6",
+        "bf5534f454e84b57a84a95202937ea23027e0090bd2a3098c93b5b6330655d1dad5d0a95657abdc2df838b6d962fb591877a",
+        "95950e4ba362715bec6f6d403ba77b3dff285560ea6f04919bba2557f69290e642afcd1ca5fd197ad71824094d8dc775b023",
+        "0c4ac06dec817d37e3c47aa3fa388ab1c9f6036d7aebbd87c3676d8fc016e697506d3d3ab532ed755d38facd6d8a4f031bd3",
+        "47f6282b010811a67f025885b7a19cf32fe83f3ac37ee2f8dde5d708b716b1cbedbdc94d6e2fda4bb4dc4e1d641c9a5c2bef",
+        "50ff50f3fea0987c55e30bfd98c411850534646af59cf5226f89ba3e723942a7606d5654fa687265e929e76a64cda3bc7d1b",
+        "903fe7fe27ef3634c27e533ce3fe02df6abb4c5aa340155c3668af90cac7a466970885ad7a69835bb4daa7d3922cf5f57bf3",
+        "39a501adc6ab115205641500d6b3489ac28b37803a1617d38ce8d7540dd1082cf36c7aade310e0e5ed16883b90875a32f80c",
+        "4fda00a194720decca3f3e60531966b7407dabb252e3ec30c66eb4aad36f8d05a4274fdd89f1c1726c980318bbe89c712338",
+        "a7a6f2e2cfa3b8bd7610b372d6abc43db300d754e42da0892a956f264359f1fc3e6291ba3fafaadee9907cd055fc904717d7",
+        "addae57a75f7bce59156495281079ed65705142a2a8da33c3a5cbcd813f6e187310798dd7bba5babffc5a0adfa9dac71ecb8",
+        "1cfcddb711545bdbe73705a78dae4ae6a4d9e1abfc35e328a15e8eab3a7ede1d032d1959fb98169792b1b5f9727225316007",
+        "53a64e21113266b3fc8e779999d1eecceaf6948cb0e3ec1098aef1d5c206d735a269357590fa3fdac8e39c0a561d0a1eafa6",
+        "6c87d7308add3e711f058da03c38502e2e2e781d83180473383b41cbc97bba1cebfa4eaf002eb31cbefeba57badc43d0ff66",
+        "fb0908e1e52b274025aaedf995eeb795038258abaf8d6757d6e120bbac55c5d267d4d7200290476b25397d1629779034e62d",
+        "c5ba14a4d7064c540241b6b53bfd7a18f34fe864edf6d99eb5a49966010c584f38c6513f578f11493779674f60329236ea61",
+        "c8ac07fe4779b8c76d8faf52b7060fc8a707a23d9389038b091efd21f66303ca8f91bc8b1319af153494e92b6ec160b1fccb",
+        "6c1ec0dc699f1434e0b2bb10d645ea497d67baa1ba973d243a41fa56f1063981abb77617b564d9664434279155b57348de44",
+        "43b11381a61b8143bd1d00b6ee38d970655c16902d2d829af62bad58c5d79acf468b22a2c71d12f0edb1489fa07f4392ceae",
+        "7fb9c0293a732ef2d664300e6ad2193705d9933b66ed2a6ea90ad24f50f01be0455d185ca8ac9b87b9e96a43ce6f08d89786",
+        "94d3b0237f3bf2980ecc4e365182d66bb677ad854bc21cf6e4cffdf1d4a7ac3a5373b665a71f4d99119959ddd0f8896e3808",
+        "9aafe33416039ad81bd2f893b21ff7c5762b14b70fe9afe821b169b1ed591f0bd9d318d1cd0a0962c3c0967e7b2a8d317781",
+        "e29add56a938702710704d8231608807e646445de84a8e3887c07bf7e8946d9ab8484620fbf0bb675990053c91111c1e0e77",
+        "7b020b28f93bf79f8d4e941a1cf85f571528cdcc87d9bbd1da94eb52da5e92a59c17fa6d4d89a076cfa9d7e1ba837cc1fba0",
+        "21c07be968313e8b6ae4bf43d7f0cf6169072e2aa4ed9581d1497dd9020cb5bf411ddc66ca1d0e586dd8786b613621ce3077",
+        "224f1ba399bb1c9fddd9d64a04e7d46517dfe9a978bea274bf5f664199ae33f2e078e3ffff5d747bd135f47de7dfffe3bb04",
+        "bfffb48cbfe74b59dddccdcae88312a9e349f528f252090d5ffc43479e46a9fdf0a978f8b496c4cd6629be3af04f9003b5b4",
+        "aacae4bed0a4b31d64ed660b67bcdc29df16bd22dbd3c3791e642fe2e834af45cf3d74fe6206ef0005b7f6db4a1de78391e1",
+        "b9e726c312acaff511dd97872cb0ee06eaeccbd7dc6b00cc4490c82d4728ef3aee036cacff32ff693c9eff92ba8d0a3bc5fb",
+        "9bf196dc6ba9022ac31a7a8f51f385aecb16e79fa0452f10565ecfe975cb3cf9f5c63b9e7d795b3aff22cb4eafee04aa6b9e",
+        "1c66499525a6cacaf6df6e60d35cec1d1ea553b9ff243b445764e245d367f047edfbb13e4ef232b198bb5b33b52facfb2bce",
+        "84e5dcccf3048b446be4475b742fbab683f8e4d29f6b0032beeec024c9c176d326e7e61888e826c8895abbb9e278bfd2c96f",
+        "d6e7ac6de3d30bec32fab2865676428b103bbe529b398e2314c0fd51433edb085b68c087af2ed1161403c754e262c602e423",
+        "4ebdc0250bf0282f71e6727374fcffd95b5a5397ff819031a6f99dfb306a819b3e7bf8458e51bd84d499fdcd313765c7ae51",
+        "67aa511f0dbc6089ff05704640a09245655dcb7b9f65223e7cc858a9c3e390a1b14de7bd70013b8f31ac587bed896085f262",
+        "3dc6f1cefae2aeeac7378d15fc5c819d1a8d2ea40085e90d192ee28ffde6c87ec27ffd5b48536f8e8a402311ddbca45ccb52",
+        "fffd22cf95551f30d500ef90983c7238f6c878a1a71c21ee3f10ddfb281001a5def7c168083381e7ee7ffe666a6d22b81f16",
+        "7bc3374cc27e787ad99ebcd1474adeaefccdd888c7e71d2983dd411d21940472fe210c3f56277850a5b57883a810bc1da437",
+        "22d810c40d3626b7ffb6c063615b4b48bd23e491ba67f5ace248e12bd0485efc064ea3cdce5b5e2546981cf0d4aa92bea225",
+        "232fa06dbfe6c5e0a08be77222f3559e37e0be46c1a284b2e6655652fbf521286477dc4acbe74c376a26d1e148aeb2a65377",
+        "c7960508d35fdaa980c2f1c24209e9914604d1102e7de6065843aa900adbee759ba71457197fff879dc0032401fc051c6583",
+        "92d4bbedbe6f1a5bc43f324567c1e10a6a92f0d9af57def0f0f920434b871c45eeb11462ea5aa07cf9367734e2f4736d128a",
+        "8c3f833080111a457aae7587005aa59f5cf0e7c6723e6865f1ba3a62eb90f9397553d73aa29ca31d5de73dc1286030fc918b",
+        "26f158871a202c5219c1f45c0714e4d7afd2004e9cba896939e0553b7823cd7aee09455be166094473b039280b8707d8f855",
+        "ed530e85b134db961b8ba3bf9bd2687a05e09d3f4781a5e12fe1e9d0c00603892366974136b12059784ef13fefe0c58eada1",
+        "04d01da0b7b9ac124dae2d8d34e9d9177da85b98f241ab2a96c67b91fcebfdbba7793a321376db07c6a886bdcb5f203680dd",
+        "b23f9a353010f6c94dcd0f6353d98652d621c44886f91aa37f014fe2471dffbb0304a3a320a59668ad49be772da41f6e41f9",
+        "82a1addabf42bce29eab7f6b66f30840d2996f69cf06fd8f689df147ed0ccf66d0f493df0b7af6b146df807651e41a1e66d2",
+        "6cd69f3701ed43ececb75bbe670a4d9c1f0cb8aeb94bdd779c4e789e3928a5629a30f2003201b4004ae25dd5094989bfb0ea",
+        "b0463d39e5eae9fc8930c2e014dbe7d05e2526c87f994125367894a01b64277c1bfa93bbd90585d200869c34d5dbf6807317",
+        "bd182c80d9f57bc7d9c5b43c48aaad3147665ed548309de45865e1a1eb5c64ea0b1c0d68a58e66d187bf1801547fd59c1077",
+        "a61e19779d965ddaf17feefdfb086d2f9fc6b50bcc707e5c73ed49884e924d3ffc6cafe16be1fecf0d1d3583c191b4572f1b",
+        "3cfdd06fd4b7c476e75189fba7ef4d0b80896f896156fab7260513536df1db011bb5cfe8c104e793255bc55084bcf3bed7da",
+        "0a8f5af2c55bdabbe4a30a4802b660b2844db5219de0033bf2c9ef34d9bf19e7bff29f92a5b96f319cdec5c7554aa1c2dd79",
+        "35bbad5c4f7bdca1024d49ab2f3082a9bff1152070e60504c6bb7141aca460c98d29479771e06f192454df8e0e11c6d69408",
+        "4b978d970e7adda29d5043415795325d9cd9cf292e8341a42324205e49016f43af40a93b98f48de67027a13b2adc272bff07",
+        "3bf80751501cb6ae35d38e74ce66bfd95b83446a942d40fbbcb72eee0a84187026957de47842cb25a9aa9a7b06131971f86f",
+        "7ea75ec14cb89ddac5ad809379b6ff5d49b57171610e64661316c3588f883e0dd2cd24da7a9e22d56047dd9c4e6d6f114674",
+        "e62d36a30e647ffbf146a6d7fdc6b5efeac11184b6bf8703f2f4371c4a07767196b8dcccd5de84187be261c34817ff04d5b1",
+        "eac48e2b7930036be7e7122c6e431f1a65a1c711795050caf725bf99e633180bf48aa5256eea00efb3606a6a27a839b3528a",
+        "738eff9489e503b6c30a591a3e23d8c331cdd65a16204ccd7c5956e2f7c4e8d58a70cc167904b3cbd903d721b37353b7b97b",
+        "8102c90385648e7cfc1ed9d67b6377526fe9623e894f5c475dad037880fc8b2cce2f1cbc364f311508c40ac5775321819494",
+        "03a984ea2cec26e26b605deceded2912e83869a26a5140f00afe62cd89bd983fdaffffb9b10cf6b58b5cfe10a2b3406c4eed",
+        "028fa25430449377477c94908c7d2f95501b27e0a89515629fc659f1c87bca77d75159cb4e98b3dbecc4483e4b9f0260a5fb",
+        "28744f2d2cc00f11e12d0332309428812eb64f6cafba059e268cfc519c091a47ec25fe730cd2d7c8af1fe7ef933461101373",
+        "cd45d4705140fbbb0460a9afdbd61b6cc0e97645a6d895e7c5ccdb7290831f9dec43abd20f39c3029693535299e794cab5fa",
+        "4a0ceb761fc15e6388be6e889ffedc5945ae4603ff905d22a6fd4ba98f3fcd450a22c52be021ba9497f05a98239dcaf7f8a2",
+        "d977b723ca9adaa72c1a9b68a90856f53600d22a940c796eeddac6dcb4a070d0419eefd0a36cfda8473e3d82cf367cd2c56e",
+        "c266c42612f6742ffe18c1c9505e328976cd366ea3561ed511c98aad9844262e29b0f8fd61742451cef791acef25ef84532f",
+        "0645ad1d410e17e95a996d477f971f0de3673ce9729a8d0672c6b4c42f497784779a3c7182fbf05187c897d0b0f726343be8",
+        "a32d01dfc14596e3d36ae0062d2600e915de7b9b14a5281216312b357e0455ceb4a026ee928c9f7c39ca2b4b67c7db464baa",
+        "bf3bb148d30195979cbd84ab3fed8c5819b552581dfd3965afec2f82614718e85d91a449795af1302efd9909748b1169b250",
+        "b86382f81e0f40d722a81015791d23e480da7e2a2735fc75275ac324bc2ed59c555cd4a477be155eb8c51b96f1fe89f4a085",
+        "e76afa2e7f662e98afcc296c60f5e798e6cd49cb42c64cb06db60c74008f5be0297f5aced7c9949864a3ad7d32ab654f32ee",
+        "54f12fc6246f11bbb9f9266ce5239ed0b16d143a72934fa2d1025131029f953168d7a70bf404b75203ecc7cd852a109b763c",
+        "bbee92a7ad21368401399011bd1fdf9d2ee4f57147085f6a1d0db7c0aadc4c4919262775b7b3eb34a1241f4df78bfe3280f5",
+        "6e77aab39fac2e0dcb86201724c4352767093efec60bcd3f23915380d9317fe29fd6cda51d1790c69a96621c15b83b915ee6",
+        "062e5ad1ecf16820ccdb6ac1982aab909d3536ced97350093620b55b4f2bffdb45d4599a58ecc709744d164177a28f8e3016",
+        "f196de58e9171aff824dbc51059ff3b7044ad4c65e78e27ad66d3f4b8d248be43e7a6dbeb276adb3b731b4b6eaeea1aaebc1",
+        "1a43147004052d9b813481d6bbe127e11e411faec35b9fb3ab7af6d5a599d7519f47803223a998c4b56cc1a955ee2ae0847a",
+        "91fee10abedc13de6fff80d5d71dfbfd43669c0e28fd98eed225cec33c9048348c8d5aceb806a42302029f0af6c6d6434494",
+        "1d65d3deedbe2444db674b5c6321baa57f6870d0db965457f12a63470c98030c8c23cf33a7e457cfeb3363bba55bd72565be",
+        "b5db1b22448c18467fb14a85617213cf88b7d125459d08bb22fdde64cbc4c4f6faedc1e75d6cf38f5a4055aa69f6fa390418",
+        "03b66c60afd5f5b4198e0fd1204a58adf6573842ae8e5fce26e78688fdc73f0896f275d9c4f355067c86a391ea8f78ab4efd",
+        "2cfb877eada977d2e9f259a0e802bba9106635a0e38b2e3222f7ab519023648e15a8366837bb7ab930ee937e1d6067724483",
+        "78e552749a6d5c5acd699fd6dcda0bbc781bf5de27d5e00db36e42010fc36d4c3366bbd8322a6bb6f27b4a480a2e2f89e4ea",
+        "10d6770d313a6f823736324c442aacfd0473bc6b44ed172d353bdb2c2408369648a677918b08182f2efd3ab30a38621f9d8e",
+        "f2eeb8e56c07a4fb7aa3b941595a8e2e2ed3b9ec6ff3db9c0f8e95b32ded9d8315424065789079ab3f5b121aff068f25c5c3",
+        "cb18326d0542828c84f1f00c27d4b1a6146756142d8655e1c96d27c19cd41f3e0f50c590c6c1fa36b0369d43757d04a0f9bd",
+        "6aff7237ae1fb1ca4ba801da33361a521e46030ad71981a3bec5eaa8cad643d740418730c2ac70b4fb91326058b134712259",
+        "a3dffb9aa42d63295f7bbb85ba3fc9a70ee607faa6c0e90f3b58692c63493deadb696ca3ce4b5929e4c3ab554aa919fc9aba",
+        "67135fcd4cde471f6cee00fc9d6a7de7ac16e11aee610f981f520d12e218fa480668fbfbba7757ff2eeb5042f1f668a11da5",
+        "51ec0f97380bf087f96a4bfd09c218529f033467b50778c0d000b5b1f88b5ae1af03a3d47d3f4deb20ba3b3ebf20545348b7",
+        "3b59b886685e15a005f3f5ac1647ed14e93dbbe2ea3d1313d1f75eb41d06acb143118c5a837bd2a1aa4637040646fa6626fe",
+        "c695991d8bf7b44d36076840ab5499be25ba2206507863fc10db698730d686f38f1ace72336b66d22831b3e9bf761da23aa4",
+        "b058d6d2d25a060fea0cf2c02ad31d80ffb9830ae491679b58afe715bde17d1409236b5e2d4738e95d7db010b721697ecdff",
+        "ad19893cbb2583cb21951706b3115f019be62f5950b72e3ddf1fc186d26a0a0c3f2793deb0857490ea9a348c921c83fd1e57",
+        "17c79bdabc472dc9927537d7fbeb7fac58cbe1d4f186526175f389ff401490ce3337395cd99cb9d2f8bb5404bfef7597bd54",
+        "e23c9584b7f9d3473ec13194bec054836ec8c6209f5b2adc490b451c4dc6b063ed14b3dea176df1c8c5f707b359a3a430fc2",
+        "f3d7b93f4aad9c915f1c450bcc1c757615c3d93c37233c898fde86adb3e435594aff4e8fa1c59bf4e7912d0c8aca09f89455",
+        "7a44eb40f2e66edc58e3af853dfbec99b5f62479f7d4f1a8f816ea39542260e276136f4181cefdd86c4fb3bfb34bec152924",
+        "74f3e80e8ea98485dc8b6c2d77a012f975f479b4f348822cf2aa85ce8b2cc2a54e111c61f5517b1ddd0ba05b0ed958b305a6",
+        "580665f5d9c8f27a29089a5c2f7cd7a3b0de56bcaf6daa22e8c68ca64b374696614872d76fc972c3ee32b92cccaad5af3c0c",
+        "2cceb4a09a825a6b5ba5c5f76416294ccb1d5d6701619e79861e1fa2637ee33e91ca2a20396ea30654a95732d37e920f5be2",
+        "c3f2db3650d1df98d8f89483ed6f6711bc90803c103da017d65712e0dc4d2129493fb4f95faae227e1624b6f25b944d8cf3a",
+        "7e65bc31a6d8bf680b6ab707b9e2f33505bf6da6bce6905c69ead97c7160d55352b8fa54653742baef7ead569007a4b0b6ff",
+        "632c7ca165840d55fbc8c3ed172ccbf72079f7a782b41b9c1b87ecdf28ffccd5ec32cc84e52d69dc450ab1127c7c790d7559",
+        "cc3296b01772ef6b4d7046c4c18c9fcd95cac5ae6c61b678da09adb7d3d4737d7d78d8d339b9c08ae6e58c21a099c041c93b",
+        "c2ca4bbe30245a55e33ef66caa422a8ad405bc3be1e570c473b274b15dc55f666abd337b4ee7ea563a2914f90dafe24dd608",
+        "ca88034f1d8a0bfbd1b361a00198ca646bddf54b9b472d643f8592e7d39985ef7762f3bbe4a7329769ce49d62f5d0c271819",
+        "b0dcf1b1c1d78b627a8c27bd03e18d523fbdffd23e545d9fe424497216e26a55cdaff447f612aaf22313633311443de47932",
+        "1ab7c52d1405b9468c5fefe4a86e7c2adef34598959c27542d90aa1f628017f13c43702c1818b8fa74426b3502c701add134",
+        "5c838dff0f09715f0a59e2f6eeee05a5c04e95fcb341ba9a2c30961f3e51216165a52e7710434333745c57dc02e7a5a7d653",
+        "4295125205bdb57835cfec75e6a311ee6085d61fe42d31e6badbed937e64a06cdf52d93fcdecebf28c6bdd7ab6c7f7098cf9",
+        "44501378688822954a2c4efd85434e80cee420a05dc14239bfc5eacd18034ac1ccc8707d82af55147b4159076f59f312670e",
+        "96fb1f31b33c8652aeb49612c1d8a0d02450e10ecbec7637a2c72db1f7b36643b62fd2a1b775e506c3b201f41df8429b5c0f",
+        "4b92afcbfcc21ab2926b980096420b1875a286a8e0443c79eaeca51ea082fd21202094b91dcb05b80fa6363390269bae7134",
+        "5bbe067a50314dafe236c8dd666282e82d1c0e290c65fa497382e434bfb1b1f957ea10440cb4fba5e530018fb06ea267a3ac",
+        "46f387db67148b637c268324ea849533b01caac72e679683abc94220992040344d6bb3c3b7841f4feeb59b2915618498a670",
+        "0e8190dab65609b293015f56737231e63bf0e34551eb600137323978505af4558a9b266cbdc5063ac711ce512236e975aa2b",
+        "dc50b4fe0237897480bd92fcc1a7557d99f479c13e02b39eae169a97ac57ce41eb9456b9d16722767a77be8574bfd6bcbb0b",
+        "d4a95eec6f1c498cd83f33bb364b2b5f59718c006959e8e9b92d956ce1e2cce69ff7251f1bc3f64f41a4f120d4d93c575ff8",
+        "d49f2e87a5181c4a08c54f2859fe7d627ddbd4a96d6b5cc411a2ff9bf02f196fc2b4a16dbcc9c6a6fe792c56a671fcabd5a4",
+        "e0673a95df3aae036cd0ecdfea7c1452769c87b11d30b0b18c93bf59289a1fe4949e1885666637594e367fe086c0270e94cb",
+        "f18febbb9f1b65fc417057fcd541fabaac906fc7fd1bcfd7eb5c82f6c424382cfa124c4ac709e8e1ca0d9d911249f5ca8429",
+        "095cb81ae4c0f5d4e1d78d7683a596dc9baedd377abc3ed78790751a3f658976a98372dcbc9d45a6b562d2fef3c988437b88",
+        "19dbaf0f33bd2b8eaa40c9852e8e3acd89159bcf024f3d857da4d0ba2a3a75056896d4ddc694cbe7f33bd36d259c1e71c6b9",
+        "159370fb2c185f2d4ada96ec0ae4befee81d2456b4db5b8d88c13d91bc5f702db1b4c4e11ce80f04373550eea2cafc5d8c6c",
+        "9d1e8d0302e9d7bc1c7a6c6d172110abe716f414470b259c3c6c8018030db4f75809d67ae8400423cd4659e6ce579a875ef8",
+        "822d1c053434f06ab9e2b5336560ec028d76c999e8ed34ae5e73cd1fe1491dc10466abb514be76baf9e7808cf5253f41ac2b",
+        "1321e321a438049331242fd3dae793de7a21daa2e8ba77be61f43d407c9076bec75abb9af822c413e492c7c8dda9f2ef132e",
+        "7b430d6711a9858c9ee3f12b364a8d3f78f215000c2cc44b5ee3c43410d9c1aaa72b25dc6d7e71862ccec0c14bccc70cf1de",
+        "8f456f057edf940d52f5693cd60fa0d4fb73584ddd0cf45e7964ef8121fd15e4e020b92cbebc8f84603c5dfe566027156434",
+        "0a01cb37a9c79c113c650f933e2c5fd8e7f3954a41a5b7178dcb1f63fc9036b7a2738b2b6a2cb17d11d97b08fe9986b6cdac",
+        "07d10a407db4d44be756933e3e085f8174529e3bd4b21cd8b49196da280e78a8d4d3954ee3dde45e94354b69dc58da8699f0",
+        "5fc0dd4370a8b8561048f556632cb1a44c1a0da5768636d8a2acf8dd256e203b51cf1e89cd91ea70be7e6315367d2dbf95ac",
+        "7d94be7833f1757208b750570b4aa06c727b36d901f88d673bd7680ea4ee1cc1497da175e45a6c7aa89ee1de28bbc6444995",
+        "0468da745c3828863ea211322727d11aacca23db529e8e333b68ddf4345b0beac1a5d33734e749646d7eb8462dfb7f620c33",
+        "990dd5470c468dc7ccf18dedf898796b2fa9761de1450dc80d26980307c010d9aebc52dbaa0a49e1ba18796e8db7b57bc6a2",
+        "d735f90f33737ed8260978e28e7fb331c09aed74390072f98202d073a31f39803ba98c7d98cf185e6ff4430b633bd14341c9",
+        "f9377ec509d180a623c9b9c26468fdacf7664036bc95b55fcdc520060f774b727a3aab07cf5256d81101a6020f49fa6a36cc",
+        "e6f8c625df07f9c53985e82c451b8bb617a3aaed24eebec731b389eb68a446a03cc2f0c0a4826464d4a7b748723110750fe5",
+        "7ae9f7264f4bf470cf387538f1366da8e14fcc18c96a42f747514e878ded45f49340aded33a31a533f439d14656e18886fd5",
+        "8c16a2e50bcf1975b409ce96fad9d182679afd5f2057a2ff696cd0168c25f0d6451c6550cb4f46c5c0fc015ac988408d27ec",
+        "ecb3c9ec9c79e30832fb13a2c07941f7a0013f25fcf18e28a5363bf880ef8b5e95bc75d6159ece1fdd6fa751de1acc88efbe",
+        "2dd03acd3eed25311956b1205cb7f4986ee1f989a1046dc61312c789fc4a91177c4a049592ae7cb8288294c5d6b46c4658ca",
+        "40b07fb1efca0ba1488dc510ad21827ec3bae83bd3fea430ec92c024f95b099631fb7969f33e31e083b4c6423584ef975c9d",
+        "8b0127cd0816c4ea81f01756abdd75d2fb67c0e75f94138cb522b716db29226de8c609af2adc6c1977e39f684391c0bcee17",
+        "a1c697af812e6b330df06abda079eb76400e8a8e81e819d41d2ccc6bf2e8573b343216d20083db72330d9a89039f44f57ba5",
+        "cc6e85e5a2e777e60a45f60a8d5bc95afec72e479acdac41a3a124b790e4b40eb1699005d38558758983f5bff3687841ee32",
+        "39a5e07ed59422250a6c10a6b106b0593f75bfc6337cc67625cea25e32fc4349ca1d49372b039240e430b6ca568ee563ffea",
+        "a1d1712d72427bf7de131681b36fe9a973bbdc307b7efbd232516003e11a02457463f6256814d396ac986b09be54da548576",
+        "37c1b285d40ea09b9b5ed581f97a5fddadb31fcd4365bdb391afd1db0c2d672f4369908d6516fe97a25e1805f50f0c9fb410",
+        "6a5a85fe3d7ae8f89fd3c4aca3589b9221bc62b8296995e2a23e71c5d10bd49f3c8c10f7002d11c394bb3993517d96d021a9",
+        "1bad1d7e7f065c5e55068bcf5145320093846c11fad8d3fb853e42c33990a7fa632c002fefcbb4884cd3f1a25f320c65655b",
+        "e48b39cce2a73ab77817137843bf1c6aafbaee7cce6005c4fd75b1fac7665c8ef3af8a18cea695f313538acfa180113977f4",
+        "348396f4177d57cef4bfdded9bea281b32829eabc346ec21994e01a5596ac982488ed104e98fdf653bb2f6b937f085e81545",
+        "337d7f5915cfc4359b1ba51c92614ef5c18c33c372dcf266cdf8863ef1c0a7c0843008497f3c2651a435eef8279660b4e640",
+        "9412dfb074ad0c080ca7f6f7dc89cd5297f326b9a8541aff2adcab1149cc6fbbdf90947a29eca0bcf9811a4a3936e5653c30",
+        "94b7f41d891f5ea4491a3f058b32b08ec877e6c4018661255d9e5a26d32231ca80a7ec2ecc184725e601b8b7d5a216d29856",
+        "29a80396758cd1f51ee16ebb506a0d5d03e81a7cd97ec2059fa16bd76dc431cb672af31705a8b407b9ba1d515a8ff0e8f672",
+        "ee7f78738f8a9648cada1ff5abe8bf0c5d8ee31b32483dd0abf0c5c0200b331f33b9a4843f84d835669a3d64744751ed0ada",
+        "dbd68374b585428044f40a186e02947a4cc3cdac97de500e05531db8eaf2060e8ae7d594df89177618f478102a00960b5359",
+        "9bd734a724e253b4487d769b7b36bd19dc55eac13912fe2b008efd2e2845be17711874c9521ee034de97829980252033227f",
+        "9abbc2d57039cb068ef126b4839c3fd37a37f231bd5d639b0472fced95860ab63b9212c3934dbe89266d29a6e1ec03315acc",
+        "5a7f0142f6fd1bd8d0d8c5afce4a62bcf8b082e202f177c976ccc7866b498396dd801794565931a5ac9a5662184f3305a114",
+        "6e32230be33a81f651e99e1eb602145ec10feae1a7db70b9dcc36f02776e0308f976460ffc3efab5ce93c06e1c0122c930fc",
+        "02096c6254f45cf75c9ea79bff82c8b8eaa1ba09f220688fb1e431cffbe8c4d51e1cd293c10dc7444264b32e113421da10df",
+        "3623606e9d4f1454e02ae95aa3f672f5c698b33db2d0b6717b156d2aa4fcc29e7beaf6d9d6ca3359ff1cd4168f82b74f376b",
+        "8cb39b7747445e240c26c9d9714e5835709119ba061f246b646c5a8dd2767ace55081a00",
+    );
+
+    // ---- USM VP9 repair fixtures ----
+    //
+    // The planted frames are real libvpx encodes from the
+    // rung's calibration set (seat `calib/`): cal-box frame 0
+    // (single tile) and cal-b frame 0 (two tile columns,
+    // conformant prefixes). The CRI omission is reproduced
+    // in-test by stripping the stored prefixes off the wide
+    // frame, mirroring the stripper the investigation used.
+
+    fn hex_bytes(text: &str) -> Vec<u8> {
+        let clean: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+        assert!(clean.len() % 2 == 0, "hex fixture has odd length");
+        clean
+            .chunks(2)
+            .map(|pair| {
+                let hi = (pair[0] as char).to_digit(16).expect("hex digit");
+                let lo = (pair[1] as char).to_digit(16).expect("hex digit");
+                (hi * 16 + lo) as u8
+            })
+            .collect()
+    }
+
+    /// Assemble an IVF stream from a 32-byte DKIF header
+    /// and raw frames (timestamps are the frame indices,
+    /// matching the repair tool's own IVF construction).
+    fn vp9_ivf(header: &[u8], frames: &[&[u8]]) -> Vec<u8> {
+        let mut out = header.to_vec();
+        for (index, frame) in frames.iter().enumerate() {
+            out.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(index as u64).to_le_bytes());
+            out.extend_from_slice(frame);
+        }
+        out
+    }
+
+    /// Remove a standard frame's stored tile_size prefixes
+    /// (the CRI encoder's omission): parse the header, walk
+    /// the stored chain, keep header + tile payloads.
+    fn vp9_strip_prefixes(frame: &[u8]) -> Vec<u8> {
+        let mut stream = crate::vp9::Vp9Stream::new();
+        let mut probs = crate::vp9::Probs::defaults();
+        let parsed = crate::vp9::parse_uncompressed_header(&mut stream, frame, &mut probs)
+            .expect("fixture header parses");
+        let start = parsed.uhdr_bytes + parsed.header_size_in_bytes;
+        let tiles = parsed.tile_cols() * parsed.tile_rows();
+        assert!(tiles > 1, "fixture frame must be multi-tile");
+        let mut out = frame[..start].to_vec();
+        let mut offset = start;
+        for index in 0..tiles {
+            if index + 1 < tiles {
+                let size = u32::from_be_bytes(
+                    frame[offset..offset + 4].try_into().expect("prefix"),
+                ) as usize;
+                out.extend_from_slice(&frame[offset + 4..offset + 4 + size]);
+                offset += 4 + size;
+            } else {
+                out.extend_from_slice(&frame[offset..]);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn validation_vp9_repair_derives_missing_tile_prefixes() {
+        let header = hex_bytes(VP9_WIDE_HEADER_HEX);
+        let standard = hex_bytes(VP9_WIDE_FRAME_HEX);
+        let stripped = vp9_strip_prefixes(&standard);
+        // One non-last tile: exactly one 4-byte prefix goes.
+        assert_eq!(stripped.len(), standard.len() - 4);
+        let ivf = vp9_ivf(&header, &[&stripped]);
+        let (repaired, outcomes) = crate::vp9::repair_ivf(&ivf).expect("repair");
+        assert_eq!(repaired, vp9_ivf(&header, &[&standard]));
+        assert_eq!(outcomes.len(), 1);
+        let outcome = &outcomes[0];
+        assert_eq!(outcome.tile_count, 2);
+        assert_eq!(outcome.tile_sizes, vec![2441, 7203]);
+        assert!(!outcome.already_standard);
+        assert!(!outcome.show_existing);
+    }
+
+    #[test]
+    fn validation_vp9_repair_passes_standard_frame_through() {
+        let header = hex_bytes(VP9_WIDE_HEADER_HEX);
+        let standard = hex_bytes(VP9_WIDE_FRAME_HEX);
+        let ivf = vp9_ivf(&header, &[&standard]);
+        let (repaired, outcomes) = crate::vp9::repair_ivf(&ivf).expect("repair");
+        assert_eq!(repaired, ivf);
+        assert_eq!(outcomes.len(), 1);
+        assert!(outcomes[0].already_standard);
+        assert_eq!(outcomes[0].tile_sizes, vec![2441, 7203]);
+    }
+
+    #[test]
+    fn validation_vp9_repair_single_tile_frame_unchanged() {
+        let header = hex_bytes(VP9_BOX_HEADER_HEX);
+        let frame = hex_bytes(VP9_BOX_FRAME_HEX);
+        let ivf = vp9_ivf(&header, &[&frame]);
+        let (repaired, outcomes) = crate::vp9::repair_ivf(&ivf).expect("repair");
+        assert_eq!(repaired, ivf);
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0].tile_count, 1);
+        assert!(outcomes[0].tile_sizes.is_empty());
+    }
+
+    #[test]
+    fn adversarial_vp9_repair_rejects_non_ivf_and_truncation() {
+        assert!(crate::vp9::repair_ivf(b"NOPE not an ivf stream at all").is_err());
+        assert!(crate::vp9::repair_ivf(&[]).is_err());
+        let header = hex_bytes(VP9_BOX_HEADER_HEX);
+        let frame = hex_bytes(VP9_BOX_FRAME_HEX);
+        let ivf = vp9_ivf(&header, &[&frame]);
+        // Drop the frame's last bytes: the record overruns.
+        assert!(crate::vp9::repair_ivf(&ivf[..ivf.len() - 10]).is_err());
+        // A frame record header with no frame behind it.
+        assert!(crate::vp9::repair_ivf(&ivf[..header.len() + 6]).is_err());
+    }
+
+    #[test]
+    fn adversarial_vp9_repair_names_frame_with_unclosable_chain() {
+        let header = hex_bytes(VP9_WIDE_HEADER_HEX);
+        let standard = hex_bytes(VP9_WIDE_FRAME_HEX);
+        // Corrupt one entropy byte deep inside tile 0 of the
+        // standard frame: the stored chain no longer verifies
+        // and no derived chain closes — the class-2 failure
+        // the population run names per file.
+        let mut corrupt = standard.clone();
+        corrupt[1000] ^= 0xFF;
+        let ivf = vp9_ivf(&header, &[&corrupt]);
+        let error = crate::vp9::repair_ivf(&ivf).err().expect("corrupt frame must fail");
+        assert!(
+            error.0.contains("frame 0") && error.0.contains("no candidate size closes the chain"),
+            "unexpected error: {}",
+            error.0
+        );
+        // Same for the stripped form of the corrupted frame.
+        let mut corrupt_stripped = vp9_strip_prefixes(&standard);
+        corrupt_stripped[1000] ^= 0xFF;
+        let ivf = vp9_ivf(&header, &[&corrupt_stripped]);
+        let error = crate::vp9::repair_ivf(&ivf).err().expect("corrupt stripped frame must fail");
+        assert!(
+            error.0.contains("no candidate size closes the chain"),
+            "unexpected error: {}",
+            error.0
+        );
+    }
+
+    #[test]
+    fn validation_vp9_cri_framing_strips_dkif_and_headers() {
+        let header = hex_bytes(VP9_BOX_HEADER_HEX);
+        let frame = hex_bytes(VP9_BOX_FRAME_HEX);
+        let mut first = header.clone();
+        first.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+        first.extend_from_slice(&0u32.to_le_bytes());
+        first.extend_from_slice(&0u32.to_le_bytes());
+        first.extend_from_slice(&frame);
+        let mut second = Vec::new();
+        second.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+        second.extend_from_slice(&1u32.to_le_bytes());
+        second.extend_from_slice(&0u32.to_le_bytes());
+        second.extend_from_slice(&frame);
+        let (dkif, frames) = cri_vp9_frames(&[&first, &second]).expect("framing");
+        assert_eq!(dkif.expect("dkif").as_slice(), header.as_slice());
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0], frame.as_slice());
+        assert_eq!(frames[1], frame.as_slice());
+        // No DKIF header: packets are raw frames verbatim.
+        let (dkif, frames) = cri_vp9_frames(&[&frame]).expect("raw framing");
+        assert!(dkif.is_none());
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0], frame.as_slice());
+    }
+
+    #[test]
+    fn adversarial_vp9_cri_framing_rejects_lying_size_field() {
+        let header = hex_bytes(VP9_BOX_HEADER_HEX);
+        let frame = hex_bytes(VP9_BOX_FRAME_HEX);
+        let mut packet = header.clone();
+        // The size field claims one byte more than the body.
+        packet.extend_from_slice(&((frame.len() + 1) as u32).to_le_bytes());
+        packet.extend_from_slice(&0u32.to_le_bytes());
+        packet.extend_from_slice(&0u32.to_le_bytes());
+        packet.extend_from_slice(&frame);
+        let error = cri_vp9_frames(&[&packet]).expect_err("lying size must fail");
+        assert!(error.contains("packet 0"), "unexpected error: {error}");
+    }
+
+    /// Minimal @UTF table carrying the video stream-header
+    /// fields `parse_usm` reads (kind-4 u32 per-row columns):
+    /// mpeg_codec 9 (VP9), width, height, total_frames,
+    /// framerate 24/1.
+    fn utf_video_header(width: u32, height: u32, frames: u32) -> Vec<u8> {
+        let names = [
+            "mpeg_codec",
+            "width",
+            "height",
+            "total_frames",
+            "framerate_n",
+            "framerate_d",
+        ];
+        let values = [9u32, width, height, frames, 24, 1];
+        let mut strings: Vec<u8> = Vec::new();
+        strings.extend_from_slice(b"video_stream");
+        strings.push(0);
+        let mut name_offsets = Vec::new();
+        for name in names {
+            name_offsets.push(strings.len() as u32);
+            strings.extend_from_slice(name.as_bytes());
+            strings.push(0);
+        }
+        let columns = names.len();
+        let row_width = 4 * columns;
+        let rows_offset = 0x20 + 5 * columns;
+        let strings_offset = rows_offset + row_width;
+        let data_offset = strings_offset + strings.len();
+        let table_size = data_offset;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"@UTF");
+        out.extend_from_slice(&((table_size - 8) as u32).to_be_bytes());
+        out.extend_from_slice(&0u16.to_be_bytes()); // version
+        out.extend_from_slice(&((rows_offset - 8) as u16).to_be_bytes());
+        out.extend_from_slice(&((strings_offset - 8) as u32).to_be_bytes());
+        out.extend_from_slice(&((data_offset - 8) as u32).to_be_bytes());
+        out.extend_from_slice(&0u32.to_be_bytes()); // table name at strings[0]
+        out.extend_from_slice(&(columns as u16).to_be_bytes());
+        out.extend_from_slice(&(row_width as u16).to_be_bytes());
+        out.extend_from_slice(&1u32.to_be_bytes()); // one row
+        for offset in name_offsets {
+            out.push(0x54); // per-row value, named, kind 4 (u32)
+            out.extend_from_slice(&offset.to_be_bytes());
+        }
+        for value in values {
+            out.extend_from_slice(&value.to_be_bytes());
+        }
+        out.extend_from_slice(&strings);
+        assert_eq!(out.len(), table_size);
+        out
+    }
+
+    /// A VP9 USM in the real wire shape: CRID chunk, a
+    /// header chunk (payload type 1) carrying the @UTF
+    /// stream table, then data chunks (type 0) whose
+    /// payloads are CRI-framed packets — the first opens
+    /// with the DKIF stream header, every packet carries
+    /// the 12-byte frame header.
+    fn usm_vp9_fixture(header: &[u8], frames: &[&[u8]]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend(usm_chunk(b"CRID", 0, 1, &[0; 16], 0));
+        bytes.extend(usm_chunk(
+            b"@SFV",
+            0,
+            1,
+            &utf_video_header(568, 320, frames.len() as u32),
+            0,
+        ));
+        for (index, frame) in frames.iter().enumerate() {
+            let mut packet = Vec::new();
+            if index == 0 {
+                packet.extend_from_slice(header);
+            }
+            packet.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+            packet.extend_from_slice(&(index as u32).to_le_bytes());
+            packet.extend_from_slice(&0u32.to_le_bytes());
+            packet.extend_from_slice(frame);
+            bytes.extend(usm_chunk(b"@SFV", 0, 0, &packet, 0));
+        }
+        bytes
+    }
+
+    fn run_vp9_repair(tag: &str, fixture: &[u8]) -> (PathBuf, Value, Value) {
+        let dir = scratch(tag);
+        let target = write_temp(&dir, "fixture.usm", fixture);
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let config = config_with_root(&dir);
+        let value = repair_cri_usm_vp9(
+            &Registry::new(),
+            &config,
+            &json!({"target": target.to_string_lossy(), "output_dir": out.to_string_lossy()}),
+        )
+        .expect("repair tool");
+        let manifest: Value =
+            serde_json::from_slice(&std::fs::read(out.join("manifest.json")).unwrap())
+                .expect("manifest parses");
+        (out, value, manifest)
+    }
+
+    #[test]
+    fn validation_usm_vp9_repair_writes_artifact_and_manifest() {
+        let header = hex_bytes(VP9_WIDE_HEADER_HEX);
+        let standard = hex_bytes(VP9_WIDE_FRAME_HEX);
+        let stripped = vp9_strip_prefixes(&standard);
+        let fixture = usm_vp9_fixture(&header, &[&stripped]);
+        let (out, value, manifest) = run_vp9_repair("usm-vp9-repair", &fixture);
+        let written = std::fs::read(out.join("stream_video_0_repaired.ivf")).expect("artifact");
+        assert_eq!(written, vp9_ivf(&header, &[&standard]));
+        assert_eq!(manifest["totals"]["streams_repaired"], json!(1));
+        assert_eq!(manifest["totals"]["streams_failed"], json!(0));
+        let repair = &manifest["streams"][0]["repair"];
+        assert_eq!(repair["status"], json!("repaired"));
+        assert_eq!(repair["frames_derived"], json!(1));
+        assert_eq!(repair["frames_in"], json!(1));
+        assert_eq!(repair["frames"][0]["tile_sizes"], json!([2441, 7203]));
+        assert!(value["findings"][0]["facts"]["streams"] == json!(1));
+        std::fs::remove_dir_all(out.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn validation_usm_vp9_repair_already_standard_stream() {
+        let header = hex_bytes(VP9_WIDE_HEADER_HEX);
+        let standard = hex_bytes(VP9_WIDE_FRAME_HEX);
+        let fixture = usm_vp9_fixture(&header, &[&standard]);
+        let (out, _value, manifest) = run_vp9_repair("usm-vp9-standard", &fixture);
+        let written = std::fs::read(out.join("stream_video_0_repaired.ivf")).expect("artifact");
+        assert_eq!(written, vp9_ivf(&header, &[&standard]));
+        let repair = &manifest["streams"][0]["repair"];
+        assert_eq!(repair["status"], json!("already_standard"));
+        assert_eq!(repair["frames_already_standard"], json!(1));
+        assert_eq!(repair["frames_derived"], json!(0));
+        std::fs::remove_dir_all(out.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn adversarial_usm_vp9_repair_failed_stream_writes_no_artifact() {
+        let header = hex_bytes(VP9_WIDE_HEADER_HEX);
+        let standard = hex_bytes(VP9_WIDE_FRAME_HEX);
+        let mut corrupt = vp9_strip_prefixes(&standard);
+        corrupt[1000] ^= 0xFF;
+        let fixture = usm_vp9_fixture(&header, &[&corrupt]);
+        let (out, _value, manifest) = run_vp9_repair("usm-vp9-failed", &fixture);
+        assert_eq!(manifest["totals"]["streams_failed"], json!(1));
+        assert_eq!(manifest["totals"]["streams_repaired"], json!(0));
+        let repair = &manifest["streams"][0]["repair"];
+        assert_eq!(repair["status"], json!("failed"));
+        let reason = repair["reason"].as_str().expect("named reason");
+        assert!(
+            reason.contains("no candidate size closes the chain"),
+            "unexpected reason: {reason}"
+        );
+        assert!(
+            !out.join("stream_video_0_repaired.ivf").exists(),
+            "a failed stream must write no artifact"
+        );
+        std::fs::remove_dir_all(out.parent().unwrap()).ok();
     }
 }

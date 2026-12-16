@@ -491,6 +491,12 @@ mod tests {
         // here is re-measured mechanically by this test
         // at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 284);
+        // 285 at the VP9 tile-prefix repair landing on
+        // main, 2026-12-16: +1 for repair_cri_usm_vp9
+        // (the CRI Sofdec USM VP9 tile-prefix repair,
+        // ZZZ RE programme). The count here is
+        // re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 285);
     }
 }
