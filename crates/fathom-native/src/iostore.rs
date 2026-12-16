@@ -1024,7 +1024,15 @@ fn decode_stream(decoder: &mut impl Read, expected: usize, method: &str) -> Resu
 /// `[u32 LE uncompressed size][block bytes]` in a scratch
 /// file (ooz's own container framing) and the decoder's
 /// stdout is the payload, captured under the bounded
-/// child-process discipline.
+/// child-process discipline. The declared size must fit
+/// the frame's 4-byte size field exactly (a wider size
+/// would be silently truncated by the framing), a zero
+/// declared size admits only an empty block, and the
+/// decoder's output is accepted only when it is exactly
+/// the declared size with no truncation at the output
+/// cap — an over-long decode is an integrity error, not
+/// a payload. The decoder of record and its pin are in
+/// `docs/intake/ooz.md`.
 pub(crate) fn decode_oodle_block(
     program: &Path,
     stored: &[u8],
@@ -1037,9 +1045,19 @@ pub(crate) fn decode_oodle_block(
             format!("cannot create Oodle scratch directory: {error}"),
         )
     })?;
+    let expected_u32 = u32::try_from(expected).map_err(|_| {
+        integrity(format!(
+            "Oodle block declares {expected} uncompressed bytes, past the frame's 4-byte size field"
+        ))
+    })?;
+    if expected == 0 && !stored.is_empty() {
+        return Err(integrity(
+            "Oodle block declares 0 uncompressed bytes but carries stored bytes".to_string(),
+        ));
+    }
     let frame_path = scratch_dir.join("oodle-block.frame");
     let mut frame = Vec::with_capacity(stored.len() + 4);
-    frame.extend_from_slice(&(expected as u32).to_le_bytes());
+    frame.extend_from_slice(&expected_u32.to_le_bytes());
     frame.extend_from_slice(stored);
     std::fs::write(&frame_path, &frame).map_err(|error| {
         FathomError::new(
@@ -1063,7 +1081,7 @@ pub(crate) fn decode_oodle_block(
             "Oodle decoder timed out on one block",
         ));
     }
-    if outcome.exit_code != Some(0) || outcome.stdout.len() != expected {
+    if outcome.exit_code != Some(0) || outcome.stdout_truncated || outcome.stdout.len() != expected {
         return Err(integrity(format!(
             "Oodle decoder returned exit {:?} with {} bytes for a block declaring {} uncompressed bytes",
             outcome.exit_code,
@@ -2357,6 +2375,47 @@ mod tests {
         let rows = manifest_rows(&out);
         assert_eq!(rows[0]["status"], json!("written"));
         assert_eq!(rows[1]["status"], json!("decoder_unavailable"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A stand-in decoder that writes more bytes than the
+    /// block declares and exits 0: the surplus must not be
+    /// silently truncated at the output cap and accepted
+    /// as the payload.
+    #[test]
+    fn adversarial_oodle_decoder_overlong_output_rejected() {
+        let root = test_root("oodle-overlong");
+        std::fs::create_dir_all(&root).unwrap();
+        let program = root.join("ooz-standin.sh");
+        std::fs::write(&program, "#!/bin/sh\nprintf '123456789'\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let scratch = root.join("scratch");
+        let error = decode_oodle_block(&program, &[0x8C, 0x06, 1, 2], 4, &scratch).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ArtifactIntegrityMismatch);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A declared size past the frame's 4-byte size field
+    /// is refused before any decoder is spawned: the
+    /// program path does not exist, so a spawn attempt
+    /// would fail as unavailable, not as an integrity
+    /// error.
+    #[test]
+    fn adversarial_oodle_oversized_declared_size_rejected() {
+        let root = test_root("oodle-oversized");
+        let scratch = root.join("scratch");
+        let error = decode_oodle_block(
+            Path::new("/nonexistent/ooz"),
+            &[0x8C, 0x06],
+            (u32::MAX as usize) + 1,
+            &scratch,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::ArtifactIntegrityMismatch);
         let _ = std::fs::remove_dir_all(&root);
     }
 
