@@ -7,10 +7,26 @@
 //! the spec's full syntax decode (sections 6.2-6.4, 9.2-9.3) over a tile
 //! with an unbounded arithmetic decoder and counts the bits the decoder
 //! pulls. The pulled-bit count determines the tile size up to the
-//! encoder's flush byte; the residual ambiguity is resolved by the spec's
-//! own conformance checks (the per-tile bool marker bit, the all-zero
-//! exit padding, motion-vector range checks) chained across the frame,
-//! with the last tile's known remainder closing the chain exactly.
+//! encoder's flush extent (at most 23 bits past the pull: the final
+//! partial byte plus the writer's flush byte); the residual ambiguity
+//! is resolved by chaining the decode across the frame under the
+//! acceptance criterion of the decoder these streams were written
+//! for — libvpx's, as recovered statically from the shipped CriVvp9
+//! library (see the sofdec-vp9-decoder-static-20261216 record): the
+//! per-tile bool marker bit must be 0, the tile's syntax must decode
+//! completely, and the bool reader must not overrun the tile (reader
+//! error). The flush bits past the pull are never inspected for
+//! content: the shipped decoder checks nothing there —
+//! `setup_tile_buffers` (FUN_180045130) fails only on a truncated
+//! size field or a size overrunning the packet, the tile worker
+//! (FUN_180048ed0) checks only the accumulated decode-error flag, and
+//! `read_compressed_header` (FUN_180046c00) likewise exits on a
+//! reader error rather than a flush check. CRI's encoder leaves
+//! nonzero flush bits (a 2-bit residue on the subject keyframe's
+//! tile (0,1)), so the all-zero exit-padding closure this module
+//! originally applied rejected streams the shipped decoder accepts.
+//! The last tile's known remainder closes the chain exactly, under
+//! the same flush bound.
 //!
 //! The decode is syntax-only: no pixel reconstruction is performed, but
 //! every syntax element that steers the arithmetic decoder (probability
@@ -148,19 +164,6 @@ impl<'a> BoolReader<'a> {
         v
     }
 
-    /// Check that the bits in [from_bit, to_bit) of the slice are all zero
-    /// (the exit_bool padding conformance check, spec section 9.2).
-    pub fn padding_is_zero(&self, from_bit: usize, to_bit: usize) -> bool {
-        let mut p = from_bit;
-        while p < to_bit {
-            let byte = self.data.get(p >> 3).copied().unwrap_or(0);
-            if (byte >> (7 - (p & 7))) & 1 != 0 {
-                return false;
-            }
-            p += 1;
-        }
-        true
-    }
 }
 
 /// Tree decode (spec section 9.3.3): walk `tree` with probs selected by
@@ -2876,11 +2879,12 @@ fn decode_tile_unbounded(
     Ok((br.bitpos, dec.fs))
 }
 
-/// Bounded decode of one tile over exactly `slice`: the bool marker
-/// must be 0, the grid must complete without the reader overrunning
-/// the slice, and the writer's exit padding past the decoder's pull
-/// position must be all zero and at most 23 bits (one flush byte plus
-/// the marker byte's worth of slack). Returns the post-tile state.
+/// Bounded decode of one tile over exactly `slice`, under libvpx's
+/// end-of-tile criterion: the bool marker must be 0, the grid must
+/// complete without the reader overrunning the slice (reader error),
+/// and the pull must stop within the encoder's flush extent (23 bits)
+/// of the slice end. The flush bits past the pull are not inspected;
+/// the shipped decoder never reads them. Returns the post-tile state.
 #[allow(clippy::too_many_arguments)]
 fn decode_tile_bounded(
     st: &Vp9Stream,
@@ -2907,12 +2911,9 @@ fn decode_tile_bounded(
         return err(format!("{what}: bool decoder overran the tile end"));
     }
     let total_bits = slice.len() * 8;
-    if !br.padding_is_zero(br.bitpos, total_bits) {
-        return err(format!("{what}: exit padding is not all zero"));
-    }
     if total_bits - br.bitpos > 23 {
         return err(format!(
-            "{what}: implausible padding span {} bits",
+            "{what}: pull span {} bits exceeds the flush bound",
             total_bits - br.bitpos
         ));
     }
@@ -2989,25 +2990,17 @@ fn derive_chain(
         return Ok(done);
     }
     let (bits, next_fs) = decode_tile_unbounded(st, fr, probs, fs, data, offset, tile_row, tile_col)?;
+    // Candidate sizes: every byte count whose span past the pull stays
+    // within the encoder's flush extent (23 bits), smallest first. A
+    // candidate is judged only by whether the chain closes through it
+    // (libvpx's reader-error criterion at every tile; the last tile is
+    // bounded by the known remainder) — never by its flush bits'
+    // content, which the shipped decoder does not inspect.
     let base = bits.div_ceil(8);
+    let max_cand = (bits + 23) / 8;
     let mut last_err = String::new();
-    for cand in [base, base + 1] {
+    for cand in base..=max_cand {
         if offset + cand > data.len() {
-            continue;
-        }
-        // The candidate's own exit padding must be all zero (the bool
-        // writer's flush; a mis-sized candidate fails here or downstream).
-        let mut ok = true;
-        let mut p = bits;
-        while p < cand * 8 {
-            let byte = data[offset + (p >> 3)];
-            if (byte >> (7 - (p & 7))) & 1 != 0 {
-                ok = false;
-                break;
-            }
-            p += 1;
-        }
-        if !ok {
             continue;
         }
         sizes.push(cand);
