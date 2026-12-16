@@ -386,10 +386,12 @@ fn fit_literal_data_phase(
 }
 
 struct TypeDefRec {
-    name_index: i32,
     generic_container: i32,
     field_start: i32,
     method_start: i32,
+    event_start: i32,
+    property_start: i32,
+    nested_start: i32,
     method_count: u32,
     property_count: u32,
     field_count: u32,
@@ -415,61 +417,89 @@ struct TypeDefs {
 
 /// The type-definition table is plaintext standard v29 (rung
 /// record §3/§5): locate it as the longest run of 88-byte
-/// records whose token field (+84) spells the consecutive
-/// typedef token series 0x02000001 + i.
+/// records whose token field (+84) carries the 0x02 table
+/// byte. The tokens themselves are NOT a consecutive series
+/// in this family — measured on the subject: 5,280
+/// breaks over 16,082 records, 1,591 distinct values, the
+/// value 0x02000001 appearing once per image (168 times);
+/// the rung copies the table verbatim and no reader checks
+/// the series, so the sustained table byte is the locator
+/// (on the subject the longest such run is exactly the
+/// 16,082-record table, unique in the file).
 fn scan_typedefs(data: &[u8], lo: usize) -> Result<TypeDefs, DecodeError> {
-    let mut best: (usize, usize) = (0, 0);
-    let mut ties = 0usize;
+    let mut valid: Vec<TypeDefs> = Vec::new();
     let mut pos = lo;
     while pos + 2 * TYPE_DEF_SIZE <= data.len() {
-        if raw_u32(data, pos + 84) == Some(TOKEN_TYPE_DEF + 1)
-            && raw_u32(data, pos + TYPE_DEF_SIZE + 84) == Some(TOKEN_TYPE_DEF + 2)
+        // Evaluate only maximal run starts: a position whose
+        // stride-predecessor also carries the table byte is a
+        // suffix of a run that starts earlier, and skipping
+        // whole runs would let an unrelated run's skip jump
+        // over the true start — so every position is
+        // stepped, and maximality is what names the start.
+        let maximal = pos < TYPE_DEF_SIZE
+            || raw_u32(data, pos - TYPE_DEF_SIZE + 84).map(|t| t >> 24)
+                != Some(TOKEN_TYPE_DEF >> 24);
+        if maximal
+            && raw_u32(data, pos + 84).map(|t| t >> 24) == Some(TOKEN_TYPE_DEF >> 24)
+            && raw_u32(data, pos + TYPE_DEF_SIZE + 84).map(|t| t >> 24)
+                == Some(TOKEN_TYPE_DEF >> 24)
         {
             let mut len = 2usize;
             while pos + (len + 1) * TYPE_DEF_SIZE <= data.len()
-                && raw_u32(data, pos + len * TYPE_DEF_SIZE + 84)
-                    == Some(TOKEN_TYPE_DEF + 1 + len as u32)
+                && raw_u32(data, pos + len * TYPE_DEF_SIZE + 84).map(|t| t >> 24)
+                    == Some(TOKEN_TYPE_DEF >> 24)
             {
                 len += 1;
             }
-            if len > best.1 {
-                best = (pos, len);
-                ties = 1;
-            } else if len == best.1 && len >= 2 {
-                ties += 1;
+            if let Some(td) = parse_typedefs(data, pos, len) {
+                valid.push(td);
             }
-            pos += TYPE_DEF_SIZE * len;
-        } else {
-            pos += 1;
         }
+        pos += 1;
     }
-    if best.1 < 2 {
-        return Err(DecodeError::NoFit {
+    match valid.len() {
+        0 => Err(DecodeError::NoFit {
             stage: "type definitions",
-        });
-    }
-    if ties > 1 {
-        return Err(DecodeError::Ambiguous {
+        }),
+        1 => Ok(valid.pop().expect("one fit")),
+        _ => Err(DecodeError::Ambiguous {
             stage: "type definitions",
-        });
+        }),
     }
-    let (start, count) = best;
+}
+
+/// Parse one candidate run's records and check the chain
+/// invariants the family measures: for each of the five
+/// start/count chains (methods, properties, fields, events,
+/// nested types), a zero-count record's start is the -1
+/// sentinel (measured universal on the subject) or a
+/// cumulative value a standard writer leaves there — it
+/// carries no interval either way — a positive-count
+/// record's start is non-negative, and the
+/// positive-count records' [start, start + count) intervals
+/// tile [0, total) exactly when sorted — the records are
+/// stored permuted, so the tiling is a property of the
+/// interval set, not of the record order (measured on the
+/// subject: all five chains tile exactly over 16,082
+/// records, and every zero-count start is -1). Returns None
+/// on any violation.
+fn parse_typedefs(data: &[u8], start: usize, count: usize) -> Option<TypeDefs> {
     let mut records = Vec::with_capacity(count);
     let mut sums = [0usize; 8];
     for i in 0..count {
         let at = start + i * TYPE_DEF_SIZE;
-        let rd = |off: usize| raw_i32(data, at + off).ok_or_else(|| truncated("type definitions"));
-        let ru = |off: usize| -> Result<u32, DecodeError> {
-            Ok(data
-                .get(at + off..at + off + 2)
+        let rd = |off: usize| raw_i32(data, at + off);
+        let ru = |off: usize| -> Option<u32> {
+            data.get(at + off..at + off + 2)
                 .map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])))
-                .ok_or_else(|| truncated("type definitions"))?)
         };
         let rec = TypeDefRec {
-            name_index: rd(0)?,
             generic_container: rd(24)?,
             field_start: rd(32)?,
             method_start: rd(36)?,
+            event_start: rd(40)?,
+            property_start: rd(44)?,
+            nested_start: rd(48)?,
             method_count: ru(64)?,
             property_count: ru(66)?,
             field_count: ru(68)?,
@@ -489,7 +519,44 @@ fn scan_typedefs(data: &[u8], lo: usize) -> Result<TypeDefs, DecodeError> {
         sums[7] += rec.interface_offset_count as usize;
         records.push(rec);
     }
-    Ok(TypeDefs {
+    let totals = [sums[0], sums[1], sums[2], sums[3], sums[4]];
+    for (ci, &total) in totals.iter().enumerate() {
+        let mut ivs: Vec<(i64, i64)> = Vec::new();
+        for r in &records {
+            let (s, c) = [
+                (r.method_start, r.method_count),
+                (r.property_start, r.property_count),
+                (r.field_start, r.field_count),
+                (r.event_start, r.event_count),
+                (r.nested_start, r.nested_count),
+            ][ci];
+            if c == 0 {
+                if s < -1 {
+                    return None;
+                }
+            } else {
+                if s < 0 {
+                    return None;
+                }
+                ivs.push((i64::from(s), i64::from(s) + i64::from(c)));
+            }
+        }
+        ivs.sort_unstable();
+        let mut expect = 0i64;
+        for (s, e) in ivs {
+            if s != expect {
+                return None;
+            }
+            expect = e;
+        }
+        if expect != total as i64 {
+            return None;
+        }
+    }
+    if sums[0] == 0 {
+        return None;
+    }
+    Some(TypeDefs {
         start,
         records,
         method_total: sums[0],
@@ -506,7 +573,12 @@ fn scan_typedefs(data: &[u8], lo: usize) -> Result<TypeDefs, DecodeError> {
 /// The method table is the only repacked section (36-byte
 /// entries). Its start is the unique position whose entry
 /// tokens, decrypted under the phase byte 0 of the first token
-/// implies, spell the whole consecutive method token series.
+/// implies, follow the method token rule for the whole table:
+/// every token carries the 0x06 table byte and each token is
+/// its predecessor plus one, or restarts the series — the
+/// per-image token segmentation measured on the subject
+/// (164 restarts over 114,174 methods, every restart to
+/// 0x06000001).
 fn scan_methods(
     data: &[u8],
     lo: usize,
@@ -525,10 +597,14 @@ fn scan_methods(
         if let Some(phase) = phase_for_token(data, pos + 32, TOKEN_METHOD + 1) {
             if phase_for_token(data, pos + METHOD_REPACK_SIZE + 32, TOKEN_METHOD + 2) == Some(phase)
             {
-                let mut e = 0usize;
+                let mut e = 1usize;
+                let mut prev = TOKEN_METHOD + 1;
                 while e < method_total {
                     match dec_u32(data, pos + e * METHOD_REPACK_SIZE + 32, phase) {
-                        Some(t) if t == TOKEN_METHOD + 1 + e as u32 => e += 1,
+                        Some(t) if t >> 24 == 0x06 && (t == prev + 1 || t == TOKEN_METHOD + 1) => {
+                            prev = t;
+                            e += 1;
+                        }
                         _ => break,
                     }
                 }
@@ -543,6 +619,55 @@ fn scan_methods(
         0 => Err(DecodeError::NoFit { stage: "methods" }),
         1 => Ok(found[0]),
         _ => Err(DecodeError::Ambiguous { stage: "methods" }),
+    }
+}
+
+/// The field table is encrypted (12-byte entries, token at
+/// +8) and follows the same per-image token segmentation as
+/// the methods (151 restarts over 70,118 fields on the
+/// subject, every restart to 0x04000001). Its start is the
+/// unique position whose entries follow that rule for the
+/// whole table under the phase byte 0 of the first token
+/// implies.
+fn scan_fields(
+    data: &[u8],
+    lo: usize,
+    hi: usize,
+    field_total: usize,
+) -> Result<(usize, u8), DecodeError> {
+    if field_total == 0 {
+        return Err(inconsistent(
+            "fields",
+            "type definitions declare zero fields",
+        ));
+    }
+    let mut found: Vec<(usize, u8)> = Vec::new();
+    let mut pos = lo;
+    while pos + FIELD_DEF_SIZE + 8 + 4 <= hi.min(data.len()) {
+        if let Some(phase) = phase_for_token(data, pos + 8, TOKEN_FIELD + 1) {
+            if phase_for_token(data, pos + FIELD_DEF_SIZE + 8, TOKEN_FIELD + 2) == Some(phase) {
+                let mut e = 1usize;
+                let mut prev = TOKEN_FIELD + 1;
+                while e < field_total {
+                    match dec_u32(data, pos + e * FIELD_DEF_SIZE + 8, phase) {
+                        Some(t) if t >> 24 == 0x04 && (t == prev + 1 || t == TOKEN_FIELD + 1) => {
+                            prev = t;
+                            e += 1;
+                        }
+                        _ => break,
+                    }
+                }
+                if e == field_total {
+                    found.push((pos, phase));
+                }
+            }
+        }
+        pos += 1;
+    }
+    match found.len() {
+        0 => Err(DecodeError::NoFit { stage: "fields" }),
+        1 => Ok(found[0]),
+        _ => Err(DecodeError::Ambiguous { stage: "fields" }),
     }
 }
 
@@ -587,9 +712,12 @@ fn fit_token_phase(
 
 /// Stage 1 of the method decode: read the nine repack columns
 /// per method and arbitrate them against the typedef ranges —
-/// the ranges must partition [0, total) and each method's c3
-/// must name the typedef whose range contains it (the rung
-/// measured this exact on the subject: 114,174/114,174).
+/// the positive-count ranges must partition [0, total) as a
+/// set (the records are stored permuted; a zero-count record
+/// carries the -1 start sentinel and owns nothing) and each
+/// method's c3 must name the typedef whose range contains it
+/// (the rung measured this exact on the subject:
+/// 114,174/114,174).
 fn decode_method_columns(
     data: &[u8],
     start: usize,
@@ -608,6 +736,9 @@ fn decode_method_columns(
     }
     let mut owner: Vec<i32> = vec![-1; total];
     for (ti, rec) in typedefs.records.iter().enumerate() {
+        if rec.method_count == 0 {
+            continue;
+        }
         let s = rec.method_start;
         if s < 0 {
             return Err(inconsistent(
@@ -720,28 +851,42 @@ fn assemble_methods(cols: &[[i32; 9]], param_total: usize) -> Result<Vec<u8>, De
     Ok(out)
 }
 
-/// The parameter table is plaintext: locate it as the run of
-/// 12-byte entries whose token field (+4) spells the
-/// consecutive parameter token series, starting the search at
+/// The parameter table is plaintext and sits somewhere after
 /// the method table's end (an uncharacterised gap of the
-/// repack lies between the two on the subject). The run's
-/// length is the parameter total the method chain must close
-/// against.
-fn scan_params(data: &[u8], lo: usize) -> Result<(usize, usize), DecodeError> {
-    let limit = (lo + 8_000_000).min(data.len());
+/// repack lies between the two on the subject), ending exactly
+/// where the field table begins. Its start is the first
+/// position whose first entry carries token 0x08000001, whose
+/// distance to the field table is a whole number of entries,
+/// whose implied total closes the method parameter chain with
+/// a final count in [1, 4096], and whose every entry carries
+/// the 0x08 token table byte — the invariants the subject
+/// measures (120,356 entries, no table-byte break; the series
+/// itself is not consecutive, so no stronger rule is used).
+/// The implied total is the parameter total the method chain
+/// must close against.
+fn scan_params(
+    data: &[u8],
+    lo: usize,
+    fields_start: usize,
+    last_consumer_start: usize,
+) -> Result<(usize, usize), DecodeError> {
     let mut pos = lo;
-    while pos + 2 * PARAM_DEF_SIZE <= limit {
+    while pos + PARAM_DEF_SIZE <= fields_start {
         if raw_u32(data, pos + 4) == Some(TOKEN_PARAM + 1)
-            && raw_u32(data, pos + PARAM_DEF_SIZE + 4) == Some(TOKEN_PARAM + 2)
+            && (fields_start - pos) % PARAM_DEF_SIZE == 0
         {
-            let mut len = 2usize;
-            while pos + (len + 1) * PARAM_DEF_SIZE <= data.len()
-                && raw_u32(data, pos + len * PARAM_DEF_SIZE + 4)
-                    == Some(TOKEN_PARAM + 1 + len as u32)
-            {
-                len += 1;
+            let total = (fields_start - pos) / PARAM_DEF_SIZE;
+            let last_count = total as i64 - last_consumer_start as i64;
+            if (1..=4096).contains(&last_count) {
+                let ok = (0..total).all(|e| {
+                    raw_u32(data, pos + e * PARAM_DEF_SIZE + 4)
+                        .map(|t| t >> 24 == 0x08)
+                        .unwrap_or(false)
+                });
+                if ok {
+                    return Ok((pos, total));
+                }
             }
-            return Ok((pos, len));
         }
         pos += 1;
     }
@@ -776,8 +921,13 @@ fn fit_generics(
     typedefs: &TypeDefs,
     method_cols: &[[i32; 9]],
 ) -> Result<GenericFit, DecodeError> {
-    // Parse the parameter chain as far as it holds.
+    // Parse the parameter records as far as they stay sane.
+    // (Their constraintsStart values do not chain in stored
+    // order — measured on the subject: the intervals tile
+    // [0, C) as a set, so the chain is checked per candidate
+    // below, not during this parse.)
     let mut owners: Vec<i32> = Vec::new();
+    let mut cstarts: Vec<i32> = Vec::new();
     let mut prefix: Vec<usize> = vec![0]; // prefix[k] = constraints in first k params
     let mut csum: i32 = 0;
     loop {
@@ -795,11 +945,12 @@ fn fit_generics(
             (Some(o), Some(s), Some(c)) => (o, s, c),
             _ => break,
         };
-        if cs != csum || cc < 0 {
+        if cs < 0 || cc < 0 || owner < 0 {
             break;
         }
         csum += cc;
         owners.push(owner);
+        cstarts.push(cs);
         prefix.push(csum as usize);
     }
     let parsed = owners.len();
@@ -812,6 +963,28 @@ fn fit_generics(
             continue;
         }
         let g_count = (end - g_start) / GENERIC_CONTAINER_SIZE;
+        // The first k parameters' constraint intervals must
+        // tile [0, c_count) as a set.
+        let mut civs: Vec<(i64, i64)> = (0..k)
+            .filter(|&i| prefix[i + 1] > prefix[i])
+            .map(|i| {
+                let s = i64::from(cstarts[i]);
+                (s, s + (prefix[i + 1] - prefix[i]) as i64)
+            })
+            .collect();
+        civs.sort_unstable();
+        let mut cexpect = 0i64;
+        let mut ctile = true;
+        for (s, e) in civs {
+            if s != cexpect {
+                ctile = false;
+                break;
+            }
+            cexpect = e;
+        }
+        if !ctile || cexpect != c_count as i64 {
+            continue;
+        }
         // Container chain validation.
         let mut containers: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(g_count);
         let mut chain_ok = true;
@@ -962,9 +1135,12 @@ fn walk_images(data: &[u8], start: usize, type_total: usize) -> Result<Images, D
     Ok(Images { count, max_ca_end })
 }
 
-/// Fit the assemblies phase by name plausibility: under the
-/// true phase, every assembly's nameIndex lands inside the
-/// heap on a plausible (nonempty, valid UTF-8) string.
+/// Fit the assemblies phase by the family's measured
+/// assembly-record signature (all 168 records on the
+/// subject): field +0 is the record's own sequential index,
+/// field +4 is a token carrying the 0x20 table byte, and
+/// field +16 is the nameIndex, landing on a nonempty valid
+/// UTF-8 heap string (mscorlib, UnityEngine.CoreModule, —).
 fn fit_assemblies_phase(
     data: &[u8],
     start: usize,
@@ -982,10 +1158,13 @@ fn fit_assemblies_phase(
     let mut found: Vec<u8> = Vec::new();
     for phase in 0..=255u8 {
         let ok = (0..count).all(|a| {
-            dec_i32(data, start + a * ASSEMBLY_DEF_SIZE, phase)
-                .and_then(|idx| heap_str(heap, idx))
-                .map(|s| !s.is_empty() && std::str::from_utf8(s).is_ok())
-                .unwrap_or(false)
+            let base = start + a * ASSEMBLY_DEF_SIZE;
+            dec_i32(data, base, phase) == Some(a as i32)
+                && dec_u32(data, base + 4, phase).map(|t| t >> 24) == Some(0x20)
+                && dec_i32(data, base + 16, phase)
+                    .and_then(|idx| heap_str(heap, idx))
+                    .map(|s| !s.is_empty() && std::str::from_utf8(s).is_ok())
+                    .unwrap_or(false)
         });
         if ok {
             found.push(phase);
@@ -1118,23 +1297,22 @@ pub fn decode_bytes(data: &[u8]) -> Result<Decoded, DecodeError> {
     )?;
     let properties = dec_span(data, prop_start, prop_span, prop_phase, "properties")?;
     let method_cols = decode_method_columns(data, methods_start, methods_phase, &typedefs)?;
-    let (params_start, param_total) = scan_params(data, methods_end)?;
+    let (fields_start, fields_phase) =
+        scan_fields(data, methods_end, typedefs.start, typedefs.field_total)?;
+    let last_consumer_start = method_cols
+        .iter()
+        .filter(|c| c[6] >= 0)
+        .map(|c| c[6] as usize)
+        .last()
+        .ok_or_else(|| inconsistent("methods", "no parameter-consuming method"))?;
+    let (params_start, param_total) =
+        scan_params(data, methods_end, fields_start, last_consumer_start)?;
     let methods = assemble_methods(&method_cols, param_total)?;
     let parameters = raw_span(
         data,
         params_start,
         PARAM_DEF_SIZE * param_total,
         "parameters",
-    )?;
-    let fields_start = params_start + PARAM_DEF_SIZE * param_total;
-    let fields_phase = fit_token_phase(
-        data,
-        fields_start,
-        typedefs.field_total,
-        FIELD_DEF_SIZE,
-        8,
-        TOKEN_FIELD,
-        "fields",
     )?;
     let fields = dec_span(
         data,
@@ -1143,14 +1321,21 @@ pub fn decode_bytes(data: &[u8]) -> Result<Decoded, DecodeError> {
         fields_phase,
         "fields",
     )?;
+    let mut prev: Option<u32> = None;
     for f in 0..typedefs.field_total {
         let tok = raw_u32(&fields, f * FIELD_DEF_SIZE + 8).unwrap_or(0);
-        if tok != TOKEN_FIELD + 1 + f as u32 {
+        let ok = tok >> 24 == 0x04
+            && match prev {
+                None => tok == TOKEN_FIELD + 1,
+                Some(p) => tok == p + 1 || tok == TOKEN_FIELD + 1,
+            };
+        if !ok {
             return Err(inconsistent(
                 "fields",
                 format!("field {f} carries token {tok:#010x}"),
             ));
         }
+        prev = Some(tok);
     }
 
     // Stage 7: the verbatim tail sections, located by
@@ -1264,7 +1449,7 @@ pub fn decode_bytes(data: &[u8]) -> Result<Decoded, DecodeError> {
         note_index(raw_i32(&images_bytes, im * IMAGE_DEF_SIZE).unwrap_or(-1))?;
     }
     for a in 0..images.count {
-        note_index(raw_i32(&assemblies, a * ASSEMBLY_DEF_SIZE).unwrap_or(-1))?;
+        note_index(raw_i32(&assemblies, a * ASSEMBLY_DEF_SIZE + 16).unwrap_or(-1))?;
     }
     let slack = heap_size - max_ref_end;
     if slack > EVENT_DEF_SIZE * typedefs.event_total + 4096 {
@@ -1720,9 +1905,9 @@ mod tests {
         let method_rows: [(i32, i32, i32, i32, i32, u32, u16, u16, u16, u16); 5] = [
             (m_0, 0, 0, 0, -1, TOKEN_METHOD + 1, 0x0093, 0, 0xFFFF, 2),
             (m_1, 0, 1, 2, -1, TOKEN_METHOD + 2, 0x0006, 0, 0, 0),
-            (m_2, 1, 0, 2, -1, TOKEN_METHOD + 3, 0x0001, 2, 1, 1),
-            (m_3, 1, 2, 3, -1, TOKEN_METHOD + 4, 0x0010, 0, 2, 0),
-            (m_4, 2, 0, 3, 1, TOKEN_METHOD + 5, 0x0006, 1, 3, 1),
+            (m_2, 1, 0, 2, -1, TOKEN_METHOD + 1, 0x0001, 2, 1, 1),
+            (m_3, 1, 2, 3, -1, TOKEN_METHOD + 2, 0x0010, 0, 2, 0),
+            (m_4, 2, 0, 3, 1, TOKEN_METHOD + 3, 0x0006, 1, 3, 1),
         ];
         let mut methods = Vec::new();
         for (name, decl, ret, ps, gc, tok, fl, ifl, slot, pc) in method_rows {
@@ -1742,14 +1927,16 @@ mod tests {
         let mut params = Vec::new();
         for (i, n) in [pa_a, pa_b, pa_c, pa_d].iter().enumerate() {
             wi(&mut params, *n);
-            wu(&mut params, TOKEN_PARAM + 1 + i as u32);
+            // Segmented series, as the subject measures.
+            wu(&mut params, TOKEN_PARAM + [1, 2, 1, 2][i]);
             wi(&mut params, (i % 3) as i32);
         }
         let mut fields = Vec::new();
         for (i, n) in [f_a, f_b, f_c].iter().enumerate() {
             wi(&mut fields, *n);
             wi(&mut fields, i as i32);
-            wu(&mut fields, TOKEN_FIELD + 1 + i as u32);
+            // Segmented series, as the subject measures.
+            wu(&mut fields, TOKEN_FIELD + [1, 2, 1][i]);
         }
 
         // -- generics: 3 params (owners 0,0,1), 1 constraint,
@@ -1888,7 +2075,9 @@ mod tests {
                 wh(&mut typedefs, c);
             }
             wu(&mut typedefs, 0); // bitfield
-            wu(&mut typedefs, TOKEN_TYPE_DEF + 1 + i as u32);
+            // Permuted token order, as the family stores it
+            // (the decoder copies the table verbatim).
+            wu(&mut typedefs, TOKEN_TYPE_DEF + [1, 3, 2][i]);
         }
 
         // -- images / assemblies --
@@ -1904,9 +2093,12 @@ mod tests {
         wi(&mut images, 0); // customAttributeStart
         wu(&mut images, 3); // customAttributeCount -> max_ca_end 3
         let mut assemblies = Vec::new();
-        wi(&mut assemblies, 0); // nameIndex -> "mscorlib"
+        wi(&mut assemblies, 0); // record index
+        wu(&mut assemblies, 0x2000_0001); // token
         wi(&mut assemblies, 0);
-        assemblies.extend_from_slice(&[0u8; 56]);
+        wi(&mut assemblies, 0);
+        wi(&mut assemblies, 0); // nameIndex -> "mscorlib"
+        assemblies.extend_from_slice(&[0u8; 44]);
 
         // -- attribute ranges (synthesized form) --
         let mut attr_ranges = Vec::new();
