@@ -373,6 +373,16 @@ pub const AUDIO_SILENCE_RUNS_MAX: usize = 1_024;
 /// under 8 MiB).
 pub const CRI_ACB_BYTES_MAX: u64 = 536_870_912;
 
+/// Largest USM container the CRI USM readers will
+/// load whole (the ZZZ corpus maximum observed is
+/// 154,292,224 bytes; the bound is the ACB bound).
+pub const CRI_USM_BYTES_MAX: u64 = 536_870_912;
+
+/// Files in one USM tree census (the ZZZ corpus
+/// holds 2,221; the bound leaves headroom for
+/// larger installs).
+pub const CRI_USM_FILES_MAX: usize = 16_384;
+
 /// Entries in one AFS2 wave archive.
 pub const CRI_AFS2_ENTRIES_MAX: usize = 100_000;
 

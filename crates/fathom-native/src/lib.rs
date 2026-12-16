@@ -527,6 +527,21 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "census_cri_usm",
+            ToolClass::Read,
+            "cri",
+            "Census one CRI Sofdec USM container (or a tree of them): \
+             the chunk walk, per-stream codec, dimensions, frame/sample \
+             totals and durations from the stream-header @UTF tables, \
+             packet counts and payload sizes, HCA presence, and a \
+             first-packet codec-magic check that names encrypted or \
+             obfuscated payloads. Nothing is decoded or decrypted",
+            target_schema(),
+        ),
+        Arc::new(audio_re::census_cri_usm),
+    );
+    registry.register(
+        descriptor(
             "census_fsb5_container",
             ToolClass::Read,
             "fmod",
@@ -1316,6 +1331,25 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(audio_re::extract_cri_acb),
+    );
+    registry.register(
+        descriptor(
+            "demux_cri_usm",
+            ToolClass::Observe,
+            "cri",
+            "Demux one CRI Sofdec USM container into its elementary \
+             streams under an output directory: each stream's data \
+             packets concatenated verbatim, in file order (the packet \
+             sequence FFmpeg's USM demuxer emits), with a manifest. \
+             Nothing is decoded and no decryption is attempted; \
+             Sofdec Prime and HCA streams extract verbatim and remain \
+             undecodable here",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(audio_re::demux_cri_usm),
     );
     registry.register(
         descriptor(

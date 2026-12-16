@@ -484,6 +484,13 @@ mod tests {
         // census). The count here is re-measured
         // mechanically by this test at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 282);
+        // 284 at the USM census landing on main,
+        // 2026-12-16: +2 for census_cri_usm and
+        // demux_cri_usm (the CRI Sofdec USM census +
+        // demuxer, ZZZ RE programme rung D6). The count
+        // here is re-measured mechanically by this test
+        // at this landing, not carried forward by
+        // arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 284);
     }
 }

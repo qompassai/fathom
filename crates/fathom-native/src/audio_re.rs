@@ -46,7 +46,8 @@ use fathom_core::evidence::{
 };
 use fathom_core::limits::{
     ARCHIVE_TARGET_BYTES_MAX, AUDIO_ANALYZE_BYTES_MAX, AUDIO_ANALYZE_SEGMENTS_MAX,
-    AUDIO_SILENCE_RUNS_MAX, CRI_ACB_BYTES_MAX, CRI_AFS2_ENTRIES_MAX, CRI_UTF_COLUMNS_MAX,
+    AUDIO_SILENCE_RUNS_MAX, CRI_ACB_BYTES_MAX, CRI_AFS2_ENTRIES_MAX, CRI_USM_BYTES_MAX, CRI_USM_FILES_MAX,
+    CRI_UTF_COLUMNS_MAX,
     CRI_UTF_ROWS_MAX, CRI_UTF_SCHEMA_BYTES_MAX, CRI_UTF_STRINGS_BYTES_MAX, FSB5_BANKS_MAX,
     FSB5_NAME_BYTES_MAX, FSB5_SUBSOUNDS_MAX, GAME_EXTRACT_BYTES_MAX, MV_FILE_BYTES_MAX,
     MV_FILES_MAX, PROCESS_OUTPUT_BYTES_MAX, VGMSTREAM_TIMEOUT_SECS,
@@ -1669,6 +1670,691 @@ pub fn extract_cri_acb(_registry: &Registry, config: &Config, args: &Value) -> R
 }
 
 // ----------------------------------------------------------------
+// CRI Sofdec USM containers (census + demux)
+// ----------------------------------------------------------------
+//
+// The USM reader was built against the FFmpeg
+// `usmdec.c` demuxer as the differential oracle
+// (FFmpeg 9.1, Arch extra 2:9.1-3) and verified
+// packet-for-packet against it on the ZZZ corpus:
+// a USM file is a sequence of chunks, each a 4-byte
+// FourCC plus a big-endian u32 size (the chunk spans
+// 8 + size bytes). `CRID` is the container header
+// chunk; `@SFV`/`@SFA`/`@ALP`/`@SBT` carry video /
+// audio / alpha / subtitle streams. Inside a stream
+// chunk, byte 9 is the payload offset (the payload
+// starts at chunk_start + payload_offset + 8), the
+// big-endian u16 at byte 10 is the trailing padding
+// size, byte 12 is the channel number, and byte 15
+// is the payload type: 0 = one elementary-stream
+// packet (payload length = chunk_size -
+// payload_offset - padding, exactly FFmpeg's packet
+// size), 1 = the stream header (a @UTF table with
+// the codec, dimensions and totals), 2 = a
+// header-end marker, 3 = a metadata @UTF table.
+// FFmpeg maps video codec ids 1/5/9 to MPEG-1 /
+// H.264 / VP9 and audio ids 2/4 to ADX / HCA; the
+// same map is used here. Nothing is decoded and no
+// decryption is attempted: encrypted or obfuscated
+// payloads are *detected* (the first packet of a
+// stream is checked for its codec's start magic) and
+// named, never silently passed off as clean.
+
+/// One USM stream (one channel of one chunk kind).
+struct UsmStream {
+    /// Chunk FourCC: `@SFV`, `@SFA`, `@ALP`, `@SBT`.
+    chunk_kind: String,
+    /// Channel number from the chunk headers.
+    channel: u8,
+    /// Stream kind: video / audio / alpha / subtitle.
+    kind: &'static str,
+    /// Codec name once the header table is parsed
+    /// (`vp9`, `h264`, `mpeg1video`, `adx`, `hca`),
+    /// or `None` when no header table was found.
+    codec: Option<String>,
+    /// Raw codec id from the header table.
+    codec_id: Option<u64>,
+    width: Option<u64>,
+    height: Option<u64>,
+    /// Header-table total frame count (video/alpha).
+    total_frames: Option<u64>,
+    framerate_n: Option<u64>,
+    framerate_d: Option<u64>,
+    sampling_rate: Option<u64>,
+    channels: Option<u64>,
+    /// Header-table total sample count (audio).
+    total_samples: Option<u64>,
+    /// Data packets seen (payload type 0).
+    packets: u64,
+    /// Sum of packet payload lengths.
+    payload_bytes: u64,
+    /// First data packet's first bytes (up to 64),
+    /// kept for the codec-magic check.
+    first_payload: Vec<u8>,
+    /// Payload-type histogram for this stream's
+    /// chunks: [type0, type1, type2, type3, other].
+    payload_types: [u64; 5],
+    /// The full header-table row, when parsed.
+    header_row: Option<Value>,
+}
+
+/// A parsed USM container.
+struct UsmParsed {
+    chunk_count: u64,
+    crid_chunk_size: Option<u64>,
+    /// True when the chunk walk ends exactly at the
+    /// end of the file.
+    walk_complete: bool,
+    streams: Vec<UsmStream>,
+    limitations: Vec<String>,
+}
+
+fn usm_stream_mut<'a>(
+    streams: &'a mut Vec<UsmStream>,
+    chunk_kind: &str,
+    channel: u8,
+) -> &'a mut UsmStream {
+    let kind: &'static str = match chunk_kind {
+        "@SFA" => "audio",
+        "@ALP" => "alpha",
+        "@SBT" => "subtitle",
+        _ => "video",
+    };
+    let index = match streams
+        .iter()
+        .position(|s| s.chunk_kind == chunk_kind && s.channel == channel)
+    {
+        Some(index) => index,
+        None => {
+            streams.push(UsmStream {
+                chunk_kind: chunk_kind.to_string(),
+                channel,
+                kind,
+                codec: None,
+                codec_id: None,
+                width: None,
+                height: None,
+                total_frames: None,
+                framerate_n: None,
+                framerate_d: None,
+                sampling_rate: None,
+                channels: None,
+                total_samples: None,
+                packets: 0,
+                payload_bytes: 0,
+                first_payload: Vec::new(),
+                payload_types: [0; 5],
+                header_row: None,
+            });
+            streams.len() - 1
+        }
+    };
+    &mut streams[index]
+}
+
+/// Read one numeric cell of a @UTF row as u64.
+fn utf_u64(bytes: &[u8], table: &UtfTable, row: usize, name: &str) -> Option<u64> {
+    match utf_value(bytes, table, row, utf_column_index(table, name)?) {
+        Some(UtfValue::UInt(value)) => Some(value),
+        Some(UtfValue::Int(value)) => u64::try_from(value).ok(),
+        _ => None,
+    }
+}
+
+/// Does a stream's first packet carry its codec's
+/// start magic? `None` when the codec is unknown or
+/// the stream has no packets. VP9 in USM wraps its
+/// frames in IVF framing (the first packet of the
+/// ZZZ corpus opens with a full IVF header and the
+/// keyframe sync `49 83 42` follows it), so the VP9
+/// check searches the first 64 payload bytes for
+/// the sync sequence instead of requiring it at
+/// offset 0.
+fn usm_payload_magic(stream: &UsmStream) -> Option<bool> {
+    if stream.first_payload.is_empty() {
+        return None;
+    }
+    let head = &stream.first_payload;
+    let found = match stream.codec.as_deref() {
+        Some("vp9") => head
+            .windows(3)
+            .any(|w| w == [0x49, 0x83, 0x42]),
+        Some("h264") => head
+            .windows(4)
+            .take(16)
+            .any(|w| w == [0, 0, 0, 1])
+            || head.windows(3).take(16).any(|w| w == [0, 0, 1]),
+        Some("mpeg1video") => head.windows(4).take(16).any(|w| w == [0, 0, 1, 0]),
+        Some("adx") => head.len() >= 2 && head[0] == 0x80 && head[1] == 0x00,
+        Some("hca") => head.len() >= 4 && &head[0..4] == b"HCA\0",
+        _ => return None,
+    };
+    Some(found)
+}
+
+/// Parse one USM container's chunk walk. The walk
+/// is the census: stream headers are parsed where
+/// present, packets are counted and measured, and
+/// payload bytes are *not* retained (only each
+/// stream's first packet head, for the magic check).
+fn parse_usm(bytes: &[u8]) -> std::result::Result<UsmParsed, String> {
+    if bytes.len() < 8 || &bytes[0..4] != b"CRID" {
+        return Err("missing CRID container header".to_string());
+    }
+    let mut parsed = UsmParsed {
+        chunk_count: 0,
+        crid_chunk_size: None,
+        walk_complete: false,
+        streams: Vec::new(),
+        limitations: Vec::new(),
+    };
+    let mut offset = 0usize;
+    while offset + 8 <= bytes.len() {
+        let magic = &bytes[offset..offset + 4];
+        let size = u32_be(bytes, offset + 4)
+            .map(|value| value as usize)
+            .ok_or_else(|| "chunk header overruns the file".to_string())?;
+        if size == 0 {
+            parsed
+                .limitations
+                .push(format!("zero-size chunk at offset {offset}; walk stopped"));
+            break;
+        }
+        let total = 8 + size;
+        if offset + total > bytes.len() {
+            parsed.limitations.push(format!(
+                "chunk at offset {offset} overruns the file; walk stopped"
+            ));
+            break;
+        }
+        parsed.chunk_count += 1;
+        if magic == b"CRID" {
+            parsed.crid_chunk_size = Some(size as u64);
+        } else if magic == b"@SFV" || magic == b"@SFA" || magic == b"@ALP" || magic == b"@SBT" {
+            let kind = String::from_utf8_lossy(magic).into_owned();
+            let payload_offset_byte = bytes[offset + 9] as usize;
+            let padding = u16_be(bytes, offset + 10).map(|v| v as usize).unwrap_or(0);
+            let channel = bytes[offset + 12];
+            let payload_type = bytes[offset + 15];
+            let payload_start = offset + payload_offset_byte + 8;
+            let payload_len = size.saturating_sub(payload_offset_byte + padding);
+            let stream = usm_stream_mut(&mut parsed.streams, &kind, channel);
+            let slot = match payload_type {
+                0 => 0,
+                1 => 1,
+                2 => 2,
+                3 => 3,
+                _ => 4,
+            };
+            stream.payload_types[slot] += 1;
+            if payload_type == 0 {
+                stream.packets += 1;
+                stream.payload_bytes += payload_len as u64;
+                if stream.first_payload.is_empty() {
+                    let take = payload_len.min(64);
+                    if let Some(head) = bytes.get(payload_start..payload_start + take) {
+                        stream.first_payload = head.to_vec();
+                    }
+                }
+            } else if payload_type == 1 {
+                match parse_utf(bytes, payload_start) {
+                    Ok(table) => {
+                        if table.rows > 0 {
+                            stream.header_row = Some(utf_row_json(bytes, &table, 0));
+                            if stream.kind == "audio" {
+                                stream.codec_id = utf_u64(bytes, &table, 0, "audio_codec");
+                                stream.codec = match stream.codec_id {
+                                    Some(2) => Some("adx".to_string()),
+                                    Some(4) => Some("hca".to_string()),
+                                    _ => None,
+                                };
+                                stream.sampling_rate =
+                                    utf_u64(bytes, &table, 0, "sampling_rate");
+                                stream.channels = utf_u64(bytes, &table, 0, "num_channels");
+                                stream.total_samples =
+                                    utf_u64(bytes, &table, 0, "total_samples");
+                            } else {
+                                stream.codec_id = utf_u64(bytes, &table, 0, "mpeg_codec");
+                                stream.codec = match stream.codec_id {
+                                    Some(1) => Some("mpeg1video".to_string()),
+                                    Some(5) => Some("h264".to_string()),
+                                    Some(9) => Some("vp9".to_string()),
+                                    _ => None,
+                                };
+                                stream.width = utf_u64(bytes, &table, 0, "width");
+                                stream.height = utf_u64(bytes, &table, 0, "height");
+                                stream.total_frames =
+                                    utf_u64(bytes, &table, 0, "total_frames");
+                                stream.framerate_n =
+                                    utf_u64(bytes, &table, 0, "framerate_n");
+                                stream.framerate_d =
+                                    utf_u64(bytes, &table, 0, "framerate_d");
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        parsed.limitations.push(format!(
+                            "stream header @UTF for {kind} channel {channel} did not parse: {error}"
+                        ));
+                    }
+                }
+            }
+        }
+        offset += total;
+    }
+    parsed.walk_complete = offset == bytes.len();
+    if !parsed.walk_complete && parsed.limitations.is_empty() {
+        parsed.limitations.push(format!(
+            "chunk walk stopped at offset {offset} of {} bytes",
+            bytes.len()
+        ));
+    }
+    Ok(parsed)
+}
+
+/// One stream's census row as JSON.
+fn usm_stream_row(stream: &UsmStream) -> Value {
+    let duration_seconds = match (stream.kind, stream.total_frames, stream.framerate_n, stream.framerate_d) {
+        ("video" | "alpha", Some(frames), Some(n), Some(d)) if n > 0 && d > 0 => {
+            Some(frames as f64 * d as f64 / n as f64)
+        }
+        _ => match (stream.total_samples, stream.sampling_rate) {
+            (Some(samples), Some(rate)) if rate > 0 => Some(samples as f64 / rate as f64),
+            _ => None,
+        },
+    };
+    json!({
+        "channel": stream.channel,
+        "chunk_kind": stream.chunk_kind,
+        "codec": stream.codec,
+        "codec_id": stream.codec_id,
+        "duration_seconds": duration_seconds,
+        "first_payload_hex": stream.first_payload.iter().take(16).map(|b| format!("{b:02x}")).collect::<String>(),
+        "framerate": match (stream.framerate_n, stream.framerate_d) {
+            (Some(n), Some(d)) if d > 0 => json!(n as f64 / d as f64),
+            _ => Value::Null,
+        },
+        "header_row": stream.header_row,
+        "height": stream.height,
+        "kind": stream.kind,
+        "num_channels": stream.channels,
+        "packets": stream.packets,
+        "payload_bytes": stream.payload_bytes,
+        "payload_magic_ok": usm_payload_magic(stream),
+        "payload_types": {
+            "data": stream.payload_types[0],
+            "header": stream.payload_types[1],
+            "header_end": stream.payload_types[2],
+            "metadata": stream.payload_types[3],
+            "other": stream.payload_types[4],
+        },
+        "sampling_rate": stream.sampling_rate,
+        "total_frames": stream.total_frames,
+        "total_samples": stream.total_samples,
+        "width": stream.width,
+    })
+}
+
+/// Read one USM target whole, enforcing the size bound.
+fn read_usm_target(path: &Path) -> Result<(Vec<u8>, fathom_core::evidence::Subject)> {
+    let subject = subject_for_file_with_bound(path, CRI_USM_BYTES_MAX)?;
+    let bytes =
+        std::fs::read(path).map_err(|error| mismatch(format!("cannot read target: {error}")))?;
+    Ok((bytes, subject))
+}
+
+/// Collect `.usm` files under a directory target,
+/// recursively, in sorted order (bounded).
+fn collect_usm_files(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut stack: Vec<PathBuf> = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let entries = std::fs::read_dir(&dir)
+            .map_err(|error| mismatch(format!("cannot read directory {}: {error}", dir.display())))?;
+        for entry in entries {
+            let entry = entry.map_err(|error| mismatch(format!("cannot read entry: {error}")))?;
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("usm"))
+            {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    if files.len() > CRI_USM_FILES_MAX {
+        return Err(mismatch(format!(
+            "directory holds {} .usm files, over the bound {CRI_USM_FILES_MAX}",
+            files.len()
+        )));
+    }
+    Ok(files)
+}
+
+/// Census one parsed USM file into a row object.
+fn usm_file_row(_path: &Path, display: &str, bytes_len: u64, parsed: &UsmParsed) -> Value {
+    let streams: Vec<Value> = parsed.streams.iter().map(usm_stream_row).collect();
+    json!({
+        "bytes": bytes_len,
+        "chunk_count": parsed.chunk_count,
+        "crid_chunk_size": parsed.crid_chunk_size,
+        "has_alpha": parsed.streams.iter().any(|s| s.kind == "alpha"),
+        "has_audio": parsed.streams.iter().any(|s| s.kind == "audio"),
+        "has_hca": parsed.streams.iter().any(|s| s.codec.as_deref() == Some("hca")),
+        "has_subtitle": parsed.streams.iter().any(|s| s.kind == "subtitle"),
+        "limitations": parsed.limitations,
+        "path": display,
+        "streams": streams,
+        "walk_complete": parsed.walk_complete,
+    })
+}
+
+pub fn census_cri_usm(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
+    let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let mut evidence = Evidence::new("census_cri_usm", "cri");
+    if path.is_dir() {
+        // Tree census: every .usm under the target,
+        // aggregated. Per-file rows carry the parse
+        // facts; a file that does not parse at all is
+        // a row with an `error` field, never a silent
+        // skip.
+        let files = collect_usm_files(&path)?;
+        let mut rows: Vec<Value> = Vec::new();
+        let mut total_bytes: u64 = 0;
+        let mut codec_counts: BTreeMap<String, u64> = BTreeMap::new();
+        let mut files_with_audio = 0u64;
+        let mut files_with_hca = 0u64;
+        let mut files_walk_complete = 0u64;
+        let mut files_magic_fail = 0u64;
+        let mut total_frames: u64 = 0;
+        for file in &files {
+            let display = file
+                .strip_prefix(&path)
+                .unwrap_or(file)
+                .display()
+                .to_string();
+            let size = std::fs::metadata(file).map(|m| m.len()).unwrap_or(0);
+            total_bytes += size;
+            let row = match std::fs::read(file) {
+                Ok(bytes) => match parse_usm(&bytes) {
+                    Ok(parsed) => {
+                        if parsed.walk_complete {
+                            files_walk_complete += 1;
+                        }
+                        if parsed.streams.iter().any(|s| s.kind == "audio") {
+                            files_with_audio += 1;
+                        }
+                        if parsed.streams.iter().any(|s| s.codec.as_deref() == Some("hca")) {
+                            files_with_hca += 1;
+                        }
+                        if parsed
+                            .streams
+                            .iter()
+                            .any(|s| usm_payload_magic(s) == Some(false))
+                        {
+                            files_magic_fail += 1;
+                        }
+                        for stream in &parsed.streams {
+                            let key = stream
+                                .codec
+                                .clone()
+                                .unwrap_or_else(|| "unknown".to_string());
+                            *codec_counts.entry(key).or_insert(0) += 1;
+                            if let Some(frames) = stream.total_frames {
+                                total_frames += frames;
+                            }
+                        }
+                        usm_file_row(file, &display, size, &parsed)
+                    }
+                    Err(error) => json!({"bytes": size, "error": error, "path": display}),
+                },
+                Err(error) => {
+                    json!({"bytes": size, "error": format!("cannot read file: {error}"), "path": display})
+                }
+            };
+            rows.push(row);
+        }
+        let document = json!({
+            "files": rows,
+            "format": "CRI Sofdec USM (tree census)",
+            "root": path.display().to_string(),
+        });
+        let (digest, retention_note) =
+            match proof::retain_export(config, "tree", "cri_usm_census", &document) {
+                Ok(digest) => (Some(digest), None),
+                Err(error) => (None, Some(error.message)),
+            };
+        evidence.coverage.examined = rows.len() as u64;
+        evidence.coverage.total = rows.len() as u64;
+        evidence.coverage.exhaustive = true;
+        evidence.add_finding(
+            Finding::new(
+                "cri_usm_census",
+                Confidence::Observed,
+                json!({
+                    "codec_stream_counts": codec_counts,
+                    "export_digest": digest,
+                    "file_count": rows.len(),
+                    "files_with_audio": files_with_audio,
+                    "files_with_hca": files_with_hca,
+                    "files_with_payload_magic_fail": files_magic_fail,
+                    "files_walk_complete": files_walk_complete,
+                    "format": "CRI Sofdec USM",
+                    "total_bytes": total_bytes,
+                    "total_frames": total_frames,
+                }),
+            )
+            .with_limitation(
+                "payload_magic_ok is a first-packet start-magic check, not a decode: a stream can pass it and still be undecodable, and a fail names the payload as encrypted/obfuscated or non-standard, never which",
+            ),
+        );
+        evidence.add_finding(Finding::new(
+            "files",
+            Confidence::Observed,
+            json!({"entries": document["files"], "returned": rows.len(), "total": rows.len()}),
+        ));
+        if let Some(note) = retention_note {
+            evidence.add_unknown(
+                "retention",
+                format!(
+                    "census retention failed ({note}); the census facts stand, but no proof can bind this run"
+                ),
+            );
+        }
+        return Ok(evidence.to_value());
+    }
+    let (bytes, subject) = read_usm_target(&path)?;
+    let sha256 = subject.sha256.clone();
+    evidence.subject = Some(subject);
+    let parsed = parse_usm(&bytes).map_err(mismatch)?;
+    for limitation in &parsed.limitations {
+        evidence.add_unknown("cri usm parse", limitation.clone());
+    }
+    let row = usm_file_row(&path, &path.display().to_string(), bytes.len() as u64, &parsed);
+    let document = json!({
+        "file": row,
+        "format": "CRI Sofdec USM",
+    });
+    let (digest, retention_note) =
+        match proof::retain_export(config, &sha256, "cri_usm_census", &document) {
+            Ok(digest) => (Some(digest), None),
+            Err(error) => (None, Some(error.message)),
+        };
+    evidence.coverage.examined = parsed.streams.len() as u64;
+    evidence.coverage.total = parsed.streams.len() as u64;
+    evidence.coverage.exhaustive = evidence.unknowns.is_empty();
+    evidence.add_finding(
+        Finding::new(
+            "cri_usm_census",
+            Confidence::Observed,
+            json!({
+                "chunk_count": parsed.chunk_count,
+                "export_digest": digest,
+                "format": "CRI Sofdec USM",
+                "stream_count": parsed.streams.len(),
+                "target_sha256": sha256,
+                "walk_complete": parsed.walk_complete,
+            }),
+        )
+        .with_limitation(
+            "nothing is decoded and no decryption is attempted; Sofdec Prime video and HCA audio are named as codecs but are not decodable here",
+        ),
+    );
+    evidence.add_finding(Finding::new(
+        "streams",
+        Confidence::Observed,
+        json!({"entries": row["streams"], "returned": parsed.streams.len(), "total": parsed.streams.len()}),
+    ));
+    if let Some(note) = retention_note {
+        evidence.add_unknown(
+            "retention",
+            format!(
+                "census retention failed ({note}); the census facts stand, but no proof can bind this run"
+            ),
+        );
+    }
+    Ok(evidence.to_value())
+}
+
+pub fn demux_cri_usm(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
+    let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let output_arg = require_str(args, "output_dir")?;
+    let output_dir = paths::validate_output_dir(config, Path::new(output_arg))?;
+    let (bytes, subject) = read_usm_target(&path)?;
+    let sha256 = subject.sha256.clone();
+    let mut evidence = Evidence::new("demux_cri_usm", "cri");
+    evidence.subject = Some(subject);
+    let parsed = parse_usm(&bytes).map_err(mismatch)?;
+    // Second walk: append each data packet's payload
+    // to its stream's buffer, in file order — the
+    // elementary stream, verbatim.
+    let mut buffers: BTreeMap<(String, u8), Vec<u8>> = BTreeMap::new();
+    let mut offset = 0usize;
+    while offset + 8 <= bytes.len() {
+        let magic = &bytes[offset..offset + 4];
+        let size = u32_be(&bytes, offset + 4).map(|v| v as usize).unwrap_or(0);
+        if size == 0 || offset + 8 + size > bytes.len() {
+            break;
+        }
+        if (magic == b"@SFV" || magic == b"@SFA" || magic == b"@ALP" || magic == b"@SBT")
+            && bytes[offset + 15] == 0
+        {
+            let payload_offset_byte = bytes[offset + 9] as usize;
+            let padding = u16_be(&bytes, offset + 10).map(|v| v as usize).unwrap_or(0);
+            let payload_len = size.saturating_sub(payload_offset_byte + padding);
+            let payload_start = offset + payload_offset_byte + 8;
+            if let Some(payload) = bytes.get(payload_start..payload_start + payload_len) {
+                buffers
+                    .entry((
+                        String::from_utf8_lossy(magic).into_owned(),
+                        bytes[offset + 12],
+                    ))
+                    .or_default()
+                    .extend_from_slice(payload);
+            }
+        }
+        offset += 8 + size;
+    }
+    let mut rows: Vec<Value> = Vec::new();
+    let mut spent: u64 = 0;
+    for stream in &parsed.streams {
+        let key = (stream.chunk_kind.clone(), stream.channel);
+        let data = buffers.get(&key).cloned().unwrap_or_default();
+        let ext = match stream.codec.as_deref() {
+            Some("vp9") => "vp9",
+            Some("h264") => "h264",
+            Some("mpeg1video") => "m1v",
+            Some("adx") => "adx",
+            Some("hca") => "hca",
+            _ => "bin",
+        };
+        let name = format!(
+            "stream_{}_{}.{ext}",
+            stream.kind, stream.channel
+        );
+        let mut row = usm_stream_row(stream);
+        let mut status = "extracted";
+        if spent + data.len() as u64 > GAME_EXTRACT_BYTES_MAX {
+            status = "skipped_budget";
+        } else {
+            match write_atomic(&output_dir.join(&name), &data) {
+                Ok(digest) => {
+                    spent += data.len() as u64;
+                    row["artifact"] = json!({
+                        "bytes": data.len(),
+                        "kind": ext,
+                        "path": name,
+                        "sha256": digest,
+                    });
+                }
+                Err(_) => status = "failed",
+            }
+        }
+        row["status"] = json!(status);
+        rows.push(row);
+    }
+    for limitation in &parsed.limitations {
+        evidence.add_unknown("cri usm parse", limitation.clone());
+    }
+    let manifest = json!({
+        "format": "CRI Sofdec USM",
+        "notes": [
+            "elementary streams are the data packets' payloads concatenated verbatim, in file order — the same packet sequence FFmpeg's USM demuxer emits; nothing is decoded and no decryption is attempted",
+            "VP9 packets in CRI USM carry IVF framing written by the Sofdec encoder (the first packet opens with an IVF header); the .vp9 output is the verbatim packet concatenation, not a rewrap",
+            "Sofdec Prime video and HCA audio, where present, are extracted verbatim and remain undecodable without their respective decoders",
+        ],
+        "source_sha256": sha256,
+        "streams": rows,
+        "totals": {
+            "bytes_written": spent,
+            "streams": rows.len(),
+        },
+        "walk_complete": parsed.walk_complete,
+    });
+    let manifest_bytes = serde_json::to_vec_pretty(&manifest)
+        .map_err(|error| mismatch(format!("cannot serialise manifest: {error}")))?;
+    std::fs::write(output_dir.join("manifest.json"), &manifest_bytes)
+        .map_err(|error| mismatch(format!("cannot write manifest: {error}")))?;
+    let (digest, retention_note) =
+        match proof::retain_export(config, &sha256, "cri_usm_demux", &manifest) {
+            Ok(digest) => (Some(digest), None),
+            Err(error) => (None, Some(error.message)),
+        };
+    evidence.coverage.examined = rows.len() as u64;
+    evidence.coverage.total = rows.len() as u64;
+    evidence.coverage.exhaustive = evidence.unknowns.is_empty();
+    evidence.add_finding(Finding::new(
+        "cri_usm_demux",
+        Confidence::Observed,
+        json!({
+            "bytes_written": spent,
+            "export_digest": digest,
+            "format": "CRI Sofdec USM",
+            "output_dir": output_dir.display().to_string(),
+            "streams": rows.len(),
+        }),
+    ));
+    evidence.add_finding(Finding::new(
+        "streams",
+        Confidence::Observed,
+        json!({"entries": rows, "returned": rows.len(), "total": rows.len()}),
+    ));
+    if let Some(note) = retention_note {
+        evidence.add_unknown(
+            "retention",
+            format!(
+                "manifest retention failed ({note}); the on-disk manifest stands, but no proof can bind this run"
+            ),
+        );
+    }
+    Ok(evidence.to_value())
+}
+
+
+// ----------------------------------------------------------------
 // RPG Maker MV/MZ encrypted audio
 // ----------------------------------------------------------------
 
@@ -3153,6 +3839,91 @@ mod tests {
         )
         .expect("analyze");
         assert!(value["findings"][0]["facts"]["codec"].is_null());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // ---- USM fixtures ----
+
+    /// Build one USM chunk: FourCC + BE32 size +
+    /// a 24-byte chunk header (payload offset byte
+    /// 24, padding, channel, payload type) + payload
+    /// + padding.
+    fn usm_chunk(magic: &[u8; 4], channel: u8, payload_type: u8, payload: &[u8], padding: usize) -> Vec<u8> {
+        let size = 24 + payload.len() + padding;
+        let mut out = Vec::new();
+        out.extend_from_slice(magic);
+        out.extend_from_slice(&(size as u32).to_be_bytes());
+        out.push(0); // skipped byte
+        out.push(24); // payload offset byte
+        out.extend_from_slice(&(padding as u16).to_be_bytes());
+        out.push(channel);
+        out.extend_from_slice(&[0, 0]);
+        out.push(payload_type);
+        out.extend_from_slice(&0u32.to_be_bytes()); // frame time
+        out.extend_from_slice(&3000u32.to_be_bytes()); // frame rate x100
+        out.extend_from_slice(&[0; 8]);
+        assert_eq!(out.len(), 32);
+        out.extend_from_slice(payload);
+        out.extend(std::iter::repeat(0u8).take(padding));
+        out
+    }
+
+    fn usm_fixture() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend(usm_chunk(b"CRID", 0, 1, &[0; 16], 0));
+        // One video data packet carrying the VP9
+        // keyframe sync inside IVF-style framing,
+        // and one without any padding.
+        let mut packet = vec![0u8; 44];
+        packet[40] = 0x82;
+        packet[41] = 0x49;
+        packet[42] = 0x83;
+        packet[43] = 0x42;
+        bytes.extend(usm_chunk(b"@SFV", 0, 0, &packet, 3));
+        bytes.extend(usm_chunk(b"@SFV", 0, 0, &[1, 2, 3, 4], 0));
+        bytes
+    }
+
+    #[test]
+    fn validation_usm_chunk_walk_counts_packets() {
+        let parsed = parse_usm(&usm_fixture()).expect("parse");
+        assert!(parsed.walk_complete);
+        assert_eq!(parsed.chunk_count, 3);
+        assert_eq!(parsed.streams.len(), 1);
+        let stream = &parsed.streams[0];
+        assert_eq!(stream.kind, "video");
+        assert_eq!(stream.packets, 2);
+        assert_eq!(stream.payload_bytes, 48);
+        // No header table in the fixture: the codec
+        // stays unknown and the magic check abstains.
+        assert!(stream.codec.is_none());
+        assert_eq!(usm_payload_magic(stream), None);
+    }
+
+    #[test]
+    fn adversarial_usm_bad_magic_is_refused() {
+        assert!(parse_usm(b"NOPE........").is_err());
+        assert!(parse_usm(b"CRI").is_err());
+    }
+
+    #[test]
+    fn validation_usm_demux_writes_packets_verbatim() {
+        let dir = scratch("usm-demux");
+        let target = write_temp(&dir, "fixture.usm", &usm_fixture());
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let config = config_with_root(&dir);
+        let value = demux_cri_usm(
+            &Registry::new(),
+            &config,
+            &json!({"target": target.to_string_lossy(), "output_dir": out.to_string_lossy()}),
+        )
+        .expect("demux");
+        let written = std::fs::read(out.join("stream_video_0.bin")).expect("stream file");
+        assert_eq!(written.len(), 48);
+        assert_eq!(&written[40..44], &[0x82, 0x49, 0x83, 0x42]);
+        assert_eq!(&written[44..48], &[1, 2, 3, 4]);
+        assert!(value["findings"][0]["facts"]["streams"] == json!(1));
         std::fs::remove_dir_all(&dir).ok();
     }
 }
