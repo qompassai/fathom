@@ -366,7 +366,7 @@ struct ImageRec {
     attr_count: u32,
 }
 
-struct Metadata {
+pub(crate) struct Metadata {
     type_defs: Vec<TypeDefRec>,
     fields: Vec<FieldRec>,
     methods: Vec<MethodRec>,
@@ -377,6 +377,22 @@ struct Metadata {
     /// (token, blob start offset into `attr_data`) pairs for
     /// the whole file; each image owns a contiguous slice.
     attr_ranges: Vec<(u32, u32)>,
+}
+
+impl Metadata {
+    /// Section counts for cross-checks by sibling modules
+    /// (the protected-metadata decoder's parse-verify):
+    /// (type definitions, methods, fields, images,
+    /// generic parameters).
+    pub(crate) fn section_counts(&self) -> (usize, usize, usize, usize, usize) {
+        (
+            self.type_defs.len(),
+            self.methods.len(),
+            self.fields.len(),
+            self.images.len(),
+            self.generic_params.len(),
+        )
+    }
 }
 
 fn u32_at(bytes: &[u8], offset: usize) -> Option<u32> {
@@ -399,7 +415,7 @@ fn i16_at(bytes: &[u8], offset: usize) -> Option<i16> {
     u16_at(bytes, offset).map(|v| v as i16)
 }
 
-fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
+pub(crate) fn parse_metadata(bytes: &[u8]) -> Result<Metadata, String> {
     if u32_at(bytes, 0) != Some(0xFAB1_1BAF) {
         return Err("metadata magic is not the IL2CPP metadata magic".to_string());
     }

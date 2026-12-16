@@ -497,6 +497,13 @@ mod tests {
         // ZZZ RE programme). The count here is
         // re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 285);
+        // 286 at the protected-metadata landing on
+        // main, 2026-12-16: +1 for
+        // decode_protected_metadata (fathom-native, the
+        // Hypnosis2-rung vendor metadata repack
+        // inverter). The count here is re-measured
+        // mechanically by this test at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 286);
     }
 }
