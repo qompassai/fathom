@@ -81,6 +81,7 @@ pub mod uasset;
 pub mod ue_cooked;
 pub mod ui;
 pub mod unity;
+pub mod unity_clip_census;
 pub mod unity_expand;
 pub mod unity_odin;
 pub mod unity_payload;
@@ -1276,6 +1277,32 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(unity::census_unity_media_objects),
+    );
+    registry.register(
+        descriptor(
+            "census_unityfs_clips",
+            ToolClass::Observe,
+            "unity",
+            "Census the AnimationClips of every SerializedFile under a Unity \
+             data directory as one pipeline (UnityFS bundle -> SerializedFile \
+             -> object table -> AnimationClip curves): a coverage ledger in \
+             which every object is retained per class with byte totals and \
+             every clip is accounted as measured, no-keyframe, unsupported \
+             (compressed-rotation only), failed with a named reason, or \
+             excluded by the optional file / path_id selection (a bare \
+             path_id held by clips in several files is refused as \
+             ambiguous); per-clip curve accounting distinguishes held / \
+             stepped / continuous legacy curves from packed muscle lanes \
+             (streamed / dense / constant / discrete) with the lane account \
+             checked against the binding table, plus the Phase 08 clipstats \
+             classes (constant / stepped / two-key / per-frame / sparse), \
+             tangent classes, hold segments and moving curves. The \
+             envelope's complete flag states coverage only (every source \
+             parsed, no object table truncated) and is never claimed over \
+             zero examined objects",
+            target_schema(),
+        ),
+        Arc::new(unity::census_unityfs_clips),
     );
     registry.register(
         descriptor(

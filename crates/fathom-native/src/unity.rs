@@ -4936,10 +4936,10 @@ struct MediaObject {
 /// mirroring the MonoBehaviour census's source walk.
 /// Returns (sources, failed rows); each source carries
 /// the directory its stream locators resolve against.
-struct MediaSource {
-    base_dir: PathBuf,
-    source: SfSource,
-    display: String,
+pub(crate) struct MediaSource {
+    pub(crate) base_dir: PathBuf,
+    pub(crate) source: SfSource,
+    pub(crate) display: String,
 }
 
 fn media_sources(target: &Path) -> Result<(Vec<MediaSource>, Vec<Value>), FathomError> {
@@ -5087,6 +5087,345 @@ fn fsb5_magic_count(path: &Path) -> std::io::Result<u64> {
         carry = window[window.len().saturating_sub(3)..].to_vec();
     }
     Ok(count)
+}
+
+/// The clip-census core over an already-collected
+/// source set: the directory tool below wraps it, and
+/// a decoded-container producer (the mhy1 payload
+/// rung) plugs into the same entry by constructing
+/// `MediaSource`s whose `SfSource::Memory` payloads
+/// are decoded SerializedFiles — the census consumes
+/// sources, never container paths, so the RE2 output
+/// needs no redesign here. Every object in every
+/// parsed file enters the coverage ledger; every clip
+/// is accounted as measured, no-keyframe, unsupported
+/// (its only curves are compressed rotations: counted,
+/// never measured), failed with a named reason, or
+/// excluded (a selection filter, or the object cap).
+/// `complete` states coverage only: every source
+/// parsed and no object table truncated. An envelope
+/// with zero examined objects never claims it.
+#[allow(clippy::too_many_lines)]
+pub(crate) fn census_sources(
+    sources: &[MediaSource],
+    failed_in: &[Value],
+    file_filter: Option<&str>,
+    path_id_filter: Option<i64>,
+) -> Result<Value, FathomError> {
+    // Parse every source's object table up front: a
+    // bare path_id selection must be refused when the
+    // id names clips in more than one file (path ids
+    // are unique per SerializedFile only).
+    let mut failed: Vec<Value> = failed_in.to_vec();
+    let mut parsed: Vec<(&MediaSource, SfSummary)> = Vec::new();
+    for source in sources {
+        match source.source.parse_capped(UNITY_MB_OBJECTS_MAX) {
+            Ok(summary) => parsed.push((source, summary)),
+            Err(error) => failed.push(json!({
+                "error": error.message,
+                "source": source.display,
+            })),
+        }
+    }
+    if let Some(path_id) = path_id_filter
+        && file_filter.is_none()
+    {
+        let mut holders: Vec<String> = Vec::new();
+        for (source, summary) in &parsed {
+            if summary
+                .payloads
+                .iter()
+                .any(|p| p.class_id == CLASS_ANIMATION_CLIP && p.path_id == path_id)
+            {
+                holders.push(source.display.clone());
+            }
+        }
+        if holders.len() > 1 {
+            return Err(FathomError::new(
+                ErrorCode::InvalidRequest,
+                format!(
+                    "path_id {path_id} names AnimationClips in {} files ({}); \
+                     add a file selection to disambiguate",
+                    holders.len(),
+                    holders.join(", ")
+                ),
+            ));
+        }
+    }
+    let file_selected = |display: &str| -> bool {
+        match file_filter {
+            None => true,
+            Some(want) => {
+                display == want
+                    || display.ends_with(&format!("/{want}"))
+                    || Path::new(display)
+                        .file_name()
+                        .is_some_and(|name| name == want)
+            }
+        }
+    };
+    let mut object_total = 0_u64;
+    let mut object_bytes = 0_u64;
+    let mut by_class: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    let mut truncated_sources = 0_u64;
+    let mut excluded_objects = 0_u64;
+    let mut clips_total = 0_u64;
+    let mut measured = 0_u64;
+    let mut no_keyframes = 0_u64;
+    let mut unsupported = 0_u64;
+    let mut excluded_clips = 0_u64;
+    let mut clips_failed: Vec<Value> = Vec::new();
+    let mut rows: Vec<Value> = Vec::new();
+    let mut files: Vec<Value> = Vec::new();
+    let mut curve_total = 0_u64;
+    let mut curve_legacy = 0_u64;
+    let mut curve_keys = 0_u64;
+    let mut class_held = 0_u64;
+    let mut class_stepped = 0_u64;
+    let mut class_continuous = 0_u64;
+    let mut stats_constant = 0_u64;
+    let mut stats_holds = 0_u64;
+    let mut stats_moving = 0_u64;
+    for (source, summary) in &parsed {
+        let mut file_clips = 0_u64;
+        let mut file_measured = 0_u64;
+        let mut file_no_keyframes = 0_u64;
+        let mut file_unsupported = 0_u64;
+        let mut file_failed = 0_u64;
+        let mut file_excluded = 0_u64;
+        let mut file_curves = 0_u64;
+        if summary.objects_truncated {
+            truncated_sources += 1;
+            excluded_objects +=
+                u64::from(summary.object_count).saturating_sub(summary.payloads.len() as u64);
+        }
+        for payload in &summary.payloads {
+            object_total += 1;
+            object_bytes += u64::from(payload.byte_size);
+            let name = media_class_name(payload.class_id)
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("class_{}", payload.class_id));
+            let entry = by_class.entry(name).or_insert((0, 0));
+            entry.0 += 1;
+            entry.1 += u64::from(payload.byte_size);
+            if payload.class_id != CLASS_ANIMATION_CLIP {
+                continue;
+            }
+            clips_total += 1;
+            file_clips += 1;
+            let selected = file_selected(&source.display)
+                && path_id_filter.is_none_or(|want| payload.path_id == want);
+            if !selected {
+                excluded_clips += 1;
+                file_excluded += 1;
+                continue;
+            }
+            let fail = |reason: String, failed: &mut Vec<Value>| {
+                failed.push(json!({
+                    "path_id": payload.path_id,
+                    "reason": reason,
+                    "source": source.display,
+                }));
+            };
+            let bytes = match source.source.payload(summary, payload) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => {
+                    fail("payload bytes unavailable".to_string(), &mut clips_failed);
+                    file_failed += 1;
+                    continue;
+                }
+                Err(error) => {
+                    fail(format!("payload read failed: {error}"), &mut clips_failed);
+                    file_failed += 1;
+                    continue;
+                }
+            };
+            let Some((record, curves_doc, raw)) =
+                parse_animation_clip(&bytes, summary.little, true)
+            else {
+                fail(
+                    "clip payload did not parse (structure outside the retained grammar)"
+                        .to_string(),
+                    &mut clips_failed,
+                );
+                file_failed += 1;
+                continue;
+            };
+            let mut counted = |row: &Value| {
+                curve_total += row["curves"]["total"].as_u64().unwrap_or(0);
+                curve_legacy += row["curves"]["legacy"].as_u64().unwrap_or(0);
+                curve_keys += row["keys"].as_u64().unwrap_or(0);
+                class_held += row["classes"]["held"].as_u64().unwrap_or(0);
+                class_stepped += row["classes"]["stepped"].as_u64().unwrap_or(0);
+                class_continuous += row["classes"]["continuous"].as_u64().unwrap_or(0);
+                stats_constant += row["clipstats"]["constant"].as_u64().unwrap_or(0);
+                stats_holds += row["clipstats"]["holds"].as_u64().unwrap_or(0);
+                stats_moving += row["clipstats"]["moving_curves"].as_u64().unwrap_or(0);
+                file_curves += row["curves"]["total"].as_u64().unwrap_or(0);
+            };
+            match crate::unity_clip_census::census_clip(&record, &curves_doc, raw.as_ref()) {
+                crate::unity_clip_census::ClipOutcome::Measured(mut row) => {
+                    let curve_count = |key: &str| row["curves"][key].as_u64().unwrap_or(0);
+                    let only_compressed = curve_count("compressed_rotation") > 0
+                        && curve_count("legacy") == 0
+                        && curve_count("packed_streamed") == 0
+                        && curve_count("packed_dense") == 0
+                        && curve_count("packed_constant") == 0
+                        && curve_count("pptr") == 0
+                        && curve_count("discrete") == 0;
+                    // A clip is measured when at least one
+                    // curve is measured: a legacy curve, a
+                    // streamed or dense lane, or a constant
+                    // lane (held by construction). Discrete
+                    // and object-reference curves are
+                    // counted, never measured, so a clip
+                    // carrying only those has no keyframes
+                    // to measure.
+                    let measured_curves = curve_count("legacy")
+                        + curve_count("packed_streamed")
+                        + curve_count("packed_dense")
+                        + curve_count("packed_constant");
+                    if only_compressed {
+                        unsupported += 1;
+                        file_unsupported += 1;
+                        row["status"] = json!("unsupported");
+                    } else if measured_curves == 0 {
+                        no_keyframes += 1;
+                        file_no_keyframes += 1;
+                        row["status"] = json!("no_keyframes");
+                    } else {
+                        measured += 1;
+                        file_measured += 1;
+                        row["status"] = json!("measured");
+                    }
+                    counted(&row);
+                    row["path_id"] = json!(payload.path_id);
+                    row["source"] = json!(source.display);
+                    rows.push(row);
+                }
+                crate::unity_clip_census::ClipOutcome::NoKeyframes(mut row) => {
+                    no_keyframes += 1;
+                    file_no_keyframes += 1;
+                    row["path_id"] = json!(payload.path_id);
+                    row["source"] = json!(source.display);
+                    row["status"] = json!("no_keyframes");
+                    rows.push(row);
+                }
+                crate::unity_clip_census::ClipOutcome::Failed(reason) => {
+                    fail(reason, &mut clips_failed);
+                    file_failed += 1;
+                }
+            }
+        }
+        files.push(json!({
+            "clips": {
+                "excluded": file_excluded,
+                "failed": file_failed,
+                "measured": file_measured,
+                "no_keyframes": file_no_keyframes,
+                "total": file_clips,
+                "unsupported": file_unsupported,
+            },
+            "curves": file_curves,
+            "objects": summary.payloads.len(),
+            "objects_truncated": summary.objects_truncated,
+            "source": source.display,
+            "unity_version": summary.unity_version,
+        }));
+    }
+    let by_class_json: serde_json::Map<String, Value> = by_class
+        .iter()
+        .map(|(name, (count, bytes))| (name.clone(), json!({"bytes": bytes, "count": count})))
+        .collect();
+    Ok(json!({
+        "clips": {
+            "excluded": excluded_clips,
+            "failed": clips_failed,
+            "measured": measured,
+            "no_keyframes": no_keyframes,
+            "rows": rows,
+            "total": clips_total,
+            "unsupported": unsupported,
+        },
+        "complete": failed.is_empty() && truncated_sources == 0,
+        "curves": {
+            "classes": {
+                "continuous": class_continuous,
+                "held": class_held,
+                "stepped": class_stepped,
+            },
+            "clipstats_constant": stats_constant,
+            "holds": stats_holds,
+            "keys": curve_keys,
+            "legacy": curve_legacy,
+            "moving_curves": stats_moving,
+            "total": curve_total,
+        },
+        "files": files,
+        "objects": {
+            "by_class": Value::Object(by_class_json),
+            "bytes": object_bytes,
+            "excluded_by_cap": excluded_objects,
+            "total": object_total,
+            "truncated_sources": truncated_sources,
+        },
+        "selection": {
+            "file": file_filter,
+            "path_id": path_id_filter,
+        },
+        "sources": {
+            "failed": failed,
+            "found": sources.len() + failed_in.len(),
+            "parsed": parsed.len(),
+        },
+    }))
+}
+
+/// Census the AnimationClips of every SerializedFile
+/// under a Unity data directory (UnityFS bundles and
+/// loose files alike): the bundle -> SerializedFile ->
+/// object -> AnimationClip pipeline as one tool, with
+/// the coverage ledger and per-clip curve accounting
+/// (held / stepped / continuous, packed lanes
+/// distinguished) described on `census_sources`.
+pub fn census_unityfs_clips(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let target_raw = require_str(args, "target")?;
+    let target = paths::validate_target(config, Path::new(target_raw))?;
+    let metadata = std::fs::metadata(&target).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot stat target {}: {error}", target.display()),
+        )
+    })?;
+    if !metadata.is_dir() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "census_unityfs_clips target {} is not a directory",
+                target.display()
+            ),
+        ));
+    }
+    let (sources, failed) = media_sources(&target)?;
+    if sources.is_empty() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "no readable SerializedFiles under {} ({} failed)",
+                target.display(),
+                failed.len()
+            ),
+        ));
+    }
+    let file_filter = args.get("file").and_then(Value::as_str);
+    let path_id_filter = args.get("path_id").and_then(Value::as_i64);
+    let mut out = census_sources(&sources, &failed, file_filter, path_id_filter)?;
+    out["target"] = json!(target_raw);
+    Ok(out)
 }
 
 /// Census the media objects (AudioClip / AnimationClip /
