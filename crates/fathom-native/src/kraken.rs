@@ -1,5 +1,6 @@
 //! Estate implementation of the Oodle **Kraken** decompression
-//! format (decoder type 6), written for fathom's mhy1 payload
+//! format (decoder type 6) and its Mermaid/Selkie (type 10)
+//! and Leviathan (type 12) siblings, written for fathom's mhy1 payload
 //! stage. The wire format — the two-byte stream header, the
 //! 256 KiB quantum structure, the entropy chunk types (raw,
 //! tANS, Huffman types 1/2, RLE, recursive/MultiArray) and the
@@ -2382,10 +2383,11 @@ pub(crate) fn oodle_type_name(decoder_type: u8) -> &'static str {
     }
 }
 
-/// Decompress a complete Oodle **Kraken** stream (decoder
-/// type 6, or a stored-form stream of any valid type) into
-/// exactly `expected` bytes. This is the estate counterpart
-/// of the oracle's `Kraken_Decompress` driver: the stream
+/// Decompress a complete Oodle stream (Kraken decoder
+/// type 6, Mermaid/Selkie type 10, Leviathan type 12, or a
+/// stored-form stream of any valid type) into exactly
+/// `expected` bytes. This is the estate counterpart of the
+/// oracle's `Kraken_Decompress` driver family: the stream
 /// must be consumed exactly and the output must be filled
 /// exactly, or the decode fails with a named error.
 pub(crate) fn kraken_decompress(stream: &[u8], expected: usize) -> KResult<Vec<u8>> {
@@ -2419,9 +2421,9 @@ pub(crate) fn kraken_decompress(stream: &[u8], expected: usize) -> KResult<Vec<u
             offset += dst_bytes_left;
             continue;
         }
-        if hdr.decoder_type != 6 {
+        if !matches!(hdr.decoder_type, 6 | 10 | 12) {
             return kerr(format!(
-                "Oodle decoder type {} ({}) is not implemented by the estate Kraken decoder",
+                "Oodle decoder type {} ({}) is not implemented by the estate Oodle decoder",
                 hdr.decoder_type,
                 oodle_type_name(hdr.decoder_type)
             ));
@@ -2484,14 +2486,26 @@ pub(crate) fn kraken_decompress(stream: &[u8], expected: usize) -> KResult<Vec<u
             offset += dst_bytes_left;
             continue;
         }
-        let n = decode_quantum(
-            stream,
-            src_pos as i64,
-            (src_pos + compressed_size) as i64,
-            &mut out,
-            offset,
-            dst_bytes_left,
-        );
+        let n = if hdr.decoder_type == 6 {
+            decode_quantum(
+                stream,
+                src_pos as i64,
+                (src_pos + compressed_size) as i64,
+                &mut out,
+                offset,
+                dst_bytes_left,
+            )
+        } else {
+            decode_quantum_typed(
+                hdr.decoder_type,
+                stream,
+                src_pos as i64,
+                (src_pos + compressed_size) as i64,
+                &mut out,
+                offset,
+                dst_bytes_left,
+            )
+        };
         if n != compressed_size as i64 {
             return kerr("quantum decode did not consume its declared compressed size");
         }
@@ -2504,6 +2518,1620 @@ pub(crate) fn kraken_decompress(stream: &[u8], expected: usize) -> KResult<Vec<u
     Ok(out)
 }
 
+
+// ---------------------------------------------------------------------------
+// Mermaid/Selkie (decoder type 10) and Leviathan (decoder
+// type 12): the two remaining LZ codecs of the Oodle family
+// the mhy1 payload stage carries. Both share Kraken's stream
+// and quantum framing (see kraken_decompress); they differ
+// in their per-sub-chunk LZ tables and command languages,
+// implemented below in the same shape as the Kraken stage:
+// materialised tables, absolute positions in the output
+// buffer, and the oracle's verdicts reproduced on degenerate
+// input wherever they are observable.
+//
+// One semantic difference from Kraken matters: these two
+// formats admit matches with distance < 8, so their copies
+// are the oracle's 8-byte chunked copies, whose loads
+// observe bytes stored by earlier copies in the same
+// quantum. The copy helpers below therefore operate on the
+// whole output buffer with absolute positions: a load before
+// the buffer start fails the decode (the estate stance:
+// where the oracle would read outside the stream's window,
+// the decode is refused), a load past the buffer end reads
+// zero (the poison model), and a store past the buffer end
+// is discarded (those bytes are outside the declared
+// output).
+// ---------------------------------------------------------------------------
+
+/// Load eight bytes at absolute position `pos` in the
+/// output buffer, zero-filled past the end. A negative
+/// position fails: the oracle would read before the output
+/// window.
+fn load8(buf: &[u8], pos: i64) -> Option<[u8; 8]> {
+    if pos < 0 {
+        return None;
+    }
+    let mut v = [0u8; 8];
+    let start = pos as usize;
+    if start < buf.len() {
+        let n = (buf.len() - start).min(8);
+        v[..n].copy_from_slice(&buf[start..start + n]);
+    }
+    Some(v)
+}
+
+/// Store eight bytes at absolute position `pos`, discarding
+/// any part past the buffer end. A negative position fails.
+fn store8(buf: &mut [u8], pos: i64, v: [u8; 8]) -> Option<()> {
+    if pos < 0 {
+        return None;
+    }
+    let start = pos as usize;
+    if start < buf.len() {
+        let n = (buf.len() - start).min(8);
+        buf[start..start + n].copy_from_slice(&v[..n]);
+    }
+    Some(())
+}
+
+/// The oracle's `COPY_64`: copy eight bytes inside the
+/// output buffer from `from` to `to`. The load observes any
+/// bytes stored by earlier copies, as the oracle's does.
+fn copy64(buf: &mut [u8], to: i64, from: i64) -> Option<()> {
+    let v = load8(buf, from)?;
+    store8(buf, to, v)
+}
+
+/// The oracle's `COPY_64_ADD`: store the byte-wise wrapping
+/// sum of the eight bytes at `from` and at `add_from`.
+fn copy64_add(buf: &mut [u8], to: i64, from: i64, add_from: i64) -> Option<()> {
+    let a = load8(buf, from)?;
+    let b = load8(buf, add_from)?;
+    let mut v = [0u8; 8];
+    for i in 0..8 {
+        v[i] = a[i].wrapping_add(b[i]);
+    }
+    store8(buf, to, v)
+}
+
+/// Eight bytes of a literal stream at `lit_pos`, zero-filled
+/// past its end (the oracle reads its scratch streams
+/// unchecked; past-the-end literal bytes are poison).
+fn lit8(lit: &[u8], lit_pos: i64) -> [u8; 8] {
+    let mut v = [0u8; 8];
+    if lit_pos >= 0 {
+        let start = lit_pos as usize;
+        if start < lit.len() {
+            let n = (lit.len() - start).min(8);
+            v[..n].copy_from_slice(&lit[start..start + n]);
+        }
+    }
+    v
+}
+
+/// The oracle's `COPY_64` with the source in a literal
+/// stream rather than the output buffer.
+fn copy64_raw(buf: &mut [u8], to: i64, lit: &[u8], lit_pos: i64) -> Option<()> {
+    store8(buf, to, lit8(lit, lit_pos))
+}
+
+/// The oracle's `COPY_64_ADD` with the first source in a
+/// literal stream: store the literal bytes plus the output
+/// bytes at `add_from`.
+fn copy64_add_lit(buf: &mut [u8], to: i64, lit: &[u8], lit_pos: i64, add_from: i64) -> Option<()> {
+    let a = lit8(lit, lit_pos);
+    let b = load8(buf, add_from)?;
+    let mut v = [0u8; 8];
+    for i in 0..8 {
+        v[i] = a[i].wrapping_add(b[i]);
+    }
+    store8(buf, to, v)
+}
+
+/// One output byte at absolute position `pos`: fails before
+/// the buffer start, zero (poison) past the end.
+fn read_out_byte(buf: &[u8], pos: i64) -> Option<u8> {
+    if pos < 0 {
+        return None;
+    }
+    Some(buf.get(pos as usize).copied().unwrap_or(0))
+}
+
+/// Store one output byte at absolute position `pos`:
+/// fails before the buffer start, discarded past the end.
+fn store_out_byte(buf: &mut [u8], pos: i64, b: u8) -> Option<()> {
+    if pos < 0 {
+        return None;
+    }
+    if (pos as usize) < buf.len() {
+        buf[pos as usize] = b;
+    }
+    Some(())
+}
+
+/// One literal-stream byte at `pos`, zero (poison) past
+/// the end.
+fn lit_byte(lit: &[u8], pos: i64) -> u8 {
+    if pos < 0 {
+        return 0;
+    }
+    lit.get(pos as usize).copied().unwrap_or(0)
+}
+
+/// The oracle's `Kraken_DecodeMultiArray` generalised to
+/// `array_count` output arrays ([`decode_multi_array`] is
+/// the single-array specialisation the recursive chunk path
+/// uses; the Mermaid and Leviathan LZ tables need 2, 4, 8
+/// or 16 arrays). Returns the bytes consumed and the arrays
+/// in order. `out_capacity` bounds the total assembled
+/// output the way the oracle's output region bounds it; the
+/// sequential form (lead byte 0x80) decodes the arrays one
+/// after another, each with its own decoded size.
+fn decode_multi_array_multi(
+    data: &[u8],
+    src_start: i64,
+    src_end: i64,
+    array_count: usize,
+    out_capacity: usize,
+    budget: usize,
+    depth: u32,
+) -> Option<(i64, Vec<Vec<u8>>)> {
+    if src_end - src_start < 4 {
+        return None;
+    }
+    let first = data[src_start as usize];
+    if first & 0x80 == 0 {
+        return None;
+    }
+    let num_arrays = i64::from(first & 0x3f);
+    let mut pos = src_start + 1;
+    if num_arrays == 0 {
+        // Sequential form: decode array_count chunks in a
+        // row, each with its own decoded size.
+        let mut arrays: Vec<Vec<u8>> = Vec::with_capacity(array_count);
+        let mut produced = 0usize;
+        for _ in 0..array_count {
+            let (used, bytes) = decode_bytes(
+                data,
+                pos,
+                src_end,
+                out_capacity - produced,
+                true,
+                budget,
+                depth,
+            )?;
+            produced += bytes.len();
+            arrays.push(bytes);
+            pos += used;
+        }
+        return Some((pos - src_start, arrays));
+    }
+    if num_arrays > 32 {
+        // The oracle's fixed tables hold 32 arrays.
+        return None;
+    }
+    // Decode the entropy arrays.
+    let mut entropy: Vec<Vec<u8>> = Vec::with_capacity(num_arrays as usize);
+    let mut total_size = 0i64;
+    for _ in 0..num_arrays {
+        let (used, bytes) = decode_bytes(data, pos, src_end, budget, false, budget, depth)?;
+        total_size += bytes.len() as i64;
+        entropy.push(bytes);
+        pos += used;
+    }
+    if src_end - pos < 3 {
+        return None;
+    }
+    let q = u16::from_le_bytes([data[pos as usize], data[pos as usize + 1]]) as i32;
+    pos += 2;
+    let (_, num_indexes) = get_block_size(data, pos, src_end, total_size)?;
+    let mut num_lens = num_indexes - array_count as i64;
+    if num_lens < 1 {
+        return None;
+    }
+    let interval_indexes: Vec<u8>;
+    let interval_lenlog2: Vec<u8>;
+    if q & 0x8000 != 0 {
+        let (used, bytes) = decode_bytes(data, pos, src_end, num_indexes as usize, false, budget, depth)?;
+        if bytes.len() as i64 != num_indexes {
+            return None;
+        }
+        pos += used;
+        interval_lenlog2 = bytes.iter().map(|t| t >> 4).collect();
+        interval_indexes = bytes.iter().map(|t| t & 0xF).collect();
+        num_lens = num_indexes;
+    } else {
+        let (used, bytes) = decode_bytes(data, pos, src_end, num_indexes as usize, false, budget, depth)?;
+        if bytes.len() as i64 != num_indexes {
+            return None;
+        }
+        pos += used;
+        interval_indexes = bytes;
+        let lenlog2_size = num_indexes - array_count as i64;
+        let (used, bytes) = decode_bytes(data, pos, src_end, lenlog2_size as usize, false, budget, depth)?;
+        if bytes.len() as i64 != lenlog2_size {
+            return None;
+        }
+        pos += used;
+        if bytes.iter().any(|&v| v > 16) {
+            return None;
+        }
+        interval_lenlog2 = bytes;
+    }
+    // The variable-bit interval values, read alternately
+    // from the front (big-endian) and back (little-endian)
+    // of the varbits region.
+    let varbits_len = i64::from(q & 0x3FFF);
+    if src_end - pos < varbits_len {
+        return None;
+    }
+    let region = pos;
+    let mut f = region;
+    let mut b = region + varbits_len;
+    let mut bits_f: u32 = 0;
+    let mut bits_b: u32 = 0;
+    let mut bitpos_f: i32 = 24;
+    let mut bitpos_b: i32 = 24;
+    let mut decoded_intervals = vec![0u32; num_lens as usize];
+    let mut i = 0i64;
+    while i + 2 <= num_lens {
+        bits_f |= load32le(data, f).swap_bytes() >> (24 - bitpos_f);
+        f += i64::from((bitpos_f + 7) >> 3);
+        bits_b |= load32le(data, b - 4) >> (24 - bitpos_b);
+        b -= i64::from((bitpos_b + 7) >> 3);
+        let nbits_f = i32::from(interval_lenlog2[i as usize]);
+        let nbits_b = i32::from(interval_lenlog2[(i + 1) as usize]);
+        bits_f = (bits_f | 1).rotate_left(nbits_f as u32);
+        bitpos_f += nbits_f - 8 * ((bitpos_f + 7) >> 3);
+        bits_b = (bits_b | 1).rotate_left(nbits_b as u32);
+        bitpos_b += nbits_b - 8 * ((bitpos_b + 7) >> 3);
+        decoded_intervals[i as usize] = bits_f & bitmask(nbits_f);
+        bits_f &= !bitmask(nbits_f);
+        decoded_intervals[(i + 1) as usize] = bits_b & bitmask(nbits_b);
+        bits_b &= !bitmask(nbits_b);
+        i += 2;
+    }
+    if i < num_lens {
+        bits_f |= load32le(data, f).swap_bytes() >> (24 - bitpos_f);
+        let nbits_f = i32::from(interval_lenlog2[i as usize]);
+        bits_f = (bits_f | 1).rotate_left(nbits_f as u32);
+        decoded_intervals[i as usize] = bits_f & bitmask(nbits_f);
+    }
+    if interval_indexes[(num_indexes - 1) as usize] != 0 {
+        return None;
+    }
+    // Assemble the output arrays from the entropy arrays.
+    let increment_leni: i64 = if q & 0x8000 != 0 { 1 } else { 0 };
+    let mut indi = 0i64;
+    let mut leni = 0i64;
+    let mut entropy_pos = vec![0usize; num_arrays as usize];
+    let mut arrays: Vec<Vec<u8>> = Vec::with_capacity(array_count);
+    let mut produced = 0usize;
+    for _ in 0..array_count {
+        if indi >= num_indexes {
+            return None;
+        }
+        let mut arr: Vec<u8> = Vec::new();
+        loop {
+            let source = i64::from(interval_indexes[indi as usize]);
+            indi += 1;
+            if source == 0 {
+                break;
+            }
+            if source > num_arrays {
+                return None;
+            }
+            if leni >= num_lens {
+                return None;
+            }
+            let cur_len = decoded_intervals[leni as usize] as usize;
+            leni += 1;
+            let s = (source - 1) as usize;
+            if cur_len > entropy[s].len() - entropy_pos[s] || cur_len > out_capacity - produced {
+                return None;
+            }
+            arr.extend_from_slice(&entropy[s][entropy_pos[s]..entropy_pos[s] + cur_len]);
+            entropy_pos[s] += cur_len;
+            produced += cur_len;
+        }
+        leni += increment_leni;
+        arrays.push(arr);
+    }
+    if indi != num_indexes || leni != num_lens {
+        return None;
+    }
+    for s in 0..num_arrays as usize {
+        if entropy_pos[s] != entropy[s].len() {
+            return None;
+        }
+    }
+    Some((region + varbits_len - src_start, arrays))
+}
+
+/// Bytes the oracle's `LeviathanLzTable` struct occupies
+/// at the head of the scratch region (the offset/length
+/// int-array pointers, sixteen literal pointers with their
+/// sizes, and the command pointers: 376 bytes under the C
+/// layout rules).
+const LEVIATHAN_LZ_TABLE_STRUCT_BYTES: usize = 376;
+
+/// Bytes the oracle's `MermaidLzTable` struct occupies
+/// (thirteen pointers and four u32 fields: 104 bytes).
+const MERMAID_LZ_TABLE_STRUCT_BYTES: usize = 104;
+
+/// The oracle's scratch output capacity for a multi-array
+/// decode whose destination is the scratch region itself:
+/// the oracle holds back the rear half of the region (less
+/// a 0xC000 guard) for the entropy arrays and interval
+/// data, so the assembled output must fit in
+/// `(avail - 0xC000) / 2`.
+fn multi_array_out_capacity(avail: usize) -> usize {
+    if avail > 0xC000 {
+        (avail - 0xC000) / 2
+    } else {
+        0
+    }
+}
+
+/// The decoded LZ stage tables of one Leviathan sub-chunk.
+struct LeviathanLzTable {
+    offs: Vec<i32>,
+    len: Vec<i32>,
+    lit: Vec<Vec<u8>>,
+    cmd: Option<Vec<u8>>,
+    multi_cmd: Option<Vec<Vec<u8>>>,
+    cmd_total: usize,
+}
+
+/// The oracle's `Leviathan_ReadLzTable`: decode the
+/// offset, length, literal and command streams of one
+/// sub-chunk and unpack the offset/length reservoir. When
+/// `chunk_start == 0` (the stream's first sub-chunk), the
+/// first eight chunk bytes are raw literals, written into
+/// `out` here.
+fn leviathan_read_lz_table(
+    chunk_type: i32,
+    data: &[u8],
+    src_start: i64,
+    src_end: i64,
+    out: &mut [u8],
+    chunk_start: usize,
+    dst_count: usize,
+) -> Option<LeviathanLzTable> {
+    if chunk_type > 5 {
+        return None;
+    }
+    if src_end - src_start < 13 {
+        return None;
+    }
+    let mut pos = src_start;
+    if chunk_start == 0 {
+        if dst_count < 8 {
+            // The oracle copies eight bytes unconditionally;
+            // a first sub-chunk shorter than that has no
+            // valid form.
+            return None;
+        }
+        out[chunk_start..chunk_start + 8]
+            .copy_from_slice(&data[pos as usize..pos as usize + 8]);
+        pos += 8;
+    }
+    // Scratch accounting, mirroring the oracle's budget:
+    // usage = min(3 * dst_count + 32 + 0xD000, 0x6C000).
+    let scratch_usage = (3 * dst_count + 32 + 0xD000).min(SCRATCH_TOTAL);
+    if scratch_usage < LEVIATHAN_LZ_TABLE_STRUCT_BYTES {
+        return None;
+    }
+    let mut avail = scratch_usage - LEVIATHAN_LZ_TABLE_STRUCT_BYTES;
+
+    // Packed offset stream (bounded by dst_count / 3), in
+    // plain form or in the scaled form (a lead byte with
+    // the high bit set carries the scaling factor, and a
+    // second stream carries the low bits when the scaling
+    // is not 1).
+    let offs_limit = dst_count / 3;
+    let mut offs_scaling = 0i32;
+    let mut packed_extra: Option<Vec<u8>> = None;
+    let packed_offs = if data[pos as usize] & 0x80 != 0 {
+        offs_scaling = i32::from(data[pos as usize]) - 127;
+        pos += 1;
+        let (used, packed) = decode_bytes(data, pos, src_end, avail.min(offs_limit), false, avail, 0)?;
+        pos += used;
+        avail -= packed.len();
+        if offs_scaling != 1 {
+            let (used2, extra) =
+                decode_bytes(data, pos, src_end, avail.min(packed.len()), false, avail, 0)?;
+            if extra.len() != packed.len() {
+                return None;
+            }
+            pos += used2;
+            avail -= extra.len();
+            packed_extra = Some(extra);
+        }
+        packed
+    } else {
+        let (used, packed) = decode_bytes(data, pos, src_end, avail.min(offs_limit), false, avail, 0)?;
+        pos += used;
+        avail -= packed.len();
+        packed
+    };
+
+    // Packed length stream (bounded by dst_count / 5).
+    let (used, packed_len) =
+        decode_bytes(data, pos, src_end, avail.min(dst_count / 5), false, avail, 0)?;
+    pos += used;
+    avail -= packed_len.len();
+
+    // Reserve the unpacked int arrays against the budget,
+    // as the oracle does before unpacking.
+    let mut used_total = scratch_usage - avail;
+    used_total = (used_total + 15) & !15;
+    used_total += packed_offs.len() * 4;
+    used_total = (used_total + 15) & !15;
+    used_total += packed_len.len() * 4;
+    if used_total > scratch_usage {
+        return None;
+    }
+    avail = scratch_usage - used_total;
+
+    // Literal streams: one array for chunk types 0/1,
+    // several (selected by output position) for types 2..5.
+    let lit: Vec<Vec<u8>>;
+    if chunk_type <= 1 {
+        let (used, bytes) = decode_bytes(data, pos, src_end, avail.min(dst_count), true, avail, 0)?;
+        pos += used;
+        avail -= bytes.len();
+        lit = vec![bytes];
+    } else {
+        let array_count = match chunk_type {
+            2 => 2,
+            3 => 4,
+            _ => 16,
+        };
+        let (used, arrays) = decode_multi_array_multi(
+            data,
+            pos,
+            src_end,
+            array_count,
+            multi_array_out_capacity(avail),
+            avail,
+            0,
+        )?;
+        pos += used;
+        let lit_total: usize = arrays.iter().map(Vec::len).sum();
+        avail -= lit_total;
+        lit = arrays;
+    }
+
+    if pos >= src_end {
+        return None;
+    }
+
+    // Command stream: a single stream, or eight interleaved
+    // streams behind the 0x83 marker byte.
+    let mut cmd: Option<Vec<u8>> = None;
+    let mut multi_cmd: Option<Vec<Vec<u8>>> = None;
+    let cmd_total: usize;
+    if data[pos as usize] & 0x80 == 0 {
+        let (used, bytes) = decode_bytes(data, pos, src_end, avail.min(dst_count), true, avail, 0)?;
+        pos += used;
+        avail -= bytes.len();
+        cmd_total = bytes.len();
+        cmd = Some(bytes);
+    } else {
+        if data[pos as usize] != 0x83 {
+            return None;
+        }
+        pos += 1;
+        let (used, arrays) = decode_multi_array_multi(
+            data,
+            pos,
+            src_end,
+            8,
+            multi_array_out_capacity(avail),
+            avail,
+            0,
+        )?;
+        pos += used;
+        cmd_total = arrays.iter().map(Vec::len).sum();
+        avail -= cmd_total;
+        multi_cmd = Some(arrays);
+    }
+
+    if dst_count > avail {
+        return None;
+    }
+
+    let (offs, len) = unpack_offsets(
+        data,
+        pos,
+        src_end,
+        &packed_offs,
+        packed_extra.as_deref(),
+        offs_scaling,
+        &packed_len,
+    )?;
+    Some(LeviathanLzTable {
+        offs,
+        len,
+        lit,
+        cmd,
+        multi_cmd,
+        cmd_total,
+    })
+}
+
+/// Literal-emitter state for one Leviathan sub-chunk: the
+/// per-array read positions, plus the order-1 mode's staged
+/// next-byte table.
+struct LeviathanLitState {
+    pos: Vec<usize>,
+    next_lit: [u8; 16],
+}
+
+impl LeviathanLitState {
+    fn new(lzt: &LeviathanLzTable, chunk_type: i32) -> LeviathanLitState {
+        let mut state = LeviathanLitState {
+            pos: vec![0usize; lzt.lit.len()],
+            next_lit: [0u8; 16],
+        };
+        if chunk_type == 4 {
+            // Order-1 mode: stage each array's first byte;
+            // reads then start at index 1 (a read past an
+            // array's end is poison, as elsewhere).
+            for i in 0..16 {
+                state.next_lit[i] =
+                    lzt.lit.get(i).and_then(|a| a.first()).copied().unwrap_or(0);
+                state.pos[i] = 1;
+            }
+        }
+        state
+    }
+}
+
+/// The 8-byte literal block chain shared by the Raw, Sub
+/// and LamSub modes: blocks at dst, dst+8, dst+16 and then
+/// in the >24 loop, covering exactly `litlen` bytes of
+/// output (with the oracle's overshoot writes). When `add`
+/// is set, each block is summed with the output bytes at
+/// the same position plus `last_offset`. Returns the
+/// advanced (dst, lit_pos).
+#[allow(clippy::too_many_arguments)]
+fn leviathan_lit_chain(
+    out: &mut [u8],
+    mut dst: i64,
+    lit: &[u8],
+    mut lit_pos: i64,
+    mut litlen: i64,
+    add: bool,
+    last_offset: i64,
+    match_zone_end: i64,
+) -> Option<(i64, i64)> {
+    let block = |out: &mut [u8], at: i64, lp: i64| -> Option<()> {
+        if add {
+            copy64_add_lit(out, at, lit, lp, at + last_offset)
+        } else {
+            copy64_raw(out, at, lit, lp)
+        }
+    };
+    block(out, dst, lit_pos)?;
+    if litlen > 8 {
+        block(out, dst + 8, lit_pos + 8)?;
+        if litlen > 16 {
+            block(out, dst + 16, lit_pos + 16)?;
+            if litlen > 24 {
+                if litlen > match_zone_end - dst {
+                    return None;
+                }
+                loop {
+                    block(out, dst + 24, lit_pos + 24)?;
+                    litlen -= 8;
+                    dst += 8;
+                    lit_pos += 8;
+                    if litlen <= 24 {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    dst += litlen;
+    lit_pos += litlen;
+    Some((dst, lit_pos))
+}
+
+/// One Leviathan mode's literal run for one command (the
+/// oracle's `CopyLiterals`). `len_pos`/`len_end` are the
+/// length stream's front/back read positions; the
+/// long-length form (field 3) pops the front. `last_offset`
+/// is the offset in force before this command's own offset
+/// update. Returns the advanced dst.
+#[allow(clippy::too_many_arguments)]
+fn leviathan_copy_literals(
+    chunk_type: i32,
+    lzt: &LeviathanLzTable,
+    state: &mut LeviathanLitState,
+    cmd: u32,
+    out: &mut [u8],
+    mut dst: i64,
+    chunk_start: i64,
+    len_pos: &mut usize,
+    len_end: usize,
+    match_zone_end: i64,
+    last_offset: i64,
+) -> Option<i64> {
+    let field = (cmd >> 3) & 3;
+    match chunk_type {
+        0 | 1 => {
+            // Sub (0) adds the bytes at last_offset; Raw (1)
+            // copies plainly.
+            let mut litlen = i64::from(field);
+            if field == 3 {
+                if *len_pos >= len_end {
+                    return None;
+                }
+                litlen = i64::from(lzt.len[*len_pos] & 0x00FF_FFFF);
+                *len_pos += 1;
+            }
+            let (nd, nlp) = leviathan_lit_chain(
+                out,
+                dst,
+                &lzt.lit[0],
+                state.pos[0] as i64,
+                litlen,
+                chunk_type == 0,
+                last_offset,
+                match_zone_end,
+            )?;
+            state.pos[0] = nlp as usize;
+            dst = nd;
+        }
+        2 => {
+            // LamSub: the first literal comes from the
+            // second array (added), the rest from the first
+            // (added); a zero field emits nothing at all.
+            if field == 0 {
+                return Some(dst);
+            }
+            let mut litlen = i64::from(field);
+            if field == 3 {
+                if *len_pos >= len_end {
+                    return None;
+                }
+                litlen = i64::from(lzt.len[*len_pos] & 0x00FF_FFFF);
+                *len_pos += 1;
+            }
+            if litlen == 0 {
+                return None;
+            }
+            litlen -= 1;
+            let first = lit_byte(&lzt.lit[1], state.pos[1] as i64);
+            state.pos[1] += 1;
+            let add_byte = read_out_byte(out, dst + last_offset)?;
+            store_out_byte(out, dst, first.wrapping_add(add_byte))?;
+            dst += 1;
+            let (nd, nlp) = leviathan_lit_chain(
+                out,
+                dst,
+                &lzt.lit[0],
+                state.pos[0] as i64,
+                litlen,
+                true,
+                last_offset,
+                match_zone_end,
+            )?;
+            state.pos[0] = nlp as usize;
+            dst = nd;
+        }
+        3 | 5 => {
+            // SubAnd3 / SubAndF: per-byte literals from the
+            // array selected by the chunk-relative output
+            // position, each added to the byte at
+            // last_offset.
+            let mask: i64 = if chunk_type == 3 { 3 } else { 15 };
+            let mut litlen: i64 = match field {
+                3 => {
+                    if *len_pos >= len_end {
+                        return None;
+                    }
+                    let v = i64::from(lzt.len[*len_pos] & 0x00FF_FFFF);
+                    *len_pos += 1;
+                    if v > match_zone_end - dst {
+                        return None;
+                    }
+                    v
+                }
+                1 => 1,
+                2 => 2,
+                _ => 0,
+            };
+            while litlen > 0 {
+                let slot = ((dst - chunk_start) & mask) as usize;
+                let b = lit_byte(&lzt.lit[slot], state.pos[slot] as i64);
+                state.pos[slot] += 1;
+                let add_byte = read_out_byte(out, dst + last_offset)?;
+                store_out_byte(out, dst, b.wrapping_add(add_byte))?;
+                dst += 1;
+                litlen -= 1;
+            }
+        }
+        _ => {
+            // Order-1 (4): each literal is the staged byte
+            // for the context (the previous output byte's
+            // high nibble), refilled from that context's
+            // array.
+            match field {
+                3 => {
+                    if *len_pos >= len_end {
+                        return None;
+                    }
+                    let litlen = lzt.len[*len_pos];
+                    *len_pos += 1;
+                    if litlen <= 0 {
+                        return None;
+                    }
+                    for _ in 0..litlen {
+                        dst = leviathan_o1_emit(lzt, state, out, dst)?;
+                    }
+                }
+                1 => {
+                    dst = leviathan_o1_emit(lzt, state, out, dst)?;
+                }
+                2 => {
+                    dst = leviathan_o1_emit(lzt, state, out, dst)?;
+                    dst = leviathan_o1_emit(lzt, state, out, dst)?;
+                }
+                _ => {}
+            }
+        }
+    }
+    Some(dst)
+}
+
+/// Emit one order-1 literal at `dst` and return the
+/// advanced dst (see the Order-1 arm of
+/// [`leviathan_copy_literals`]).
+fn leviathan_o1_emit(
+    lzt: &LeviathanLzTable,
+    state: &mut LeviathanLitState,
+    out: &mut [u8],
+    dst: i64,
+) -> Option<i64> {
+    let context = read_out_byte(out, dst - 1)?;
+    let slot = (context >> 4) as usize;
+    let b = state.next_lit[slot];
+    store_out_byte(out, dst, b)?;
+    state.next_lit[slot] = lit_byte(&lzt.lit[slot], state.pos[slot] as i64);
+    state.pos[slot] += 1;
+    Some(dst + 1)
+}
+
+/// The final literal run after a Leviathan command stream
+/// ends (the oracle's `CopyFinalLiterals`): exactly
+/// `dst_end - dst` bytes.
+#[allow(clippy::too_many_arguments)]
+fn leviathan_copy_final_literals(
+    chunk_type: i32,
+    lzt: &LeviathanLzTable,
+    state: &mut LeviathanLitState,
+    out: &mut [u8],
+    mut dst: i64,
+    chunk_start: i64,
+    dst_end: i64,
+    last_offset: i64,
+) -> Option<i64> {
+    let mut count = dst_end - dst;
+    match chunk_type {
+        1 => {
+            // Raw: 64-byte blocks, then 8-byte blocks, then
+            // single bytes, all plain.
+            while count >= 64 {
+                for k in 0..8 {
+                    copy64_raw(out, dst + 8 * k, &lzt.lit[0], state.pos[0] as i64 + 8 * k)?;
+                }
+                dst += 64;
+                state.pos[0] += 64;
+                count -= 64;
+            }
+            while count >= 8 {
+                copy64_raw(out, dst, &lzt.lit[0], state.pos[0] as i64)?;
+                dst += 8;
+                state.pos[0] += 8;
+                count -= 8;
+            }
+            while count > 0 {
+                let b = lit_byte(&lzt.lit[0], state.pos[0] as i64);
+                state.pos[0] += 1;
+                store_out_byte(out, dst, b)?;
+                dst += 1;
+                count -= 1;
+            }
+        }
+        0 | 2 => {
+            // Sub: 8-byte added blocks, then added bytes.
+            // LamSub first emits one byte from the second
+            // array, then follows Sub on the first.
+            if chunk_type == 2 {
+                let first = lit_byte(&lzt.lit[1], state.pos[1] as i64);
+                state.pos[1] += 1;
+                let add_byte = read_out_byte(out, dst + last_offset)?;
+                store_out_byte(out, dst, first.wrapping_add(add_byte))?;
+                dst += 1;
+                count -= 1;
+            }
+            while count >= 8 {
+                copy64_add_lit(out, dst, &lzt.lit[0], state.pos[0] as i64, dst + last_offset)?;
+                dst += 8;
+                state.pos[0] += 8;
+                count -= 8;
+            }
+            while count > 0 {
+                let b = lit_byte(&lzt.lit[0], state.pos[0] as i64);
+                state.pos[0] += 1;
+                let add_byte = read_out_byte(out, dst + last_offset)?;
+                store_out_byte(out, dst, b.wrapping_add(add_byte))?;
+                dst += 1;
+                count -= 1;
+            }
+        }
+        3 | 5 => {
+            let mask: i64 = if chunk_type == 3 { 3 } else { 15 };
+            while count > 0 {
+                let slot = ((dst - chunk_start) & mask) as usize;
+                let b = lit_byte(&lzt.lit[slot], state.pos[slot] as i64);
+                state.pos[slot] += 1;
+                let add_byte = read_out_byte(out, dst + last_offset)?;
+                store_out_byte(out, dst, b.wrapping_add(add_byte))?;
+                dst += 1;
+                count -= 1;
+            }
+        }
+        _ => {
+            // Order-1.
+            while count > 0 {
+                dst = leviathan_o1_emit(lzt, state, out, dst)?;
+                count -= 1;
+            }
+        }
+    }
+    Some(dst)
+}
+
+/// The oracle's `Leviathan_ProcessLzRuns`: run one
+/// sub-chunk's command stream into `out` at `chunk_start`,
+/// producing exactly `dst_count` bytes. Long match lengths
+/// pop the BACK of the length stream; literal lengths pop
+/// the front; both must meet exactly at the end.
+fn leviathan_process_lz(
+    chunk_type: i32,
+    lzt: &LeviathanLzTable,
+    out: &mut [u8],
+    chunk_start: usize,
+    dst_count: usize,
+) -> bool {
+    let chunk_start_i = chunk_start as i64;
+    let dst_end = chunk_start_i + dst_count as i64;
+    let match_zone_end = if dst_count >= 16 { dst_end - 16 } else { chunk_start_i };
+    let mut dst: i64 = chunk_start_i + if chunk_start == 0 { 8 } else { 0 };
+    let mut state = LeviathanLitState::new(lzt, chunk_type);
+    let mut len_pos = 0usize;
+    let mut len_end = lzt.len.len();
+    let mut offs_pos = 0usize;
+    let mut recent = [0i32; 16];
+    recent[8..15].fill(-8);
+    let mut offset: i64 = -8;
+    // Command fetch state: a single stream, or the eight
+    // interleaved streams. The current interleaved array is
+    // selected by the chunk-relative output position and
+    // changes only where a match copy lands (the oracle's
+    // pointer discipline), not as literals advance dst.
+    let multi = lzt.multi_cmd.is_some();
+    let mut cmd_pos = 0usize;
+    let mut cmd_left = lzt.cmd_total;
+    let mut multi_pos = [0usize; 8];
+    let mut multi_slot = ((dst - chunk_start_i) & 7) as usize;
+    loop {
+        let cmd: u32 = if !multi {
+            let stream = lzt.cmd.as_ref().expect("single cmd stream present");
+            if cmd_pos >= stream.len() {
+                break;
+            }
+            let c = stream[cmd_pos];
+            cmd_pos += 1;
+            u32::from(c)
+        } else {
+            if cmd_left == 0 {
+                break;
+            }
+            cmd_left -= 1;
+            let arrays = lzt.multi_cmd.as_ref().expect("multi cmd streams present");
+            if multi_pos[multi_slot] >= arrays[multi_slot].len() {
+                return false;
+            }
+            let c = arrays[multi_slot][multi_pos[multi_slot]];
+            multi_pos[multi_slot] += 1;
+            u32::from(c)
+        };
+        let offs_index = (cmd >> 5) as usize;
+        let mut matchlen = i64::from((cmd & 7) + 2);
+        // Stage the next offset; it is consumed only when
+        // offs_index selects the staged slot.
+        let staged_poison = offs_pos >= lzt.offs.len();
+        if !staged_poison {
+            recent[15] = lzt.offs[offs_pos];
+        }
+        dst = match leviathan_copy_literals(
+            chunk_type,
+            lzt,
+            &mut state,
+            cmd,
+            out,
+            dst,
+            chunk_start_i,
+            &mut len_pos,
+            len_end,
+            match_zone_end,
+            offset,
+        ) {
+            Some(d) => d,
+            None => return false,
+        };
+        if staged_poison && offs_index == 7 {
+            // The command consumes an offset the stream does
+            // not carry (the estate Kraken stage refuses the
+            // same shape).
+            return false;
+        }
+        offset = i64::from(recent[offs_index + 8]);
+        // Permute the recent-offset table (the oracle's SSE
+        // shuffle, in scalar form with snapshot semantics),
+        // then install the selected offset at the head.
+        let old = recent;
+        for k in 0..4 {
+            recent[offs_index + 1 + k] = old[offs_index + k];
+            recent[offs_index + 5 + k] = old[offs_index + 4 + k];
+        }
+        recent[8] = offset as i32;
+        if offs_index == 7 {
+            offs_pos += 1;
+        }
+        let mut copyfrom = dst + offset;
+        if copyfrom < 0 {
+            return false;
+        }
+        if matchlen == 9 {
+            // Long match: the length pops the back of the
+            // length stream.
+            if len_pos >= len_end {
+                return false;
+            }
+            len_end -= 1;
+            matchlen = i64::from(lzt.len[len_end]) + 6;
+            if copy64(out, dst, copyfrom).is_none() || copy64(out, dst + 8, copyfrom + 8).is_none()
+            {
+                return false;
+            }
+            let next_dst = dst + matchlen;
+            if multi {
+                multi_slot = ((next_dst - chunk_start_i) & 7) as usize;
+            }
+            if matchlen > 16 {
+                let bound = dst_end - 8 - dst;
+                if bound >= 0 && matchlen > bound {
+                    return false;
+                }
+                if copy64(out, dst + 16, copyfrom + 16).is_none() {
+                    return false;
+                }
+                loop {
+                    if copy64(out, dst + 24, copyfrom + 24).is_none() {
+                        return false;
+                    }
+                    matchlen -= 8;
+                    dst += 8;
+                    copyfrom += 8;
+                    if matchlen <= 24 {
+                        break;
+                    }
+                }
+            }
+            dst = next_dst;
+        } else {
+            if copy64(out, dst, copyfrom).is_none() {
+                return false;
+            }
+            dst += matchlen;
+            if multi {
+                multi_slot = ((dst - chunk_start_i) & 7) as usize;
+            }
+        }
+    }
+    if offs_pos != lzt.offs.len() || len_pos != len_end {
+        return false;
+    }
+    if dst < dst_end {
+        if leviathan_copy_final_literals(
+            chunk_type,
+            lzt,
+            &mut state,
+            out,
+            dst,
+            chunk_start_i,
+            dst_end,
+            offset,
+        )
+        .is_none()
+        {
+            return false;
+        }
+    } else if dst != dst_end {
+        return false;
+    }
+    true
+}
+
+/// The oracle's `Mermaid_DecodeFarOffsets`: read `count`
+/// far offsets (3-byte little-endian values, extended by a
+/// fourth byte for values ≥ 0xC00000 once the bound reaches
+/// 0xBFFFFF); every value must be ≤ `bound`.
+fn mermaid_decode_far_offsets(
+    data: &[u8],
+    pos: &mut i64,
+    src_end: i64,
+    count: usize,
+    bound: i64,
+) -> Option<Vec<u32>> {
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        if src_end - *pos < 3 {
+            return None;
+        }
+        let p = *pos as usize;
+        let mut v = u32::from(data[p]) | (u32::from(data[p + 1]) << 8) | (u32::from(data[p + 2]) << 16);
+        *pos += 3;
+        if bound >= 0xBF_FFFF && v >= 0xC0_0000 {
+            if *pos >= src_end {
+                return None;
+            }
+            v += u32::from(data[*pos as usize]) << 22;
+            *pos += 1;
+        }
+        if i64::from(v) > bound {
+            return None;
+        }
+        out.push(v);
+    }
+    Some(out)
+}
+
+/// The decoded LZ stage tables of one Mermaid sub-chunk.
+/// The length stream is the chunk's raw tail: it is read
+/// from the chunk bytes at `length_pos` (an absolute index
+/// into the stream buffer) up to the chunk end.
+struct MermaidLzTable {
+    cmd: Vec<u8>,
+    cmd2_offs: usize,
+    cmd2_offs_end: usize,
+    lit: Vec<u8>,
+    off16: Vec<u16>,
+    off32_1: Vec<u32>,
+    off32_2: Vec<u32>,
+    length_pos: i64,
+}
+
+/// The oracle's `Mermaid_ReadLzTable`: decode the literal
+/// and command streams and the near/far offset tables of
+/// one sub-chunk. When `chunk_start == 0` (the stream's
+/// first sub-chunk), the first eight chunk bytes are raw
+/// literals, written into `out` here.
+fn mermaid_read_lz_table(
+    mode: i32,
+    data: &[u8],
+    src_start: i64,
+    src_end: i64,
+    out: &mut [u8],
+    chunk_start: usize,
+    dst_count: usize,
+) -> Option<MermaidLzTable> {
+    if mode > 1 {
+        return None;
+    }
+    if src_end - src_start < 10 {
+        return None;
+    }
+    let mut pos = src_start;
+    if chunk_start == 0 {
+        if dst_count < 8 {
+            // The oracle copies eight bytes unconditionally;
+            // a first sub-chunk shorter than that has no
+            // valid form.
+            return None;
+        }
+        out[chunk_start..chunk_start + 8]
+            .copy_from_slice(&data[pos as usize..pos as usize + 8]);
+        pos += 8;
+    }
+    // Scratch accounting, mirroring the oracle's budget:
+    // usage = min(2 * dst_count + 32, 0x40000).
+    let temp_usage = (2 * dst_count + 32).min(0x4_0000);
+    if temp_usage < MERMAID_LZ_TABLE_STRUCT_BYTES {
+        return None;
+    }
+    let mut avail = temp_usage - MERMAID_LZ_TABLE_STRUCT_BYTES;
+
+    let (used, lit) = decode_bytes(data, pos, src_end, avail.min(dst_count), false, avail, 0)?;
+    pos += used;
+    avail -= lit.len();
+
+    let (used, cmd) = decode_bytes(data, pos, src_end, avail.min(dst_count), false, avail, 0)?;
+    pos += used;
+    avail -= cmd.len();
+
+    // The command stream split between the two 64 KiB
+    // halves: implicit when the output fits in one half,
+    // else a u16 in the chunk.
+    let cmd2_offs_end = cmd.len();
+    let cmd2_offs = if dst_count <= 0x1_0000 {
+        cmd2_offs_end
+    } else {
+        if src_end - pos < 2 {
+            return None;
+        }
+        let v = usize::from(u16::from_le_bytes([data[pos as usize], data[pos as usize + 1]]));
+        pos += 2;
+        if v > cmd2_offs_end {
+            return None;
+        }
+        v
+    };
+
+    if src_end - pos < 2 {
+        return None;
+    }
+    let off16_count = u16::from_le_bytes([data[pos as usize], data[pos as usize + 1]]);
+    let off16: Vec<u16> = if off16_count == 0xFFFF {
+        // Entropy-coded form: a high-byte array and a
+        // low-byte array, decoded separately, counts equal.
+        pos += 2;
+        let (used, hi) = decode_bytes(data, pos, src_end, avail.min(dst_count >> 1), false, avail, 0)?;
+        pos += used;
+        avail -= hi.len();
+        let (used, lo) = decode_bytes(data, pos, src_end, avail.min(dst_count >> 1), false, avail, 0)?;
+        pos += used;
+        avail -= lo.len();
+        if lo.len() != hi.len() {
+            return None;
+        }
+        // Reserve the combined u16 array against the
+        // budget (2-byte aligned), as the oracle does.
+        let mut used_total = temp_usage - avail;
+        used_total = (used_total + 1) & !1;
+        if used_total + lo.len() * 2 > temp_usage {
+            return None;
+        }
+        avail = temp_usage - (used_total + lo.len() * 2);
+        lo.iter()
+            .zip(hi.iter())
+            .map(|(&l, &h)| u16::from(l) | (u16::from(h) << 8))
+            .collect()
+    } else {
+        // Raw form: the array sits in the chunk itself.
+        // The oracle reads it in place without a bounds
+        // check; the estate refuses a declared array that
+        // runs past the chunk end.
+        let count = usize::from(off16_count);
+        if pos + 2 + (count as i64) * 2 > src_end {
+            return None;
+        }
+        let start = (pos + 2) as usize;
+        let mut v = Vec::with_capacity(count);
+        for i in 0..count {
+            v.push(u16::from_le_bytes([data[start + 2 * i], data[start + 2 * i + 1]]));
+        }
+        pos += 2 + (count as i64) * 2;
+        v
+    };
+
+    if src_end - pos < 3 {
+        return None;
+    }
+    let tmp = u32::from(data[pos as usize])
+        | (u32::from(data[pos as usize + 1]) << 8)
+        | (u32::from(data[pos as usize + 2]) << 16);
+    pos += 3;
+    let (off32_1, off32_2) = if tmp != 0 {
+        let mut size1 = (tmp >> 12) as usize;
+        let mut size2 = (tmp & 0xFFF) as usize;
+        if size1 == 4095 {
+            if src_end - pos < 2 {
+                return None;
+            }
+            size1 = usize::from(u16::from_le_bytes([data[pos as usize], data[pos as usize + 1]]));
+            pos += 2;
+        }
+        if size2 == 4095 {
+            if src_end - pos < 2 {
+                return None;
+            }
+            size2 = usize::from(u16::from_le_bytes([data[pos as usize], data[pos as usize + 1]]));
+            pos += 2;
+        }
+        // The oracle reserves both arrays plus 64 bytes of
+        // dummy tail against the scratch budget before
+        // reading any far offset.
+        if temp_usage - avail + 4 * (size1 + size2) + 64 > temp_usage {
+            return None;
+        }
+        let off1 = mermaid_decode_far_offsets(data, &mut pos, src_end, size1, chunk_start as i64)?;
+        let off2 = mermaid_decode_far_offsets(
+            data,
+            &mut pos,
+            src_end,
+            size2,
+            chunk_start as i64 + 0x1_0000,
+        )?;
+        (off1, off2)
+    } else {
+        if avail < 32 {
+            return None;
+        }
+        (Vec::new(), Vec::new())
+    };
+
+    Some(MermaidLzTable {
+        cmd,
+        cmd2_offs,
+        cmd2_offs_end,
+        lit,
+        off16,
+        off32_1,
+        off32_2,
+        length_pos: pos,
+    })
+}
+
+/// Read one Mermaid length-stream value (the long-length
+/// encoding shared by commands 0, 1 and 2): a byte L, with
+/// L > 251 extended by a following u16 times four.
+fn mermaid_read_length(data: &[u8], length_pos: &mut i64, src_end: i64) -> Option<i64> {
+    if *length_pos >= src_end {
+        return None;
+    }
+    let mut length = i64::from(data[*length_pos as usize]);
+    if length > 251 {
+        if src_end - *length_pos < 3 {
+            return None;
+        }
+        length += i64::from(u16::from_le_bytes([
+            data[*length_pos as usize + 1],
+            data[*length_pos as usize + 2],
+        ])) * 4;
+        *length_pos += 2;
+    }
+    *length_pos += 1;
+    Some(length)
+}
+
+/// The oracle's `Mermaid_Mode0`/`Mermaid_Mode1` (one
+/// function; `delta` selects the delta-literal form): run
+/// one 64 KiB half of a sub-chunk. State that persists
+/// across the two halves (the literal, near-offset and
+/// length positions and the saved distance) lives in the
+/// caller.
+#[allow(clippy::too_many_arguments)]
+fn mermaid_mode_run(
+    delta: bool,
+    lzt: &MermaidLzTable,
+    data: &[u8],
+    chunk_src_end: i64,
+    out: &mut [u8],
+    dst_begin: i64,
+    dst_size_cur: i64,
+    cmd_range: (usize, usize),
+    off32: &[u32],
+    startoff: i64,
+    lit_pos: &mut i64,
+    off16_pos: &mut usize,
+    length_pos: &mut i64,
+    saved_dist: &mut i64,
+) -> bool {
+    let dst_end = dst_begin + dst_size_cur;
+    let mut dst = dst_begin + startoff;
+    let mut off32_pos = 0usize;
+    for cmd_idx in cmd_range.0..cmd_range.1 {
+        let cmd = u32::from(lzt.cmd[cmd_idx]);
+        if cmd >= 24 {
+            // Short literal run plus a short match at the
+            // saved distance (or at a fresh near offset when
+            // the command's high bit is clear).
+            let new_dist = i64::from(lzt.off16.get(*off16_pos).copied().unwrap_or(0));
+            let litlen = i64::from(cmd & 7);
+            let copied = if delta {
+                copy64_add_lit(out, dst, &lzt.lit, *lit_pos, dst + *saved_dist)
+            } else {
+                copy64_raw(out, dst, &lzt.lit, *lit_pos)
+            };
+            if copied.is_none() {
+                return false;
+            }
+            dst += litlen;
+            *lit_pos += litlen;
+            if cmd < 128 {
+                *saved_dist = -new_dist;
+                *off16_pos += 1;
+            }
+            let match_from = dst + *saved_dist;
+            if copy64(out, dst, match_from).is_none() || copy64(out, dst + 8, match_from + 8).is_none()
+            {
+                return false;
+            }
+            dst += i64::from((cmd >> 3) & 0xF);
+        } else if cmd > 2 {
+            // Far match with the length in the command byte.
+            let length = i64::from(cmd) + 5;
+            if off32_pos >= off32.len() {
+                return false;
+            }
+            let match_from = dst_begin - i64::from(off32[off32_pos]);
+            off32_pos += 1;
+            *saved_dist = match_from - dst;
+            if length > dst_end - dst {
+                return false;
+            }
+            for k in 0..4 {
+                if copy64(out, dst + 8 * k, match_from + 8 * k).is_none() {
+                    return false;
+                }
+            }
+            dst += length;
+        } else if cmd == 0 {
+            // Long literal run.
+            let mut length = match mermaid_read_length(data, length_pos, chunk_src_end) {
+                Some(v) => v + 64,
+                None => return false,
+            };
+            if length > dst_end - dst || length > lzt.lit.len() as i64 - *lit_pos {
+                return false;
+            }
+            loop {
+                let copied = if delta {
+                    copy64_add_lit(out, dst, &lzt.lit, *lit_pos, dst + *saved_dist).and_then(|()| {
+                        copy64_add_lit(out, dst + 8, &lzt.lit, *lit_pos + 8, dst + *saved_dist + 8)
+                    })
+                } else {
+                    copy64_raw(out, dst, &lzt.lit, *lit_pos)
+                        .and_then(|()| copy64_raw(out, dst + 8, &lzt.lit, *lit_pos + 8))
+                };
+                if copied.is_none() {
+                    return false;
+                }
+                dst += 16;
+                *lit_pos += 16;
+                length -= 16;
+                if length <= 0 {
+                    break;
+                }
+            }
+            dst += length;
+            *lit_pos += length;
+        } else if cmd == 1 {
+            // Long match at a near offset.
+            let mut length = match mermaid_read_length(data, length_pos, chunk_src_end) {
+                Some(v) => v + 91,
+                None => return false,
+            };
+            if *off16_pos >= lzt.off16.len() {
+                return false;
+            }
+            let mut match_from = dst - i64::from(lzt.off16[*off16_pos]);
+            *off16_pos += 1;
+            *saved_dist = match_from - dst;
+            loop {
+                if copy64(out, dst, match_from).is_none()
+                    || copy64(out, dst + 8, match_from + 8).is_none()
+                {
+                    return false;
+                }
+                dst += 16;
+                match_from += 16;
+                length -= 16;
+                if length <= 0 {
+                    break;
+                }
+            }
+            dst += length;
+        } else {
+            // Command 2: long far match.
+            let mut length = match mermaid_read_length(data, length_pos, chunk_src_end) {
+                Some(v) => v + 29,
+                None => return false,
+            };
+            if off32_pos >= off32.len() {
+                return false;
+            }
+            let mut match_from = dst_begin - i64::from(off32[off32_pos]);
+            off32_pos += 1;
+            *saved_dist = match_from - dst;
+            loop {
+                if copy64(out, dst, match_from).is_none()
+                    || copy64(out, dst + 8, match_from + 8).is_none()
+                {
+                    return false;
+                }
+                dst += 16;
+                match_from += 16;
+                length -= 16;
+                if length <= 0 {
+                    break;
+                }
+            }
+            dst += length;
+        }
+    }
+    // Final literals for this half: 8-byte blocks, then
+    // single bytes (delta-added in mode 0).
+    let mut length = dst_end - dst;
+    while length >= 8 {
+        let copied = if delta {
+            copy64_add_lit(out, dst, &lzt.lit, *lit_pos, dst + *saved_dist)
+        } else {
+            copy64_raw(out, dst, &lzt.lit, *lit_pos)
+        };
+        if copied.is_none() {
+            return false;
+        }
+        dst += 8;
+        *lit_pos += 8;
+        length -= 8;
+    }
+    while length > 0 {
+        let b = lit_byte(&lzt.lit, *lit_pos);
+        *lit_pos += 1;
+        if delta {
+            let add_byte = match read_out_byte(out, dst + *saved_dist) {
+                Some(v) => v,
+                None => return false,
+            };
+            if store_out_byte(out, dst, b.wrapping_add(add_byte)).is_none() {
+                return false;
+            }
+        } else if store_out_byte(out, dst, b).is_none() {
+            return false;
+        }
+        dst += 1;
+        length -= 1;
+    }
+    true
+}
+
+/// The oracle's `Mermaid_ProcessLzRuns`: run the two
+/// 64 KiB halves of one sub-chunk (the second half takes
+/// the second far-offset array and the command stream's
+/// tail); the length stream must be consumed exactly to
+/// the chunk end.
+fn mermaid_process_lz_runs(
+    mode: i32,
+    lzt: &MermaidLzTable,
+    data: &[u8],
+    chunk_src_end: i64,
+    out: &mut [u8],
+    chunk_start: usize,
+    dst_count: usize,
+) -> bool {
+    let mut saved_dist: i64 = -8;
+    let mut lit_pos: i64 = 0;
+    let mut off16_pos: usize = 0;
+    let mut length_pos: i64 = lzt.length_pos;
+    let mut remaining = dst_count as i64;
+    for iteration in 0..2 {
+        let dst_size_cur = remaining.min(0x1_0000);
+        let (off32, range) = if iteration == 0 {
+            (&lzt.off32_1, (0usize, lzt.cmd2_offs))
+        } else {
+            (&lzt.off32_2, (lzt.cmd2_offs, lzt.cmd2_offs_end))
+        };
+        let dst_begin = chunk_start as i64 + i64::from(iteration) * 0x1_0000;
+        let startoff = if chunk_start == 0 && iteration == 0 { 8 } else { 0 };
+        if !mermaid_mode_run(
+            mode == 0,
+            lzt,
+            data,
+            chunk_src_end,
+            out,
+            dst_begin,
+            dst_size_cur,
+            range,
+            off32,
+            startoff,
+            &mut lit_pos,
+            &mut off16_pos,
+            &mut length_pos,
+            &mut saved_dist,
+        ) {
+            return false;
+        }
+        remaining -= dst_size_cur;
+        if remaining == 0 {
+            break;
+        }
+    }
+    length_pos == chunk_src_end
+}
+
+/// The oracle's `Mermaid_DecodeQuantum` /
+/// `Leviathan_DecodeQuantum`: decode one quantum (up to
+/// 256 KiB of output) of a Mermaid/Selkie (type 10) or
+/// Leviathan (type 12) stream from `data[src_start..src_end]`
+/// into `out` at `out_start`. The framing is Kraken's; only
+/// the LZ stage differs. Returns bytes consumed, or -1.
+fn decode_quantum_typed(
+    decoder_type: u8,
+    data: &[u8],
+    src_start: i64,
+    src_end: i64,
+    out: &mut [u8],
+    out_start: usize,
+    quantum_len: usize,
+) -> i64 {
+    let mut pos = src_start;
+    let mut written = 0usize;
+    while written < quantum_len {
+        let dst_count = (quantum_len - written).min(0x2_0000);
+        if src_end - pos < 4 {
+            return -1;
+        }
+        let chunkhdr = (u32::from(data[pos as usize]) << 16)
+            | (u32::from(data[pos as usize + 1]) << 8)
+            | u32::from(data[pos as usize + 2]);
+        if chunkhdr & 0x80_0000 == 0 {
+            // Entropy-only sub-chunk.
+            let (used, bytes) = match decode_bytes(data, pos, src_end, dst_count, false, SCRATCH_TOTAL, 0) {
+                Some(r) => r,
+                None => return -1,
+            };
+            if bytes.len() != dst_count {
+                return -1;
+            }
+            out[out_start + written..out_start + written + dst_count].copy_from_slice(&bytes);
+            pos += used;
+        } else {
+            pos += 3;
+            let src_used = i64::from(chunkhdr & 0x7_FFFF);
+            let mode = ((chunkhdr >> 19) & 0xF) as i32;
+            if src_end - pos < src_used {
+                return -1;
+            }
+            if (src_used as usize) < dst_count {
+                let chunk_start = out_start + written;
+                let ok = if decoder_type == 10 {
+                    match mermaid_read_lz_table(mode, data, pos, pos + src_used, out, chunk_start, dst_count) {
+                        Some(lzt) => {
+                            mermaid_process_lz_runs(mode, &lzt, data, pos + src_used, out, chunk_start, dst_count)
+                        }
+                        None => false,
+                    }
+                } else {
+                    match leviathan_read_lz_table(mode, data, pos, pos + src_used, out, chunk_start, dst_count) {
+                        Some(lzt) => leviathan_process_lz(mode, &lzt, out, chunk_start, dst_count),
+                        None => false,
+                    }
+                };
+                if !ok {
+                    return -1;
+                }
+            } else if (src_used as usize) > dst_count || mode != 0 {
+                return -1;
+            } else {
+                out[out_start + written..out_start + written + dst_count]
+                    .copy_from_slice(&data[pos as usize..pos as usize + dst_count]);
+            }
+            pos += src_used;
+        }
+        written += dst_count;
+    }
+    pos - src_start
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2644,11 +4272,106 @@ mod tests {
 
     #[test]
     fn unimplemented_decoder_type_is_named() {
-        // Mermaid stream (not stored form): the estate
-        // decoder names the codec it does not implement.
+        // LZNA stream (not stored form): the estate decoder
+        // names the codec it does not implement.
+        let stream = [0x8C, 0x05, 0x00, 0x00, 0x00];
+        let err = run(&stream, 10).expect_err("lzNA is out of scope");
+        assert!(err.0.contains("LZNA"), "error names the codec: {}", err.0);
+    }
+
+    #[test]
+    fn mermaid_truncated_quantum_is_an_error() {
+        // A Mermaid stream whose quantum body is cut short
+        // fails inside the Mermaid quantum decode, not at
+        // the type dispatch.
         let stream = [0x8C, 0x0A, 0x00, 0x00, 0x00];
-        let err = run(&stream, 10).expect_err("mermaid is out of scope");
-        assert!(err.0.contains("Mermaid"), "error names the codec: {}", err.0);
+        let err = run(&stream, 10).expect_err("truncated mermaid quantum");
+        assert!(err.0.contains("quantum"), "error names the stage: {}", err.0);
+    }
+
+    #[test]
+    fn mermaid_hand_built_stream_decodes() {
+        // A hand-built Mermaid (type 10, mode 1) stream:
+        // an 8-byte raw head, one short command (3 literals
+        // plus an 8-byte match at the initial distance) and
+        // one long near match filling the rest of the
+        // 200-byte quantum. The expected output is the
+        // pattern those commands produce.
+        let mut stream = vec![0x8C, 0x0A, 0x00, 0x00, 0x1E, 0x88, 0x00, 0x1C];
+        stream.extend_from_slice(b"ABCDEFGH");
+        stream.extend_from_slice(&[0x00, 0x00, 0x04]);
+        stream.extend_from_slice(b"XYZW");
+        stream.extend_from_slice(&[0x00, 0x00, 0x02, 0xC3, 0x01]);
+        stream.extend_from_slice(&[0x01, 0x00, 0x08, 0x00]);
+        stream.extend_from_slice(&[0x00, 0x00, 0x00]);
+        stream.push(90);
+        let out = run(&stream, 200).expect("hand-built mermaid stream decodes");
+        let mut expected = b"ABCDEFGHXYZ".to_vec();
+        let pat = b"DEFGHXYZ";
+        while expected.len() < 200 {
+            let idx = (expected.len() - 11) % 8;
+            expected.push(pat[idx]);
+        }
+        assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn mermaid_unknown_mode_is_refused() {
+        // An LZ sub-chunk with chunk mode 2 (only modes 0
+        // and 1 exist) is refused by the table read.
+        let mut stream = vec![0x8C, 0x0A, 0x00, 0x00, 0x0C, 0x90, 0x00, 0x0A];
+        stream.extend_from_slice(&[0u8; 10]);
+        assert!(run(&stream, 100).is_err());
+    }
+
+    #[test]
+    fn mermaid_far_offset_overrun_is_refused() {
+        // The far-offset header declares one stream-2
+        // offset but the chunk ends before its 3 bytes.
+        let mut stream = vec![0x8C, 0x0A, 0x00, 0x00, 0x15, 0x88, 0x00, 0x13];
+        stream.extend_from_slice(b"ABCDEFGH");
+        stream.extend_from_slice(&[0x00, 0x00, 0x00]);
+        stream.extend_from_slice(&[0x00, 0x00, 0x00]);
+        stream.extend_from_slice(&[0x00, 0x00]);
+        stream.extend_from_slice(&[0x01, 0x00, 0x00]);
+        assert!(run(&stream, 200).is_err());
+    }
+
+    #[test]
+    fn mermaid_off16_count_mismatch_is_refused() {
+        // The entropy-coded off16 form with a 2-byte high
+        // array and a 3-byte low array: counts must agree.
+        let mut stream = vec![0x8C, 0x0A, 0x00, 0x00, 0x1D, 0x88, 0x00, 0x1B];
+        stream.extend_from_slice(b"ABCDEFGH");
+        stream.extend_from_slice(&[0x00, 0x00, 0x00]);
+        stream.extend_from_slice(&[0x00, 0x00, 0x00]);
+        stream.extend_from_slice(&[0xFF, 0xFF]);
+        stream.extend_from_slice(&[0x00, 0x00, 0x02, 0xAA, 0xBB]);
+        stream.extend_from_slice(&[0x00, 0x00, 0x03, 0xCC, 0xDD, 0xEE]);
+        assert!(run(&stream, 200).is_err());
+    }
+
+    #[test]
+    fn leviathan_unknown_chunk_type_is_refused() {
+        // An LZ sub-chunk with chunk type 6 (types run
+        // 0..=5) is refused by the table read.
+        let mut stream = vec![0x8C, 0x0C, 0x00, 0x00, 0x0F, 0xB0, 0x00, 0x0D];
+        stream.extend_from_slice(&[0u8; 13]);
+        assert!(run(&stream, 100).is_err());
+    }
+
+    #[test]
+    fn leviathan_unknown_cmd_marker_is_refused() {
+        // A command-stream lead byte with the high bit set
+        // that is not the 0x83 multi-array marker is
+        // refused.
+        let mut stream = vec![0x8C, 0x0C, 0x00, 0x00, 0x14, 0x88, 0x00, 0x12];
+        stream.extend_from_slice(b"ABCDEFGH");
+        stream.extend_from_slice(&[0x00, 0x00, 0x00]);
+        stream.extend_from_slice(&[0x00, 0x00, 0x00]);
+        stream.extend_from_slice(&[0x00, 0x00, 0x00]);
+        stream.push(0x84);
+        assert!(run(&stream, 200).is_err());
     }
 
     #[test]

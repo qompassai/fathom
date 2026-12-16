@@ -1342,7 +1342,7 @@ fn estate_codec_label(stream: &[u8]) -> Option<String> {
 }
 
 /// Decode one descrambled payload block stream with the
-/// estate Kraken decoder (crate::kraken) — no external
+/// estate Oodle decoder (crate::kraken) — no external
 /// process, no oracle. Every failure is a named reason;
 /// the block's declared uncompressed size is capped before
 /// any decoding work happens.
@@ -1401,7 +1401,7 @@ fn block_record(
 /// The estate counterpart of decode_container_bytes: the
 /// same container walk, the same index parsing and entry
 /// verification, but the index segment and every payload
-/// block are decompressed by the estate Kraken decoder
+/// block are decompressed by the estate Oodle decoder
 /// (crate::kraken) instead of the configured ooz oracle,
 /// and every block carries a full record in the document.
 fn decode_container_bytes_estate(bytes: &[u8]) -> Result<(Value, Vec<UndecodedBlock>)> {
@@ -1445,7 +1445,7 @@ fn decode_container_bytes_estate(bytes: &[u8]) -> Result<(Value, Vec<UndecodedBl
         let table = kraken_decompress(&segment.segment, segment.table_len as usize).map_err(
             |error| {
                 integrity(format!(
-                    "estate Kraken decoder rejected the index segment of sub-container \
+                    "estate Oodle decoder rejected the index segment of sub-container \
                      {sub_index}: {}",
                     error.0
                 ))
@@ -1660,7 +1660,7 @@ fn decode_container_bytes_estate(bytes: &[u8]) -> Result<(Value, Vec<UndecodedBl
 }
 
 /// Decode one miHoYo mhy1 block container (.blk) end to
-/// end with the estate Kraken decoder: every sub-container's
+/// end with the estate Oodle decoder: every sub-container's
 /// payload blocks are descrambled and decompressed
 /// in-process (no external decoder is configured or
 /// consulted), the entries are reassembled from the
@@ -1969,10 +1969,10 @@ mod tests {
 
     #[test]
     fn estate_block_unimplemented_codec_is_named() {
-        // Mermaid (type 10) is a known Oodle decoder the
-        // estate Kraken decoder does not implement; the
-        // failure names it rather than misdecoding.
-        let error = decode_block_estate(&[0x8c, 0x0a, 0, 0, 0], 4).unwrap_err();
+        // LZNA (type 5) is a known Oodle decoder the estate
+        // decoder does not implement; the failure names it
+        // rather than misdecoding.
+        let error = decode_block_estate(&[0x8c, 0x05, 0, 0, 0], 4).unwrap_err();
         assert!(error.contains("not implemented"), "{error}");
     }
 
