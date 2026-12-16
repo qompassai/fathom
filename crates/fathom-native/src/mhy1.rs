@@ -1,0 +1,742 @@
+//! miHoYo `mhy1` block container reader (.blk) — the bundle
+//! container of Zenless Zone Zero (Unity 2019.4 LTS,
+//! miHoYo-custom build, game version 3.4.0).
+//!
+//! Layout (all integers little-endian unless noted):
+//!
+//! ```text
+//! [0..4]   magic "mhy0" | "mhy1"
+//! [4..8]   u32 header length H (142..=3762 across the held
+//!          11,124-file census)
+//! [8..8+H] header, obfuscated by the transform below
+//! [8+H..]  payload: the bundles the index names, stored raw
+//! ```
+//!
+//! The header transform (UnityPlayer.dll FUN_1800274f0, the
+//! "mhynewec" cipher) runs over the first `min(0x80, H)` header
+//! bytes:
+//!
+//! 1. A 3-round permutation + substitution transform over the
+//!    16-byte block at offset 4. The result must equal the
+//!    marker `6d68796e65776563 01000000 ffffffff` ("mhynewec"
+//!    + version + padding); that match selects the EC chunk
+//!    path (chunk size 0x1C, variant A). Any other chunk
+//!    variant is underived and refused.
+//! 2. The same block transform over the block at offset 0x14.
+//! 3. An AES-128 step over the block at 0x14..0x24, keyed by
+//!    the block at 0..16: standard AES-128 (standard S-box,
+//!    standard rounds) evaluated in a transposed state layout
+//!    with the key schedule computed in the same layout
+//!    (FUN_180027d70/FUN_180027da0).
+//! 4. The first four header bytes are XORed with the first
+//!    four bytes of the AES output.
+//! 5. An RC4 variant (FUN_180026890) over bytes
+//!    0x34..min(0x80, H): the state starts from a fixed
+//!    256-byte seed table, the KSA is keyed by the AES output
+//!    bytes at 0x14..0x1C, and each keystream byte is added,
+//!    subtracted, or XORed in, chosen per byte by the AES
+//!    output bytes at 0x1C..0x24.
+//!
+//! The transformed header then parses (FUN_180029430) as: a
+//! plain u32 sentinel at 0 (a failed read is tolerated only
+//! when the value is 0xDADADAD9), a relative seek of 0x2C, and
+//! a permuted u32 at 48 (byte order given by PERM7 below, in
+//! a 7-byte window) — the index table length S. The remaining
+//! header bytes [55..H] are an Oodle Kraken stream (stream
+//! header 8C 06) that decompresses to exactly S bytes: the
+//! index table.
+//!
+//! The index table parses with a permuting cursor (the two
+//! permutations below, in 6- and 7-byte windows): a permuted
+//! u32 entry count; per entry, 0x105 name bytes (NUL-padded
+//! ASCII), one flag byte, a permuted u32 payload offset and a
+//! permuted u32 payload size; then a permuted u32 block count
+//! and that many (permuted u32, permuted u32) block records.
+//! The parse must consume the table exactly.
+//!
+//! Entry offsets and sizes live in the bundles' uncompressed
+//! space (entries tile it cumulatively). The block records
+//! are (stored size, uncompressed size) pairs over the
+//! payload: their stored sizes sum to the payload length and
+//! their uncompressed sizes sum to the entries' total size;
+//! full blocks carry 131,072 uncompressed bytes. Decoding
+//! the payload blocks themselves is a separate rung.
+//!
+//! Measured end-to-end (2026-12-15) against the held install:
+//! 33 of 33 sampled containers (8 staged + a 25-file random
+//! sample of the 11,124-file Blocks tree) transform, decode,
+//! and parse with ASCII bundle names and exact consumption.
+//! The cipher tables in `mhy1_tables` were extracted
+//! byte-exact from UnityPlayer.dll. One caution the record
+//! carries: the disguised S-box table stored in that binary's
+//! .data (at 0x181FC6060) deviates from the standard AES
+//! S-box in rows 3–4 of the file image; the cipher of record
+//! — proven by the 33/33 oracle — uses the standard S-box,
+//! so the file image table is not used here.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use fathom_core::config::Config;
+use fathom_core::error::{ErrorCode, FathomError};
+use fathom_core::evidence::{Confidence, Evidence, Finding, subject_for_file_with_bound};
+use fathom_core::limits::PAK_TARGET_BYTES_MAX;
+use fathom_core::paths;
+use fathom_core::proof;
+use fathom_core::registry::{Registry, require_str};
+use serde_json::{Value, json};
+
+use crate::iostore::decode_oodle_block;
+type Result<T> = std::result::Result<T, FathomError>;
+
+use crate::mhy1_tables::{
+    MHY1_BIGTAB, MHY1_GF_POW, MHY1_KEY1, MHY1_KEY8, MHY1_PERM_R1, MHY1_PERM_R2, MHY1_PERM_R3,
+    MHY1_RC4_SEED, MHY1_SBOX_T,
+};
+
+/// The marker the head block must transform to (FUN_1800274f0's
+/// EC-path check).
+const MARKER: [u8; 16] = [
+    0x6d, 0x68, 0x79, 0x6e, 0x65, 0x77, 0x65, 0x63, 0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff,
+];
+
+/// Byte-gather permutation of the AES step's transposed state
+/// layout (the transpose (0,4,8,12, 1,5,9,13, ...)); it is its
+/// own inverse, and the step applies it on load and on store.
+const PERM_P: [usize; 16] = [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15];
+
+/// Index-table permutations: which window byte supplies each
+/// value byte, least significant first.
+const PERM6: [usize; 4] = [2, 4, 0, 5];
+const PERM7: [usize; 4] = [1, 6, 3, 2];
+
+/// AES round constants.
+const RCON: [u8; 10] = [1, 2, 4, 8, 16, 32, 64, 128, 27, 54];
+
+/// The standard AES S-box. The cipher of record uses the
+/// standard table (see the module note on the file image's
+/// disguised table).
+const AES_SBOX: [u8; 256] = [
+        0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b,
+    0xfe, 0xd7, 0xab, 0x76, 0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0,
+    0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0, 0xb7, 0xfd, 0x93, 0x26,
+    0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
+    0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2,
+    0xeb, 0x27, 0xb2, 0x75, 0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0,
+    0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84, 0x53, 0xd1, 0x00, 0xed,
+    0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
+    0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f,
+    0x50, 0x3c, 0x9f, 0xa8, 0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5,
+    0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2, 0xcd, 0x0c, 0x13, 0xec,
+    0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
+    0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14,
+    0xde, 0x5e, 0x0b, 0xdb, 0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c,
+    0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79, 0xe7, 0xc8, 0x37, 0x6d,
+    0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
+    0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f,
+    0x4b, 0xbd, 0x8b, 0x8a, 0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e,
+    0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e, 0xe1, 0xf8, 0x98, 0x11,
+    0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
+    0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f,
+    0xb0, 0x54, 0xbb, 0x16,
+];
+
+/// The transform never runs past this many header bytes.
+const TRANSFORM_SPAN_MAX: usize = 0x80;
+/// Offset where the index stream starts in the transformed
+/// header.
+const INDEX_SEGMENT_OFFSET: usize = 55;
+/// Largest header this rung derives (the held census maximum
+/// is 3,762 bytes; the cap leaves generous headroom).
+const HEADER_BYTES_MAX: usize = 65_536;
+/// Largest index table this rung derives.
+const TABLE_BYTES_MAX: u32 = 1 << 26;
+/// Largest entry count this rung derives.
+const ENTRY_COUNT_MAX: u32 = 1_000_000;
+
+/// A structural contradiction inside the container.
+fn integrity(message: String) -> FathomError {
+    FathomError::new(ErrorCode::ArtifactIntegrityMismatch, message)
+}
+
+/// GF(2^8) multiplication, Russian-peasant form (the binary's
+/// own construction).
+fn gmul(mut a: u8, mut b: u8) -> u8 {
+    let mut r = 0u8;
+    while b != 0 {
+        if b & 1 != 0 {
+            r ^= a;
+        }
+        a = if a & 0x80 != 0 { (a << 1) ^ 0x1b } else { a << 1 };
+        b >>= 1;
+    }
+    r
+}
+
+/// The 3-round permutation + substitution transform over the
+/// 16-byte block at `off` (FUN_1800274f0's head-block phases).
+fn block_transform(d: &mut [u8], off: usize) {
+    for perm in [MHY1_PERM_R1, MHY1_PERM_R2, MHY1_PERM_R3] {
+        let mut tmp = [0u8; 16];
+        for (j, slot) in tmp.iter_mut().enumerate() {
+            *slot = d[off + perm[j] as usize];
+        }
+        d[off..off + 16].copy_from_slice(&tmp);
+        for i in 0..16 {
+            let b = d[off + i];
+            let idx = if b != 0 {
+                let summed = (u16::from(MHY1_SBOX_T[MHY1_KEY8[i & 7] as usize])
+                    + u16::from(MHY1_SBOX_T[b as usize]))
+                    % 0xff;
+                ((i & 3) << 8) | usize::from(MHY1_GF_POW[summed as usize])
+            } else {
+                (i & 3) << 8
+            };
+            d[off + i] = MHY1_KEY1[i & 7] ^ MHY1_BIGTAB[idx];
+        }
+    }
+}
+
+/// The key schedule of the AES step, computed in the
+/// transposed layout (FUN_180028320): the four state columns
+/// are the key's strided quarters, and each round XOR-folds
+/// the SubBytes of the neighbouring column's tail.
+fn expand_mhy(key: &[u8; 16]) -> [u8; 176] {
+    let (mut a, mut b, mut c, mut d) = (
+        [key[0], key[4], key[8], key[12]],
+        [key[1], key[5], key[9], key[13]],
+        [key[2], key[6], key[10], key[14]],
+        [key[3], key[7], key[11], key[15]],
+    );
+    let mut out = [0u8; 176];
+    out[0..4].copy_from_slice(&a);
+    out[4..8].copy_from_slice(&b);
+    out[8..12].copy_from_slice(&c);
+    out[12..16].copy_from_slice(&d);
+    for (round, rcon) in RCON.iter().enumerate() {
+        let a0 = a[0] ^ AES_SBOX[b[3] as usize] ^ rcon;
+        let b0 = b[0] ^ AES_SBOX[c[3] as usize];
+        let c0 = c[0] ^ AES_SBOX[d[3] as usize];
+        let d0 = d[0] ^ AES_SBOX[a[3] as usize];
+        let (a1, b1, c1, d1) = (a[1] ^ a0, b[1] ^ b0, c[1] ^ c0, d[1] ^ d0);
+        let (a2, b2, c2, d2) = (a[2] ^ a1, b[2] ^ b1, c[2] ^ c1, d[2] ^ d1);
+        let (a3, b3, c3, d3) = (a[3] ^ a2, b[3] ^ b2, c[3] ^ c2, d[3] ^ d2);
+        a = [a0, a1, a2, a3];
+        b = [b0, b1, b2, b3];
+        c = [c0, c1, c2, c3];
+        d = [d0, d1, d2, d3];
+        let o = 16 * (round + 1);
+        out[o..o + 4].copy_from_slice(&a);
+        out[o + 4..o + 8].copy_from_slice(&b);
+        out[o + 8..o + 12].copy_from_slice(&c);
+        out[o + 12..o + 16].copy_from_slice(&d);
+    }
+    out
+}
+
+fn ark(s: &mut [u8; 16], rk: &[u8; 176], round: usize) {
+    for i in 0..16 {
+        s[i] ^= rk[16 * round + i];
+    }
+}
+
+fn sub_bytes(s: &mut [u8; 16]) {
+    for byte in s.iter_mut() {
+        *byte = AES_SBOX[*byte as usize];
+    }
+}
+
+fn shift_rows(s: &mut [u8; 16]) {
+    let t = *s;
+    s[4] = t[5];
+    s[5] = t[6];
+    s[6] = t[7];
+    s[7] = t[4];
+    s[8] = t[10];
+    s[9] = t[11];
+    s[10] = t[8];
+    s[11] = t[9];
+    s[12] = t[15];
+    s[13] = t[12];
+    s[14] = t[13];
+    s[15] = t[14];
+}
+
+fn mix_columns(s: &mut [u8; 16]) {
+    for c in 0..4 {
+        let (a0, a1, a2, a3) = (s[c], s[c + 4], s[c + 8], s[c + 12]);
+        s[c] = gmul(a0, 2) ^ gmul(a1, 3) ^ a2 ^ a3;
+        s[c + 4] = a0 ^ gmul(a1, 2) ^ gmul(a2, 3) ^ a3;
+        s[c + 8] = a0 ^ a1 ^ gmul(a2, 2) ^ gmul(a3, 3);
+        s[c + 12] = gmul(a0, 3) ^ a1 ^ a2 ^ gmul(a3, 2);
+    }
+}
+
+/// The AES step (FUN_180027da0): standard AES-128 in the
+/// transposed layout — gather by PERM_P, eleven round-key
+/// XORs with the standard round structure, scatter by PERM_P.
+fn aes_step(key: &[u8; 16], block: &[u8; 16]) -> [u8; 16] {
+    let rk = expand_mhy(key);
+    let mut s = [0u8; 16];
+    for (j, slot) in s.iter_mut().enumerate() {
+        *slot = block[PERM_P[j]];
+    }
+    ark(&mut s, &rk, 0);
+    for round in 1..10 {
+        sub_bytes(&mut s);
+        shift_rows(&mut s);
+        mix_columns(&mut s);
+        ark(&mut s, &rk, round);
+    }
+    sub_bytes(&mut s);
+    shift_rows(&mut s);
+    ark(&mut s, &rk, 10);
+    let mut out = [0u8; 16];
+    for (j, slot) in out.iter_mut().enumerate() {
+        *slot = s[PERM_P[j]];
+    }
+    out
+}
+
+/// The RC4 variant (FUN_180026890) over `d[start..start+length]`,
+/// keyed by the bytes at `key3_off` (KSA) and `key4_off`
+/// (per-byte operation select).
+fn rc4_variant(d: &mut [u8], start: usize, length: usize, key3_off: usize, key4_off: usize) {
+    let mut s = MHY1_RC4_SEED;
+    let mut j = 0usize;
+    let mut b = 0x29u8;
+    for i in 0..256 {
+        j = (j + usize::from(b) + usize::from(d[key3_off + (i & 7)])) & 0xff;
+        s[i] = s[j];
+        s[j] = b;
+        if i == 0xff {
+            break;
+        }
+        b = s[i + 1];
+    }
+    let (mut i, mut jj) = (0usize, 0usize);
+    for n in 0..length {
+        i = (i + 1) & 0xff;
+        let bb = s[i];
+        jj = (jj + usize::from(bb)) & 0xff;
+        s[i] = s[jj];
+        s[jj] = bb;
+        let k = s[(usize::from(s[i]) + usize::from(bb)) & 0xff];
+        let op = d[key4_off + ((n + 1) & 7)] % 3;
+        let p = start + n;
+        match op {
+            2 => d[p] = d[p].wrapping_add(k),
+            1 => d[p] = d[p].wrapping_sub(k),
+            _ => d[p] ^= k,
+        }
+    }
+}
+
+/// Read a permuted u32: value byte `i` (least significant
+/// first) comes from window byte `idxs[i]`.
+fn read_perm(window: &[u8], idxs: &[usize; 4]) -> u32 {
+    let mut v = 0u32;
+    for (i, ix) in idxs.iter().enumerate() {
+        v |= u32::from(window[*ix]) << (8 * i);
+    }
+    v
+}
+
+/// The decoded header: where the index stream sits and how
+/// long its decompressed table is.
+pub(crate) struct IndexSegment {
+    /// Header length H (the payload starts at file offset
+    /// 8 + H).
+    pub header_len: usize,
+    /// Decompressed index table length S.
+    pub table_len: u32,
+    /// The Oodle Kraken stream (transformed header bytes
+    /// [55..H]).
+    pub segment: Vec<u8>,
+}
+
+/// Run the header transform over `head` (the file's first
+/// 8 + H bytes) and split out the index segment.
+pub(crate) fn decode_index_segment(head: &[u8]) -> Result<IndexSegment> {
+    if head.len() < 8 {
+        return Err(integrity("mhy1 target is shorter than its 8-byte prefix".to_string()));
+    }
+    if &head[0..4] != b"mhy0" && &head[0..4] != b"mhy1" {
+        return Err(FathomError::new(
+            ErrorCode::UnsupportedTarget,
+            "mhy1 tools expect a .blk target (mhy0/mhy1 magic)",
+        ));
+    }
+    let header_len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+    if header_len < INDEX_SEGMENT_OFFSET || header_len > HEADER_BYTES_MAX {
+        return Err(integrity(format!(
+            "mhy1 header length {header_len} is outside the derived range"
+        )));
+    }
+    if head.len() < 8 + header_len {
+        return Err(integrity(
+            "mhy1 target is shorter than its declared header".to_string(),
+        ));
+    }
+    let mut d = head[8..8 + header_len].to_vec();
+    block_transform(&mut d, 4);
+    if d[4..20] != MARKER {
+        return Err(FathomError::new(
+            ErrorCode::UnsupportedTarget,
+            "mhy1 header does not carry the EC chunk marker (\"mhynewec\"); \
+             other chunk variants are not derived",
+        ));
+    }
+    block_transform(&mut d, 0x14);
+    let mut key = [0u8; 16];
+    key.copy_from_slice(&d[0..16]);
+    let mut block = [0u8; 16];
+    block.copy_from_slice(&d[0x14..0x24]);
+    let encrypted = aes_step(&key, &block);
+    d[0x14..0x24].copy_from_slice(&encrypted);
+    for k in 0..4 {
+        d[k] ^= d[0x14 + k];
+    }
+    let span = TRANSFORM_SPAN_MAX.min(header_len);
+    if span > 0x34 {
+        rc4_variant(&mut d, 0x34, span - 0x34, 0x14, 0x1c);
+    }
+    // The sentinel u32 at 0 is read but not gated on (the
+    // binary tolerates any value here); the table length is
+    // the permuted u32 at offset 48, after the relative seek.
+    let table_len = read_perm(&d[48..55], &PERM7);
+    if table_len == 0 || table_len > TABLE_BYTES_MAX {
+        return Err(integrity(format!(
+            "mhy1 index table length {table_len} is outside the derived range"
+        )));
+    }
+    Ok(IndexSegment {
+        header_len,
+        table_len,
+        segment: d[INDEX_SEGMENT_OFFSET..header_len].to_vec(),
+    })
+}
+
+/// One index entry: a bundle stored in the payload.
+/// `offset` and `size` address the bundle's uncompressed
+/// space.
+pub(crate) struct IndexEntry {
+    pub name: String,
+    pub flag: u8,
+    pub offset: u32,
+    pub size: u32,
+}
+
+/// The parsed index table.
+pub(crate) struct IndexTable {
+    pub entries: Vec<IndexEntry>,
+    /// The trailing block records: (stored size,
+    /// uncompressed size) over the payload.
+    pub blocks: Vec<(u32, u32)>,
+}
+
+struct Cursor<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Cursor<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+        if self.pos + n > self.bytes.len() {
+            return Err(integrity("mhy1 index table ends mid-record".to_string()));
+        }
+        let out = &self.bytes[self.pos..self.pos + n];
+        self.pos += n;
+        Ok(out)
+    }
+
+    fn perm6(&mut self) -> Result<u32> {
+        Ok(read_perm(self.take(6)?, &PERM6))
+    }
+
+    fn perm7(&mut self) -> Result<u32> {
+        Ok(read_perm(self.take(7)?, &PERM7))
+    }
+}
+
+/// Parse the decompressed index table. The parse must
+/// consume the table exactly.
+pub(crate) fn parse_index_table(table: &[u8]) -> Result<IndexTable> {
+    let mut cur = Cursor { bytes: table, pos: 0 };
+    let count = cur.perm6()?;
+    if count > ENTRY_COUNT_MAX {
+        return Err(integrity(format!(
+            "mhy1 index entry count {count} is outside the derived range"
+        )));
+    }
+    let mut entries = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let raw_name = cur.take(0x105)?;
+        let flag = cur.take(1)?[0];
+        let offset = cur.perm6()?;
+        let size = cur.perm7()?;
+        let end = raw_name.iter().position(|&b| b == 0).unwrap_or(raw_name.len());
+        let name = String::from_utf8(raw_name[..end].to_vec()).map_err(|_| {
+            integrity("mhy1 index entry name is not valid UTF-8".to_string())
+        })?;
+        entries.push(IndexEntry { name, flag, offset, size });
+    }
+    let block_count = cur.perm6()?;
+    if block_count > ENTRY_COUNT_MAX {
+        return Err(integrity(format!(
+            "mhy1 index block count {block_count} is outside the derived range"
+        )));
+    }
+    let mut blocks = Vec::with_capacity(block_count as usize);
+    for _ in 0..block_count {
+        let first = cur.perm6()?;
+        let second = cur.perm7()?;
+        blocks.push((first, second));
+    }
+    if cur.pos != table.len() {
+        return Err(integrity(format!(
+            "mhy1 index table does not close: {} of {} bytes consumed",
+            cur.pos,
+            table.len()
+        )));
+    }
+    Ok(IndexTable { entries, blocks })
+}
+
+fn load_subject(
+    config: &Config,
+    args: &Value,
+) -> Result<(PathBuf, fathom_core::evidence::Subject)> {
+    let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    if path.extension().and_then(|ext| ext.to_str()) != Some("blk") {
+        return Err(FathomError::new(
+            ErrorCode::UnsupportedTarget,
+            "mhy1 tools expect a .blk target",
+        ));
+    }
+    let subject = subject_for_file_with_bound(&path, PAK_TARGET_BYTES_MAX)?;
+    Ok((path, subject))
+}
+
+/// Read the file's first 8 + H bytes (the header region).
+fn read_head(path: &Path) -> Result<Vec<u8>> {
+    let mut file = std::fs::File::open(path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot open blk: {error}"),
+        )
+    })?;
+    let mut prefix = [0u8; 8];
+    file.read_exact(&mut prefix).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot read blk prefix: {error}"),
+        )
+    })?;
+    if &prefix[0..4] != b"mhy0" && &prefix[0..4] != b"mhy1" {
+        return Err(FathomError::new(
+            ErrorCode::UnsupportedTarget,
+            "mhy1 tools expect a .blk target (mhy0/mhy1 magic)",
+        ));
+    }
+    let header_len = u32::from_le_bytes([prefix[4], prefix[5], prefix[6], prefix[7]]) as usize;
+    if header_len < INDEX_SEGMENT_OFFSET || header_len > HEADER_BYTES_MAX {
+        return Err(integrity(format!(
+            "mhy1 header length {header_len} is outside the derived range"
+        )));
+    }
+    let mut head = Vec::with_capacity(8 + header_len);
+    head.extend_from_slice(&prefix);
+    let mut rest = vec![0u8; header_len];
+    file.read_exact(&mut rest).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot read blk header: {error}"),
+        )
+    })?;
+    head.extend_from_slice(&rest);
+    Ok(head)
+}
+
+/// Census one miHoYo mhy1 block container (.blk): the header
+/// facts, and — when an Oodle decoder is configured — the
+/// full bundle index: every entry's name, flag, payload
+/// offset and size, the trailing block records, and the
+/// block/entry/payload arithmetic checks.
+pub fn inspect_mhy1_container(
+    _registry: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value> {
+    let (path, subject) = load_subject(config, args)?;
+    let sha256 = subject.sha256.clone();
+    let file_bytes = subject.size_bytes;
+    let head = read_head(&path)?;
+    let segment = decode_index_segment(&head)?;
+    let payload_bytes = file_bytes.saturating_sub(8 + segment.header_len as u64);
+
+    let mut evidence = Evidence::new("inspect_mhy1_container", "unity_mhy1");
+    evidence.subject = Some(subject);
+    evidence.add_finding(Finding::new(
+        "mhy1_container",
+        Confidence::Observed,
+        json!({
+            "format": "mhy1",
+            "header_bytes": segment.header_len,
+            "index_segment_bytes": segment.segment.len(),
+            "index_table_bytes": segment.table_len,
+            "payload_bytes": payload_bytes,
+            "codec": "Oodle Kraken (stream header 8c 06, decoder type 6)",
+        }),
+    ));
+
+    match config.ooz_decoder.as_deref() {
+        Some(program) => {
+            let scratch_dir = config
+                .state_dir
+                .join(format!("mhy1-oodle-scratch-{}", std::process::id()));
+            let table = decode_oodle_block(
+                program,
+                &segment.segment,
+                segment.table_len as usize,
+                &scratch_dir,
+            )?;
+            let index = parse_index_table(&table)?;
+            let stored_total: u64 = index.blocks.iter().map(|(a, _)| u64::from(*a)).sum();
+            let uncompressed_total: u64 =
+                index.blocks.iter().map(|(_, b)| u64::from(*b)).sum();
+            let entries_total: u64 = index.entries.iter().map(|e| u64::from(e.size)).sum();
+            let mut sorted: Vec<&IndexEntry> = index.entries.iter().collect();
+            sorted.sort_by_key(|entry| entry.offset);
+            let mut cursor = 0u64;
+            let mut entries_tiled = true;
+            for entry in &sorted {
+                if u64::from(entry.offset) != cursor {
+                    entries_tiled = false;
+                    break;
+                }
+                cursor += u64::from(entry.size);
+            }
+            let blocks_match_payload = stored_total == payload_bytes;
+            let blocks_match_entries = uncompressed_total == entries_total;
+            let entries_json: Vec<Value> = index
+                .entries
+                .iter()
+                .map(|entry| {
+                    json!({
+                        "flag": entry.flag,
+                        "name": entry.name,
+                        "offset": entry.offset,
+                        "size": entry.size,
+                    })
+                })
+                .collect();
+            let document = json!({
+                "blocks": index.blocks.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>(),
+                "blocks_match_entries": blocks_match_entries,
+                "blocks_match_payload": blocks_match_payload,
+                "entries": entries_json,
+                "entries_tiled": entries_tiled,
+                "payload_bytes": payload_bytes,
+                "stored_block_bytes": stored_total,
+                "uncompressed_bytes": uncompressed_total,
+            });
+            let (digest, retention_note) =
+                match proof::retain_export(config, &sha256, "mhy1_census", &document) {
+                    Ok(digest) => (Some(digest), None),
+                    Err(error) => (None, Some(error.message)),
+                };
+            evidence.add_finding(Finding::new(
+                "mhy1_index",
+                Confidence::Observed,
+                json!({
+                    "block_count": index.blocks.len(),
+                    "blocks_match_entries": blocks_match_entries,
+                    "blocks_match_payload": blocks_match_payload,
+                    "entries": document["entries"],
+                    "entries_tiled": entries_tiled,
+                    "entry_count": index.entries.len(),
+                    "export_digest": digest,
+                    "retention_note": retention_note,
+                    "uncompressed_bytes": uncompressed_total,
+                }),
+            ));
+        }
+        None => {
+            evidence.add_unknown(
+                "mhy1_index",
+                "no Oodle decoder is configured (set ooz_decoder to the pinned ooz binary); \
+                 the header facts above are complete without it",
+            );
+        }
+    }
+    Ok(evidence.to_value())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first 155 bytes (prefix + full header) of the held
+    /// container 3660096591.blk.
+    const SAMPLE_HEAD_HEX: &str = "6d68793193000000e6dbca6491634ebdfd4fd0af66951f8ae0f298928d47fce25ff3b8f01b905dfb276e299483e45f116c50b14abd26042b2c2c00003213549a6d3b7416ade56b26c2c0231465d280082b91286bfeadb347f9d4e2683ef380b68882591c44049a14342ae27f1be03c10fd460c9954f3b80a74d53e043b66b0f2e57372425b84a62a00242326020060600000646512211000096a28";
+
+    /// Its decompressed 300-byte index table.
+    const SAMPLE_TABLE_HEX: &str = "0002010400004341422d6530613061353464396561343839353936623064346334633165326365363064000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010001000300006060000064651200020104000000242326020060600000646512";
+
+    fn unhex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn header_transform_recovers_the_index_segment() {
+        let head = unhex(SAMPLE_HEAD_HEX);
+        let segment = decode_index_segment(&head).unwrap();
+        assert_eq!(segment.header_len, 147);
+        assert_eq!(segment.table_len, 300);
+        assert_eq!(segment.segment.len(), 92);
+        // Oodle stream header: 0x8c, decoder type 6 (Kraken).
+        assert_eq!(segment.segment[0], 0x8c);
+        assert_eq!(segment.segment[1], 0x06);
+    }
+
+    #[test]
+    fn index_table_parses_and_closes() {
+        let table = unhex(SAMPLE_TABLE_HEX);
+        let index = parse_index_table(&table).unwrap();
+        assert_eq!(index.entries.len(), 1);
+        let entry = &index.entries[0];
+        assert_eq!(entry.name, "CAB-e0a0a54d9ea489596b0d4c4c1e2ce60d");
+        assert_eq!(entry.flag, 1);
+        assert_eq!(entry.offset, 0);
+        assert_eq!(entry.size, 4704);
+        assert_eq!(index.blocks.len(), 1);
+        // (stored size, uncompressed size): the container's
+        // whole 547-byte payload is this one block, and it
+        // decompresses to the entry's 4,704 bytes.
+        assert_eq!(index.blocks[0], (547, 4704));
+    }
+
+    #[test]
+    fn non_ec_header_is_refused() {
+        let mut head = unhex(SAMPLE_HEAD_HEX);
+        head[8 + 10] ^= 0xff;
+        assert!(decode_index_segment(&head).is_err());
+    }
+
+    #[test]
+    fn foreign_magic_is_refused() {
+        let mut head = unhex(SAMPLE_HEAD_HEX);
+        head[0] = b'x';
+        assert!(decode_index_segment(&head).is_err());
+    }
+
+    #[test]
+    fn truncated_table_does_not_close() {
+        let table = unhex(SAMPLE_TABLE_HEX);
+        assert!(parse_index_table(&table[..table.len() - 1]).is_err());
+    }
+}

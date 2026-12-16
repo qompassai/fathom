@@ -49,6 +49,8 @@ pub mod kirikiri;
 pub mod layout;
 pub mod lzma1;
 pub mod mesh;
+pub mod mhy1;
+pub mod mhy1_tables;
 pub mod mpab;
 pub mod mvconvert;
 pub mod mvmz;
@@ -2372,6 +2374,16 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(iostore::inspect_iostore_container),
+    );
+    registry.register(
+        descriptor(
+            "inspect_mhy1_container",
+            ToolClass::Read,
+            "unity",
+            "Census one miHoYo mhy1 block container (.blk, Zenless Zone Zero):              the header facts after the mhynewec header transform, and — when              an Oodle decoder is configured — the full bundle index (entry              names, flags, payload offsets and sizes, the trailing block              records, and the block/entry/payload arithmetic)",
+            target_schema(),
+        ),
+        Arc::new(mhy1::inspect_mhy1_container),
     );
     registry.register(
         descriptor(

@@ -466,6 +466,12 @@ mod tests {
         // The count here is re-measured mechanically by
         // this test at this landing, not carried forward
         // by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 279);
+        // 280 at the mhy1 payload landing on main,
+        // 2026-12-16: +1 for inspect_mhy1_container (the
+        // miHoYo mhy1 block container census). The count
+        // here is re-measured mechanically by this test
+        // at this landing, not carried forward by
+        // arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 280);
     }
 }
