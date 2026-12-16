@@ -542,6 +542,19 @@ mod tests {
         // from base 1b122dc onto 579f016). The count here is
         // re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 291);
+        // 291 at the Wwise event-graph landing on main,
+        // 2026-12-16: +1 for census_akpk_event_graph
+        // (fathom-native, the AKPK HIRC event->sound
+        // graph census, coverage gap G2 rung 1). The
+        // count here is re-measured mechanically by
+        // this test at this landing, not carried
+        // forward by arithmetic.
+        // 292 at the combined landing on main, 2026-12-16:
+        // the two 291 landings above (decode_godot_textures
+        // + census_akpk_event_graph) rebased together onto
+        // one tip; the pin is their union. The count here
+        // is re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 292);
     }
 }

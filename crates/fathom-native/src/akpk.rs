@@ -84,12 +84,12 @@ fn unsupported(message: String) -> FathomError {
     FathomError::new(ErrorCode::UnsupportedTarget, message).with_target("wwise akpk package")
 }
 
-fn u32_le(bytes: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn u32_le(bytes: &[u8], at: usize) -> Option<u32> {
     let slice = bytes.get(at..at + 4)?;
     Some(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
 }
 
-fn align16(value: usize) -> usize {
+pub(crate) fn align16(value: usize) -> usize {
     (value + 15) & !15
 }
 
@@ -110,10 +110,10 @@ struct AkpkHeader {
 
 /// One bank/loose-wem/external table entry.
 #[derive(Clone, Copy)]
-struct TableEntry {
-    id: u32,
-    size: u32,
-    language_id: u32,
+pub(crate) struct TableEntry {
+    pub(crate) id: u32,
+    pub(crate) size: u32,
+    pub(crate) language_id: u32,
 }
 
 /// Parse one file table at `table_off`: a u32 count then
@@ -121,7 +121,7 @@ struct TableEntry {
 /// sit at the given offsets. Returns the entries and a
 /// limitation when the table does not reconcile with its
 /// declared size or an entry's alignment marker is wrong.
-fn parse_file_table(
+pub(crate) fn parse_file_table(
     bytes: &[u8],
     table_off: usize,
     declared_size: u32,
@@ -181,7 +181,7 @@ fn parse_file_table(
 /// Parse the language table at `table_off`: count, then
 /// count (offset, id) pairs, then UTF-16LE names at the
 /// stated offsets (relative to the table start).
-fn parse_languages(bytes: &[u8], table_off: usize, declared_size: u32) -> Vec<Value> {
+pub(crate) fn parse_languages(bytes: &[u8], table_off: usize, declared_size: u32) -> Vec<Value> {
     let mut languages = Vec::new();
     let Some(count) = u32_le(bytes, table_off) else {
         return languages;

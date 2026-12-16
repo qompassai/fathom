@@ -11,6 +11,7 @@
 pub mod addressables;
 pub mod aes;
 pub mod akpk;
+pub mod akpk_graph;
 pub mod animator;
 pub mod aotopsy;
 pub mod apple;
@@ -554,6 +555,25 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(akpk::census_akpk_container),
+    );
+    registry.register(
+        descriptor(
+            "census_akpk_event_graph",
+            ToolClass::Read,
+            "wwise",
+            "Census one Wwise AKPK package's event->sound graph (the \
+             HIRC object graph of every bank, BKHD version 135): every \
+             bank accounted parsed / unsupported_version / \
+             failed-with-reason, every Event with its Actions (class, \
+             scope, target, state/switch/bank parameters), playable \
+             targets expanded through containers to the wem file ids, \
+             sizes and locations (embedded / loose / external / \
+             not_in_container) they resolve to, cross-bank references \
+             named as external_refs, and STID bank-name tables. Graph \
+             only: no wem or HCA payload is decoded or extracted",
+            target_schema(),
+        ),
+        Arc::new(akpk_graph::census_akpk_event_graph),
     );
     registry.register(
         descriptor(
