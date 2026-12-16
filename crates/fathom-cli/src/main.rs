@@ -31,7 +31,7 @@ use fathom_core::registry::Registry;
     about = "Reverse engineer anything — evidence-first MCP/A2A server (clean-room Rust)"
 )]
 struct Cli {
-    /// Config file (default: ./fathom.toml if present, else restrictive defaults)
+    /// Config file (default: $XDG_CONFIG_HOME/fathom/fathom.toml if present, else restrictive defaults)
     #[arg(long, global = true)]
     config: Option<PathBuf>,
 
@@ -133,17 +133,93 @@ fn run(cli: Cli) -> Result<(), FathomError> {
     }
 }
 
-/// Config resolution: explicit `--config`, else `./fathom.toml` when
-/// present, else restrictive defaults (SPEC §8).
+/// Config resolution: explicit `--config`, else
+/// `$XDG_CONFIG_HOME/fathom/fathom.toml` when present, else
+/// restrictive defaults (SPEC §8). No config is ever read from
+/// the current working directory.
 fn load_config(explicit: Option<&std::path::Path>) -> Result<Config, FathomError> {
     if let Some(path) = explicit {
         return Config::load(path);
     }
-    let local = PathBuf::from("fathom.toml");
-    if local.exists() {
-        return Config::load(&local);
+    let xdg = xdg_config_path();
+    if xdg.exists() {
+        return Config::load(&xdg);
     }
     Ok(Config::restrictive_default())
+}
+
+/// The default config-file location:
+/// `$XDG_CONFIG_HOME/fathom/fathom.toml`, with the XDG fallback
+/// to `~/.config` when `XDG_CONFIG_HOME` is unset or empty.
+fn xdg_config_path() -> PathBuf {
+    config_home(
+        std::env::var_os("XDG_CONFIG_HOME"),
+        std::env::var_os("HOME"),
+    )
+    .join("fathom")
+    .join("fathom.toml")
+}
+
+fn config_home(
+    xdg_config_home: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+) -> PathBuf {
+    if let Some(value) = xdg_config_home {
+        if !value.is_empty() {
+            return PathBuf::from(value);
+        }
+    }
+    if let Some(value) = home {
+        if !value.is_empty() {
+            return PathBuf::from(value).join(".config");
+        }
+    }
+    PathBuf::from(".config")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_home_prefers_xdg_env() {
+        let got = config_home(
+            Some(std::ffi::OsString::from("/xdg")),
+            Some(std::ffi::OsString::from("/home/op")),
+        );
+        assert_eq!(got, PathBuf::from("/xdg"));
+    }
+
+    #[test]
+    fn config_home_falls_back_to_home_dot_config() {
+        let got = config_home(None, Some(std::ffi::OsString::from("/home/op")));
+        assert_eq!(got, PathBuf::from("/home/op/.config"));
+    }
+
+    #[test]
+    fn config_home_empty_xdg_falls_back_to_home() {
+        let got = config_home(
+            Some(std::ffi::OsString::new()),
+            Some(std::ffi::OsString::from("/home/op")),
+        );
+        assert_eq!(got, PathBuf::from("/home/op/.config"));
+    }
+
+    #[test]
+    fn config_home_without_env_is_relative_dot_config() {
+        assert_eq!(config_home(None, None), PathBuf::from(".config"));
+    }
+
+    #[test]
+    fn xdg_config_path_shape_is_fathom_toml_under_config_home() {
+        let path = config_home(
+            Some(std::ffi::OsString::from("/xdg")),
+            None,
+        )
+        .join("fathom")
+        .join("fathom.toml");
+        assert_eq!(path, PathBuf::from("/xdg/fathom/fathom.toml"));
+    }
 }
 
 fn build_card(
