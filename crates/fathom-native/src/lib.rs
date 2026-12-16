@@ -2439,7 +2439,7 @@ pub fn register(registry: &mut Registry) {
         descriptor(
             "decode_protected_metadata",
             ToolClass::Observe,
-            "il2cpp",
+            "unity",
             "Invert the vendor-protected IL2CPP metadata repack characterised by the Hypnosis2 metadata rung: fits the repack's head size and counter-XOR phases from in-file anchors (the string-literal chain, the heap anchor strings, the ECMA token series), derives every section count from the plaintext typedef table, undoes the 36-byte method repack, and writes the reconstructed standard v29 global-metadata.dat plus a manifest of what was recovered, synthesized and refused. No GameAssembly-side input is needed. A file that fails any stage — including a standard, unprotected metadata file — is refused by name with no partial output",
             target_and(
                 json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
