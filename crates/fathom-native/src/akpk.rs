@@ -349,7 +349,7 @@ pub fn census_akpk_container(
     _registry: &Registry,
     config: &Config,
     args: &Value,
-) -> Result<Value, FathomError> {
+) -> Result<Value> {
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
     let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
     let sha256 = subject.sha256.clone();
