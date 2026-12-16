@@ -74,6 +74,7 @@ const PACKS: &[Pack] = &[
             "gamemaker",
             "godot",
             "gpu",
+            "intake",
             "jadart",
             "kirikiri",
             "local",

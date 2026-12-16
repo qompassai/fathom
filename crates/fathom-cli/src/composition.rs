@@ -520,6 +520,13 @@ mod tests {
         // here is re-measured mechanically by this test
         // at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 288);
+        // 289 at the RE5 dispatcher landing on main,
+        // 2026-12-16: +1 for route_intake_artifact
+        // (fathom-native, the magic-first intake
+        // dispatcher + custody manifest, ASTRA 6.3
+        // audit plan RE5 remainder). The count here is
+        // re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 289);
     }
 }

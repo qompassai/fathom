@@ -31,6 +31,7 @@ pub mod crypto_construction;
 pub mod cubism;
 pub mod cubism_recover;
 pub mod dialogue;
+pub mod dispatch;
 pub mod dragonbones;
 pub mod engine;
 pub mod function_match;
@@ -513,6 +514,29 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(audio_re::census_cri_acb),
+    );
+    registry.register(
+        descriptor(
+            "route_intake_artifact",
+            ToolClass::Read,
+            "intake",
+            "Route one unknown container or artefact by its bytes, never \
+             by extension: the signature table (Wwise AKPK, CRI Sofdec \
+             USM, miHoYo mhy1, UnityFS, Godot PCK and ctex, protected \
+             Unity bundles, PE, IL2CPP metadata standard and protected \
+             variants) is matched against the file head, every claim \
+             carries its signature, offset, structural checks and a \
+             declared confidence, ambiguity is a named outcome with the \
+             candidate set rather than a silent pick, the identified \
+             family's landed reader is invoked through the registry, \
+             and a custody manifest (intake-custody/1) is retained for \
+             the artefact. One file per call; trees go to census_game_tree",
+            target_and(
+                json!({"invoke": {"type": "boolean", "description": "Invoke the identified reader (default true); false stops at identification"}}),
+                &[],
+            ),
+        ),
+        Arc::new(dispatch::route_intake_artifact),
     );
     registry.register(
         descriptor(
