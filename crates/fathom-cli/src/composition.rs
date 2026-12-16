@@ -513,6 +513,13 @@ mod tests {
         // The count here is re-measured mechanically by
         // this test at this landing, not carried forward
         // by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 287);
+        // 288 at the UnityFS clip census landing on main,
+        // 2026-12-16: +1 for census_unityfs_clips
+        // (fathom-native, the UnityFS -> SerializedFile
+        // -> AnimationClip census pipeline). The count
+        // here is re-measured mechanically by this test
+        // at this landing, not carried forward by
+        // arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 288);
     }
 }
