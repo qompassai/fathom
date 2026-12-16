@@ -87,6 +87,7 @@ const PACKS: &[Pack] = &[
             "ui",
             "unity",
             "unreal",
+            "wwise",
         ],
     },
     Pack {

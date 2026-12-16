@@ -10,6 +10,7 @@
 
 pub mod addressables;
 pub mod aes;
+pub mod akpk;
 pub mod animator;
 pub mod aotopsy;
 pub mod apple;
@@ -507,6 +508,22 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(audio_re::census_cri_acb),
+    );
+    registry.register(
+        descriptor(
+            "census_akpk_container",
+            ToolClass::Read,
+            "wwise",
+            "Census one Wwise AKPK package (a .pck container of .bnk \
+             sound banks and .wem media, identified by its AKPK magic, \
+             never by extension): header and table reconciliation, the \
+             language table, per-bank chunk inventory (BKHD/DIDX/DATA/ \
+             HIRC and sibling sections) with DIDX embedded-wem entries \
+             and HIRC event counts, and the loose/external wem table \
+             inventory with computed offsets. Nothing is decoded or played",
+            target_schema(),
+        ),
+        Arc::new(akpk::census_akpk_container),
     );
     registry.register(
         descriptor(
