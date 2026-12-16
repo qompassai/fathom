@@ -472,6 +472,12 @@ mod tests {
         // here is re-measured mechanically by this test
         // at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 280);
+        // 281 at the mhy1 payload landing on main,
+        // 2026-12-16: +1 for decode_mhy1_container (the
+        // mhy1 payload-block decompression and entry
+        // reassembly). The count here is re-measured
+        // mechanically by this test at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 281);
     }
 }

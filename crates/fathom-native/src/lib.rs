@@ -2387,6 +2387,16 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "decode_mhy1_container",
+            ToolClass::Read,
+            "unity",
+            "Decode one miHoYo mhy1 block container (.blk, Zenless Zone Zero) end to end:              every sub-container's payload blocks are descrambled and decompressed              (Oodle family via the configured ooz decoder), entries are reassembled              from the uncompressed space, verified against their index sizes and              SHA-256 hashed; blocks that cannot decode are reported by name with              their reason",
+            target_schema(),
+        ),
+        Arc::new(mhy1::decode_mhy1_container),
+    );
+    registry.register(
+        descriptor(
             "inspect_renpy_archive",
             ToolClass::Read,
             "renpy",

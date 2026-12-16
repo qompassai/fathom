@@ -673,6 +673,354 @@ pub fn inspect_mhy1_container(
     Ok(evidence.to_value())
 }
 
+
+/// Offset inside a descrambled payload block where its
+/// compressed stream starts. Bytes [0..28) are the block's
+/// descramble head (two chunk transforms, the AES step, and
+/// the RC4 key/operation bytes at [20..36)); the stream
+/// proper begins at 28 and the RC4 variant covers
+/// [36..min(stored, 128)).
+const BLOCK_STREAM_OFFSET: usize = 28;
+/// The block descramble never runs past this many stored
+/// bytes.
+const BLOCK_DESCRAMBLE_SPAN_MAX: usize = 0x80;
+
+/// Descramble one stored payload block in place (the entry
+/// form of the header transform: chunk size 0x08, so the
+/// RC4 variant starts at 20 + 16 = 36 rather than the
+/// header's 52). The block must carry the EC chunk marker
+/// after the first chunk transform, exactly as a header
+/// does; any other variant is refused by name.
+pub(crate) fn descramble_payload_block(block: &mut [u8]) -> Result<()> {
+    if block.len() < 20 {
+        return Err(integrity(format!(
+            "mhy1 payload block of {} bytes is shorter than its descramble head",
+            block.len()
+        )));
+    }
+    block_transform(block, 4);
+    if block[4..20] != MARKER {
+        return Err(FathomError::new(
+            ErrorCode::UnsupportedTarget,
+            "mhy1 payload block does not carry the EC chunk marker (\"mhynewec\"); \
+             other chunk variants are not derived",
+        ));
+    }
+    let span = BLOCK_DESCRAMBLE_SPAN_MAX.min(block.len());
+    if span <= 35 {
+        return Ok(());
+    }
+    block_transform(block, 0x14);
+    let mut key = [0u8; 16];
+    key.copy_from_slice(&block[0..16]);
+    let mut head = [0u8; 16];
+    head.copy_from_slice(&block[0x14..0x24]);
+    let encrypted = aes_step(&key, &head);
+    block[0x14..0x24].copy_from_slice(&encrypted);
+    for k in 0..4 {
+        block[k] ^= block[0x14 + k];
+    }
+    rc4_variant(block, 36, span - 36, 0x14, 0x1c);
+    Ok(())
+}
+
+/// Name an Oodle decoder type byte (the second byte of an
+/// 0x8C stream header).
+fn oodle_decoder_name(type_byte: u8) -> String {
+    match type_byte {
+        6 => "Kraken".to_string(),
+        10 => "Mermaid/Selkie".to_string(),
+        12 => "Leviathan".to_string(),
+        5 => "LZNA".to_string(),
+        11 => "BitKnit".to_string(),
+        other => format!("Oodle decoder type {other}"),
+    }
+}
+
+/// One block that could not be decoded, with its reason.
+struct UndecodedBlock {
+    sub_container: usize,
+    block_index: usize,
+    stored_bytes: usize,
+    uncompressed_bytes: u32,
+    reason: String,
+}
+
+/// Decode one mhy1 file (one or more concatenated
+/// sub-containers) end to end: per sub-container, parse the
+/// index, descramble and decompress every payload block,
+/// reassemble the uncompressed space, and verify every
+/// entry against its index size with a SHA-256 of the
+/// reassembled bytes. Blocks whose stream is not an Oodle
+/// stream are reported by name in `undecoded` — never
+/// silently skipped.
+fn decode_container_bytes(
+    bytes: &[u8],
+    program: &Path,
+    scratch_dir: &Path,
+) -> Result<(Value, Vec<UndecodedBlock>)> {
+    let mut sub_containers = Vec::new();
+    let mut undecoded: Vec<UndecodedBlock> = Vec::new();
+    let mut total_entries = 0usize;
+    let mut total_blocks = 0usize;
+    let mut all_entries_verified = true;
+    let mut offset = 0usize;
+    let mut sub_index = 0usize;
+    while offset < bytes.len() {
+        // Sub-containers may be separated by NUL padding.
+        while offset < bytes.len() && bytes[offset] == 0 {
+            offset += 1;
+        }
+        if offset >= bytes.len() {
+            break;
+        }
+        if bytes.len() - offset < 8
+            || (&bytes[offset..offset + 4] != b"mhy0" && &bytes[offset..offset + 4] != b"mhy1")
+        {
+            return Err(integrity(format!(
+                "mhy1 sub-container {sub_index} at file offset {offset} does not start \
+                 with the mhy0/mhy1 magic"
+            )));
+        }
+        let head_len = 8 + u32::from_le_bytes([
+            bytes[offset + 4],
+            bytes[offset + 5],
+            bytes[offset + 6],
+            bytes[offset + 7],
+        ]) as usize;
+        if offset + head_len > bytes.len() {
+            return Err(integrity(format!(
+                "mhy1 sub-container {sub_index} at file offset {offset} is shorter \
+                 than its declared header"
+            )));
+        }
+        let segment = decode_index_segment(&bytes[offset..offset + head_len])?;
+        let table = decode_oodle_block(
+            program,
+            &segment.segment,
+            segment.table_len as usize,
+            &scratch_dir.join(format!("sub{sub_index}")),
+        )?;
+        let index = parse_index_table(&table)?;
+        let payload_start = offset + head_len;
+        let stored_total: u64 = index.blocks.iter().map(|(a, _)| u64::from(*a)).sum();
+        if payload_start + stored_total as usize > bytes.len() {
+            return Err(integrity(format!(
+                "mhy1 sub-container {sub_index} blocks overrun the file: {} stored \
+                 bytes from payload offset {payload_start} in a {}-byte file",
+                stored_total,
+                bytes.len()
+            )));
+        }
+        let mut uncompressed: Vec<u8> = Vec::new();
+        let mut codec_names: Vec<String> = Vec::new();
+        let mut cursor = payload_start;
+        for (block_index, (stored, unc)) in index.blocks.iter().enumerate() {
+            let stored = *stored as usize;
+            let raw = &bytes[cursor..cursor + stored];
+            cursor += stored;
+            total_blocks += 1;
+            let mut block = raw.to_vec();
+            match descramble_payload_block(&mut block) {
+                Ok(()) => {}
+                Err(error) => {
+                    undecoded.push(UndecodedBlock {
+                        sub_container: sub_index,
+                        block_index,
+                        stored_bytes: stored,
+                        uncompressed_bytes: *unc,
+                        reason: error.message.clone(),
+                    });
+                    continue;
+                }
+            }
+            if stored <= BLOCK_STREAM_OFFSET {
+                undecoded.push(UndecodedBlock {
+                    sub_container: sub_index,
+                    block_index,
+                    stored_bytes: stored,
+                    uncompressed_bytes: *unc,
+                    reason: format!(
+                        "stored block of {stored} bytes has no room for a stream \
+                         past its 28-byte descramble head"
+                    ),
+                });
+                continue;
+            }
+            // Oodle streams lead with 0x8c (compressed) or
+            // 0xcc (stored: the payload follows the 2-byte
+            // header literally; the ooz decoder handles both
+            // forms — stored-form blocks in the held
+            // population carry stored == uncompressed + 30).
+            let stream = &block[BLOCK_STREAM_OFFSET..];
+            if stream[0] != 0x8c && stream[0] != 0xcc {
+                undecoded.push(UndecodedBlock {
+                    sub_container: sub_index,
+                    block_index,
+                    stored_bytes: stored,
+                    uncompressed_bytes: *unc,
+                    reason: format!(
+                        "stream header {:#04x} {:#04x} is not an Oodle stream \
+                         (0x8c compressed / 0xcc stored lead byte); the sibling \
+                         are not decoded by this rung",
+                        stream[0], stream[1]
+                    ),
+                });
+                continue;
+            }
+            let codec = if stream[0] == 0xcc {
+                format!("{} (stored)", oodle_decoder_name(stream[1]))
+            } else {
+                oodle_decoder_name(stream[1])
+            };
+            if !codec_names.contains(&codec) {
+                codec_names.push(codec);
+            }
+            match decode_oodle_block(
+                program,
+                stream,
+                *unc as usize,
+                &scratch_dir.join(format!("sub{sub_index}-block{block_index}")),
+            ) {
+                Ok(decoded) => uncompressed.extend_from_slice(&decoded),
+                Err(error) => {
+                    undecoded.push(UndecodedBlock {
+                        sub_container: sub_index,
+                        block_index,
+                        stored_bytes: stored,
+                        uncompressed_bytes: *unc,
+                        reason: error.message.clone(),
+                    });
+                }
+            }
+        }
+        let entries_total: u64 = index.entries.iter().map(|e| u64::from(e.size)).sum();
+        let space_matches = uncompressed.len() as u64 == entries_total;
+        let mut entries_json = Vec::new();
+        for entry in &index.entries {
+            total_entries += 1;
+            let start = entry.offset as usize;
+            let size = entry.size as usize;
+            let verified = space_matches
+                && start + size <= uncompressed.len()
+                && uncompressed.len() as u64 == entries_total;
+            if !verified {
+                all_entries_verified = false;
+            }
+            let digest = if verified {
+                Some(fathom_core::evidence::sha256_hex(
+                    &uncompressed[start..start + size],
+                ))
+            } else {
+                None
+            };
+            entries_json.push(json!({
+                "flag": entry.flag,
+                "name": entry.name,
+                "offset": entry.offset,
+                "sha256": digest,
+                "size": entry.size,
+                "verified": verified,
+            }));
+        }
+        sub_containers.push(json!({
+            "block_count": index.blocks.len(),
+            "codecs": codec_names,
+            "entries": entries_json,
+            "entry_count": index.entries.len(),
+            "file_offset": offset,
+            "header_bytes": segment.header_len,
+            "stored_block_bytes": stored_total,
+            "uncompressed_bytes": uncompressed.len(),
+            "uncompressed_expected": entries_total,
+            "uncompressed_space_matches_entries": space_matches,
+        }));
+        offset = payload_start + stored_total as usize;
+        sub_index += 1;
+    }
+    if sub_containers.is_empty() {
+        return Err(integrity(
+            "mhy1 file carries no sub-container".to_string(),
+        ));
+    }
+    let document = json!({
+        "all_entries_verified": all_entries_verified && undecoded.is_empty(),
+        "entry_count": total_entries,
+        "block_count": total_blocks,
+        "sub_container_count": sub_containers.len(),
+        "sub_containers": sub_containers,
+        "undecoded_block_count": undecoded.len(),
+        "undecoded_blocks": undecoded
+            .iter()
+            .map(|b| {
+                json!({
+                    "block_index": b.block_index,
+                    "reason": b.reason,
+                    "stored_bytes": b.stored_bytes,
+                    "sub_container": b.sub_container,
+                    "uncompressed_bytes": b.uncompressed_bytes,
+                })
+            })
+            .collect::<Vec<_>>(),
+    });
+    Ok((document, undecoded))
+}
+
+/// Decode one miHoYo mhy1 block container (.blk) end to
+/// end: every sub-container's payload blocks are
+/// descrambled and decompressed (Oodle family, through the
+/// configured ooz decoder), the entries are reassembled
+/// from the uncompressed space, and each entry is verified
+/// against its index size and hashed. Blocks that cannot
+/// decode are reported by name with their reason; the
+/// decode never reports success on a partial result.
+pub fn decode_mhy1_container(
+    _registry: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value> {
+    let (path, subject) = load_subject(config, args)?;
+    let sha256 = subject.sha256.clone();
+    let bytes = std::fs::read(&path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot read blk: {error}"),
+        )
+    })?;
+    let mut evidence = Evidence::new("decode_mhy1_container", "unity_mhy1");
+    evidence.subject = Some(subject);
+    match config.ooz_decoder.as_deref() {
+        Some(program) => {
+            let scratch_dir = config
+                .state_dir
+                .join(format!("mhy1-decode-scratch-{}", std::process::id()));
+            let (document, _undecoded) =
+                decode_container_bytes(&bytes, program, &scratch_dir)?;
+            let (digest, retention_note) =
+                match proof::retain_export(config, &sha256, "mhy1_decode", &document) {
+                    Ok(digest) => (Some(digest), None),
+                    Err(error) => (None, Some(error.message)),
+                };
+            let mut finding = document.clone();
+            finding["export_digest"] = json!(digest);
+            finding["retention_note"] = json!(retention_note);
+            evidence.add_finding(Finding::new(
+                "mhy1_payload_decode",
+                Confidence::Observed,
+                finding,
+            ));
+        }
+        None => {
+            evidence.add_unknown(
+                "mhy1_payload_decode",
+                "no Oodle decoder is configured (set ooz_decoder to the pinned ooz binary); \
+                 payload blocks cannot be decoded without it",
+            );
+        }
+    }
+    Ok(evidence.to_value())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -738,5 +1086,26 @@ mod tests {
     fn truncated_table_does_not_close() {
         let table = unhex(SAMPLE_TABLE_HEX);
         assert!(parse_index_table(&table[..table.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn payload_block_without_marker_is_refused() {
+        let mut block = vec![0u8; 64];
+        assert!(descramble_payload_block(&mut block).is_err());
+    }
+
+    #[test]
+    fn payload_block_shorter_than_head_is_refused() {
+        let mut block = vec![0u8; 12];
+        let error = descramble_payload_block(&mut block).unwrap_err();
+        assert!(error.message.contains("descramble head"));
+    }
+
+    #[test]
+    fn oodle_decoder_names_cover_the_observed_types() {
+        assert_eq!(oodle_decoder_name(6), "Kraken");
+        assert_eq!(oodle_decoder_name(10), "Mermaid/Selkie");
+        assert_eq!(oodle_decoder_name(12), "Leviathan");
+        assert_eq!(oodle_decoder_name(99), "Oodle decoder type 99");
     }
 }
