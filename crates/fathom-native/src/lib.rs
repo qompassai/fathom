@@ -40,6 +40,7 @@ pub mod gamemaker;
 pub mod ghidra;
 pub mod glbpack;
 pub mod godot;
+pub mod godot_project;
 pub mod gpu;
 pub mod il2cpp;
 pub mod il2cpp_crypto;
@@ -87,9 +88,9 @@ pub mod unity_expand;
 pub mod unity_odin;
 pub mod unity_payload;
 pub mod unreal;
+pub mod usmap;
 pub mod vp9;
 pub mod vp9_tables;
-pub mod usmap;
 pub mod vrm;
 pub mod vrm_census;
 pub mod web;
@@ -2400,6 +2401,35 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(godot::extract_godot_pck),
+    );
+    registry.register(
+        descriptor(
+            "census_godot_project",
+            ToolClass::Read,
+            "godot",
+            "Census one extracted Godot project tree (the directory form \
+             extract_godot_pck produces): the project configuration surface \
+             (project.godot parsed; project.binary walked with a bounded ECFG \
+             Variant reader that stops named at the first unsized value), \
+             every .tscn/.tres text resource parsed to its node tree with \
+             script attachments and its ext_resource table resolved within \
+             the project, the script inventory (decompiled .gd sources from \
+             the optional scripts_dir overlay or in-tree, .gdc bytecode \
+             paired or unpaired), and every scene emitted in the \
+             estate-scene-spec/1 form for the torogao/lumen scene model. \
+             Every file is accounted in the coverage ledger; nothing is \
+             executed",
+            target_and(
+                json!({
+                    "scripts_dir": {
+                        "type": "string",
+                        "description": "Optional decompiled-source tree whose .gd files pair against the project's .gdc bytecode by project-relative path",
+                    },
+                }),
+                &[],
+            ),
+        ),
+        Arc::new(godot_project::census_godot_project),
     );
     registry.register(
         descriptor(

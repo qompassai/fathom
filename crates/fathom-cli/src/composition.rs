@@ -527,6 +527,14 @@ mod tests {
         // audit plan RE5 remainder). The count here is
         // re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 289);
+        // 290 at the Godot data-leg landing on main,
+        // 2026-12-16: +1 for census_godot_project
+        // (fathom-native, the extracted-Godot-project
+        // census + the estate-scene-spec/1 emitter;
+        // the vanguard programme's named next rung).
+        // The count here is re-measured mechanically
+        // by this test at this landing, not carried
+        // forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 290);
     }
 }
