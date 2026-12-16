@@ -12,6 +12,7 @@
 pub mod analyzer;
 pub mod app;
 pub mod asar;
+pub mod bundle;
 pub mod runtime_match;
 pub mod sourcemap;
 
@@ -32,6 +33,16 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(app::analyze_javascript_application),
+    );
+    registry.register(
+        descriptor(
+            "census_js_bundle",
+            ToolClass::Read,
+            "javascript",
+            "Built-web-app bundle census: file inventory, entry points (HTML references,              vite/webpack/esbuild manifests), the chunk graph, source-map pairing, the              recovered-source census per map, and a structural string census for              generated files without maps",
+            target_schema(),
+        ),
+        Arc::new(bundle::census_js_bundle),
     );
     registry.register(
         descriptor(

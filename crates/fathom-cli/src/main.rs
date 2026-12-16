@@ -8,6 +8,7 @@
 //! envelope to stderr and exits non-zero.
 #![forbid(unsafe_code)]
 
+mod combined_tools;
 mod composition;
 mod core_tools;
 mod intake_tools;

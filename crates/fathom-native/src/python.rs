@@ -132,6 +132,12 @@ pub fn pyc_version(magic: u16) -> Option<(&'static str, CodeLayout)> {
         3439..=3494 => ("3.10", CodeLayout::Py38),
         3495..=3530 => ("3.11", CodeLayout::Py311),
         3531..=3570 => ("3.12", CodeLayout::Py311),
+        // Measured on the estate's CPython 3.14.10: its
+        // release magic is 3627, inside the development
+        // range the next arm reserves for 3.13. The exact
+        // arm precedes the range so the release artifact
+        // is named for its own interpreter.
+        3627 => ("3.14", CodeLayout::Py311),
         3571..=3650 => ("3.13", CodeLayout::Py311),
         _ => return None,
     })
@@ -1478,6 +1484,7 @@ mod tests {
 
     const SAMPLE_PYC: &[u8] = include_bytes!("../tests/fixtures/sample_module.pyc");
     const SAMPLE_APP: &[u8] = include_bytes!("../tests/fixtures/sample_pyinstaller.bin");
+    const SAMPLE_PYC_314: &[u8] = include_bytes!("../tests/fixtures/sample_app.cpython-314.pyc");
 
     // -- Validation: real CPython-produced .pyc --------------
 
@@ -1566,6 +1573,25 @@ mod tests {
             .find(|module| module.name == "inner_mod")
             .expect("inner module");
         assert_eq!(inner.code_name.as_deref(), Some("<module>"));
+    }
+
+    // -- Validation: real CPython 3.14 .pyc ----------------
+
+    #[test]
+    fn validation_real_pyc_314_header_and_tree() {
+        let module = parse_pyc(SAMPLE_PYC_314).expect("3.14 pyc parses");
+        assert_eq!(module.header.version, Some("3.14"));
+        assert_eq!(module.header.magic, 3627);
+        assert_eq!(module.root.name, "<module>");
+        assert!(module.root.names.contains(&"json".to_string()));
+        let names: Vec<&str> = module
+            .root
+            .nested
+            .iter()
+            .map(|code| code.name.as_str())
+            .collect();
+        assert!(names.contains(&"greet"), "nested: {names:?}");
+        assert!(names.contains(&"Widget"), "nested: {names:?}");
     }
 
     // -- Adversarial ------------------------------------------

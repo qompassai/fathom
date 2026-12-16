@@ -1,0 +1,93 @@
+{
+  "inputs": {
+    "src/util.js": {
+      "bytes": 148,
+      "imports": [],
+      "format": "esm"
+    },
+    "src/main.js": {
+      "bytes": 156,
+      "imports": [
+        {
+          "path": "src/util.js",
+          "kind": "import-statement",
+          "original": "./util.js"
+        },
+        {
+          "path": "src/util.js",
+          "kind": "dynamic-import",
+          "original": "./util.js"
+        }
+      ],
+      "format": "esm"
+    }
+  },
+  "outputs": {
+    "dist/main.js.map": {
+      "imports": [],
+      "exports": [],
+      "inputs": {},
+      "bytes": 419
+    },
+    "dist/main.js": {
+      "imports": [
+        {
+          "path": "dist/chunk-DZHEFDRF.js",
+          "kind": "import-statement"
+        },
+        {
+          "path": "dist/util-GHPBI6YO.js",
+          "kind": "dynamic-import"
+        }
+      ],
+      "exports": [],
+      "entryPoint": "src/main.js",
+      "inputs": {
+        "src/main.js": {
+          "bytesInOutput": 108
+        }
+      },
+      "bytes": 182
+    },
+    "dist/util-GHPBI6YO.js.map": {
+      "imports": [],
+      "exports": [],
+      "inputs": {},
+      "bytes": 93
+    },
+    "dist/util-GHPBI6YO.js": {
+      "imports": [
+        {
+          "path": "dist/chunk-DZHEFDRF.js",
+          "kind": "import-statement"
+        }
+      ],
+      "exports": [
+        "greet",
+        "loadItems"
+      ],
+      "entryPoint": "src/util.js",
+      "inputs": {},
+      "bytes": 114
+    },
+    "dist/chunk-DZHEFDRF.js.map": {
+      "imports": [],
+      "exports": [],
+      "inputs": {},
+      "bytes": 395
+    },
+    "dist/chunk-DZHEFDRF.js": {
+      "imports": [],
+      "exports": [
+        "a",
+        "b"
+      ],
+      "inputs": {
+        "src/util.js": {
+          "bytesInOutput": 91
+        }
+      },
+      "bytes": 157
+    }
+  }
+}

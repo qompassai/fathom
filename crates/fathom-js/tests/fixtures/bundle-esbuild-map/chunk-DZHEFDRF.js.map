@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["../src/util.js"],
+  "sourcesContent": ["export function greet(name) { return \"hello \" + name; }\nexport async function loadItems() { const r = await fetch(\"/api/items\"); return r.json(); }\n"],
+  "mappings": "AAAO,SAASA,EAAMC,EAAM,CAAE,MAAO,SAAWA,CAAM,CACtD,eAAsBC,GAAY,CAAuC,OAA3B,MAAM,MAAM,YAAY,GAAY,KAAK,CAAG",
+  "names": ["greet", "name", "loadItems"]
+}

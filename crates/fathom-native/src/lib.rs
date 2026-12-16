@@ -54,6 +54,7 @@ pub mod mvconvert;
 pub mod mvmz;
 pub mod nwjs;
 pub mod pgmmv;
+pub mod pycensus;
 pub mod python;
 pub mod renpy;
 pub mod resources;
@@ -2327,6 +2328,16 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(python::inspect_python_artifact),
+    );
+    registry.register(
+        descriptor(
+            "census_python_app",
+            ToolClass::Read,
+            "python",
+            "Python application tree census: every .pyc inventoried with its              interpreter version identified from the header magic, .py sources with              their imports and the in-tree module graph, distribution metadata and              entry points, and web-framework route literals",
+            target_schema(),
+        ),
+        Arc::new(pycensus::census_python_app),
     );
     registry.register(
         descriptor(

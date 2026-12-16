@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["../src/main.js"],
+  "sourcesContent": ["import { greet } from \"./util.js\";\nconsole.log(greet(\"fathom\"));\nimport(\"./util.js\").then((m) => m.loadItems()).then((items) => console.log(items.length));\n"],
+  "mappings": "wCACA,QAAQ,IAAIA,EAAM,QAAQ,CAAC,EAC3B,OAAO,oBAAW,EAAE,KAAMC,GAAMA,EAAE,UAAU,CAAC,EAAE,KAAMC,GAAU,QAAQ,IAAIA,EAAM,MAAM,CAAC",
+  "names": ["greet", "m", "items"]
+}

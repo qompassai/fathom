@@ -111,7 +111,10 @@ Tools (alphabetical; status = this run):
 | `build_video_guide` | read | video | built (YouTube-RE §6 amendment, 2026-10-27) |
 | `capture_process` | execute | process | built (pipes; PTY scaffolded) |
 | `census_animation_techniques` | observe | video | built (anim-census lane: animation-technique census over a local video, 2026-12-03) |
+| `census_combined_app` | read | core | built (Python/JS app-RE rung, 2026-12-15: the joint census of a Python app with a built JS frontend, and the seam — template→bundle references, shared static manifests, API routes joined across both sides) |
+| `census_js_bundle` | read | js | built (Python/JS app-RE rung, 2026-12-15: build-output census — inventory, entry points, chunk graph, source-map pairing, recovered-source census, structural census for unmapped files) |
 | `census_media_file` | read | art | built (media-discernment amendment, 2026-11-27) |
+| `census_python_app` | read | python | built (Python/JS app-RE rung, 2026-12-15: tree census — .pyc inventory with versions identified by magic, module graph from imports, distribution metadata and entry points, route literals) |
 | `compare_artifacts` | read | core | built |
 | `delete_reconstruction_proof` | execute | core | built (§4.1) |
 | `delete_video_ingest` | execute | video | built (YouTube-RE §4.6 amendment, 2026-10-27) |
@@ -801,7 +804,7 @@ pinned in `Cargo.lock` and built offline thereafter.
 | SHA-1 (Unreal pak anchors) | sha1 0.11 (RustCrypto); hand-rolled | **Adopt sha1 0.11** as a workspace dependency for `fathom-native`. The tree already trusts this family (`sha2` 0.11); hand-rolling a second hash invites divergence. |
 | Zlib (RPA index; pak blocks) | flate2 (already a workspace dependency) | **Reuse flate2** — add to `fathom-native`'s manifest. Already adopted and locked; decompression is always bounded-output. |
 | Godot PCK | the format itself (Godot engine reader layout) | **Implement directly.** GDPC header + directory parse for format versions 1–3; every readable entry is SHA-256-hashed and cross-checked against the MD5 the directory declares (hand-rolled RFC 1321 implementation, public test vectors). Decryption is implemented under the caller's script encryption key (D-704): AES-256 CFB in the hand-rolled `aes` module, plaintext verified against the FileAccessEncrypted header MD5 and the directory MD5 before any fact is claimed; without a key, encrypted directories and entries are reported as unknowns, never skipped. The format-4 salt layout stays presence-only (its IV role is unestablished). Texture containers (.ctex/.stex) unwrap plain PNG/WebP payloads only. |
-| Python .pyc + PyInstaller (S5) | the formats themselves (PEP 552; CPython marshal; PyInstaller CArchive/PYZ) | **Implement directly.** .pyc: header facts plus the code-object tree via a bounded hand-rolled marshal reader (marshal writes code-object scalars as raw i32s — readers that treat them as tagged values desynchronise; the reader is field-kind-aware per version layout, 2.7/3.0–3.7/3.8–3.10/3.11–3.13, unknown magics refused by name). PyInstaller: cookie located at EOF or by bounded tail scan, TOC census with stored-byte SHA-256, nested PYZ module census (both TOC shapes read: dict and list-of-pairs). Fixtures are genuine: a CPython 3.12-compiled module and an archive written by PyInstaller 6.22's own writers. Instruction decode is NOT-IMPLEMENTED. |
+| Python .pyc + PyInstaller (S5) | the formats themselves (PEP 552; CPython marshal; PyInstaller CArchive/PYZ) | **Implement directly.** .pyc: header facts plus the code-object tree via a bounded hand-rolled marshal reader (marshal writes code-object scalars as raw i32s — readers that treat them as tagged values desynchronise; the reader is field-kind-aware per version layout, 2.7/3.0–3.7/3.8–3.10/3.11–3.13, unknown magics refused by name). PyInstaller: cookie located at EOF or by bounded tail scan, TOC census with stored-byte SHA-256, nested PYZ module census (both TOC shapes read: dict and list-of-pairs). Fixtures are genuine: a CPython 3.12-compiled module and an archive written by PyInstaller 6.22's own writers. Instruction decode is NOT-IMPLEMENTED. The tree-level companion is `census_python_app`: .pyc inventory with versions identified by magic (release magics measured on estate interpreters win over the range table — CPython 3.14.10's release magic 3627 falls inside the table's 3.13 span and is routed to the 3.11 layout, which parses its trees), the module graph from lexical import scans, distribution metadata and entry points, and route literals. |
 | BEAM (S6) | the format itself (IFF/ERTS beam file format) | **Implement directly.** Chunk inventory; Atom/AtU8 atom table; ImpT/ExpT/LocT/FunT function tables resolved through the atom table (unresolved indexes are kept rows, never dropped); Code header cross-checked against the tables; LitT decompressed and walked with a bounded external-term reader (atoms censused, terms counted, never materialised). Opcode-stream decode is NOT-IMPLEMENTED: opcode tables are instruction-set-versioned and a wrong table would fabricate facts. |
 | GPU code objects (S7) | the formats themselves (ELF/AMDGPU ABI; Clang offload bundle) | **Implement directly** over goblin's ELF reader. Standalone AMDGPU code objects (target from e_flags, kernel symbols + `.kd` descriptor presence, NT_AMDGPU_METADATA note decoded with a bounded hand-rolled MessagePack reader; YAML v2 metadata reduced to kernel names), standalone offload bundles, and host binaries with bundles embedded (bounded magic scan). GPU ISA disassembly is NOT-IMPLEMENTED. |
 | NativeAOT (S8) | the PE format + NativeAOT runtime traces | **Screen, honestly labelled.** No ECMA-335 metadata exists to parse: classification is marker-derived (≥2 distinct System.Private.* component strings plus a runtime-helper export or a third component; Derived confidence), with section/export inventories and a dotted-string census. The NativeFormat metadata graph reader is NOT-IMPLEMENTED, gated on a real NativeAOT fixture (no .NET SDK exists on estate machines to produce one). |
@@ -984,6 +987,28 @@ presence, name and segment counts) and maps generated positions
 to original positions with greatest-lower-bound segment
 semantics. Runtime observation (V8 inspector, Electron live
 observation) is NOT-IMPLEMENTED in v1.
+
+`census_js_bundle` censuses the *output* of a build
+(webpack, vite, esbuild): the file inventory, entry points
+from HTML script references and the vite, webpack,
+esbuild-metafile, and Django-staticfiles manifests, the
+chunk graph (manifest edges plus statically resolved
+relative imports), `sourceMappingURL` pairing (file maps
+and inline `data:` maps), and a per-map recovered-source
+census — each original source's path, embedded-content
+presence, byte and line counts, and SHA-256 (returning
+content remains `recover_source_map_sources`' job). A
+generated file with no map receives a structural census
+(shape plus a bounded string-literal census) and an
+explicit unknown: its originals are not recoverable from
+the build output. `census_combined_app` (core spine,
+registered by the composition root) joins the bundle
+census with `census_python_app` over one application
+root and reports the seam: template→bundle references
+resolved or named unmatched, shared static manifests
+checked against the files present, and API routes joined
+across both sides after converter and digit-segment
+normalization, with each side's unjoined routes named.
 
 ### 9.3 Managed (.NET, manual ECMA-335)
 

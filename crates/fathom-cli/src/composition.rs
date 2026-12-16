@@ -7,6 +7,7 @@
 use fathom_core::profile::ToolProfile;
 use fathom_core::registry::Registry;
 
+use crate::combined_tools;
 use crate::core_tools;
 use crate::intake_tools;
 
@@ -15,6 +16,7 @@ use crate::intake_tools;
 pub fn build_registry(profile: &ToolProfile) -> Registry {
     let mut registry = Registry::new();
     core_tools::register(&mut registry);
+    combined_tools::register(&mut registry);
     intake_tools::register(&mut registry);
     fathom_art::register(&mut registry);
     fathom_js::register(&mut registry);
@@ -44,6 +46,7 @@ mod tests {
     fn validation_default_profile_serves_only_the_core_spine() {
         let expected: Vec<String> = [
             "build_reconstruction_obligation_ledger",
+            "census_combined_app",
             "compare_artifacts",
             "delete_reconstruction_proof",
             "export_evidence_bundle",
@@ -447,6 +450,15 @@ mod tests {
         // test at this landing (its failure printed left:
         // 275 against the carried 274), not carried
         // forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 275);
+        // 278 on the Python/JavaScript app-RE branch,
+        // 2026-12-15: +3 for census_js_bundle (fathom-js,
+        // the built-web-app bundle census),
+        // census_python_app (fathom-native, the Python
+        // tree census), and census_combined_app
+        // (fathom-cli, the composition-level seam census
+        // on the core spine). The count here is
+        // re-measured mechanically by this test on this
+        // branch, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 278);
     }
 }
