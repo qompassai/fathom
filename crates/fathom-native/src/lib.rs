@@ -55,6 +55,7 @@ pub mod kirikiri;
 pub mod kraken;
 pub mod layout;
 pub mod lzma1;
+pub mod maker_events;
 pub mod mesh;
 pub mod mhy1;
 pub mod mhy1_tables;
@@ -1618,6 +1619,28 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(dialogue::extract_rpgmaker_dialogue),
+    );
+    registry.register(
+        descriptor(
+            "extract_rpgmaker_mv_event_graphs",
+            ToolClass::Observe,
+            "rpgmaker",
+            "Parse RPG Maker MV/MZ event commands (data/*.json: map \
+             event pages, CommonEvents, Troops) into estate \
+             scene-spec-shaped event graphs (torogao-scene/1 \
+             envelope) with a switch/variable state schema: \
+             dialogue, choices, conditionals, loops, movement \
+             routes, battle and shop processing are typed nodes; \
+             plugin commands (356/357) and script commands \
+             (355/655) are preserved verbatim as the explicitly \
+             unmapped classes, and every node carries its source \
+             commands so flattening reproduces the original lists",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(maker_events::extract_rpgmaker_mv_event_graphs),
     );
     registry.register(
         descriptor(
