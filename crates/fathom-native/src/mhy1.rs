@@ -76,6 +76,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
@@ -1027,7 +1028,7 @@ fn oodle_decoder_name(type_byte: u8) -> String {
 }
 
 /// One block that could not be decoded, with its reason.
-struct UndecodedBlock {
+pub(crate) struct UndecodedBlock {
     sub_container: usize,
     block_index: usize,
     stored_bytes: usize,
@@ -1405,7 +1406,21 @@ fn block_record(
 /// (crate::kraken) instead of the configured ooz oracle,
 /// and every block carries a full record in the document.
 fn decode_container_bytes_estate(bytes: &[u8]) -> Result<(Value, Vec<UndecodedBlock>)> {
+    let (document, undecoded, _entries) = decode_container_entries_estate(bytes)?;
+    Ok((document, undecoded))
+}
+
+/// The estate container walk with the verified entry
+/// bytes retained alongside the document: the seam the
+/// clip census probe drives (each entry becomes an
+/// in-memory serialized-file source). Only verified
+/// entries are retained; an entry whose bytes did not
+/// verify is absent, never partial.
+pub(crate) fn decode_container_entries_estate(
+    bytes: &[u8],
+) -> Result<(Value, Vec<UndecodedBlock>, Vec<(String, Rc<Vec<u8>>)>)> {
     let mut sub_containers = Vec::new();
+    let mut all_entry_bytes: Vec<(String, Rc<Vec<u8>>)> = Vec::new();
     let mut undecoded: Vec<UndecodedBlock> = Vec::new();
     let mut total_entries = 0usize;
     let mut total_blocks = 0usize;
@@ -1604,6 +1619,12 @@ fn decode_container_bytes_estate(bytes: &[u8]) -> Result<(Value, Vec<UndecodedBl
             } else {
                 None
             };
+            if verified {
+                all_entry_bytes.push((
+                    entry.name.clone(),
+                    Rc::new(uncompressed[start..start + size].to_vec()),
+                ));
+            }
             entries_json.push(json!({
                 "flag": entry.flag,
                 "name": entry.name,
@@ -1656,7 +1677,7 @@ fn decode_container_bytes_estate(bytes: &[u8]) -> Result<(Value, Vec<UndecodedBl
             })
             .collect::<Vec<_>>(),
     });
-    Ok((document, undecoded))
+    Ok((document, undecoded, all_entry_bytes))
 }
 
 /// Decode one miHoYo mhy1 block container (.blk) end to

@@ -4416,15 +4416,143 @@ pub(crate) struct MuscleClipRaw {
     pub(crate) constant_values: Vec<f32>,
 }
 
+/// The fork (miHoYo) ClipMuscleConstant signature word,
+/// 12 bytes into the fork header (after the three
+/// clip-varying words A, B, C).
+const FORK_MAGIC: u32 = 0xac11_ac11;
+/// The fork kind word, after the magic.
+const FORK_KIND: u32 = 0x0c00_0008;
+/// Bytes between the fork binding constant and the
+/// declared muscle end (proven on the Monster_Palicus
+/// family, 4/4 samples; population constancy is the
+/// rung-2 census's question, answered by tail
+/// validation: a clip whose constant does not sit here
+/// fails the parse rather than parsing loosely).
+const FORK_BINDINGS_BACKSET: usize = 424;
+/// The fork data header's lane field carries the
+/// binding lane total plus this bias (831 = 814 + 17 on
+/// the proven family; the +17 recurs as the sub-stream
+/// index step and the sub-stream-3 pair stride — one
+/// constant, three roles, mechanism unproven).
+const FORK_LANE_FIELD_BIAS: u32 = 17;
+/// Sub-stream 1's head: a 22-word header plus seven
+/// 20-byte records precede its payload, so sub-stream 2
+/// cannot begin before section byte 228.
+const FORK_SUBSTREAM1_HEAD_BYTES: usize = 228;
+
+/// Read the u32 `ahead` bytes past the cursor without
+/// moving it.
+fn peek_u32(cursor: &MediaCursor, ahead: usize) -> Option<u32> {
+    let start = cursor.position.checked_add(ahead)?;
+    let raw = cursor.bytes.get(start..start.checked_add(4)?)?;
+    Some(if cursor.little {
+        u32::from_le_bytes(raw.try_into().ok()?)
+    } else {
+        u32::from_be_bytes(raw.try_into().ok()?)
+    })
+}
+
+/// The fork section's structural facts, walked by extent.
+struct ForkFacts {
+    a: usize,
+    b: usize,
+    c: u32,
+    const_word: u32,
+    frames: u32,
+    lane_field: u32,
+    rate: f32,
+    section_len: usize,
+    ss2_match: bool,
+}
+
+/// Walk the fork section: the 24-byte fork header, the
+/// 12-byte data header, and the three sub-streams by
+/// their declared extents (sub-stream 1 to word B,
+/// sub-stream 2 to word A, sub-stream 3 to the section
+/// end). The sub-streams' key data is entropy-coded and
+/// is NOT decoded here; the walk accounts every byte by
+/// extent and leaves the cursor on the binding constant
+/// (declared muscle end minus FORK_BINDINGS_BACKSET).
+/// Returns None on any structural surprise.
+fn fork_section(cursor: &mut MediaCursor, declared_end: usize) -> Option<ForkFacts> {
+    let a = cursor.u32()?;
+    let b = cursor.u32()?;
+    let c = cursor.u32()?;
+    if cursor.u32()? != FORK_MAGIC {
+        return None;
+    }
+    if cursor.u32()? != FORK_KIND {
+        return None;
+    }
+    let const_word = cursor.u32()?;
+    let frames = cursor.u32()?;
+    let rate = cursor.f32()?;
+    let lane_field = cursor.u32()?;
+    if frames == 0 || frames > 10_000_000 {
+        return None;
+    }
+    if !rate.is_finite() || rate <= 0.0 || rate > 1000.0 {
+        return None;
+    }
+    if lane_field < FORK_LANE_FIELD_BIAS {
+        return None;
+    }
+    let section_start = cursor.position;
+    let section_end = declared_end.checked_sub(FORK_BINDINGS_BACKSET)?;
+    if section_end <= section_start || section_end > cursor.bytes.len() {
+        return None;
+    }
+    let section_len = section_end - section_start;
+    let a = usize::try_from(a).ok()?;
+    let b = usize::try_from(b).ok()?;
+    if b < FORK_SUBSTREAM1_HEAD_BYTES || b > a || a > section_len {
+        return None;
+    }
+    // Sub-stream 2's header independently carries the
+    // frame count and the sample rate; its declared
+    // offset is proven only to within a few bytes, so
+    // the check scans a small window and reports,
+    // never gates.
+    let word = |off: usize| -> Option<u32> {
+        let raw = cursor.bytes.get(off..off.checked_add(4)?)?;
+        Some(if cursor.little {
+            u32::from_le_bytes(raw.try_into().ok()?)
+        } else {
+            u32::from_be_bytes(raw.try_into().ok()?)
+        })
+    };
+    let ss2_match = (-8_i64..=8).any(|delta| {
+        let at = section_start as i64 + b as i64 + delta;
+        at >= 0
+            && word(at as usize) == Some(frames)
+            && word(at as usize + 4) == Some(rate.to_bits())
+    });
+    cursor.position = section_end;
+    Some(ForkFacts {
+        a,
+        b,
+        c,
+        const_word,
+        frames,
+        lane_field,
+        rate,
+        section_len,
+        ss2_match,
+    })
+}
+
 /// Parse the muscle clip (ClipMuscleConstant) far
 /// enough to report its timing and dense/stream/constant
 /// clip facts; the pose arrays are walked by size, not
 /// retained. Returns None on any structural surprise.
 /// On the extraction path the packed data is also
-/// retained (see `MuscleClipRaw`).
+/// retained (see `MuscleClipRaw`). The fork layout (see
+/// `fork_section`) is detected after the retained
+/// sub-headers and replaces the settings tail.
 fn parse_muscle_clip(
     cursor: &mut MediaCursor,
     keep_samples: bool,
+    declared_end: Option<usize>,
 ) -> Option<(Value, Option<MuscleClipRaw>)> {
     // HumanPose (m_DeltaPose).
     parse_xform(cursor)?;
@@ -4504,6 +4632,52 @@ fn parse_muscle_clip(
         cursor.skip_f32s(constant_word_count)?;
         Vec::new()
     };
+    // Fork layout: the fork magic sits 12 bytes into the
+    // would-be settings tail. A miss falls through to
+    // the estate tail untouched; a hit commits — any
+    // later structural surprise fails the parse.
+    if let Some(end) = declared_end
+        && peek_u32(cursor, 12) == Some(FORK_MAGIC)
+    {
+        let facts = fork_section(cursor, end)?;
+        let duration = f64::from(facts.frames) / f64::from(facts.rate);
+        return Some((
+            json!({
+                "constant_data_words": constant_word_count,
+                "dense_clip": {
+                    "begin_time": dense_begin_time,
+                    "curve_count": dense_curve_count,
+                    "frame_count": dense_frame_count,
+                    "sample_array_len": dense_samples,
+                    "sample_rate": dense_sample_rate,
+                },
+                "fork": {
+                    "const_word": facts.const_word,
+                    "data_section_bytes": facts.section_len,
+                    "frames": facts.frames,
+                    "lane_field": facts.lane_field,
+                    "lanes": facts.lane_field - FORK_LANE_FIELD_BIAS,
+                    "offset_a": facts.a,
+                    "offset_b": facts.b,
+                    "sample_rate": facts.rate,
+                    "substream2_header_match": facts.ss2_match,
+                    "substream_bytes": [
+                        facts.b,
+                        facts.a - facts.b,
+                        facts.section_len - facts.a,
+                    ],
+                    "word_c": facts.c,
+                },
+                "start_time": 0.0,
+                "stop_time": duration,
+                "streamed_clip": {
+                    "curve_count": streamed_curve_count,
+                    "data_words": streamed_word_count,
+                },
+            }),
+            None,
+        ));
+    }
     let start_time = cursor.f32()?;
     let stop_time = cursor.f32()?;
     cursor.skip_f32s(4)?; // orientation offset, level, cycle offset, angular speed
@@ -4708,7 +4882,11 @@ pub(crate) fn parse_animation_clip(
     cursor.skip_f32s(6)?; // m_Bounds (center + extent)
     let muscle_clip_size = cursor.u32()?;
     let muscle_start = cursor.position;
-    let (muscle, muscle_raw) = match parse_muscle_clip(&mut cursor, keep_keyframes) {
+    let (muscle, muscle_raw) = match parse_muscle_clip(
+        &mut cursor,
+        keep_keyframes,
+        Some(muscle_start + muscle_clip_size as usize),
+    ) {
         Some((muscle, raw)) => (muscle, raw),
         None => {
             // Fall back to the declared size: skip the
@@ -4774,6 +4952,33 @@ pub(crate) fn parse_animation_clip(
             }));
         }
     }
+    // Fork clips carry a trailing streamed-data
+    // descriptor after the events: a zero word, the
+    // companion .resS entry size, and its archive path,
+    // NUL-terminated, ending exactly at the payload end.
+    let fork_streamed_data = if muscle.get("fork").is_some() {
+        if cursor.u32()? != 0 {
+            return None;
+        }
+        let size = cursor.u32()?;
+        let path_len = usize::try_from(cursor.u32()?).ok()?;
+        if path_len > 4096 {
+            return None;
+        }
+        let path = String::from_utf8(cursor.take(path_len)?.to_vec()).ok()?;
+        // A non-empty path is NUL-terminated; the
+        // degenerate descriptor (size 0, empty path,
+        // the Avatar family form) may end the payload
+        // with no terminator byte.
+        match cursor.u8() {
+            Some(0) => {}
+            None if path_len == 0 => {}
+            _ => return None,
+        }
+        Some(json!({"path": path, "size": size}))
+    } else {
+        None
+    };
     if !cursor.at_end() {
         return None;
     }
@@ -4797,7 +5002,7 @@ pub(crate) fn parse_animation_clip(
                 None
             }
         });
-    let record = json!({
+    let mut record = json!({
         "compressed": compressed,
         "curve_counts": curve_counts,
         "duration_seconds": duration,
@@ -4813,6 +5018,9 @@ pub(crate) fn parse_animation_clip(
         "use_high_quality_curve": use_high_quality_curve,
         "wrap_mode": wrap_mode,
     });
+    if let Some(streamed) = fork_streamed_data {
+        record["fork_streamed_data"] = streamed;
+    }
     if keep_keyframes {
         curves_doc["events"] = json!(event_rows);
     }

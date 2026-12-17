@@ -441,6 +441,20 @@ fn binding_lanes(binding: &GenericBindingRow, int_laned: bool) -> u64 {
     }
 }
 
+/// The binding table's lane range: the minimum reads
+/// integer bindings as lane-less, the maximum as
+/// laned; a stored total inside the range is
+/// accountable against the table.
+pub(crate) fn binding_lane_range(bindings: &[GenericBindingRow]) -> (u64, u64) {
+    let mut lanes_min = 0_u64;
+    let mut lanes_max = 0_u64;
+    for binding in bindings {
+        lanes_min += binding_lanes(binding, false);
+        lanes_max += binding_lanes(binding, true);
+    }
+    (lanes_min, lanes_max)
+}
+
 /// The integer-curve flag: the third byte of the
 /// binding's four-byte tail (custom type, is-PPtr,
 /// is-int, reserved). The lane account never trusts
@@ -537,8 +551,7 @@ fn census_packed(raw: Option<&ClipRaw>) -> Result<PackedCensus, String> {
     out.held += out.constant;
 
     // Lane account against the binding table.
-    let mut lanes_min = 0_u64;
-    let mut lanes_max = 0_u64;
+    let (lanes_min, lanes_max) = binding_lane_range(&raw.bindings);
     let mut pptr_bindings = 0_u64;
     let mut int_bindings = 0_u64;
     for binding in &raw.bindings {
@@ -548,8 +561,6 @@ fn census_packed(raw: Option<&ClipRaw>) -> Result<PackedCensus, String> {
         if binding_is_int(binding) {
             int_bindings += 1;
         }
-        lanes_min += binding_lanes(binding, false);
-        lanes_max += binding_lanes(binding, true);
     }
     out.binding_lanes_min = lanes_min;
     out.binding_lanes_max = lanes_max;

@@ -98,6 +98,8 @@ pub mod vp9_tables;
 pub mod vrm;
 pub mod vrm_census;
 pub mod web;
+#[cfg(test)]
+mod zzz_probe;
 
 pub use engine::locate_headless;
 
