@@ -559,9 +559,13 @@ mod tests {
         // 2026-12-16: +1 for transcode_godot_audio
         // (fathom-native, the .oggvorbisstr/.sample -> Ogg
         // Vorbis/WAV rung, vanguard distance item L-2).
+        // 294 at the Godot save-reader landing on main,
+        // 2026-12-16: +1 for decode_godot_save
+        // (fathom-native, the Godot save/state reader,
+        // coverage gap G3 rung 1), rebased onto the 293 tip.
         // The count here is re-measured mechanically by
         // this test at this landing, not carried forward
         // by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 293);
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 294);
     }
 }

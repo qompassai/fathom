@@ -43,6 +43,7 @@ pub mod glbpack;
 pub mod godot;
 pub mod godot_audio;
 pub mod godot_project;
+pub mod godot_save;
 pub mod gpu;
 pub mod il2cpp;
 pub mod il2cpp_crypto;
@@ -2491,6 +2492,29 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(godot_audio::transcode_godot_audio),
+    );
+    registry.register(
+        descriptor(
+            "decode_godot_save",
+            ToolClass::Read,
+            "godot",
+            "Read Godot save/state files to typed JSON documents: JSON-lines \
+             saves (user://globals.save and user://<name>.save, plus the \
+             hex-encoded JSON export form), game-data JSON, ConfigFile text \
+             (.cfg and project.godot), .tres text resources (Variant text \
+             values typed: scalars native, constructors and non-string-keyed \
+             dictionaries as $t/$v), and .res/.scn binary resources (RSRC \
+             plain or RSCC compressed: header, string table, external and \
+             internal resource tables, every internal resource's properties \
+             in the binary parse_variant dialect; objects decode structurally \
+             as resource references, never instantiated). A directory target \
+             walks the whole tree and accounts every file: parsed, failed \
+             with the reason named, or inventoried as not save-shaped. \
+             Encrypted saves and binary Variant (store_var) streams are \
+             refused by name -- the vanguard census found zero of either",
+            target_schema(),
+        ),
+        Arc::new(godot_save::decode_godot_save),
     );
     registry.register(
         descriptor(
