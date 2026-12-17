@@ -571,6 +571,12 @@ mod tests {
         // (fathom-native, the RPG Maker MV/MZ event-graph
         // reader, coverage gap G5 rung 5), rebased onto the
         // 294 tip.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 295);
+        // 296 on the held branch
+        // pax/fathom-packed-il2cpp-decoder-20261217,
+        // 2026-12-17: +1 for decode_packed_il2cpp_metadata
+        // (fathom-managed, the packed IL2CPP metadata
+        // decoder - the M5 static-RE transform codified),
+        // rebased onto the 295 tip.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 296);
     }
 }
