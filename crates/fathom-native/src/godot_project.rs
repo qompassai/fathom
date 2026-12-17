@@ -1037,6 +1037,7 @@ fn build_scene_spec(
     rel: &str,
     parse: &SceneParse,
     dangling: &mut Vec<Value>,
+    spec_version: u64,
 ) -> (Value, Value) {
     let ext_by_id: BTreeMap<&str, &ExtResource> =
         parse.ext.iter().map(|e| (e.id.as_str(), e)).collect();
@@ -1109,6 +1110,7 @@ fn build_scene_spec(
         .filter(|e| e.typ == "Script")
         .filter_map(|e| e.path.clone())
         .collect();
+    let mut script_attachments = 0usize;
     for (idx, node) in parse.nodes.iter().enumerate() {
         let parent_index = match &node.parent {
             None => None,
@@ -1128,8 +1130,11 @@ fn build_scene_spec(
             props.insert(key.clone(), decode_value(raw));
         }
         let script = script_of(&node.props);
+        if script.is_some() {
+            script_attachments += 1;
+        }
         let transform = node_transform(&props);
-        nodes_json.push(json!({
+        let mut node_json = json!({
             "index": idx,
             "name": node.name,
             "path": full_paths[idx],
@@ -1139,7 +1144,21 @@ fn build_scene_spec(
             "script": script,
             "transform": transform,
             "properties": props,
-        }));
+        });
+        if spec_version >= 2 {
+            // estate-scene-spec/2 (D-1): the parent is also
+            // carried by path, and detachment is stated, not
+            // inferred. A node is detached when it carries a
+            // parent path the arena cannot resolve (its
+            // parent lives inside an instanced PackedScene).
+            let detached = node.parent.is_some() && parent_index.is_none();
+            node_json["parent_path"] = match parent_index {
+                Some(parent) => json!(full_paths[parent]),
+                None => Value::Null,
+            };
+            node_json["detached"] = json!(detached);
+        }
+        nodes_json.push(node_json);
     }
     let resource_script = script_of(&parse.resource_props);
     let resource_props: BTreeMap<String, Value> = parse
@@ -1147,8 +1166,8 @@ fn build_scene_spec(
         .iter()
         .map(|(k, raw)| (k.clone(), decode_value(raw)))
         .collect();
-    let spec = json!({
-        "spec": "estate-scene-spec/1",
+    let mut spec = json!({
+        "spec": if spec_version >= 2 { "estate-scene-spec/2" } else { "estate-scene-spec/1" },
         "source": format!("res://{rel}"),
         "kind": parse.kind,
         "format": parse.format,
@@ -1165,6 +1184,18 @@ fn build_scene_spec(
         },
         "connections": parse.connections,
     });
+    if spec_version >= 2 {
+        // estate-scene-spec/2 (D-3): the two script measures
+        // are named and carried per document, so a consumer
+        // never reconciles one against the other. (D-2 —
+        // ext_resources[].path is nullable — is a /1 fact
+        // the /2 contract states; the field's shape does
+        // not change.)
+        spec["script_measures"] = json!({
+            "distinct_script_paths": scene_scripts.len(),
+            "node_script_attachments": script_attachments,
+        });
+    }
     let census_row = json!({
         "path": rel,
         "kind": parse.kind,
@@ -1227,6 +1258,18 @@ pub struct GodotProjectCensus {
 pub fn census_godot_tree(
     root: &Path,
     scripts_root: Option<&Path>,
+) -> Result<GodotProjectCensus, FathomError> {
+    census_godot_tree_spec(root, scripts_root, 1)
+}
+
+/// Census one extracted Godot project tree, emitting scene
+/// documents at the requested estate-scene-spec version
+/// (1 or 2; the /2 revision consumes the TG-SCENE loader
+/// record's deviations D-1…D-3).
+pub fn census_godot_tree_spec(
+    root: &Path,
+    scripts_root: Option<&Path>,
+    spec_version: u64,
 ) -> Result<GodotProjectCensus, FathomError> {
     let mut files = Vec::new();
     let mut truncated = false;
@@ -1349,7 +1392,8 @@ pub fn census_godot_tree(
                             for e in &parse.ext {
                                 *ext_by_type.entry(e.typ.clone()).or_default() += 1;
                             }
-                            let (spec, row) = build_scene_spec(root, &rel, &parse, &mut dangling);
+                            let (spec, row) =
+                                build_scene_spec(root, &rel, &parse, &mut dangling, spec_version);
                             for e in spec["ext_resources"].as_array().into_iter().flatten() {
                                 if let Some(r) = e["resolution"].as_str() {
                                     *resolution_counts.entry(r.to_string()).or_default() += 1;
@@ -1522,7 +1566,22 @@ pub fn census_godot_project(
         Some(raw) => Some(paths::validate_target(config, Path::new(raw))?),
         None => None,
     };
-    let census = census_godot_tree(&target, scripts_root.as_deref())?;
+    let spec_version = match args.get("scene_spec_version") {
+        None => 1,
+        Some(value) => value.as_u64().ok_or_else(|| {
+            FathomError::new(
+                ErrorCode::InvalidRequest,
+                "scene_spec_version must be an integer (1 or 2)",
+            )
+        })?,
+    };
+    if spec_version != 1 && spec_version != 2 {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!("scene_spec_version {spec_version} is not an estate-scene-spec version (1 or 2)"),
+        ));
+    }
+    let census = census_godot_tree_spec(&target, scripts_root.as_deref(), spec_version)?;
     let mut evidence = Evidence::new("census_godot_project", "godot");
     evidence.add_finding(
         Finding::new("godot_project_census", Confidence::Observed, census.facts)
@@ -1707,6 +1766,39 @@ func reset() -> void:
         assert_eq!(child["nodes"][0]["script"], Value::Null);
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&overlay);
+    }
+
+    #[test]
+    fn spec2_emission_states_parentage_and_script_measures() {
+        let root = build_tree("spec2");
+        write_file(&root, "project.godot", PROJECT_GODOT);
+        write_file(&root, "game_data.gd", GAME_DATA_GD);
+        write_file(&root, "scenes/main.tscn", MAIN_TSCN);
+        write_file(&root, "scenes/child.tscn", CHILD_TSCN);
+        let census = census_godot_tree_spec(&root, None, 2).unwrap();
+        let facts = &census.facts;
+        let specs = facts["scene_specs"].as_array().unwrap();
+        let main = specs
+            .iter()
+            .find(|s| s["source"] == "res://scenes/main.tscn")
+            .unwrap();
+        assert_eq!(main["spec"], "estate-scene-spec/2");
+        let nodes = main["nodes"].as_array().unwrap();
+        // D-1: parentage by path, detachment stated.
+        assert_eq!(nodes[0]["parent_path"], Value::Null);
+        assert_eq!(nodes[0]["detached"], false);
+        assert_eq!(nodes[1]["parent_path"], "Root");
+        assert_eq!(nodes[1]["detached"], false);
+        // D-3: the two script measures, named. main.tscn
+        // references one distinct Script path (game_data.gd)
+        // and attaches it to exactly one node (the root).
+        assert_eq!(main["script_measures"]["distinct_script_paths"], 1);
+        assert_eq!(main["script_measures"]["node_script_attachments"], 1);
+        // D-2: ext_resources[].path stays nullable in /2 —
+        // every entry here carries a path, and the shape is
+        // unchanged from /1.
+        assert_eq!(main["ext_resources"][0]["path"], "res://game_data.gd");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

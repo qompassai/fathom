@@ -555,6 +555,13 @@ mod tests {
         // one tip; the pin is their union. The count here
         // is re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 292);
+        // 293 at the vanguard follow-ons landing on main,
+        // 2026-12-16: +1 for transcode_godot_audio
+        // (fathom-native, the .oggvorbisstr/.sample -> Ogg
+        // Vorbis/WAV rung, vanguard distance item L-2).
+        // The count here is re-measured mechanically by
+        // this test at this landing, not carried forward
+        // by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 293);
     }
 }

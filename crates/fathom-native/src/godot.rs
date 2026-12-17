@@ -1657,7 +1657,7 @@ fn safe_entry_relpath(entry: &str) -> Option<PathBuf> {
 
 /// Write bytes atomically (temp file + rename) under a
 /// directory the caller named.
-fn write_atomic(destination: &Path, bytes: &[u8]) -> Result<(), FathomError> {
+pub(crate) fn write_atomic(destination: &Path, bytes: &[u8]) -> Result<(), FathomError> {
     if let Some(parent) = destination.parent() {
         std::fs::create_dir_all(parent).map_err(|error| {
             FathomError::new(

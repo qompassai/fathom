@@ -41,6 +41,7 @@ pub mod gamemaker;
 pub mod ghidra;
 pub mod glbpack;
 pub mod godot;
+pub mod godot_audio;
 pub mod godot_project;
 pub mod gpu;
 pub mod il2cpp;
@@ -2445,6 +2446,10 @@ pub fn register(registry: &mut Registry) {
                         "type": "string",
                         "description": "Optional decompiled-source tree whose .gd files pair against the project's .gdc bytecode by project-relative path",
                     },
+                    "scene_spec_version": {
+                        "type": "integer",
+                        "description": "estate-scene-spec version to emit: 1 (default) or 2 (parentage by path with stated detachment, per-document script measures)",
+                    },
                 }),
                 &[],
             ),
@@ -2468,6 +2473,24 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(godot::decode_godot_textures),
+    );
+    registry.register(
+        descriptor(
+            "transcode_godot_audio",
+            ToolClass::Observe,
+            "godot",
+            "Transcode Godot audio wrapper resources (.oggvorbisstr AudioStreamOggVorbis and .sample AudioStreamWAV, the RSRC binary resources the Godot importer writes) from one file or a directory tree to Ogg Vorbis and WAV files under an output directory, with a manifest accounting for every audio file found: source and transcoded SHA-256, format facts, or the named refusal. Ogg payloads are the source Vorbis packets re-framed with the packet sequence's own granule positions (no re-encode); WAV payloads are 16-bit PCM (QOA decoded with the reference LMS decoder, PCM carried directly, IMA-ADPCM refused by name)",
+            target_and(
+                json!({
+                    "output_dir": {
+                        "type": "string",
+                        "description": "Output directory under a configured target root",
+                    },
+                }),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(godot_audio::transcode_godot_audio),
     );
     registry.register(
         descriptor(

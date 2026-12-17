@@ -254,6 +254,21 @@ pub const GODOT_TEXTURE_BYTES_MAX: u64 = 268_435_456;
 /// bound.
 pub const GODOT_TEXTURE_PIXELS_MAX: u64 = 268_435_456;
 
+/// Files transcoded by one Godot audio transcode run
+/// (`transcode_godot_audio`).
+pub const GODOT_AUDIO_FILES_MAX: usize = 100_000;
+
+/// Bytes in one Godot audio wrapper read by the audio
+/// transcoder; also the bound on one packed payload
+/// inside it.
+pub const GODOT_AUDIO_BYTES_MAX: u64 = 268_435_456;
+
+/// Samples per channel one QOA stream may declare or
+/// decode to in the audio transcoder. Decode work is
+/// proportional to samples, so this bound is also the
+/// per-file time bound.
+pub const GODOT_AUDIO_SAMPLES_MAX: u64 = 1_073_741_824;
+
 /// Total bytes one game-archive extraction may write.
 /// Raised from 4 GiB when the corpus produced a pak whose
 /// SHA-1-verified index declares 9,866,322,647 B
