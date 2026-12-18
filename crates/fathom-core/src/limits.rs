@@ -442,6 +442,28 @@ pub const FSB5_NAME_BYTES_MAX: usize = 1_024;
 /// Subsound headers parsed in one FSB5 bank.
 pub const FSB5_SUBSOUNDS_MAX: usize = 10_000;
 
+/// Hits one AOB scan returns at most; past the cap the
+/// scan stops and reports the truncation in its evidence.
+pub const MEMSCAN_AOB_HITS_MAX: usize = 100_000;
+
+/// Bytes per chunk when reading target memory: large enough
+/// to amortise the syscall, small enough to bound scratch.
+pub const MEMSCAN_CHUNK_BYTES: usize = 1_048_576;
+
+/// Hits one scan session holds at most; past the cap the
+/// first scan truncates and reports it, never silently.
+pub const MEMSCAN_HITS_MAX: usize = 1_000_000;
+
+/// Bytes in one AOB pattern at most.
+pub const MEMSCAN_PATTERN_BYTES_MAX: usize = 256;
+
+/// Bytes in one mapped region a scan will read; a larger
+/// region is skipped and counted, not read unbounded.
+pub const MEMSCAN_REGION_BYTES_MAX: u64 = 1_073_741_824;
+
+/// Pairs one `scan_results` page returns at most.
+pub const MEMSCAN_RESULTS_PAGE_MAX: usize = 10_000;
+
 /// Rows read from one protected-bundle manifest.
 pub const MPAB_MANIFEST_ROWS_MAX: usize = 10_000;
 

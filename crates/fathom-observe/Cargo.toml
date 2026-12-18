@@ -7,7 +7,8 @@ rust-version.workspace = true
 description = "fathom observe set: process capture, HAR reading, EVM selectors, browser, firmware, and Android providers"
 
 [dependencies]
-fathom-core = { version = "0.2.0", path = "../fathom-core" }
+fathom-core = { version = "0.3.0", path = "../fathom-core" }
 flate2.workspace = true
+libc = "0.2"
 serde.workspace = true
 serde_json.workspace = true

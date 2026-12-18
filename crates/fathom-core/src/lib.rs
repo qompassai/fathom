@@ -19,6 +19,7 @@ pub mod process;
 pub mod profile;
 pub mod proof;
 pub mod registry;
+pub mod seat;
 pub mod serve_verdict;
 
 /// Fathom's version, from the workspace manifest.

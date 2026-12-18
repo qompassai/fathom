@@ -47,6 +47,26 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum SeatAction {
+    /// Issue a seat-session handle for a live seat-launched
+    /// process: validates the binary under the seat root,
+    /// binds the process instance (PID + start ticks) and
+    /// the binary hash, and stores the record under the
+    /// configured state dir
+    Issue {
+        /// Process id of the seat-launched target
+        #[arg(long)]
+        pid: u32,
+        /// Seat root the target binary must live under
+        #[arg(long)]
+        seat_root: PathBuf,
+        /// The named gap / purpose this session serves
+        #[arg(long)]
+        purpose: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum Command {
     /// Print the signed A2A agent card as JSON
     Card {
@@ -61,6 +81,12 @@ enum Command {
         /// Serve HTTP on the configured bind instead of stdio
         #[arg(long)]
         http: bool,
+    },
+    /// Operate the seat-session spine (CE programme design
+    /// §5): the handle every runtime tool attaches through
+    Seat {
+        #[command(subcommand)]
+        action: SeatAction,
     },
     /// Call one tool once and print its evidence envelope
     Tool {
@@ -115,6 +141,26 @@ fn run(cli: Cli) -> Result<(), FathomError> {
             } else {
                 fathom_mcp_server::stdio::run_stdio(registry, config)
             }
+        }
+        Command::Seat { action } => {
+            match action {
+                SeatAction::Issue {
+                    pid,
+                    seat_root,
+                    purpose,
+                } => {
+                    let record =
+                        fathom_core::seat::issue_seat_session(&config, pid, &seat_root, &purpose)?;
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(
+                            &serde_json::to_value(&record).unwrap_or_default()
+                        )
+                        .unwrap_or_default()
+                    );
+                }
+            }
+            Ok(())
         }
         Command::Tool { name, args } => {
             let args: Value = serde_json::from_str(&args).map_err(|e| {
@@ -212,12 +258,9 @@ mod tests {
 
     #[test]
     fn xdg_config_path_shape_is_fathom_toml_under_config_home() {
-        let path = config_home(
-            Some(std::ffi::OsString::from("/xdg")),
-            None,
-        )
-        .join("fathom")
-        .join("fathom.toml");
+        let path = config_home(Some(std::ffi::OsString::from("/xdg")), None)
+            .join("fathom")
+            .join("fathom.toml");
         assert_eq!(path, PathBuf::from("/xdg/fathom/fathom.toml"));
     }
 }

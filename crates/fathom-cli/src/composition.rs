@@ -590,6 +590,10 @@ mod tests {
         // 227; the landed count here is re-measured
         // mechanically at this integration step, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 297);
+        // 301 at the CE-programme L1 landing, 2026-12-18:
+        // +4 for the memory-scan family (scan_new, scan_next,
+        // scan_results, scan_aob; fathom-observe, provider
+        // `process`, observe pack) over the seat-session spine.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 301);
     }
 }
