@@ -1,0 +1,11 @@
+[package]
+name = "fathom-videomd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "fathom reference analysis: the estate VIDEO.md (videomd/1) shot-breakdown format - card, timeline spine, per-shot provenance classification (filmed / generated / coded), validator and emitter"
+
+[dependencies]
+serde_json.workspace = true
+serde_yaml.workspace = true

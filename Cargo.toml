@@ -22,6 +22,7 @@ members = [
     "crates/fathom-observe",
     "crates/fathom-tui",
     "crates/fathom-video",
+    "crates/fathom-videomd",
     "crates/fathom-web",
     "crates/selftest-core",
 ]
@@ -51,6 +52,7 @@ lz4_flex = "0.14"
 ratatui = "0.29"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_yaml = "0.9"
 sha1 = "0.11"
 sha2 = "0.11"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
