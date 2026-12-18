@@ -332,6 +332,7 @@ const MIRROR_CLASSES: &[&str] = &[
     "renpy.ast.Default",
     "renpy.ast.Define",
     "renpy.ast.EarlyPython",
+    "renpy.ast.Hide",
     "renpy.ast.If",
     "renpy.ast.Image",
     "renpy.ast.Init",
@@ -389,6 +390,7 @@ const NAMEABLE_EXTRA: &[&str] = &[
     "renpy.display.layout.Window",
     "renpy.sl2.sldisplayables.sl2add",
     "renpy.sl2.sldisplayables.sl2bar",
+    "renpy.sl2.sldisplayables.sl2vbar",
     "renpy.sl2.sldisplayables.sl2viewport",
     "renpy.sl2.sldisplayables.sl2vpgrid",
     "renpy.text.text.Text",
@@ -2666,6 +2668,7 @@ fn emit_statement(
         }
         "Scene" => emit_imspec("scene", object, indent, out),
         "Show" => emit_imspec("show", object, indent, out),
+        "Hide" => emit_imspec("hide", object, indent, out),
         "With" => {
             let line = if let Some(paired) = field_expr(object, "paired") {
                 format!("{}with {paired}", indent_of(indent))
@@ -3496,5 +3499,53 @@ mod tests {
             "{}",
             error.message
         );
+    }
+
+    #[test]
+    fn decompiles_a_hide_statement() {
+        // The boundhearts population cure (BH-C, 2026-12-18):
+        // renpy.ast.Hide is an imspec statement like Show,
+        // and real game scripts name it; before the cure
+        // every file using `hide` refused at the allowlist.
+        let mut pb = Pb::new();
+        data_dict(&mut pb);
+        pb.buf.push(b'(');
+        pb.newobj("renpy.ast", "Hide");
+        pb.open_state();
+        pb.state_pair("imspec");
+        pb.buf.push(b'(');
+        pb.buf.push(b'(');
+        pb.string("eileen");
+        pb.buf.push(b'l');
+        pb.buf.push(b'N');
+        pb.buf.push(b'N');
+        pb.buf.push(b'(');
+        pb.buf.push(b'l');
+        pb.buf.push(b'N');
+        pb.buf.push(b'(');
+        pb.buf.push(b'l');
+        pb.buf.push(b'N');
+        pb.buf.push(b't');
+        pb.buf.push(b's');
+        pb.close_state();
+        pb.buf.push(b'l');
+        pb.buf.push(0x86);
+        let bytes = container(&pb.stop());
+        let outcome = decompile_bytes(&bytes, "hide.rpyc").expect("hide fixture decompiles");
+        assert_eq!(outcome.census.classes.get("Hide"), Some(&1));
+        assert!(
+            outcome.script.contains("hide eileen"),
+            "{}",
+            outcome.script
+        );
+    }
+
+    #[test]
+    fn sl2vbar_is_nameable_but_not_constructible() {
+        // sl2vbar is a screen displayable factory in the
+        // same family as the already-proven sl2bar: a
+        // pickle may NAME it as data, never construct it.
+        assert!(is_nameable("renpy.sl2.sldisplayables.sl2vbar"));
+        assert!(!is_mirror_class("renpy.sl2.sldisplayables.sl2vbar"));
     }
 }
