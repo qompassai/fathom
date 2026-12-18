@@ -1646,6 +1646,25 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "reconstruct_rpgmaker_story_graph",
+            ToolClass::Observe,
+            "dialogue",
+            "Reconstruct the RPG Maker MV/MZ story graph from data/*.json \
+             event programs: transfer edges (201 direct designations and \
+             script reserveTransfer calls), common-event call edges (117), \
+             and per-page branch structure (102 choice arms, 111 \
+             conditional branches, 118/119 labels and jumps) in a \
+             story-graph.json document, with structural defects flagged \
+             as diagnostics rather than dropped",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(dialogue::reconstruct_rpgmaker_story_graph),
+    );
+    registry.register(
+        descriptor(
             "extract_rpgmaker_mv_audio",
             ToolClass::Observe,
             "rpgmaker",

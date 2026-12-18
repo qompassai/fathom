@@ -577,6 +577,19 @@ mod tests {
         // (fathom-managed, the packed IL2CPP metadata
         // decoder - the M5 static-RE transform codified),
         // rebased onto the 295 tip.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 296);
+        // 297 at the EB-9 landing, 2026-12-18: +1 for
+        // reconstruct_rpgmaker_story_graph (the RPG Maker
+        // MV/MZ story-graph reconstructor: transfer/call
+        // edges and per-page branch structure over event
+        // programs, EVERY-BYTE continuation of the
+        // originals clean-room programme, closing game
+        // #17's NOT-EXTRACTED story graph; BLOCH
+        // origin_lane=ntranch, content_label=sfw
+        // mechanism). On the EB-9 branch's own count
+        // line from its 226 base this was recorded as
+        // 227; the landed count here is re-measured
+        // mechanically at this integration step, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 297);
     }
 }
