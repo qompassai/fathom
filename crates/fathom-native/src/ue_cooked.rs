@@ -78,6 +78,9 @@ use crate::iostore::{
     read_toc_bytes, write_atomic,
 };
 
+use crate::uasset::LoadedSchema;
+use crate::usmap::ZenWalker;
+
 type Result<T> = std::result::Result<T, FathomError>;
 
 /// The IoStore chunk type byte of an ExportBundleData
@@ -675,6 +678,99 @@ fn export_json(
     Ok(row)
 }
 
+/// Attempt the schema decode of one export's
+/// unversioned property stream, mutating its row in
+/// place (mirrors census_zen_package's
+/// `apply_schema_decode` for this rung's export map).
+/// Class resolution order: a caller override, the
+/// ScriptObjects-resolved class name when it names a
+/// schema struct, or the longest schema struct name
+/// that prefixes the export name at a `_` boundary.
+/// Returns the outcome class and the resolved class.
+fn apply_cooked_schema_decode(
+    payload: &[u8],
+    package: &ZenPackage,
+    export: &ExportEntry,
+    row: &mut Value,
+    walker: &mut ZenWalker<'_>,
+    loaded: &LoadedSchema,
+) -> (String, Option<String>) {
+    let Some(object) = row.as_object_mut() else {
+        return ("unresolved".to_string(), None);
+    };
+    let export_name = object
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let resolved: Option<(String, &'static str)> =
+        if let Some(class) = loaded.overrides.get(&export_name) {
+            if loaded.schema.has_struct(class) {
+                Some((class.clone(), "caller"))
+            } else {
+                None
+            }
+        } else if let Some(class) = object
+            .get("class_name")
+            .and_then(Value::as_str)
+            .filter(|class| loaded.schema.has_struct(class))
+        {
+            Some((class.to_string(), "export_map"))
+        } else {
+            let mut best: Option<&str> = None;
+            for candidate in loaded.schema.struct_names() {
+                let matches = export_name == candidate
+                    || export_name.strip_prefix(candidate).is_some_and(|rest| {
+                        rest.len() > 1
+                            && rest.starts_with('_')
+                            && rest[1..].chars().all(|ch| ch.is_ascii_digit())
+                    });
+                if matches && best.is_none_or(|current| candidate.len() > current.len()) {
+                    best = Some(candidate);
+                }
+            }
+            best.map(|class| (class.to_string(), "name_prefix"))
+        };
+    let Some((class, source)) = resolved else {
+        object.insert(
+            "decode_refusal".to_string(),
+            json!("class_unresolved: no schema class candidate for this export"),
+        );
+        return ("unresolved".to_string(), None);
+    };
+    object.insert("schema_class".to_string(), json!(class));
+    object.insert("class_source".to_string(), json!(source));
+    let start = package.header_size as usize + export.serial_offset as usize;
+    let range = start
+        .checked_add(export.serial_size as usize)
+        .filter(|end| *end <= payload.len())
+        .map(|end| (start, end));
+    let Some((start, end)) = range else {
+        object.insert(
+            "decode_refusal".to_string(),
+            json!("schema_mismatch: export serial range is outside the chunk payload"),
+        );
+        return ("refused".to_string(), Some(class));
+    };
+    match walker.decode(&payload[start..end], &class) {
+        Ok(decoded) => {
+            object.insert("properties".to_string(), decoded.properties);
+            object.insert(
+                "native_trailing_bytes".to_string(),
+                json!(decoded.trailing_bytes),
+            );
+            ("decoded".to_string(), Some(class))
+        }
+        Err(error) => {
+            object.insert(
+                "decode_refusal".to_string(),
+                json!(format!("schema_mismatch: {error}")),
+            );
+            ("refused".to_string(), Some(class))
+        }
+    }
+}
+
 /// Load the sibling `global.utoc`'s ScriptObjects
 /// chunk, when one is present and decodes. Any failure
 /// is returned as a named reason; the caller records
@@ -799,6 +895,17 @@ pub fn extract_unreal_cooked_values(
         }
     };
 
+    // Optional operator-supplied .usmap schema: when
+    // present, each export's unversioned property stream
+    // is decoded against it (mirroring census_zen_package);
+    // when absent the run is byte-identical to the
+    // schema-less front-end.
+    let loaded_schema = crate::uasset::load_schema(config, args)?;
+    let mut schema_decoded: u64 = 0;
+    let mut schema_refused: u64 = 0;
+    let mut schema_unresolved: u64 = 0;
+    let mut schema_class_split: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+
     // Directory cross-check map: chunk index -> the
     // file's leaf name, from the TOC directory index.
     let directory_leaves: Option<BTreeMap<u32, String>> = toc.directory.as_ref().map(|directory| {
@@ -899,6 +1006,9 @@ pub fn extract_unreal_cooked_values(
                             }
                         }
                         let mut export_rows: Vec<Value> = Vec::with_capacity(package.exports.len());
+                        let mut schema_walker = loaded_schema
+                            .as_ref()
+                            .map(|loaded| ZenWalker::new(&loaded.schema, &package.names));
                         let mut package_error: Option<String> = None;
                         for export in &package.exports {
                             match export_json(
@@ -908,7 +1018,38 @@ pub fn extract_unreal_cooked_values(
                                 script_objects.as_ref(),
                                 &mut curve_key_count,
                             ) {
-                                Ok(export_row) => export_rows.push(export_row),
+                                Ok(mut export_row) => {
+                                    if let (Some(loaded), Some(walker)) =
+                                        (&loaded_schema, &mut schema_walker)
+                                    {
+                                        let (outcome, class) = apply_cooked_schema_decode(
+                                            &payload,
+                                            &package,
+                                            export,
+                                            &mut export_row,
+                                            walker,
+                                            loaded,
+                                        );
+                                        match (outcome.as_str(), class) {
+                                            ("decoded", Some(class)) => {
+                                                schema_decoded += 1;
+                                                schema_class_split
+                                                    .entry(class)
+                                                    .or_insert((0, 0))
+                                                    .0 += 1;
+                                            }
+                                            ("refused", Some(class)) => {
+                                                schema_refused += 1;
+                                                schema_class_split
+                                                    .entry(class)
+                                                    .or_insert((0, 0))
+                                                    .1 += 1;
+                                            }
+                                            _ => schema_unresolved += 1,
+                                        }
+                                    }
+                                    export_rows.push(export_row);
+                                }
                                 Err(reason) => {
                                     package_error = Some(reason);
                                     break;
@@ -967,7 +1108,7 @@ pub fn extract_unreal_cooked_values(
         .iter()
         .map(|(status, count)| (status.to_string(), json!(count)))
         .collect();
-    let document = json!({
+    let mut document = json!({
         "chunks": rows,
         "compression_methods": toc.compression_methods,
         "curve_key_count": curve_key_count,
@@ -986,6 +1127,20 @@ pub fn extract_unreal_cooked_values(
         "unavailable_type1": unavailable_type1,
         "version": toc.header.version,
     });
+    if let Some(loaded) = &loaded_schema {
+        document["schema_sha256"] = json!(loaded.sha256);
+        document["schema_decode"] = json!({
+            "decoded": schema_decoded,
+            "per_class": schema_class_split
+                .iter()
+                .map(|(class, (decoded, refused))| {
+                    (class.clone(), json!({"decoded": decoded, "refused": refused}))
+                })
+                .collect::<serde_json::Map<String, Value>>(),
+            "refused": schema_refused,
+            "unresolved": schema_unresolved,
+        });
+    }
     let document_json = serde_json::to_string_pretty(&document).map_err(|error| {
         FathomError::new(
             ErrorCode::ArtifactIntegrityMismatch,
@@ -1023,6 +1178,18 @@ pub fn extract_unreal_cooked_values(
             "unavailable_type1": unavailable_type1,
         }),
     ));
+    if let Some(loaded) = &loaded_schema {
+        evidence.add_finding(Finding::new(
+            "ue_cooked_schema_decode",
+            Confidence::Observed,
+            json!({
+                "decoded": schema_decoded,
+                "refused": schema_refused,
+                "schema_sha256": loaded.sha256,
+                "unresolved": schema_unresolved,
+            }),
+        ));
+    }
     if let Some(note) = retention_note {
         evidence.add_unknown(
             "retention",
@@ -1037,12 +1204,21 @@ pub fn extract_unreal_cooked_values(
             "the container declares encrypted payloads; chunks were recorded, never decrypted",
         );
     }
-    evidence.add_unknown(
-        "property_schema",
-        "property-level CDO defaults are not decoded: Zen unversioned property serialization \
-         requires the class schema (.usmap), which is not shipped in the container; this rung \
-         extracts header-level cooked values and FRichCurve keys only",
-    );
+    if loaded_schema.is_some() {
+        evidence.add_unknown(
+            "property_schema",
+            "property-level CDO defaults were decoded against the operator-supplied \
+             .usmap schema; exports whose payload disagrees with the schema are named \
+             decode_refusal rows in cooked-values.json, never partially decoded",
+        );
+    } else {
+        evidence.add_unknown(
+            "property_schema",
+            "property-level CDO defaults are not decoded: Zen unversioned property serialization \
+             requires the class schema (.usmap), which is not shipped in the container; this rung \
+             extracts header-level cooked values and FRichCurve keys only",
+        );
+    }
     if unavailable_type1 > 0 {
         evidence.add_unknown(
             "unavailable_chunks",

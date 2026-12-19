@@ -610,6 +610,225 @@ pub fn parse_usmap(bytes: &[u8]) -> SResult<UsmapSchema> {
     })
 }
 
+/// Serialize a schema as a version-4 `.usmap` (uncompressed
+/// body, no versioning block). Version 4 is the oldest form
+/// that stores explicit enum values; version 0 assigns enum
+/// values positionally and would silently corrupt sparse or
+/// flag enums. The name table is rebuilt from the schema's
+/// own names plus every name its enums, structs and property
+/// types reference, in sorted order, so the output is
+/// deterministic for a given schema. A schema that does not
+/// fit the format (a name over the u16 length bound, a
+/// struct over the u16 slot bound, a type nested past the
+/// depth cap) is refused whole.
+pub fn serialize_usmap(schema: &UsmapSchema) -> SResult<Vec<u8>> {
+    fn collect_type_names(ty: &PropType, names: &mut std::collections::BTreeSet<String>) {
+        match ty {
+            PropType::Struct(name) => {
+                names.insert(name.clone());
+            }
+            PropType::Array(inner) | PropType::Set(inner) | PropType::Optional(inner) => {
+                collect_type_names(inner, names);
+            }
+            PropType::Map(key, value) => {
+                collect_type_names(key, names);
+                collect_type_names(value, names);
+            }
+            PropType::Enum { inner, enum_name } => {
+                collect_type_names(inner, names);
+                if let Some(name) = enum_name {
+                    names.insert(name.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut name_set: std::collections::BTreeSet<String> = schema.names.iter().cloned().collect();
+    for (enum_name, members) in &schema.enums {
+        name_set.insert(enum_name.clone());
+        for member in members.values() {
+            name_set.insert(member.clone());
+        }
+    }
+    for (struct_name, def) in &schema.structs {
+        name_set.insert(struct_name.clone());
+        if let Some(super_name) = &def.super_name {
+            name_set.insert(super_name.clone());
+        }
+        for prop in def.props.values() {
+            name_set.insert(prop.name.clone());
+            collect_type_names(&prop.ty, &mut name_set);
+        }
+    }
+    if name_set.len() > SCHEMA_NAMES_MAX as usize {
+        return Err(serr(format!(
+            "schema name count {} exceeds the cap",
+            name_set.len()
+        )));
+    }
+    let names: Vec<String> = name_set.into_iter().collect();
+    let name_index = |name: &str| -> SResult<i32> {
+        names
+            .binary_search_by(|probe| probe.as_str().cmp(name))
+            .map(|at| i32::try_from(at).map_err(|_| serr("name index overflows i32")))
+            .map_err(|_| serr(format!("name {name} missing from the rebuilt name table")))?
+    };
+
+    fn write_type(ty: &PropType, names: &[String], depth: u32, out: &mut Vec<u8>) -> SResult<()> {
+        if depth > SCHEMA_TYPE_DEPTH_MAX {
+            return Err(serr("property type nesting exceeds the depth cap"));
+        }
+        let idx = |name: &str| -> SResult<i32> {
+            names
+                .binary_search_by(|probe| probe.as_str().cmp(name))
+                .map(|at| i32::try_from(at).map_err(|_| serr("name index overflows i32")))
+                .map_err(|_| serr(format!("name {name} missing from the rebuilt name table")))?
+        };
+        let tag: u8 = match ty {
+            PropType::Byte => 0,
+            PropType::Bool => 1,
+            PropType::Int => 2,
+            PropType::Float => 3,
+            PropType::Object => 4,
+            PropType::Name => 5,
+            PropType::Delegate => 6,
+            PropType::Double => 7,
+            PropType::Array(inner) => {
+                out.push(8);
+                return write_type(inner, names, depth + 1, out);
+            }
+            PropType::Struct(name) => {
+                out.push(9);
+                out.extend_from_slice(&idx(name)?.to_le_bytes());
+                return Ok(());
+            }
+            PropType::Str => 10,
+            PropType::Text => 11,
+            PropType::Interface => 12,
+            PropType::MulticastDelegate => 13,
+            PropType::WeakObject => 14,
+            PropType::LazyObject => 15,
+            PropType::AssetObject => 16,
+            PropType::SoftObject => 17,
+            PropType::UInt64 => 18,
+            PropType::UInt32 => 19,
+            PropType::UInt16 => 20,
+            PropType::Int64 => 21,
+            PropType::Int16 => 22,
+            PropType::Int8 => 23,
+            PropType::Map(key, value) => {
+                out.push(24);
+                write_type(key, names, depth + 1, out)?;
+                return write_type(value, names, depth + 1, out);
+            }
+            PropType::Set(inner) => {
+                out.push(25);
+                return write_type(inner, names, depth + 1, out);
+            }
+            PropType::Enum { inner, enum_name } => {
+                out.push(26);
+                write_type(inner, names, depth + 1, out)?;
+                let at = match enum_name {
+                    Some(name) => idx(name)?,
+                    None => -1,
+                };
+                out.extend_from_slice(&at.to_le_bytes());
+                return Ok(());
+            }
+            PropType::FieldPath => 27,
+            PropType::Optional(inner) => {
+                out.push(28);
+                return write_type(inner, names, depth + 1, out);
+            }
+            PropType::Utf8Str => 29,
+            PropType::AnsiStr => 30,
+            PropType::Class => 31,
+            PropType::MulticastInlineDelegate => 32,
+            PropType::SoftClass => 33,
+            PropType::VerseString => 34,
+            PropType::VerseDynamic => 35,
+            PropType::VerseFunction => 36,
+            PropType::Unknown(tag) => *tag,
+        };
+        out.push(tag);
+        Ok(())
+    }
+
+    let mut body: Vec<u8> = Vec::new();
+    body.extend_from_slice(&(names.len() as u32).to_le_bytes());
+    for name in &names {
+        let raw = name.as_bytes();
+        let len = u16::try_from(raw.len())
+            .map_err(|_| serr(format!("name {name} exceeds the u16 length bound")))?;
+        body.extend_from_slice(&len.to_le_bytes());
+        body.extend_from_slice(raw);
+    }
+    let enum_count =
+        u32::try_from(schema.enums.len()).map_err(|_| serr("enum count overflows u32"))?;
+    body.extend_from_slice(&enum_count.to_le_bytes());
+    for (enum_name, members) in &schema.enums {
+        body.extend_from_slice(&name_index(enum_name)?.to_le_bytes());
+        let count = u16::try_from(members.len())
+            .map_err(|_| serr(format!("enum {enum_name} exceeds the u16 member bound")))?;
+        body.extend_from_slice(&count.to_le_bytes());
+        for (value, member) in members {
+            body.extend_from_slice(&value.to_le_bytes());
+            body.extend_from_slice(&name_index(member)?.to_le_bytes());
+        }
+    }
+    let struct_count =
+        u32::try_from(schema.structs.len()).map_err(|_| serr("struct count overflows u32"))?;
+    body.extend_from_slice(&struct_count.to_le_bytes());
+    for (struct_name, def) in &schema.structs {
+        body.extend_from_slice(&name_index(struct_name)?.to_le_bytes());
+        let super_at = match &def.super_name {
+            Some(super_name) => name_index(super_name)?,
+            None => -1,
+        };
+        body.extend_from_slice(&super_at.to_le_bytes());
+        body.extend_from_slice(&def.prop_count.to_le_bytes());
+        // Group maximal runs of consecutive slots carrying
+        // the same (name, type) into one serialized entry
+        // with an array dimension — the exact inverse of
+        // the parser's expansion.
+        let mut entries: Vec<(u16, u16, &PropDef)> = Vec::new();
+        for (slot, prop) in &def.props {
+            match entries.last_mut() {
+                Some((start, dim, last))
+                    if last.name == prop.name
+                        && last.ty == prop.ty
+                        && *dim < 255
+                        && start.saturating_add(*dim) == *slot =>
+                {
+                    *dim += 1;
+                }
+                _ => entries.push((*slot, 1, prop)),
+            }
+        }
+        let entry_count = u16::try_from(entries.len())
+            .map_err(|_| serr(format!("struct {struct_name} exceeds the u16 entry bound")))?;
+        body.extend_from_slice(&entry_count.to_le_bytes());
+        for (slot, dim, prop) in entries {
+            body.extend_from_slice(&slot.to_le_bytes());
+            body.push(u8::try_from(dim).map_err(|_| serr("array dimension overflows u8"))?);
+            body.extend_from_slice(&name_index(&prop.name)?.to_le_bytes());
+            write_type(&prop.ty, &names, 0, &mut body)?;
+        }
+    }
+
+    let body_len = u32::try_from(body.len()).map_err(|_| serr("schema body overflows u32"))?;
+    let mut out: Vec<u8> = Vec::with_capacity(body.len() + 12);
+    out.extend_from_slice(&0x30C4u16.to_le_bytes());
+    out.push(4);
+    out.extend_from_slice(&0i32.to_le_bytes());
+    out.push(0);
+    out.extend_from_slice(&body_len.to_le_bytes());
+    out.extend_from_slice(&body_len.to_le_bytes());
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+
 /// Flatten one struct's slot list: its own declared slots
 /// (gaps as `None`) followed by the super struct's flattened
 /// list, recursively, with a cycle guard. Mirrors the proven
@@ -1343,5 +1562,174 @@ mod tests {
         let names = package_names();
         let mut walker = ZenWalker::new(&schema, &names);
         assert!(walker.decode(&widget_payload(), "NoSuchClass").is_err());
+    }
+}
+
+#[cfg(test)]
+mod writer_tests {
+    use super::*;
+
+    fn sample_schema() -> UsmapSchema {
+        let mut enums: BTreeMap<String, BTreeMap<u64, String>> = BTreeMap::new();
+        // Sparse values: the case version 0 cannot represent.
+        enums.insert(
+            "EFlags".to_string(),
+            BTreeMap::from([
+                (1u64, "One".to_string()),
+                (4u64, "Four".to_string()),
+                (8u64, "Eight".to_string()),
+            ]),
+        );
+        let mut structs: BTreeMap<String, StructDef> = BTreeMap::new();
+        let mut base_props: BTreeMap<u16, PropDef> = BTreeMap::new();
+        base_props.insert(
+            0,
+            PropDef {
+                name: "X".to_string(),
+                ty: PropType::Double,
+            },
+        );
+        structs.insert(
+            "Base".to_string(),
+            StructDef {
+                super_name: None,
+                prop_count: 1,
+                props: base_props,
+            },
+        );
+        let mut child_props: BTreeMap<u16, PropDef> = BTreeMap::new();
+        // A three-element fixed array of one property:
+        // slots 0..2 share (name, type).
+        for slot in 0..3u16 {
+            child_props.insert(
+                slot,
+                PropDef {
+                    name: "Items".to_string(),
+                    ty: PropType::Struct("Base".to_string()),
+                },
+            );
+        }
+        child_props.insert(
+            3,
+            PropDef {
+                name: "Flags".to_string(),
+                ty: PropType::Enum {
+                    inner: Box::new(PropType::Byte),
+                    enum_name: Some("EFlags".to_string()),
+                },
+            },
+        );
+        child_props.insert(
+            4,
+            PropDef {
+                name: "Table".to_string(),
+                ty: PropType::Map(
+                    Box::new(PropType::Name),
+                    Box::new(PropType::Array(Box::new(PropType::Float))),
+                ),
+            },
+        );
+        structs.insert(
+            "Child".to_string(),
+            StructDef {
+                super_name: Some("Base".to_string()),
+                prop_count: 5,
+                props: child_props,
+            },
+        );
+        UsmapSchema {
+            version: 4,
+            engine_version: None,
+            names: Vec::new(),
+            enums,
+            structs,
+        }
+    }
+
+    #[test]
+    fn serialize_round_trips_through_parse() {
+        let schema = sample_schema();
+        let bytes = serialize_usmap(&schema).expect("serialize");
+        let parsed = parse_usmap(&bytes).expect("parse back");
+        assert_eq!(parsed.version, 4);
+        assert_eq!(parsed.enums, schema.enums);
+        assert_eq!(parsed.structs.len(), schema.structs.len());
+        for (name, def) in &schema.structs {
+            let back = parsed.structs.get(name).expect("struct survives");
+            assert_eq!(back.super_name, def.super_name);
+            assert_eq!(back.prop_count, def.prop_count);
+            assert_eq!(back.props.len(), def.props.len());
+            for (slot, prop) in &def.props {
+                let back_prop = back.props.get(slot).expect("slot survives");
+                assert_eq!(back_prop.name, prop.name);
+                assert_eq!(back_prop.ty, prop.ty);
+            }
+        }
+        // The flattened child is own slots then the base's.
+        let flat = flatten(&parsed, "Child").expect("flatten");
+        assert_eq!(flat.len(), 6);
+    }
+
+    #[test]
+    fn serialize_is_deterministic() {
+        let schema = sample_schema();
+        let first = serialize_usmap(&schema).expect("serialize");
+        let second = serialize_usmap(&schema).expect("serialize");
+        assert_eq!(first, second);
+    }
+
+    /// Child payload, all six flattened slots zero: one
+    /// fragment (skip 0, has-zero, last, 6 values), a
+    /// one-byte mask of six set bits, then the 4-byte
+    /// trailer corpus exports carry.
+    fn child_zero_payload() -> Vec<u8> {
+        let mut payload: Vec<u8> = Vec::new();
+        payload.extend_from_slice(&0x0D80u16.to_le_bytes());
+        payload.push(0x3F);
+        payload.extend_from_slice(&[0; 4]);
+        payload
+    }
+
+    #[test]
+    fn walker_decodes_a_payload_against_the_written_schema() {
+        let schema = sample_schema();
+        let bytes = serialize_usmap(&schema).expect("serialize");
+        let parsed = parse_usmap(&bytes).expect("parse back");
+        let names = parsed.names.clone();
+        let mut walker = ZenWalker::new(&parsed, &names);
+        let decoded = walker
+            .decode(&child_zero_payload(), "Child")
+            .expect("zero payload decodes");
+        assert_eq!(decoded.trailing_bytes, 4);
+        let rows = decoded.properties.as_array().expect("rows");
+        assert_eq!(rows.len(), 6);
+        assert!(rows.iter().all(|row| row["zero"] == json!(true)));
+        // Flags (slot 3) carrying the sparse enum value 4
+        // renders through the written enum table.
+        let mut payload: Vec<u8> = Vec::new();
+        payload.extend_from_slice(&0x0D80u16.to_le_bytes());
+        payload.push(0x37); // slots 0,1,2,4,5 zero; slot 3 nonzero
+        payload.push(4); // Flags = EFlags::Four
+        payload.extend_from_slice(&[0; 4]);
+        let decoded = walker.decode(&payload, "Child").expect("flags payload");
+        let rows = decoded.properties.as_array().expect("rows");
+        assert_eq!(rows[3]["name"], json!("Flags"));
+        assert_eq!(rows[3]["value"], json!("EFlags::Four"));
+    }
+
+    #[test]
+    fn walker_refuses_payloads_that_disagree_with_the_schema() {
+        // Adversarial controls: the Child payload names
+        // six slots, so decoding it as the one-slot Base
+        // refuses; a truncated payload refuses outright.
+        // Never a partial decode.
+        let schema = sample_schema();
+        let bytes = serialize_usmap(&schema).expect("serialize");
+        let parsed = parse_usmap(&bytes).expect("parse back");
+        let names = parsed.names.clone();
+        let mut walker = ZenWalker::new(&parsed, &names);
+        assert!(walker.decode(&child_zero_payload(), "Base").is_err());
+        let truncated = &child_zero_payload()[..2];
+        assert!(walker.decode(truncated, "Child").is_err());
     }
 }

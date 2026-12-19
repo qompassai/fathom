@@ -1871,13 +1871,13 @@ fn census_zen_payload(bytes: &[u8], names: &[String], export: &PayloadExport) ->
 /// An operator-supplied `.usmap` schema, loaded and parsed
 /// whole: a schema that does not parse refuses the call,
 /// never partially applies.
-struct LoadedSchema {
+pub(crate) struct LoadedSchema {
     /// The parsed schema.
-    schema: UsmapSchema,
+    pub(crate) schema: UsmapSchema,
     /// SHA-256 of the schema file, for the census record.
-    sha256: String,
+    pub(crate) sha256: String,
     /// Caller-supplied export-name -> class-name overrides.
-    overrides: std::collections::BTreeMap<String, String>,
+    pub(crate) overrides: std::collections::BTreeMap<String, String>,
 }
 
 /// Load and parse the optional `schema` argument. Absent
@@ -1885,7 +1885,7 @@ struct LoadedSchema {
 /// to the schema-less front-end). A present-but-invalid
 /// schema argument, an unreadable file, or an unparsable
 /// schema refuses the whole call by name.
-fn load_schema(config: &Config, args: &Value) -> Result<Option<LoadedSchema>> {
+pub(crate) fn load_schema(config: &Config, args: &Value) -> Result<Option<LoadedSchema>> {
     let Some(raw_path) = args.get("schema") else {
         return Ok(None);
     };

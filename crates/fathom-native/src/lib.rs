@@ -98,6 +98,7 @@ pub mod vp9_tables;
 pub mod vrm;
 pub mod vrm_census;
 pub mod web;
+pub mod zen_schema;
 #[cfg(test)]
 mod zzz_probe;
 
@@ -1564,9 +1565,15 @@ pub fn register(registry: &mut Registry) {
              unavailable and headers that do not close are recorded \
              parse_refused — never guessed. Property-level CDO \
              defaults are not decoded: the unversioned property \
-             schema (.usmap) is not shipped in the container",
+             schema (.usmap) is not shipped in the container. With an \
+             optional `schema` .usmap path (such as one recovered by \
+             recover_zen_schema) and optional `class_overrides`, each \
+             export's unversioned property stream is additionally \
+             decoded against the schema and attached to its row; a \
+             payload that disagrees is a named decode_refusal, and \
+             the schema-less run is byte-identical",
             target_and(
-                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}, "schema": {"type": "string", "description": "Optional .usmap schema path under a configured target root; enables unversioned-stream decoding of export payloads"}, "class_overrides": {"type": "object", "description": "Optional map of export name to schema class name, taking precedence over ScriptObjects and name-prefix class resolution", "additionalProperties": {"type": "string"}}}),
                 &["output_dir"],
             ),
         ),
@@ -2798,6 +2805,30 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(uasset::census_zen_package),
+    );
+    registry.register(
+        descriptor(
+            "recover_zen_schema",
+            ToolClass::Observe,
+            "unreal",
+            "Recover the Zen unversioned-property schema (.usmap) of one \
+             Unreal Engine Windows shipping executable from its own static \
+             reflection registration data (class records, lazy-getter \
+             descriptor entries, struct and enum descriptors), written as \
+             schema.usmap into an output directory under a target root. \
+             Static analysis only: the target is read as bytes and never \
+             executed. The lazy-construction helper is discovered from \
+             the getter census, never assumed; owners whose super struct \
+             or property types cannot be resolved from the binary are \
+             excluded from the schema and reported by name, never \
+             guessed; the emitted schema is re-parsed whole before it \
+             is claimed",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(zen_schema::recover_zen_schema),
     );
     registry.register(
         descriptor(
