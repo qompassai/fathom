@@ -5,7 +5,7 @@
       "ai.qompass/fathom/generated-from": {
         "date": "2026-12-18",
         "generator": "gunsmith 0.13.0",
-        "sourceCommit": "d110fc8"
+        "sourceCommit": "b3f421d"
       },
       "ai.qompass/identity": {
         "about": "https://qompass.ai/about",
@@ -36,6 +36,6 @@
     "url": "https://github.com/qompassai/fathom"
   },
   "title": "Fathom",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "websiteUrl": "https://qompass.ai/solutions/fathom/"
 }
