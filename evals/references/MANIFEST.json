@@ -779,6 +779,72 @@
    "id": "standin-valid",
    "path": "files/standin-valid",
    "sha256": "2de0d21db35c25a1502aa719a9d6d85b3a86f03ab2464b9c6540a527aebb0754"
+  },
+  {
+   "bytes": 2793,
+   "description": "inspect_managed_assembly: hand-crafted minimal ECMA-335 PE (Mini.dll: Module/Assembly/AssemblyRef, 2 TypeDefs, 2 Fields, 3 MethodDefs, 2 Params, 1 ImplMap, #US literals), its 200-byte truncation, a no-CLI-header native PE, and a plain-text file.",
+   "files": {
+    "Mini-truncated.dll": "cd4fd3691c8c91daa2ff6e81d3a290d6f4d4efb16e39e571c8fc33f99b0ea8f9",
+    "Mini.dll": "f31744e23433df2b5bcb17b7c6cb3926674a8891f256503362f38e73ba89004c",
+    "Native.dll": "a369173e192e088b440f2206ea3eac94bb1e6601440fe47ef1a428b5dc8dd529",
+    "notes.txt": "96d80925f4ed0f5e1d530ed2861bcdaf3c61bb8c1b29ac454425434810f9ab81"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "managed-pes",
+   "path": "files/managed-pes",
+   "sha256": "6e34363e97aa234327b182ecbfa360369d7f958a1d3f866cfffa1d66786f8479"
+  },
+  {
+   "bytes": 10710,
+   "description": "decode_packed_il2cpp_metadata: complete synthetic MHY packed instance (2 images, 2 assemblies, 3 methods, 2 pairs), forward-encoded as the fathom module's own synthetic-fixture unit test builds it.",
+   "files": {
+    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
+    "global-metadata.dat": "5641430d27bec54a75fa6d2d955a2710020dc64a8fc696fbd97e87d1c3ec8ccb",
+    "startup-metadata.dat": "49d69b1a4d1c471a469247bb92c64f1e498754a0e49a906d8eba536ca0cdf219"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "packed-il2cpp",
+   "path": "files/packed-il2cpp",
+   "sha256": "26b56c6712c2c708e9e39643327927710513e082743b80e17bd038935bf3b007"
+  },
+  {
+   "bytes": 10710,
+   "description": "decode_packed_il2cpp_metadata: the synthetic instance with global byte 0 = 'X' -> MHY-magic refusal.",
+   "files": {
+    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
+    "global-metadata.dat": "74444cf655777bd5c0df881c1462676fb417f5501af270acf8a29d2cc4173157",
+    "startup-metadata.dat": "49d69b1a4d1c471a469247bb92c64f1e498754a0e49a906d8eba536ca0cdf219"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "packed-il2cpp-bad-magic",
+   "path": "files/packed-il2cpp-bad-magic",
+   "sha256": "290e1457961eeaf8e5de815174be8e7ef863f9118d3fc400ecb9e31ccfeba512"
+  },
+  {
+   "bytes": 10710,
+   "description": "decode_packed_il2cpp_metadata corrupted-input control: the synthetic instance with one byte flipped in image record 0's assembly-index dword (startup offset 12) -> image_assembly_identity refusal.",
+   "files": {
+    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
+    "global-metadata.dat": "5641430d27bec54a75fa6d2d955a2710020dc64a8fc696fbd97e87d1c3ec8ccb",
+    "startup-metadata.dat": "3decdbcb7feabc6874dd2c83856de41281297d7ac0e337a67bdb175232d4664e"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "packed-il2cpp-corrupt",
+   "path": "files/packed-il2cpp-corrupt",
+   "sha256": "f7f674029eb3aeaf2a3cbc51475e133589af54be938de0042cb500dee29dafa1"
+  },
+  {
+   "bytes": 2980,
+   "description": "decode_packed_il2cpp_metadata: the synthetic instance with the global blob cut to 1024 B -> descriptor self-validation refusal.",
+   "files": {
+    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
+    "global-metadata.dat": "273965679b1edf1dcc924a0f5ead811143e7833fa1d3104fbb01b7b466bce6f7",
+    "startup-metadata.dat": "49d69b1a4d1c471a469247bb92c64f1e498754a0e49a906d8eba536ca0cdf219"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "packed-il2cpp-truncated",
+   "path": "files/packed-il2cpp-truncated",
+   "sha256": "bc20566b7a6b1b418b389fb786fd1641d9ce17ac07663eb5a27e01c69ab398ba"
   }
  ],
  "format": "fathom-evals/1",
