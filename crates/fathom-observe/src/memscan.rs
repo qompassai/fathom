@@ -387,6 +387,10 @@ impl MemoryRegion {
     pub fn len(&self) -> u64 {
         self.end - self.start
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.end <= self.start
+    }
 }
 
 /// Parse `/proc/<pid>/maps` text. Malformed lines are
@@ -752,7 +756,7 @@ pub fn first_scan(
                 let address = window_base + pos as u64;
                 // Only aligned addresses are candidates (the
                 // fast-scan discipline: step = value width).
-                if address % size as u64 == 0 {
+                if address.is_multiple_of(size as u64) {
                     let candidate_bytes = &window[pos..pos + size];
                     let keep = match option {
                         NewScanOption::UnknownInitial => true,

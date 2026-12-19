@@ -355,7 +355,7 @@ mod tests {
         let record = issue_seat_session(
             &cfg,
             std::process::id(),
-            &exe_src.parent().unwrap().to_path_buf(),
+            exe_src.parent().unwrap(),
             "unit-test gap",
         )
         .unwrap();
