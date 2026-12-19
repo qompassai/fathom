@@ -501,11 +501,16 @@ fn frame_number(value: &Value) -> Option<i64> {
 }
 
 /// An FFrameRate: a struct with integer `Numerator` and
-/// `Denominator` properties, both positive.
+/// `Denominator` properties, both positive. An unversioned
+/// stream omits properties at their struct default, and
+/// FFrameRate's default denominator is 1 (the engine's
+/// default-constructed rate is 0/1), so a carried numerator
+/// with no denominator row reads as that numerator over 1;
+/// a missing numerator is not a rate at all.
 fn frame_rate(value: &Value) -> Option<(i64, i64)> {
     let rows = rows_of(value)?;
     let num = int(prop(rows, "Numerator")?)?;
-    let den = int(prop(rows, "Denominator")?)?;
+    let den = prop(rows, "Denominator").and_then(int).unwrap_or(1);
     if num > 0 && den > 0 {
         Some((num, den))
     } else {
@@ -2162,7 +2167,19 @@ pub fn convert_unreal_cooked_spec(
         // export name against the header walk.
         let decoded: Option<Vec<crate::uasset::ZenDecodedExport>> =
             match &loaded_schema {
-                Some(loaded) => match decode_zen_exports(&pkg.payload, loaded) {
+                Some(loaded) => match decode_zen_exports(
+                    &pkg.payload,
+                    loaded,
+                    &pkg
+                        .header_rows
+                        .iter()
+                        .map(|row| {
+                            row.get("class_name")
+                                .and_then(Value::as_str)
+                                .map(str::to_string)
+                        })
+                        .collect::<Vec<_>>(),
+                ) {
                     Ok(list) => {
                         let mut mismatch: Option<String> = None;
                         if list.len() != pkg.header_rows.len() {
@@ -2840,6 +2857,43 @@ mod tests {
         let mut losses = Losses::default();
         let value = channel(&[0, 10], &[(1.0, LINEAR, 0.0, 0.0)]);
         assert!(channel_from_value(&value, 0, 30, 1, &mut losses).is_err());
+    }
+
+    #[test]
+    fn frame_rate_missing_denominator_reads_default() {
+        // Validation: an unversioned stream omits
+        // default-valued properties; FFrameRate's default
+        // denominator is 1, so a numerator-only rate is
+        // that numerator over 1.
+        let rate = json!({"struct": "FrameRate", "properties": [
+            {"name": "Numerator", "value": 24000},
+        ]});
+        assert_eq!(frame_rate(&rate), Some((24000, 1)));
+        let full = json!({"struct": "FrameRate", "properties": [
+            {"name": "Numerator", "value": 30000},
+            {"name": "Denominator", "value": 1001},
+        ]});
+        assert_eq!(frame_rate(&full), Some((30000, 1001)));
+    }
+
+    #[test]
+    fn frame_rate_without_numerator_is_no_rate() {
+        // Adversarial: a denominator alone, a zero
+        // numerator, and a carried zero denominator all
+        // refuse rather than invent a rate.
+        let den_only = json!({"struct": "FrameRate", "properties": [
+            {"name": "Denominator", "value": 1},
+        ]});
+        assert_eq!(frame_rate(&den_only), None);
+        let zero_num = json!({"struct": "FrameRate", "properties": [
+            {"name": "Numerator", "value": 0},
+        ]});
+        assert_eq!(frame_rate(&zero_num), None);
+        let zero_den = json!({"struct": "FrameRate", "properties": [
+            {"name": "Numerator", "value": 24000},
+            {"name": "Denominator", "value": 0},
+        ]});
+        assert_eq!(frame_rate(&zero_den), None);
     }
 
     #[test]

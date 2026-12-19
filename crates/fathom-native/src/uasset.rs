@@ -1944,12 +1944,24 @@ fn resolve_schema_class(
     schema: &UsmapSchema,
     overrides: &std::collections::BTreeMap<String, String>,
     export: &ZenExport,
+    hint: Option<&str>,
 ) -> Option<(String, &'static str)> {
     if let Some(class) = overrides.get(&export.payload.name) {
         if schema.has_struct(class) {
             return Some((class.clone(), "caller"));
         }
         return None;
+    }
+    // A caller-supplied class name resolved through the
+    // container's ScriptObjects (the header walk's
+    // `class_name`): for container packages the export map
+    // itself carries only an opaque script-import hash, so
+    // this is the same resolution the cooked-values rung
+    // performs in `apply_cooked_schema_decode`.
+    if let Some(class) = hint
+        && schema.has_struct(class)
+    {
+        return Some((class.to_string(), "script_objects"));
     }
     let export_map_class = &export.payload.class;
     if !export_map_class.starts_with("script_import:")
@@ -1987,11 +1999,13 @@ fn apply_schema_decode(
     loaded: &LoadedSchema,
     export: &ZenExport,
     entry: &mut Value,
+    hint: Option<&str>,
 ) -> (String, Option<String>) {
     let Some(object) = entry.as_object_mut() else {
         return ("unresolved".to_string(), None);
     };
-    let Some((class, source)) = resolve_schema_class(&loaded.schema, &loaded.overrides, export)
+    let Some((class, source)) =
+        resolve_schema_class(&loaded.schema, &loaded.overrides, export, hint)
     else {
         object.insert(
             "decode_refusal".to_string(),
@@ -2083,6 +2097,7 @@ pub(crate) struct ZenDecodedExport {
 pub(crate) fn decode_zen_exports(
     bytes: &[u8],
     loaded: &LoadedSchema,
+    class_hints: &[Option<String>],
 ) -> Result<Vec<ZenDecodedExport>> {
     let summary = parse_zen_summary(bytes).map_err(|error| {
         if error.code == ErrorCode::UnsupportedTarget {
@@ -2096,14 +2111,14 @@ pub(crate) fn decode_zen_exports(
     })?;
     let mut walker = ZenWalker::new(&loaded.schema, &summary.names);
     let mut out = Vec::with_capacity(summary.exports.len());
-    for export in &summary.exports {
+    for (index, export) in summary.exports.iter().enumerate() {
         let mut entry = census_zen_payload(bytes, &summary.names, &export.payload);
         let is_unversioned =
             entry.get("kind").and_then(Value::as_str) == Some("unversioned_properties");
-        let is_not_decoded =
-            entry.get("status").and_then(Value::as_str) == Some("not_decoded");
+        let is_not_decoded = entry.get("status").and_then(Value::as_str) == Some("not_decoded");
         if is_unversioned && is_not_decoded {
-            apply_schema_decode(bytes, &mut walker, loaded, export, &mut entry);
+            let hint = class_hints.get(index).and_then(|hint| hint.as_deref());
+            apply_schema_decode(bytes, &mut walker, loaded, export, &mut entry, hint);
         }
         out.push(ZenDecodedExport {
             class: export.payload.class.clone(),
@@ -2113,9 +2128,7 @@ pub(crate) fn decode_zen_exports(
                 .unwrap_or("unknown")
                 .to_string(),
             name: export.payload.name.clone(),
-            native_trailing_bytes: entry
-                .get("native_trailing_bytes")
-                .and_then(Value::as_u64),
+            native_trailing_bytes: entry.get("native_trailing_bytes").and_then(Value::as_u64),
             properties: entry.get("properties").cloned(),
             refusal: entry
                 .get("decode_refusal")
@@ -2207,7 +2220,7 @@ pub fn census_zen_package(_registry: &Registry, config: &Config, args: &Value) -
             let is_not_decoded = entry.get("status").and_then(Value::as_str) == Some("not_decoded");
             if is_unversioned && is_not_decoded {
                 let (outcome, class) =
-                    apply_schema_decode(&bytes, walker, loaded, export, &mut entry);
+                    apply_schema_decode(&bytes, walker, loaded, export, &mut entry, None);
                 match (outcome.as_str(), class) {
                     ("decoded", Some(class)) => {
                         schema_class_split.entry(class).or_insert((0, 0)).0 += 1;
@@ -2660,6 +2673,7 @@ mod zen_tests {
             &loaded,
             &summary.exports[0],
             &mut entry,
+            None,
         );
         assert_eq!(outcome, "decoded");
         assert_eq!(class.as_deref(), Some("ZenFixture"));
@@ -2687,6 +2701,7 @@ mod zen_tests {
             &loaded,
             &summary.exports[0],
             &mut entry,
+            None,
         );
         assert_eq!(outcome, "refused");
         assert_eq!(entry["status"], json!("not_decoded"));
@@ -2709,11 +2724,67 @@ mod zen_tests {
             &loaded,
             &summary.exports[0],
             &mut entry,
+            None,
         );
         assert_eq!(outcome, "unresolved");
         assert_eq!(class, None);
         let refusal = entry["decode_refusal"].as_str().expect("refusal named");
         assert!(refusal.starts_with("class_unresolved:"), "{refusal}");
+    }
+
+    fn script_import_export(name: &str) -> ZenExport {
+        ZenExport {
+            class_index: 0,
+            object_flags: 0,
+            outer_index: 0,
+            payload: PayloadExport {
+                class: "script_import:44f8e9c8ff9e589c".to_string(),
+                name: name.to_string(),
+                serial_offset: 0,
+                serial_size: 0,
+            },
+            public_export_hash: 0,
+            super_index: 0,
+            template_index: 0,
+        }
+    }
+
+    #[test]
+    fn validation_script_objects_hint_resolves_class() {
+        // A widget-animation export: its name cannot
+        // prefix-match a schema class and its export-map
+        // class is an opaque script-import hash, but the
+        // header walk's ScriptObjects-resolved class name
+        // resolves it, with the hint named as the source.
+        let loaded = loaded_fixture(5);
+        let export = script_import_export("FadeIn");
+        let resolved = resolve_schema_class(
+            &loaded.schema,
+            &loaded.overrides,
+            &export,
+            Some("ZenFixture"),
+        );
+        assert_eq!(resolved, Some(("ZenFixture".to_string(), "script_objects")));
+        // Without the hint the same export stays unresolved:
+        // the hint is the resolution, not a fallback change.
+        let unresolved = resolve_schema_class(&loaded.schema, &loaded.overrides, &export, None);
+        assert_eq!(unresolved, None);
+    }
+
+    #[test]
+    fn adversarial_hint_naming_absent_class_is_not_guessed() {
+        // A hint that names no schema struct must not
+        // resolve: resolution falls through to the ordinary
+        // sources and the export stays unresolved.
+        let loaded = loaded_fixture(5);
+        let export = script_import_export("FadeIn");
+        let resolved = resolve_schema_class(
+            &loaded.schema,
+            &loaded.overrides,
+            &export,
+            Some("NoSuchClass"),
+        );
+        assert_eq!(resolved, None);
     }
 }
 

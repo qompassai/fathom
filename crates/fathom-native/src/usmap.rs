@@ -28,6 +28,18 @@
 //! refused whole, never partially applied; a payload that
 //! disagrees with the schema is a named `schema_mismatch`
 //! refusal, never a partial decode.
+//!
+//! A second family of structs serialises natively (the
+//! engine's `WithSerializer` binary form) even as a slot
+//! inside an unversioned stream; the walker decodes those
+//! from the native table in `read_struct`. The MovieScene
+//! members (`FrameNumber`, `MovieSceneFrameRange`, and the
+//! float/double channel structs) were fitted byte-exactly
+//! against the ikisaw corpus (lane record
+//! fathom-native-struct-20261219): each native reader
+//! validates its own framing (element sizes, paired counts,
+//! enum ranges) and refuses by name when the bytes disagree,
+//! so a native decode can never emit a partial value.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -1144,10 +1156,114 @@ impl<'a> ZenWalker<'a> {
         }
     }
 
+    /// Read one natively serialised MovieScene channel
+    /// (float or double): extrapolation bytes, the Times and
+    /// Values bulk arrays (element size + count + elements),
+    /// the default value, the default flag, the tick
+    /// resolution, and the key-handle map. The layout is the
+    /// engine's channel `Serialize` form, fitted byte-exactly
+    /// on the corpus; every framing fact the reader relies on
+    /// (bulk element sizes, the times/values count pairing,
+    /// the default flag, the tick denominator) is validated
+    /// and a disagreement refuses by name.
+    fn read_channel(
+        &mut self,
+        cursor: &mut Reader<'_>,
+        name: &str,
+        double: bool,
+    ) -> SResult<Value> {
+        let pre = cursor.u8()?;
+        let post = cursor.u8()?;
+        let times_size = cursor.i32()?;
+        if times_size != 4 {
+            return Err(serr(format!(
+                "native {name} times element size {times_size} is not the frame-number size 4"
+            )));
+        }
+        let times_count = self.count(cursor, "channel times")?;
+        let mut times = Vec::with_capacity(times_count as usize);
+        for _ in 0..times_count {
+            times.push(cursor.i32()?);
+        }
+        let value_size = cursor.i32()?;
+        let expected_size: i32 = if double { 32 } else { 28 };
+        if value_size != expected_size {
+            return Err(serr(format!(
+                "native {name} value element size {value_size} is not {expected_size}"
+            )));
+        }
+        let values_count = self.count(cursor, "channel values")?;
+        if values_count != times_count {
+            return Err(serr(format!(
+                "native {name} carries {values_count} values for {times_count} times"
+            )));
+        }
+        let mut values = Vec::with_capacity(values_count as usize);
+        for _ in 0..values_count {
+            values.push(read_channel_value(cursor, double)?);
+        }
+        let default = if double {
+            fnum(cursor.f64()?)
+        } else {
+            fnum(f64::from(cursor.f32()?))
+        };
+        let has_default_raw = cursor.i32()?;
+        let has_default = match has_default_raw {
+            0 => false,
+            1 => true,
+            other => {
+                return Err(serr(format!(
+                    "native {name} default flag {other} is not 0 or 1"
+                )));
+            }
+        };
+        let tick_num = cursor.i32()?;
+        let tick_den = cursor.i32()?;
+        if tick_den <= 0 {
+            return Err(serr(format!(
+                "native {name} tick resolution denominator {tick_den} is not positive"
+            )));
+        }
+        let handles_count = self.count(cursor, "channel key handles")?;
+        let mut handles = Vec::with_capacity(handles_count as usize);
+        for _ in 0..handles_count {
+            let handle = cursor.i32()?;
+            let frame = cursor.i32()?;
+            handles.push(json!({"frame": frame, "key_handle": handle}));
+        }
+        Ok(json!({
+            "struct": name,
+            "properties": [
+                {"name": "PreInfinityExtrap", "value": pre},
+                {"name": "PostInfinityExtrap", "value": post},
+                {"name": "Times", "value": times},
+                {"name": "Values", "value": values},
+                {"name": "DefaultValue", "value": default},
+                {"name": "bHasDefaultValue", "value": has_default},
+                {"name": "KeyHandles", "value": handles},
+                {"name": "TickResolution", "value": {
+                    "struct": "FrameRate",
+                    "properties": [
+                        {"name": "Numerator", "value": tick_num},
+                        {"name": "Denominator", "value": tick_den},
+                    ],
+                }},
+            ],
+        }))
+    }
+
     /// Read a struct value: a native layout when the struct
     /// is in the native table, else a nested stream.
     fn read_struct(&mut self, cursor: &mut Reader<'_>, name: &str, depth: u32) -> SResult<Value> {
         match name {
+            // Native-serialised structs (the engine's
+            // `WithSerializer` form): a bare binary layout,
+            // never a nested unversioned stream. Each reader
+            // validates its framing and refuses by name.
+            "FrameNumber" => Ok(json!(cursor.i32()?)),
+            "MovieSceneFrameRange" => read_frame_range(cursor),
+            "MovieSceneFloatChannel" => self.read_channel(cursor, name, false),
+            "MovieSceneDoubleChannel" => self.read_channel(cursor, name, true),
             "Vector" | "Rotator" => read_f64s(cursor, 3),
             "Vector2D" => read_f64s(cursor, 2),
             "Vector4" | "Quat" => read_f64s(cursor, 4),
@@ -1190,6 +1306,96 @@ impl<'a> ZenWalker<'a> {
 /// The empty flattened list (never indexed; `flat` errors
 /// first for absent classes).
 static EMPTY_FLAT: Vec<Option<PropDef>> = Vec::new();
+
+/// One range bound type name, by the engine's
+/// `ERangeBoundTypes` order; an out-of-range byte refuses.
+fn range_bound_type(byte: u8) -> SResult<&'static str> {
+    match byte {
+        0 => Ok("ERangeBoundTypes::Inclusive"),
+        1 => Ok("ERangeBoundTypes::Exclusive"),
+        2 => Ok("ERangeBoundTypes::Open"),
+        other => Err(serr(format!(
+            "native frame range bound type {other} is not a range bound type"
+        ))),
+    }
+}
+
+/// One bound of a natively serialised frame range: a bound
+/// type byte and a frame value (written for every bound
+/// type, Open included, in this serialization).
+fn read_frame_range_bound(cursor: &mut Reader<'_>) -> SResult<Value> {
+    let kind = range_bound_type(cursor.u8()?)?;
+    let value = cursor.i32()?;
+    Ok(json!({
+        "struct": "FrameNumberRangeBound",
+        "properties": [
+            {"name": "Type", "value": kind},
+            {"name": "Value", "value": value},
+        ],
+    }))
+}
+
+/// Read a natively serialised `TRange<FFrameNumber>` (the
+/// `MovieSceneFrameRange` struct, which carries no schema
+/// slots): the lower bound, then the upper bound.
+fn read_frame_range(cursor: &mut Reader<'_>) -> SResult<Value> {
+    let lower = read_frame_range_bound(cursor)?;
+    let upper = read_frame_range_bound(cursor)?;
+    Ok(json!({
+        "struct": "MovieSceneFrameRange",
+        "properties": [
+            {"name": "LowerBound", "value": lower},
+            {"name": "UpperBound", "value": upper},
+        ],
+    }))
+}
+
+/// Read one natively serialised channel value (a float or
+/// double key): the key value, then the shared 24-byte
+/// tangent block (arrive/leave tangents as f64, the arrive
+/// tangent weight as f32, and the interp / tangent /
+/// tangent-weight mode bytes plus a padding byte).
+fn read_channel_value(cursor: &mut Reader<'_>, double: bool) -> SResult<Value> {
+    let value = if double {
+        fnum(cursor.f64()?)
+    } else {
+        fnum(f64::from(cursor.f32()?))
+    };
+    let arrive = cursor.f64()?;
+    let leave = cursor.f64()?;
+    let arrive_weight = cursor.f32()?;
+    let interp_mode = cursor.u8()?;
+    if interp_mode > 5 {
+        return Err(serr(format!(
+            "native channel value interp mode {interp_mode} is not a rich-curve mode"
+        )));
+    }
+    let tangent_mode = cursor.u8()?;
+    let weight_mode = cursor.u8()?;
+    let _padding = cursor.u8()?;
+    let struct_name = if double {
+        "MovieSceneDoubleValue"
+    } else {
+        "MovieSceneFloatValue"
+    };
+    Ok(json!({
+        "struct": struct_name,
+        "properties": [
+            {"name": "Value", "value": value},
+            {"name": "Tangent", "value": {
+                "struct": "MovieSceneTangentData",
+                "properties": [
+                    {"name": "ArriveTangent", "value": fnum(arrive)},
+                    {"name": "LeaveTangent", "value": fnum(leave)},
+                    {"name": "ArriveTangentWeight", "value": fnum(f64::from(arrive_weight))},
+                    {"name": "TangentWeightMode", "value": weight_mode},
+                ],
+            }},
+            {"name": "InterpMode", "value": interp_mode},
+            {"name": "TangentMode", "value": tangent_mode},
+        ],
+    }))
+}
 
 /// Read `count` f64 values as a JSON array.
 fn read_f64s(cursor: &mut Reader<'_>, count: usize) -> SResult<Value> {
@@ -1562,6 +1768,319 @@ mod tests {
         let names = package_names();
         let mut walker = ZenWalker::new(&schema, &names);
         assert!(walker.decode(&widget_payload(), "NoSuchClass").is_err());
+    }
+
+    // -------------------------------------------------------------
+    // Native-struct family (FrameNumber / MovieSceneFrameRange /
+    // MovieScene channels): schemas are built directly, payloads
+    // are hand-laid in the engine's native serialization form.
+    // -------------------------------------------------------------
+
+    fn native_schema() -> UsmapSchema {
+        fn def(super_name: Option<&str>, props: Vec<(u16, &str, PropType)>) -> StructDef {
+            let prop_count = props.iter().map(|(slot, _, _)| slot + 1).max().unwrap_or(0);
+            StructDef {
+                super_name: super_name.map(str::to_string),
+                prop_count,
+                props: props
+                    .into_iter()
+                    .map(|(slot, name, ty)| {
+                        (
+                            slot,
+                            PropDef {
+                                name: name.to_string(),
+                                ty,
+                            },
+                        )
+                    })
+                    .collect(),
+            }
+        }
+        let mut structs: BTreeMap<String, StructDef> = BTreeMap::new();
+        structs.insert(
+            "FrameNumber".to_string(),
+            def(None, vec![(0, "Value", PropType::Int)]),
+        );
+        structs.insert("MovieSceneFrameRange".to_string(), def(None, vec![]));
+        structs.insert(
+            "MovieSceneFloatChannel".to_string(),
+            def(None, vec![(0, "PreInfinityExtrap", PropType::Byte)]),
+        );
+        structs.insert(
+            "MovieSceneDoubleChannel".to_string(),
+            def(None, vec![(0, "PreInfinityExtrap", PropType::Byte)]),
+        );
+        structs.insert(
+            "Section".to_string(),
+            def(
+                None,
+                vec![
+                    (
+                        0,
+                        "Range",
+                        PropType::Struct("MovieSceneFrameRange".to_string()),
+                    ),
+                    (1, "PreRoll", PropType::Struct("FrameNumber".to_string())),
+                ],
+            ),
+        );
+        structs.insert(
+            "FloatSection".to_string(),
+            def(
+                None,
+                vec![(
+                    0,
+                    "Channel",
+                    PropType::Struct("MovieSceneFloatChannel".to_string()),
+                )],
+            ),
+        );
+        structs.insert(
+            "DoubleSection".to_string(),
+            def(
+                None,
+                vec![(
+                    0,
+                    "Channel",
+                    PropType::Struct("MovieSceneDoubleChannel".to_string()),
+                )],
+            ),
+        );
+        UsmapSchema {
+            version: 4,
+            engine_version: None,
+            names: Vec::new(),
+            enums: BTreeMap::new(),
+            structs,
+        }
+    }
+
+    /// One stream fragment header covering `count` values at
+    /// skip 0, marked last.
+    fn frag(count: u16) -> [u8; 2] {
+        ((count << 9) | 0x0100).to_le_bytes()
+    }
+
+    fn section_payload() -> Vec<u8> {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&frag(2));
+        // Range: (Exclusive 0, Inclusive 240000].
+        payload.push(1);
+        payload.extend_from_slice(&0i32.to_le_bytes());
+        payload.push(0);
+        payload.extend_from_slice(&240_000i32.to_le_bytes());
+        // PreRoll: a bare frame number.
+        payload.extend_from_slice(&(-7i32).to_le_bytes());
+        payload
+    }
+
+    #[test]
+    fn validation_native_frame_range_and_number_decode() {
+        let schema = native_schema();
+        let names = package_names();
+        let mut walker = ZenWalker::new(&schema, &names);
+        let decoded = walker
+            .decode(&section_payload(), "Section")
+            .expect("section decodes");
+        assert_eq!(decoded.trailing_bytes, 0);
+        let props = decoded.properties.as_array().expect("props");
+        let range = &props[0]["value"];
+        assert_eq!(range["struct"], json!("MovieSceneFrameRange"));
+        let bounds = range["properties"].as_array().expect("bounds");
+        assert_eq!(
+            bounds[0]["value"]["properties"][0]["value"],
+            json!("ERangeBoundTypes::Exclusive")
+        );
+        assert_eq!(bounds[0]["value"]["properties"][1]["value"], json!(0));
+        assert_eq!(
+            bounds[1]["value"]["properties"][0]["value"],
+            json!("ERangeBoundTypes::Inclusive")
+        );
+        assert_eq!(bounds[1]["value"]["properties"][1]["value"], json!(240_000));
+        // A native FrameNumber is a bare integer, not a struct.
+        assert_eq!(props[1]["value"], json!(-7));
+    }
+
+    fn float_channel_payload() -> Vec<u8> {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&frag(1));
+        payload.push(4); // PreInfinityExtrap: Constant
+        payload.push(4); // PostInfinityExtrap: Constant
+        payload.extend_from_slice(&4i32.to_le_bytes()); // times element size
+        payload.extend_from_slice(&2i32.to_le_bytes()); // times count
+        payload.extend_from_slice(&0i32.to_le_bytes());
+        payload.extend_from_slice(&28i32.to_le_bytes());
+        payload.extend_from_slice(&28i32.to_le_bytes()); // values element size
+        payload.extend_from_slice(&2i32.to_le_bytes()); // values count
+        // Value 0: 0.5, tangents 1.5 / -2.5, weight 0.25, cubic.
+        payload.extend_from_slice(&0.5f32.to_le_bytes());
+        payload.extend_from_slice(&1.5f64.to_le_bytes());
+        payload.extend_from_slice(&(-2.5f64).to_le_bytes());
+        payload.extend_from_slice(&0.25f32.to_le_bytes());
+        payload.extend_from_slice(&[2, 0, 0, 0]);
+        // Value 1: 1.0, zero tangents, linear.
+        payload.extend_from_slice(&1.0f32.to_le_bytes());
+        payload.extend_from_slice(&0.0f64.to_le_bytes());
+        payload.extend_from_slice(&0.0f64.to_le_bytes());
+        payload.extend_from_slice(&0.0f32.to_le_bytes());
+        payload.extend_from_slice(&[0, 0, 0, 0]);
+        payload.extend_from_slice(&35.0f32.to_le_bytes()); // default
+        payload.extend_from_slice(&1i32.to_le_bytes()); // has default
+        payload.extend_from_slice(&24_000i32.to_le_bytes()); // tick numerator
+        payload.extend_from_slice(&1i32.to_le_bytes()); // tick denominator
+        payload.extend_from_slice(&1i32.to_le_bytes()); // one key handle
+        payload.extend_from_slice(&7i32.to_le_bytes());
+        payload.extend_from_slice(&28i32.to_le_bytes());
+        payload
+    }
+
+    #[test]
+    fn validation_native_float_channel_decodes() {
+        let schema = native_schema();
+        let names = package_names();
+        let mut walker = ZenWalker::new(&schema, &names);
+        let decoded = walker
+            .decode(&float_channel_payload(), "FloatSection")
+            .expect("float section decodes");
+        assert_eq!(decoded.trailing_bytes, 0);
+        let channel = &decoded.properties.as_array().expect("props")[0]["value"];
+        assert_eq!(channel["struct"], json!("MovieSceneFloatChannel"));
+        let rows = channel["properties"].as_array().expect("channel rows");
+        let row = |name: &str| {
+            rows.iter()
+                .find(|row| row["name"] == json!(name))
+                .map(|row| &row["value"])
+                .expect("row present")
+        };
+        assert_eq!(row("PreInfinityExtrap"), &json!(4));
+        assert_eq!(row("Times"), &json!([0, 28]));
+        let values = row("Values").as_array().expect("values");
+        assert_eq!(values.len(), 2);
+        assert_eq!(values[0]["struct"], json!("MovieSceneFloatValue"));
+        let vrows = values[0]["properties"].as_array().expect("value rows");
+        assert_eq!(vrows[0]["value"], json!(0.5));
+        let tangent = &vrows[1]["value"];
+        assert_eq!(tangent["properties"][0]["value"], json!(1.5));
+        assert_eq!(tangent["properties"][1]["value"], json!(-2.5));
+        assert_eq!(tangent["properties"][2]["value"], json!(0.25));
+        assert_eq!(vrows[2]["value"], json!(2)); // InterpMode: cubic
+        assert_eq!(row("DefaultValue"), &json!(35.0));
+        assert_eq!(row("bHasDefaultValue"), &json!(true));
+        assert_eq!(
+            row("TickResolution")["properties"][0]["value"],
+            json!(24_000)
+        );
+        assert_eq!(row("KeyHandles"), &json!([{"frame": 28, "key_handle": 7}]));
+    }
+
+    #[test]
+    fn validation_native_double_channel_empty_decodes() {
+        let schema = native_schema();
+        let names = package_names();
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&frag(1));
+        payload.push(4);
+        payload.push(4);
+        payload.extend_from_slice(&4i32.to_le_bytes());
+        payload.extend_from_slice(&0i32.to_le_bytes()); // no times
+        payload.extend_from_slice(&32i32.to_le_bytes()); // double value size
+        payload.extend_from_slice(&0i32.to_le_bytes()); // no values
+        payload.extend_from_slice(&(-1.25f64).to_le_bytes());
+        payload.extend_from_slice(&0i32.to_le_bytes()); // no default
+        payload.extend_from_slice(&60_000i32.to_le_bytes());
+        payload.extend_from_slice(&1i32.to_le_bytes());
+        payload.extend_from_slice(&0i32.to_le_bytes()); // no handles
+        let mut walker = ZenWalker::new(&schema, &names);
+        let decoded = walker
+            .decode(&payload, "DoubleSection")
+            .expect("double section decodes");
+        assert_eq!(decoded.trailing_bytes, 0);
+        let channel = &decoded.properties.as_array().expect("props")[0]["value"];
+        let rows = channel["properties"].as_array().expect("channel rows");
+        let default = rows
+            .iter()
+            .find(|row| row["name"] == json!("DefaultValue"))
+            .expect("default row");
+        assert_eq!(default["value"], json!(-1.25));
+    }
+
+    #[test]
+    fn adversarial_native_range_bound_type_refused() {
+        let schema = native_schema();
+        let names = package_names();
+        let mut payload = section_payload();
+        payload[2] = 3; // bound type byte: not a range bound type
+        let mut walker = ZenWalker::new(&schema, &names);
+        let error = walker
+            .decode(&payload, "Section")
+            .expect_err("bad bound type must refuse");
+        assert!(error.0.contains("bound type 3"), "{error}");
+    }
+
+    #[test]
+    fn adversarial_native_channel_framing_refused() {
+        let schema = native_schema();
+        let names = package_names();
+        // (byte offset in the channel payload, poison, message part)
+        let cases: Vec<(usize, [u8; 4], &str)> = vec![
+            (4, 8i32.to_le_bytes(), "times element size 8"),
+            (24, 3i32.to_le_bytes(), "values for 2 times"),
+            (20, 24i32.to_le_bytes(), "value element size 24"),
+        ];
+        for (offset, poison, part) in cases {
+            let mut payload = float_channel_payload();
+            payload[offset..offset + 4].copy_from_slice(&poison);
+            let mut walker = ZenWalker::new(&schema, &names);
+            let error = walker
+                .decode(&payload, "FloatSection")
+                .expect_err("poisoned framing must refuse");
+            assert!(error.0.contains(part), "{error}");
+        }
+        // Default flag outside 0/1 (offset: frag 2 + head 2 + times
+        // (4+4+8) + values (4+4+56) + default 4 = 88).
+        let mut payload = float_channel_payload();
+        payload[88..92].copy_from_slice(&2i32.to_le_bytes());
+        let mut walker = ZenWalker::new(&schema, &names);
+        let error = walker
+            .decode(&payload, "FloatSection")
+            .expect_err("bad default flag must refuse");
+        assert!(error.0.contains("default flag 2"), "{error}");
+        // Tick denominator zero (88 + 4 flag + 4 numerator = 96).
+        let mut payload = float_channel_payload();
+        payload[96..100].copy_from_slice(&0i32.to_le_bytes());
+        let mut walker = ZenWalker::new(&schema, &names);
+        let error = walker
+            .decode(&payload, "FloatSection")
+            .expect_err("zero tick denominator must refuse");
+        assert!(error.0.contains("denominator 0"), "{error}");
+        // Interp mode outside the rich-curve range (first value's
+        // mode byte at frag 2 + head 2 + times 16 + values head 8
+        // + value (4 + 8 + 8 + 4) = 52).
+        let mut payload = float_channel_payload();
+        payload[52] = 9;
+        let mut walker = ZenWalker::new(&schema, &names);
+        let error = walker
+            .decode(&payload, "FloatSection")
+            .expect_err("bad interp mode must refuse");
+        assert!(error.0.contains("interp mode 9"), "{error}");
+    }
+
+    #[test]
+    fn adversarial_native_channel_truncation_refused() {
+        let schema = native_schema();
+        let names = package_names();
+        let payload = float_channel_payload();
+        for cut in [3usize, 20, 40, 80, payload.len() - 1] {
+            let mut walker = ZenWalker::new(&schema, &names);
+            assert!(
+                walker.decode(&payload[..cut], "FloatSection").is_err(),
+                "truncation at {cut} must refuse"
+            );
+        }
+        // A truncated frame range likewise refuses whole.
+        let section = section_payload();
+        let mut walker = ZenWalker::new(&schema, &names);
+        assert!(walker.decode(&section[..6], "Section").is_err());
     }
 }
 
