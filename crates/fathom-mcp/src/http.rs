@@ -1,7 +1,12 @@
 //! MCP over streamable HTTP: `POST /mcp` served by rmcp's
 //! streamable-HTTP service with the same handler as stdio.
 //! Stateless per request, matching the stateless tool design
-//! (SPEC §10).
+//! (SPEC §10) — with one deliberate exception: the Tasks
+//! extension's store is shared by every handler instance the
+//! service factory builds (see [`router`]), because a task
+//! handle is a cross-request artefact by design; a per-instance
+//! store orphans every handle on the client's next request
+//! (FR-05, 2026-12-19).
 //!
 //! Modern-only posture (the D-118 app-embedding finding, applied
 //! here): legacy session mode is off and stateless requests must
@@ -23,6 +28,7 @@ use fathom_core::config::Config;
 use fathom_core::registry::Registry;
 
 use crate::server::FathomServer;
+use crate::tasks::TaskStore;
 
 /// Maximum request-body bytes (the fleet bound; domain payload
 /// limits live separately in `fathom_core::limits`).
@@ -47,11 +53,20 @@ fn modern_only_config() -> StreamableHttpServerConfig {
 pub fn router(state: Arc<HttpState>) -> axum::Router {
     let registry = Arc::clone(&state.registry);
     let config = Arc::clone(&state.config);
+    // One task store for the whole HTTP service (FR-05,
+    // 2026-12-19): the factory below runs per request in
+    // stateless mode and per session otherwise, so a store
+    // owned by any one handler instance would orphan every
+    // task handle as soon as a collecting client made its next
+    // request (discover-on-connect included). Every instance
+    // the factory builds shares this store.
+    let tasks = Arc::new(TaskStore::new());
     let service = StreamableHttpService::new(
         move || {
-            Ok(FathomServer::new(
+            Ok(FathomServer::with_task_store(
                 Arc::clone(&registry),
                 Arc::clone(&config),
+                Arc::clone(&tasks),
             ))
         },
         LocalSessionManager::default().into(),
