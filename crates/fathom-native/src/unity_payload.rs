@@ -498,7 +498,7 @@ impl<'a> TtCursor<'a> {
 /// keep their table order; `children` indexes into the
 /// same vector.
 #[derive(Clone)]
-struct TtTree {
+pub(crate) struct TtTree {
     nodes: Vec<TtNode>,
 }
 
@@ -514,7 +514,7 @@ struct TtNode {
 /// table (levels are relative depths; the root is the
 /// level-0 node). A table whose levels do not form one
 /// rooted tree is a named refusal.
-fn build_tree(data: &TypeTreeData) -> Result<TtTree, String> {
+pub(crate) fn build_tree(data: &TypeTreeData) -> Result<TtTree, String> {
     if data.nodes.is_empty() {
         return Err("type tree carries no nodes".to_string());
     }
@@ -550,9 +550,10 @@ fn align_flagged(flags: i32) -> bool {
 /// referenced type's built tree, or the reason its tree
 /// could not be built. A target absent from the map is
 /// absent from the file's table — both refuse by name.
-type RefTreeMap = std::collections::HashMap<(String, String, String), Result<TtTree, String>>;
+pub(crate) type RefTreeMap =
+    std::collections::HashMap<(String, String, String), Result<TtTree, String>>;
 
-fn decode_typetree_value(
+pub(crate) fn decode_typetree_value(
     tree: &TtTree,
     payload: &[u8],
     little: bool,
@@ -578,6 +579,44 @@ fn decode_typetree_value(
         ));
     }
     Ok(value)
+}
+
+/// Decode only the named top-level field of one object's
+/// payload through its type tree, walking the root's
+/// children in order and stopping at the named field —
+/// the name-resolution route for census rungs that need
+/// an object's `m_Name` without materialising its whole
+/// value (an AnimationClip's value is its curves). A
+/// field the tree does not carry is `Ok(None)`; a payload
+/// that ends before the field, or a child that does not
+/// decode, is a named refusal.
+pub(crate) fn decode_typetree_field(
+    tree: &TtTree,
+    payload: &[u8],
+    little: bool,
+    refs: &RefTreeMap,
+    field: &str,
+) -> Result<Option<Value>, String> {
+    let mut cursor = TtCursor::new(payload, little);
+    let mut visits = 0_usize;
+    let mut registry_seen = false;
+    let children = tree.nodes.first().map(|root| root.children.clone()).unwrap_or_default();
+    for child_index in children {
+        let is_target = tree.nodes[child_index].name == field;
+        let value = decode_node(
+            tree,
+            child_index,
+            &mut cursor,
+            1,
+            &mut visits,
+            refs,
+            &mut registry_seen,
+        )?;
+        if is_target {
+            return Ok(Some(value));
+        }
+    }
+    Ok(None)
 }
 
 fn decode_node(

@@ -648,6 +648,19 @@ mod tests {
         // mechanism). The count here is re-measured
         // mechanically by this test at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 319);
+        // 321 at the HM-T1/HM-T2 landing, 2026-12-19: +2
+        // for census_il2cpp_metadata (fathom-native,
+        // single-file global-metadata.dat header census:
+        // section table, string-pool count, image /
+        // assembly counts cross-checked in-document) and
+        // census_animator_states (fathom-native, the G4
+        // cure: AnimatorController state-grain census over
+        // the packed constant form — states, transitions
+        // with conditions, parameters, clip bindings;
+        // BLOCH origin_lane=ntranch, content_label=sfw
+        // mechanism for both). The count here is
+        // re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 321);
     }
 }
