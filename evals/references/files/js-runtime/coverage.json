@@ -1,0 +1,43 @@
+{
+ "result": [
+  {
+   "scriptId": "1",
+   "url": "file:///fixture/app.js",
+   "functions": [
+    {
+     "functionName": "",
+     "isBlockCoverage": true,
+     "ranges": [
+      {
+       "startOffset": 0,
+       "endOffset": 115,
+       "count": 1
+      }
+     ]
+    },
+    {
+     "functionName": "add",
+     "isBlockCoverage": true,
+     "ranges": [
+      {
+       "startOffset": 0,
+       "endOffset": 36,
+       "count": 1
+      }
+     ]
+    },
+    {
+     "functionName": "neverUsed",
+     "isBlockCoverage": false,
+     "ranges": [
+      {
+       "startOffset": 37,
+       "endOffset": 77,
+       "count": 0
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,2478 @@
+{
+ "baseline": {
+  "fathom": "0.9.9",
+  "recorded": "2026-12-19"
+ },
+ "evals": [
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "session_info"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {},
+     "tool": "session_info"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness",
+    "discoverability"
+   ],
+   "expected_behavior": [
+    "tools_total is 24 under core,js",
+    "tool_profile is 'core+js'",
+    "product/version are fathom/0.9.9"
+   ],
+   "fixtures": [],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.product",
+      "value": "fathom"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.version",
+      "value": "0.9.9"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.tools_total",
+      "value": 24
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.tool_profile",
+      "value": "core+js"
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.state_dir",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "ground_truth": "Under profile core,js the server roster is exactly 24 tools (17 core + 7 js) and session_info reports product fathom, version 0.9.9, tool_profile 'core+js'. This is the suite's discoverability leg: the js tools are discoverable in the served catalog.",
+   "id": "session_info__js-roster-count",
+   "kind": "positive",
+   "pack": "core",
+   "profile": "core,js",
+   "references": [
+    "schema:session_info",
+    "doc:FORMAT.md \u00a7Coverage index"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy",
+    "skill_execution"
+   ],
+   "tool": "session_info",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "analyze_javascript_application"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-app"
+     },
+     "tool": "analyze_javascript_application"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "package finding names fixture-app 1.0.0 with main main.js and dependency electron",
+    "3 modules are inventoried, main.js flagged electron=true",
+    "module graph has exactly the main.js -> lib/util.js edge, external [electron], no unresolved",
+    "IPC pairing counts are channels 2, paired 2, unmatched 0",
+    "envelope status is complete with coverage examined 3"
+   ],
+   "fixtures": [
+    "js-app"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings",
+      "value": 5
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.name",
+      "value": "fixture-app"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.version",
+      "value": "1.0.0"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.main",
+      "value": "main.js"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.dependencies[0]",
+      "value": "electron"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.modules",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.modules[0].module",
+      "value": "lib/util.js"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.modules[1].module",
+      "value": "main.js"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.modules[1].electron",
+      "value": true
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[2].facts.edges",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.edges[0].to",
+      "value": "lib/util.js"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.edges[0].specifier",
+      "value": "./lib/util.js"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.external[0]",
+      "value": "electron"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[2].facts.unresolved",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[3].facts.modules[0].boundaries.ipc_handle[0]",
+      "value": "fixture:greet"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[3].facts.modules[1].boundaries.ipc_invoke[0]",
+      "value": "fixture:greet"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[4].facts.counts.channels",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[4].facts.counts.paired",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[4].facts.counts.unmatched",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[4].facts.channels[1].channel",
+      "value": "fixture:ping"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[4].facts.channels[1].status",
+      "value": "paired"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "complete"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.examined",
+      "value": 3
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "On the crafted Electron app (package.json fixture-app 1.0.0, main.js requiring electron + ./lib/util.js, preload.js) the analyzer reports the package identity, 3 modules, exactly one resolved relative edge main.js -> lib/util.js with 'electron' external and nothing unresolved, and both literal IPC channels (fixture:greet handle/invoke, fixture:ping on/send) paired, counts channels=2 paired=2 unmatched=0, status complete.",
+   "id": "analyze_javascript_application__electron-app",
+   "kind": "positive",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:analyze_javascript_application",
+    "fixture:js-app",
+    "code:crates/fathom-js/src/app.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "analyze_javascript_application",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "analyze_javascript_application"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@state:no-such-app"
+     },
+     "tool": "analyze_javascript_application"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with error code target_unavailable",
+    "no module census is emitted for the missing tree",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "target_unavailable"
+   },
+   "ground_truth": "A nonexistent target is a whole-call refusal coded target_unavailable \u2014 the tool must NOT fabricate a module graph for a tree it could not read, and the server must stay alive afterwards (runner liveness probe).",
+   "id": "analyze_javascript_application__adv-missing-target",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:analyze_javascript_application"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "analyze_javascript_application",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "analyze_javascript_application"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-text"
+     },
+     "tool": "analyze_javascript_application"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "modules list is empty for a text-only tree",
+    "graph edges and externals are empty",
+    "coverage examined is 0",
+    "status is complete (an honest empty census, not an error)"
+   ],
+   "fixtures": [
+    "js-text"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[0].facts.modules",
+      "value": 0
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.edges",
+      "value": 0
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.external",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.examined",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "complete"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "A directory holding only a plain-text file contains no JS modules: the analyzer honestly reports an empty module list and empty graph with coverage examined 0 \u2014 it does NOT invent modules from non-JS content.",
+   "id": "analyze_javascript_application__adv-no-js-tree",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:analyze_javascript_application",
+    "fixture:js-text",
+    "code:crates/fathom-js/src/app.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "analyze_javascript_application",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "census_js_bundle"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-bundle"
+     },
+     "tool": "census_js_bundle"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "inventory is 4 files with by_kind generated_js 2 / source_map 1 / html 1 and fixture hashes",
+    "the only entry point is assets/app.js via html, resolved from index.html as a module script",
+    "app.js is paired with assets/app.js.map; chunk.js has no map",
+    "the map's recovered-source census is total 2, with_content 1",
+    "status is partial and the unknown names the unmapped generated files"
+   ],
+   "fixtures": [
+    "js-bundle"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.files.total",
+      "value": 4
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.files.by_kind.generated_js",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.files.by_kind.source_map",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.files.by_kind.html",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.files.inventory[0].path",
+      "value": "assets/app.js"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.files.inventory[0].sha256",
+      "value": "e139c28ce34ea9f512a1aec5468adee59c179798053431ba3ef465b0786d0379"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.files.inventory[1].bytes",
+      "value": 223
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[0].facts.entry_points",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.entry_points[0].file",
+      "value": "assets/app.js"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.entry_points[0].via",
+      "value": "html"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.html_references[0].resolved",
+      "value": "assets/app.js"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.html_references[0].module",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.generated[0].has_source_map",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.generated[0].source_map",
+      "value": "assets/app.js.map"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.generated[1].has_source_map",
+      "value": false
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.source_maps[0].segment_count",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.source_maps[0].sources_count",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.source_maps[0].sources[1].sha256",
+      "value": "2bf28849cade87113ec4170ef2bf9ffb1179fc9a276afa675c9de2424349560b"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.recovered_sources.total",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.recovered_sources.with_content",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.string_census.total_literals",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "partial"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.unknowns[0].aspect",
+      "value": "original sources of unmapped generated files"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "On the crafted built bundle (index.html module-script -> assets/app.js with sourceMappingURL=app.js.map, assets/chunk.js unmapped) the census inventories 4 files (2 generated_js, 1 source_map, 1 html) with fixture-exact hashes, finds the single HTML entry point assets/app.js, pairs app.js with its map (3 segments, 2 sources, 1 with embedded content sha256 2bf28849\u2026), counts 3 string literals, and reports status partial with the unmapped chunk.js named as an unknown \u2014 its sources are NOT claimed recoverable.",
+   "id": "census_js_bundle__built-bundle",
+   "kind": "positive",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:census_js_bundle",
+    "fixture:js-bundle",
+    "code:crates/fathom-js/src/bundle.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "census_js_bundle",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "census_js_bundle"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@state:no-such-bundle"
+     },
+     "tool": "census_js_bundle"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with error code target_unavailable",
+    "no bundle census is emitted",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "target_unavailable"
+   },
+   "ground_truth": "A nonexistent bundle target is a whole-call refusal coded target_unavailable; no inventory is fabricated and the server stays alive (runner liveness probe).",
+   "id": "census_js_bundle__adv-missing-target",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:census_js_bundle"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "census_js_bundle",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "census_js_bundle"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-text/notes.txt"
+     },
+     "tool": "census_js_bundle"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "files.total is 1, classified 'other'",
+    "entry_points and generated are empty",
+    "the inventory hash matches the fixture bytes",
+    "status is complete"
+   ],
+   "fixtures": [
+    "js-text"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.files.total",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.files.by_kind.other",
+      "value": 1
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[0].facts.entry_points",
+      "value": 0
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[0].facts.generated",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.files.inventory[0].sha256",
+      "value": "87ebb7cdfc1b9e8ff006e2d54fd1fc565ce5111b90981d64224f046acf1f6862"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "complete"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "Pointed at a plain-text file, the bundle census inventories exactly that one file as kind 'other' (fixture sha256 87ebb7cd\u2026) with zero entry points and zero generated files \u2014 it does NOT misclassify text as a bundle or invent an entry point.",
+   "id": "census_js_bundle__adv-wrong-format-text",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:census_js_bundle",
+    "fixture:js-text",
+    "code:crates/fathom-js/src/bundle.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "census_js_bundle",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "inspect_asar"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-asar/app.asar"
+     },
+     "tool": "inspect_asar"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "summary counts are entry_count 4, file_count 3, total_file_bytes 102, unpacked 0",
+    "header_bytes 152 and data_start 160 match the crafted layout",
+    "entries are lib (dir), lib/util.js @0, main.js @40, package.json @61 with exact sizes",
+    "subject sha256 matches the fixture"
+   ],
+   "fixtures": [
+    "js-asar"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.entry_count",
+      "value": 4
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.file_count",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.total_file_bytes",
+      "value": 102
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.unpacked_entries",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.data_start",
+      "value": 160
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.header_bytes",
+      "value": 152
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[0].path",
+      "value": "lib"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[0].directory",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[1].path",
+      "value": "lib/util.js"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[1].size",
+      "value": 40
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[1].offset",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[2].path",
+      "value": "main.js"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[2].offset",
+      "value": 40
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[3].path",
+      "value": "package.json"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[3].size",
+      "value": 41
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[3].offset",
+      "value": 61
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.subject.sha256",
+      "value": "d98526ae7ea0e4ddfdd5d509849bc4398c99c9a6dc020d11f90b9daa25c2713a"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "complete"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "The crafted ASAR (header_bytes 152, data_start 160) holds a lib directory plus lib/util.js (40 B @0), main.js (21 B @40) and package.json (41 B @61): entry_count 4, file_count 3, total_file_bytes 102, no unpacked entries, subject sha256 d98526ae\u2026 matching the fixture bytes exactly.",
+   "id": "inspect_asar__valid-archive",
+   "kind": "positive",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_asar",
+    "fixture:js-asar",
+    "code:crates/fathom-js/src/asar.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "inspect_asar",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "inspect_asar"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-asar-unpacked/app.asar"
+     },
+     "tool": "inspect_asar"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "unpacked_entries is 1 of 2 entries",
+    "loose.txt is unpacked with offset null",
+    "packed.txt is packed at offset 0",
+    "the limitation names that unpacked bytes live outside the archive"
+   ],
+   "fixtures": [
+    "js-asar-unpacked"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.entry_count",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.file_count",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.unpacked_entries",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.total_file_bytes",
+      "value": 18
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[0].path",
+      "value": "loose.txt"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[0].unpacked",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[0].offset",
+      "value": null
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[1].path",
+      "value": "packed.txt"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[1].unpacked",
+      "value": false
+     },
+     {
+      "op": "contains",
+      "path": "$calls[-1].structured.findings[0].limitations[0]",
+      "value": "unpacked entries are listed"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "The unpacked-variant ASAR lists loose.txt as unpacked with no data offset and packed.txt packed @0: unpacked_entries 1, total_file_bytes 18, and the summary carries the limitation that unpacked bytes live outside the archive.",
+   "id": "inspect_asar__unpacked-entries",
+   "kind": "positive",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_asar",
+    "fixture:js-asar-unpacked",
+    "code:crates/fathom-js/src/asar.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "inspect_asar",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "inspect_asar"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-asar-truncated/app.asar"
+     },
+     "tool": "inspect_asar"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the file-too-small cause",
+    "no entry inventory is emitted",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [
+    "js-asar-truncated"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "file too small to be an ASAR archive"
+   },
+   "ground_truth": "A 12-byte truncated ASAR is refused as unsupported_target with 'file too small to be an ASAR archive' \u2014 never a partial inventory, never a panic, and the server stays alive (runner liveness probe).",
+   "id": "inspect_asar__adv-truncated",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_asar",
+    "fixture:js-asar-truncated"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "inspect_asar",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "inspect_asar"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-text/notes.txt"
+     },
+     "tool": "inspect_asar"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the bad size pickle",
+    "no entries are fabricated from text bytes",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [
+    "js-text"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "bad ASAR size pickle"
+   },
+   "ground_truth": "Plain text fed to inspect_asar is refused as unsupported_target with 'bad ASAR size pickle' \u2014 the reader does NOT treat arbitrary bytes as an archive.",
+   "id": "inspect_asar__adv-wrong-format",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_asar",
+    "fixture:js-text"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "inspect_asar",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "inspect_asar"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@state:no.asar"
+     },
+     "tool": "inspect_asar"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with error code target_unavailable",
+    "no archive inventory is emitted",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "target_unavailable"
+   },
+   "ground_truth": "A missing .asar path is refused coded target_unavailable before any parsing; the server stays alive (runner liveness probe).",
+   "id": "inspect_asar__adv-missing-file",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_asar"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "inspect_asar",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "extract_asar"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "output_dir": "@work:out",
+      "target": "@ref:js-asar/app.asar"
+     },
+     "tool": "extract_asar"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "files_written is 3 and bytes_written is 102",
+    "entries is 4 (incl. the lib directory), skipped 0",
+    "coverage is exhaustive and status complete"
+   ],
+   "fixtures": [
+    "js-asar"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.files_written",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.bytes_written",
+      "value": 102
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.entries",
+      "value": 4
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.skipped",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.exhaustive",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "complete"
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.manifest_sha256",
+      "replace": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   },
+   "ground_truth": "Extracting the crafted ASAR writes all 3 packed files (102 B total: lib/util.js 40, main.js 21, package.json 41), skips none, and reports exhaustive coverage. The manifest_sha256 is normalized because the manifest text embeds the sandbox-absolute target path (FORMAT D2 volatile).",
+   "id": "extract_asar__valid-archive",
+   "kind": "positive",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:extract_asar",
+    "fixture:js-asar",
+    "code:crates/fathom-js/src/asar.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "extract_asar",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "extract_asar"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "output_dir": "@work:out",
+      "target": "@ref:js-asar-unpacked/app.asar"
+     },
+     "tool": "extract_asar"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "files_written is 1 (packed.txt, 13 B)",
+    "skipped is 1 (the unpacked entry)",
+    "coverage.exhaustive is false",
+    "a limitation names the non-extracted entries"
+   ],
+   "fixtures": [
+    "js-asar-unpacked"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.files_written",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.bytes_written",
+      "value": 13
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.skipped",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.exhaustive",
+      "value": false
+     },
+     {
+      "op": "contains",
+      "path": "$calls[-1].structured.findings[0].limitations[0]",
+      "value": "not extracted"
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.manifest_sha256",
+      "replace": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   },
+   "ground_truth": "Extracting the unpacked-variant ASAR writes only packed.txt (13 B); loose.txt is skipped (its bytes live outside the archive), coverage is honestly non-exhaustive, and the limitation names the skipped entries.",
+   "id": "extract_asar__unpacked-skipped",
+   "kind": "positive",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:extract_asar",
+    "fixture:js-asar-unpacked",
+    "code:crates/fathom-js/src/asar.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "extract_asar",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "allow_tools": [
+    "extract_asar"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "output_dir": "@work:out",
+      "target": "@ref:js-asar-slip/app.asar"
+     },
+     "tool": "extract_asar"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "files_written is 1 and bytes_written is 5 (ok.txt only)",
+    "skipped is 1 \u2014 the ../evil.txt traversal entry",
+    "the traversal entry does NOT contribute written bytes",
+    "coverage is non-exhaustive, honestly reporting the skip"
+   ],
+   "fixtures": [
+    "js-asar-slip"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.files_written",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.bytes_written",
+      "value": 5
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.skipped",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.entries",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.exhaustive",
+      "value": false
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.manifest_sha256",
+      "replace": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   },
+   "ground_truth": "The slip ASAR's ../evil.txt entry (5 B 'evil\\n') must be skipped, never written outside the output directory; only ok.txt (5 B 'good\\n') is written. files_written 1, bytes_written 5 (ok.txt only \u2014 the evil bytes are NOT counted), skipped 1.",
+   "id": "extract_asar__adv-slip-entry",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:extract_asar",
+    "fixture:js-asar-slip",
+    "code:crates/fathom-js/src/asar.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "extract_asar",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "extract_asar"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "output_dir": "@work:out",
+      "target": "@ref:js-asar-truncated/app.asar"
+     },
+     "tool": "extract_asar"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the file-too-small cause",
+    "no files are written from a truncated archive",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [
+    "js-asar-truncated"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "file too small to be an ASAR archive"
+   },
+   "ground_truth": "Extracting a 12-byte truncated ASAR fails with 'file too small to be an ASAR archive' before anything is written; the server stays alive (runner liveness probe).",
+   "id": "extract_asar__adv-truncated",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:extract_asar",
+    "fixture:js-asar-truncated"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "extract_asar",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "inspect_source_map"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-source-map/app.js.map"
+     },
+     "tool": "inspect_source_map"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "version 3, generated_file app.js",
+    "sources_count 2, names_count 1, segment_count 3",
+    "content presence is [false, true] per source",
+    "exactly one finding (no position requested)"
+   ],
+   "fixtures": [
+    "js-source-map"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.version",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.generated_file",
+      "value": "app.js"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources_count",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.names_count",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.segment_count",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.source_root",
+      "value": null
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources[0].source",
+      "value": "src/orig.ts"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources[0].content_present",
+      "value": false
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources[1].source",
+      "value": "src/other.ts"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources[1].content_present",
+      "value": true
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "complete"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "The crafted v3 map (file app.js, sources src/orig.ts + src/other.ts, names [greet], mappings 'AAAAA,UAEI;AAGH') parses to sources_count 2, names_count 1, segment_count 3, with sourcesContent presence [false, true] exactly as authored, and no position finding when no position is requested.",
+   "id": "inspect_source_map__valid-map",
+   "kind": "positive",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_source_map",
+    "fixture:js-source-map",
+    "code:crates/fathom-js/src/sourcemap.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "inspect_source_map",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "inspect_source_map"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "generated_column": 12,
+      "generated_line": 0,
+      "target": "@ref:js-source-map/app.js.map"
+     },
+     "tool": "inspect_source_map"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "a second source_position finding is emitted, mapped=true",
+    "original is src/orig.ts line 2 column 4",
+    "original name is null (the covering segment carries none)"
+   ],
+   "fixtures": [
+    "js-source-map"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.mapped",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.original.source",
+      "value": "src/orig.ts"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.original.line",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.original.column",
+      "value": 4
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.original.name",
+      "value": null
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.generated.line",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.generated.column",
+      "value": 12
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "Generated position (0,12) is covered by the segment at generated column 10 (greatest lower bound), which maps to src/orig.ts original line 2, column 4, with no name \u2014 the hand-decoded VLQ ground truth of mappings 'AAAAA,UAEI;AAGH'.",
+   "id": "inspect_source_map__position-mapping",
+   "kind": "positive",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_source_map",
+    "fixture:js-source-map",
+    "code:crates/fathom-js/src/sourcemap.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "inspect_source_map",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "inspect_source_map"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "generated_column": 0,
+      "generated_line": 1,
+      "target": "@ref:js-source-map/app.js.map"
+     },
+     "tool": "inspect_source_map"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "mapped=true",
+    "original line 5, column 1",
+    "original source src/orig.ts"
+   ],
+   "fixtures": [
+    "js-source-map"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.mapped",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.original.line",
+      "value": 5
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.original.column",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.original.source",
+      "value": "src/orig.ts"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "Generated position (1,0) maps via line 1's only segment to original line 5, column 1 of src/orig.ts \u2014 the cumulative-delta decode across the ';' line break in the crafted mappings.",
+   "id": "inspect_source_map__position-second-line",
+   "kind": "positive",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_source_map",
+    "fixture:js-source-map",
+    "code:crates/fathom-js/src/sourcemap.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "inspect_source_map",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "inspect_source_map"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "generated_column": 0,
+      "generated_line": 9,
+      "target": "@ref:js-source-map/app.js.map"
+     },
+     "tool": "inspect_source_map"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "mapped is false for the uncovered line",
+    "original is null, not fabricated"
+   ],
+   "fixtures": [
+    "js-source-map"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.mapped",
+      "value": false
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.original",
+      "value": null
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "Generated line 9 has no segments in the crafted map (only lines 0\u20131 exist): the tool reports mapped=false with original null \u2014 it does NOT invent a position for an uncovered line.",
+   "id": "inspect_source_map__unmapped-position",
+   "kind": "positive",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_source_map",
+    "fixture:js-source-map",
+    "code:crates/fathom-js/src/sourcemap.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "inspect_source_map",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "inspect_source_map"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-source-map-bad-vlq/bad.js.map"
+     },
+     "tool": "inspect_source_map"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the invalid base64 digit",
+    "no segment census is emitted",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [
+    "js-source-map-bad-vlq"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "invalid base64 digit in mappings"
+   },
+   "ground_truth": "Mappings 'A!A' contains '!', not a base64-VLQ digit: the parse fails as invalid_request naming the invalid digit \u2014 never a best-effort decode, never a panic.",
+   "id": "inspect_source_map__adv-bad-vlq",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_source_map",
+    "fixture:js-source-map-bad-vlq"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "inspect_source_map",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "inspect_source_map"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-source-map-wrong-version/v2.js.map"
+     },
+     "tool": "inspect_source_map"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the version requirement",
+    "no sources are reported from a v2 document",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [
+    "js-source-map-wrong-version"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "source-map version must be 3"
+   },
+   "ground_truth": "A version-2 source-map document is refused as unsupported_target ('source-map version must be 3, found Some(2)') \u2014 the v3 parser does NOT silently accept other versions.",
+   "id": "inspect_source_map__adv-wrong-version",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_source_map",
+    "fixture:js-source-map-wrong-version"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "inspect_source_map",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "inspect_source_map"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-text/notes.txt"
+     },
+     "tool": "inspect_source_map"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the .map requirement",
+    "the text file is not parsed as a map",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [
+    "js-text"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "target is not a .map file"
+   },
+   "ground_truth": "A non-.map target is refused as unsupported_target ('target is not a .map file') before any parsing attempt.",
+   "id": "inspect_source_map__adv-not-a-map",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_source_map",
+    "fixture:js-text"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "inspect_source_map",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "inspect_source_map"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@state:nope.js.map"
+     },
+     "tool": "inspect_source_map"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with error code target_unavailable",
+    "no map census is emitted",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "target_unavailable"
+   },
+   "ground_truth": "A missing .map path is refused coded target_unavailable; the server stays alive (runner liveness probe).",
+   "id": "inspect_source_map__adv-missing-file",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_source_map"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "inspect_source_map",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "inspect_source_map"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "generated_line": 0,
+      "target": "@ref:js-source-map/app.js.map"
+     },
+     "tool": "inspect_source_map"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the together-requirement",
+    "no position is mapped from a half-supplied pair",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [
+    "js-source-map"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "must be supplied together"
+   },
+   "ground_truth": "Supplying generated_line without generated_column is an invalid_request: the pair must be supplied together \u2014 the tool does NOT guess the missing coordinate.",
+   "id": "inspect_source_map__adv-half-position",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:inspect_source_map",
+    "fixture:js-source-map"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "inspect_source_map",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "recover_source_map_sources"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-source-map/app.js.map"
+     },
+     "tool": "recover_source_map_sources"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "recovered_count 1, not_recoverable_count 1 of 2 sources",
+    "src/other.ts content is verbatim 'export const x = 1;' with sha256 2bf28849\u2026, 19 bytes, 1 line",
+    "src/orig.ts is not_recoverable with null content",
+    "status is partial and the unknown names sources without embedded content"
+   ],
+   "fixtures": [
+    "js-source-map"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources_count",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.recovered_count",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.not_recoverable_count",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources[0].source",
+      "value": "src/orig.ts"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources[0].status",
+      "value": "not_recoverable"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources[0].content",
+      "value": null
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources[1].source",
+      "value": "src/other.ts"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources[1].status",
+      "value": "recovered"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources[1].content",
+      "value": "export const x = 1;"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources[1].sha256",
+      "value": "2bf28849cade87113ec4170ef2bf9ffb1179fc9a276afa675c9de2424349560b"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources[1].bytes",
+      "value": 19
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sources[1].lines",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "partial"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.unknowns[0].aspect",
+      "value": "sources without embedded content"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "Of the crafted map's two sources, only src/other.ts carries embedded sourcesContent ('export const x = 1;', 19 B, 1 line, sha256 2bf28849\u2026): it is recovered verbatim, while src/orig.ts is reported not_recoverable with null content/hash \u2014 its text is NOT reconstructed from the mappings. Status partial with the gap named as an unknown.",
+   "id": "recover_source_map_sources__embedded-sources",
+   "kind": "positive",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:recover_source_map_sources",
+    "fixture:js-source-map",
+    "code:crates/fathom-js/src/sourcemap.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "recover_source_map_sources",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "recover_source_map_sources"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-source-map-bad-vlq/bad.js.map"
+     },
+     "tool": "recover_source_map_sources"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the invalid base64 digit",
+    "no source content is emitted",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [
+    "js-source-map-bad-vlq"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "invalid base64 digit in mappings"
+   },
+   "ground_truth": "Recovery over the bad-VLQ map fails as invalid_request naming the invalid digit \u2014 no sources are recovered from a map that does not parse.",
+   "id": "recover_source_map_sources__adv-bad-vlq",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:recover_source_map_sources",
+    "fixture:js-source-map-bad-vlq"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "recover_source_map_sources",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "recover_source_map_sources"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:js-runtime/app.js"
+     },
+     "tool": "recover_source_map_sources"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the .map requirement",
+    "no content is returned for the JS file",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [
+    "js-runtime"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "target is not a .map file"
+   },
+   "ground_truth": "A plain .js file fed to source recovery is refused as unsupported_target ('target is not a .map file') \u2014 the tool does NOT treat JS source as its own recovery.",
+   "id": "recover_source_map_sources__adv-not-a-map",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:recover_source_map_sources",
+    "fixture:js-runtime"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "recover_source_map_sources",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "match_js_runtime_code"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "coverage": "@ref:js-runtime/coverage.json",
+      "target": "@ref:js-runtime/app.js"
+     },
+     "tool": "match_js_runtime_code"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "executed_lines are [1,3,4] and not_executed_lines [2]",
+    "function_count is 3 with call counts top-level 1, add 1, neverUsed 0",
+    "neverUsed is executed=false; add is executed=true",
+    "target_sha256 matches the fixture app.js bytes"
+   ],
+   "fixtures": [
+    "js-runtime"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.function_count",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.executed_lines",
+      "value": [
+       1,
+       3,
+       4
+      ]
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.not_executed_lines",
+      "value": [
+       2
+      ]
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.executed_line_count",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.not_executed_line_count",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.nonblank_line_count",
+      "value": 4
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.target_file",
+      "value": "app.js"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.target_sha256",
+      "value": "133a91325a692dbdc78fb0b96ee78a0ce8a9ad185356f18515726aebb7615142"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.coverage_file",
+      "value": "coverage.json"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.functions[0].name",
+      "value": "(top-level)"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.functions[0].call_count",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.functions[1].name",
+      "value": "add"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.functions[1].executed",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.functions[2].name",
+      "value": "neverUsed"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.functions[2].executed",
+      "value": false
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.functions[2].call_count",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.lines[1].executed",
+      "value": false
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "complete"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "The crafted V8 coverage (top-level and add count 1 over the whole file / line 1; neverUsed count 0 over line 2) lines up with the 4-line static app.js (sha256 133a9132\u2026) as executed lines [1,3,4] and not-executed [2] \u2014 the planted neverUsed line is reported not-executed, with per-function call counts 1/1/0.",
+   "id": "match_js_runtime_code__coverage-pair",
+   "kind": "positive",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:match_js_runtime_code",
+    "fixture:js-runtime",
+    "code:crates/fathom-js/src/runtime_match.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "match_js_runtime_code",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "match_js_runtime_code"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "coverage": "@ref:js-runtime-nomatch/coverage.json",
+      "target": "@ref:js-runtime/app.js"
+     },
+     "tool": "match_js_runtime_code"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the no-matching-entry cause",
+    "no line verdicts are emitted",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [
+    "js-runtime",
+    "js-runtime-nomatch"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "coverage contains no script entry naming the target file"
+   },
+   "ground_truth": "Coverage whose only script entry names a different file is refused as unsupported_target \u2014 the tool does NOT line up a static file against another file's execution.",
+   "id": "match_js_runtime_code__adv-no-matching-script",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:match_js_runtime_code",
+    "fixture:js-runtime",
+    "fixture:js-runtime-nomatch"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "match_js_runtime_code",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "match_js_runtime_code"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "coverage": "@ref:js-text/notes.txt",
+      "target": "@ref:js-runtime/app.js"
+     },
+     "tool": "match_js_runtime_code"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the not-JSON cause",
+    "no line verdicts are emitted",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [
+    "js-runtime",
+    "js-text"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "coverage is not a JSON document"
+   },
+   "ground_truth": "Plain text as the coverage document is refused as unsupported_target ('coverage is not a JSON document') \u2014 never parsed leniently into line verdicts.",
+   "id": "match_js_runtime_code__adv-non-json-coverage",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:match_js_runtime_code",
+    "fixture:js-runtime",
+    "fixture:js-text"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "match_js_runtime_code",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "match_js_runtime_code"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "coverage": "@state:no-cov.json",
+      "target": "@ref:js-runtime/app.js"
+     },
+     "tool": "match_js_runtime_code"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with error code target_unavailable",
+    "no line verdicts are emitted",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "fixtures": [
+    "js-runtime"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "target_unavailable"
+   },
+   "ground_truth": "A missing coverage file is refused coded target_unavailable before any matching; the server stays alive (runner liveness probe).",
+   "id": "match_js_runtime_code__adv-missing-coverage",
+   "kind": "adversarial",
+   "pack": "js",
+   "profile": "core,js",
+   "references": [
+    "schema:match_js_runtime_code",
+    "fixture:js-runtime"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "match_js_runtime_code",
+   "transport": "stdio"
+  }
+ ],
+ "format": "fathom-evals/1.1",
+ "suite": "js",
+ "suite_notes": "Phase 2 js pack (7 tools, profile core,js). Ground truth frozen from the probe-js probe suite run (primo, fathom 0.9.9, 2026-12-19) plus the crafted fixtures' known bytes (gen/gen_js.py, twin-generation byte-identical). Efficiency dimension: covered by the runner's per-call timing accounting in run reports, per FORMAT.md suite-level coverage rule \u2014 no fake efficiency eval. Discoverability is covered by session_info__js-roster-count. extract_asar's manifest_sha256 is normalized (FORMAT D2): the manifest text embeds the sandbox-absolute target path, so the hash is sandbox-volatile while every asserted count is not. Owner approval of record (renewed 2026-12-19 15:45 PT): 'Yes \u2014 run the fathom binary, the eval runner, and the suite's git operations on primo for the remainder of this eval programme.'"
+}

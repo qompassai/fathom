@@ -280,6 +280,118 @@
    "sha256": "0b0e88fea0ba972178b5a5253512f4210c342f87b20b488b2495feed9b7742dc"
   },
   {
+   "bytes": 446,
+   "description": "analyze_javascript_application: Electron app (package.json, main/preload with paired IPC channels fixture:greet/fixture:ping, lib/util.js required relatively).",
+   "files": {
+    "lib/util.js": "581e8c85015980a556291e55339bd93e854f6ec12224d7627262236dcfb39a41",
+    "main.js": "16a3b2c7e167bbb0a89d54d016e792da74a3ed9a0bfba7211a7d330d1c096f42",
+    "package.json": "f0b8326f62f3e33818ec404bfeeea244b2a0e600644af1da49ee14db42e76035",
+    "preload.js": "ff473d6e1e2296e531132e546d679d33dde86831e530daa57f5da6d8c4864836"
+   },
+   "generator": "gen/gen_js.py",
+   "id": "js-app",
+   "path": "files/js-app",
+   "sha256": "8b93e218808d502228b4bb174f9bb1022678c007c9b7268bcbc6538a566e9054"
+  },
+  {
+   "bytes": 262,
+   "description": "inspect_asar/extract_asar: valid ASAR, entries lib/util.js, main.js, package.json with known bytes/offsets (mirrors fathom-js asar.rs builder).",
+   "generator": "gen/gen_js.py",
+   "id": "js-asar",
+   "path": "files/js-asar",
+   "sha256": "d98526ae7ea0e4ddfdd5d509849bc4398c99c9a6dc020d11f90b9daa25c2713a"
+  },
+  {
+   "bytes": 122,
+   "description": "extract_asar adversarial: ASAR entry path ../evil.txt plus ok.txt; traversal entry must be skipped, never written.",
+   "generator": "gen/gen_js.py",
+   "id": "js-asar-slip",
+   "path": "files/js-asar-slip",
+   "sha256": "9d60654e02b8bdeec6f785a8bd9e6193e06ce1381e3b23d5e5a9e4514184a95b"
+  },
+  {
+   "bytes": 12,
+   "description": "inspect_asar adversarial: valid ASAR truncated to 12 bytes (<16, too small to be an ASAR archive).",
+   "generator": "gen/gen_js.py",
+   "id": "js-asar-truncated",
+   "path": "files/js-asar-truncated",
+   "sha256": "9cd27fe7e48af32a34977c3e8d453e2eab6e3301922e1a92da0dc732a5bb86fc"
+  },
+  {
+   "bytes": 117,
+   "description": "inspect_asar/extract_asar: ASAR with one packed entry and one unpacked entry (bytes outside archive).",
+   "generator": "gen/gen_js.py",
+   "id": "js-asar-unpacked",
+   "path": "files/js-asar-unpacked",
+   "sha256": "c4187a03b13e0e54a03930fa87915c874a6ab1d9686fe1a827621fe3d57c196a"
+  },
+  {
+   "bytes": 459,
+   "description": "census_js_bundle: built web app (index.html module script -> assets/app.js with sourceMappingURL to app.js.map, assets/chunk.js without a map).",
+   "files": {
+    "assets/app.js": "e139c28ce34ea9f512a1aec5468adee59c179798053431ba3ef465b0786d0379",
+    "assets/app.js.map": "20811cab8232e981727abd7637596901968d68d79b57c0fd28a1c053aa9a5182",
+    "assets/chunk.js": "278d6f6c4e378ff39358278844a44f4b28feab009d501f7a53653bc4ebbb3799",
+    "index.html": "569bde7df3f6fd835e4740f252ce87b93c8349137b66bb4ebf2de61c9b6052b0"
+   },
+   "generator": "gen/gen_js.py",
+   "id": "js-bundle",
+   "path": "files/js-bundle",
+   "sha256": "7a486116dfb7ccf1e0bf3ee9f9af75995fc6815916109bbfbc891ae738208727"
+  },
+  {
+   "bytes": 761,
+   "description": "match_js_runtime_code: static app.js (4 lines) + V8 coverage (top-level/add count 1, neverUsed count 0); executed lines 1,3,4, not-executed line 2.",
+   "files": {
+    "app.js": "133a91325a692dbdc78fb0b96ee78a0ce8a9ad185356f18515726aebb7615142",
+    "coverage.json": "6598fc5a27382f7b67a4fd7ac7969068e98055771824881266e87eba510059f2"
+   },
+   "generator": "gen/gen_js.py",
+   "id": "js-runtime",
+   "path": "files/js-runtime",
+   "sha256": "a9e5551aaf149be6a6c5bdf2868c285a3723ce4f9c6735ff6900cdcfc8cd24d1"
+  },
+  {
+   "bytes": 103,
+   "description": "match_js_runtime_code adversarial: V8 coverage whose only script entry names a different file.",
+   "generator": "gen/gen_js.py",
+   "id": "js-runtime-nomatch",
+   "path": "files/js-runtime-nomatch",
+   "sha256": "37046c2b45e96404e0facdc0d933224e9a91e151f1dfd8fac75727827cc7f6b0"
+  },
+  {
+   "bytes": 223,
+   "description": "inspect_source_map/recover_source_map_sources: source-map v3, sources src/orig.ts (no content) + src/other.ts (content 'export const x = 1;'), names [greet], mappings AAAAA,UAEI;AAGH (3 segments).",
+   "generator": "gen/gen_js.py",
+   "id": "js-source-map",
+   "path": "files/js-source-map",
+   "sha256": "20811cab8232e981727abd7637596901968d68d79b57c0fd28a1c053aa9a5182"
+  },
+  {
+   "bytes": 55,
+   "description": "inspect_source_map adversarial: mappings 'A!A' contains an invalid base64 VLQ digit.",
+   "generator": "gen/gen_js.py",
+   "id": "js-source-map-bad-vlq",
+   "path": "files/js-source-map-bad-vlq",
+   "sha256": "c16d87f24e6f67bba1d9a0c5d8066821cc8c0141bebd53bdb159d8d77f1242cc"
+  },
+  {
+   "bytes": 46,
+   "description": "inspect_source_map adversarial: source-map version 2 document, must be refused as unsupported.",
+   "generator": "gen/gen_js.py",
+   "id": "js-source-map-wrong-version",
+   "path": "files/js-source-map-wrong-version",
+   "sha256": "224938f2c60028768306820de24aabab699e897d60d0d42b5a72f7f90e826c45"
+  },
+  {
+   "bytes": 33,
+   "description": "wrong-format adversarial: plain text file, not an ASAR archive and not a .map file.",
+   "generator": "gen/gen_js.py",
+   "id": "js-text",
+   "path": "files/js-text",
+   "sha256": "87ebb7cdfc1b9e8ff006e2d54fd1fc565ce5111b90981d64224f046acf1f6862"
+  },
+  {
    "bytes": 417,
    "description": "census_audio_tree: header-valid MPEG1 Layer III frame (128 kbps, 44100 Hz) + zero payload.",
    "generator": "gen/gen_audio.py",

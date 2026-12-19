@@ -1,0 +1,3136 @@
+{
+ "date": "2026-12-19",
+ "fathom": "0.9.9",
+ "format": "fathom-evals/1",
+ "results": [
+  {
+   "calls": [
+    {
+     "content_text": "{\"allow_tools\":[\"session_info\"],\"catalog_digest\":\"e874f7ca9390d79152365cb7f223fbb7ad9dd2c7f20bab53ee6a7be0a35c2dda\",\"product\":\"fathom\",\"source_revision\":\"f54526a7429caf600414f085dc324b11b105890b-dirty\",\"state_dir\":\"/tmp/fathom-eval-_3v77ya5/state/fathom\",\"target_roots\":1,\"tool_profile\":\"core+js\",\"tools\":[{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Static analysis of a JS/Electron application: modules, graph, IPC boundaries\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"analyze_javascript_application\",\"provider\":\"javascript\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Bind caller-authored reconstruction claims to the subject's retained export: server-computed record digests, subject/export/producer bindings, stored as a verifiable proof\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"claims\":{\"description\":\"Claims to bind: {claim_id, class, statement, evidence: [{inventory, key}]}; record digests are computed by the server, never supplied\",\"items\":{\"type\":\"object\"},\"type\":\"array\"},\"detail\":{\"description\":\"Summary is the default; complete adds the stored proof body\",\"enum\":[\"complete\",\"summary\"],\"type\":\"string\"},\"export_mode\":{\"description\":\"Bind the subject's retained video ingest document (YouTube-RE lane) instead of a Ghidra export; 'function' does not apply\",\"enum\":[\"video-ingest\"],\"type\":\"string\"},\"function\":{\"description\":\"Bind the per-function dossier export for this function instead of the overview export\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"claims\",\"target\"],\"type\":\"object\"},\"name\":\"build_reconstruction_obligation_ledger\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Combined census of a Python application with a built JavaScript frontend: the Python tree census, the JS bundle census of each detected frontend root, and the seam between them \u2014 template-to-bundle references, shared static-asset manifests, and API routes joined across both sides\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"detail\":{\"description\":\"Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, location, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.\",\"enum\":[\"summary\",\"complete\"],\"type\":\"string\"},\"page\":{\"description\":\"Zero-based page of the findings array to return, with 'page_size'.\",\"minimum\":0,\"type\":\"integer\"},\"page_size\":{\"description\":\"Findings per page when 'page' or 'page_size' is given (default 50).\",\"maximum\":500,\"minimum\":1,\"type\":\"integer\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"census_combined_app\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Built-web-app bundle census: file inventory, entry points (HTML references,              vite/webpack/esbuild manifests), the chunk graph, source-map pairing, the              recovered-source census per map, and a structural string census for              generated files without maps\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"detail\":{\"description\":\"Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, location, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.\",\"enum\":[\"summary\",\"complete\"],\"type\":\"string\"},\"page\":{\"description\":\"Zero-based page of the findings array to return, with 'page_size'.\",\"minimum\":0,\"type\":\"integer\"},\"page_size\":{\"description\":\"Findings per page when 'page' or 'page_size' is given (default 50).\",\"maximum\":500,\"minimum\":1,\"type\":\"integer\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"census_js_bundle\",\"provider\":\"javascript\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Compare two artifacts: identity, sizes, and byte equality\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"a\":{\"type\":\"string\"},\"b\":{\"type\":\"string\"}},\"required\":[\"a\",\"b\"],\"type\":\"object\"},\"name\":\"compare_artifacts\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Delete one stored reconstruction proof for a subject (operator verb)\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"proof_id\":{\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"proof_id\",\"target\"],\"type\":\"object\"},\"name\":\"delete_reconstruction_proof\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Package evidence envelopes into a digest-sealed bundle\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"results\":{\"items\":{\"type\":\"object\"},\"type\":\"array\"}},\"required\":[\"results\"],\"type\":\"object\"},\"name\":\"export_evidence_bundle\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"observe\",\"description\":\"Extract the packed entries of an ASAR archive into an output directory under a target root, with a sha256 manifest; unpacked entries and paths that would escape the output directory are reported in the manifest, never written\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"output_dir\":{\"description\":\"Output directory under a configured target root\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"output_dir\",\"target\"],\"type\":\"object\"},\"name\":\"extract_asar\",\"provider\":\"asar\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"ASAR archive inventory: entries, sizes, offsets, unpacked flags\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"inspect_asar\",\"provider\":\"asar\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Source-map v3 parsing: sources, sourcesContent presence, segments, and generated-to-original position mapping\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"generated_column\":{\"minimum\":0,\"type\":\"integer\"},\"generated_line\":{\"minimum\":0,\"type\":\"integer\"},\"target\":{\"description\":\"Path to a .map file under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"inspect_source_map\",\"provider\":\"javascript\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Emit the fathom -> ardor translation cue (fathom-translation-cue/1) for a completed extraction: re-reads the extraction manifest, gates the named line (status OK + extract_rc 0, the \u00a73 sentence CLEARED of record, the placed tree present), fingerprints the placed tree, and writes the cue into the ardor cue spool; idempotent, and a differing cue at the same spool name is a CUE_CONFLICT refusal, never an overwrite\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"manifest\":{\"description\":\"Manifest file override, under a configured target root; absent uses the intake config's cue_manifest_path\",\"type\":\"string\"},\"manifest_line\":{\"description\":\"1-based manifest line number\",\"minimum\":1,\"type\":\"integer\"},\"slug\":{\"description\":\"The extracted game's slug; with manifest_line, both must agree\",\"type\":\"string\"},\"spool_dir\":{\"description\":\"Cue spool directory override, under a configured target root; absent uses the intake config's cue_spool_dir\",\"type\":\"string\"}},\"type\":\"object\"},\"name\":\"intake_cue_translation\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Build a corpus declaration (corpus-declaration/1: path + sha256 per item, provenance, named consumer) over a directory under a target root; the declaration is the scope every intake run answers to, and is written to `out` or to the server state's content-addressed declaration store\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"consumer\":{\"description\":\"The named consumer the declaration is authored for\",\"type\":\"string\"},\"declared_by\":{\"type\":\"string\"},\"origin_class\":{\"type\":\"string\"},\"origin_name\":{\"type\":\"string\"},\"out\":{\"description\":\"Declaration file to write, under a configured target root; absent writes the content-addressed store under the server state dir\",\"type\":\"string\"},\"target\":{\"description\":\"Directory under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"intake_declare\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Provision and verify the intake sandbox: host primitives, user namespaces, and the locked tool closure realised offline with sandbox-fallback pinned false; any failure is a named refusal and nothing runs\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"},\"name\":\"intake_preflight\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Run the screening pipeline over a declaration: hash-verified intake, the model gates of record, and sandboxed listing plus budgeted extraction into quarantine; per-item SCREEN_* verdicts, fail-closed, with the run record retained under the server state dir\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"declaration\":{\"description\":\"Declaration file under a configured target root\",\"type\":\"string\"},\"detail\":{\"description\":\"Summary is the default; complete adds the full run record\",\"enum\":[\"complete\",\"summary\"],\"type\":\"string\"}},\"required\":[\"declaration\"],\"type\":\"object\"},\"name\":\"intake_screen\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Verify a declaration against the filesystem without screening: per item present / hash-ok / mismatch / missing\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"declaration\":{\"description\":\"Declaration file under a configured target root\",\"type\":\"string\"}},\"required\":[\"declaration\"],\"type\":\"object\"},\"name\":\"intake_verify_declaration\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Runtime code match: line a static JS file up with what actually executed, from a V8 coverage document (Node/Electron/Chromium), reporting executed and not-executed lines and per-function call counts\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"coverage\":{\"description\":\"Path to a V8 coverage JSON document under a configured target root\",\"type\":\"string\"},\"target\":{\"description\":\"Path to the static JS file under a configured target root\",\"type\":\"string\"}},\"required\":[\"coverage\",\"target\"],\"type\":\"object\"},\"name\":\"match_js_runtime_code\",\"provider\":\"javascript\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Source-map source recovery: return each source's embedded sourcesContent with its sha256, byte and line counts; sources without embedded content are reported not-recoverable, never invented\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"target\":{\"description\":\"Path to a .map file under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"recover_source_map_sources\",\"provider\":\"javascript\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Run the GGUF intake gate (the pinned gguf-radar) over one artefact: a fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict with the gate's per-file report; static analysis only, the artefact is never loaded\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"scan_gguf_artifact\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Run the model-artefact intake gate (model_gate.py, the standing gate of record) over one artefact: static analysis only, GGUF inputs deferred to gguf-radar; a fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict with the gate's findings\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"expected_sha256\":{\"description\":\"Expected SHA-256 of the artefact; the gate refuses a mismatch\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"scan_model_artifact\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Census one serve-verdict artefact (serve-gate/1, PREVENTION P-11):              classify the run VALID or INVALID under P-5 (absent, stale, malformed,              or declared-INVALID artefacts all classify INVALID, each with its              reason class), returning the artefact by reference plus its sha256.              The same census core serves the A2A verdict exchange.\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"max_age_s\":{\"description\":\"Freshness bound in seconds: a verdict older than this classifies INVALID (stale)\",\"minimum\":0,\"type\":\"integer\"},\"path\":{\"description\":\"Path to the verdict artefact, under a configured target root\",\"type\":\"string\"}},\"required\":[\"path\"],\"type\":\"object\"},\"name\":\"scan_serve_verdict\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Server identity, catalog digest, and tool availability\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"},\"name\":\"session_info\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Write, validate, or diff a fathom-spec/1 spec record (rebuild lane R11). operation \\\"write\\\" turns a census_cubism_model evidence envelope into a spec document under output_dir (requires title, fingerprint, author, origin_lane, content_label); \\\"validate\\\" checks a spec against the fathom-spec/1 contract and resolves evidence pointers when census is given; \\\"diff\\\" compares a spec against one model of a ground-truth census (requires reference, census, model). Specs carry statements and evidence pointers only \u2014 no copied code, text, or assets\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"author\":{\"description\":\"write: RE-side author for the separation record\",\"type\":\"string\"},\"both_sides\":{\"description\":\"write: honesty note when one agent worked both sides of the title\",\"type\":\"string\"},\"census\":{\"description\":\"validate/diff: census envelope path under a configured target root\",\"type\":\"string\"},\"content_label\":{\"description\":\"write: Bloch content label\",\"enum\":[\"restricted\",\"general\"],\"type\":\"string\"},\"fingerprint\":{\"description\":\"write: title build fingerprint (SHA-256 hex)\",\"type\":\"string\"},\"model\":{\"description\":\"diff: model name inside the reference census\",\"type\":\"string\"},\"operation\":{\"enum\":[\"diff\",\"validate\",\"write\"],\"type\":\"string\"},\"origin_lane\":{\"description\":\"write: Bloch origin lane\",\"type\":\"string\"},\"output_dir\":{\"description\":\"write: output directory under a configured target root\",\"type\":\"string\"},\"reference\":{\"description\":\"diff: ground-truth census path under a configured target root\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root (census envelope for write; spec for validate/diff)\",\"type\":\"string\"},\"title\":{\"description\":\"write: title id\",\"type\":\"string\"}},\"required\":[\"operation\",\"target\"],\"type\":\"object\"},\"name\":\"spec_record\",\"provider\":\"spec\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Verify a bundle's digest and re-hash its subjects\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"bundle\":{\"type\":\"object\"}},\"required\":[\"bundle\"],\"type\":\"object\"},\"name\":\"verify_evidence_bundle\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Re-check a stored or inline reconstruction proof against the subject and the retained export: per-claim outcomes and an aggregate verdict, computed fresh on every call\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"claim_ids\":{\"description\":\"Verify only these claims of the proof\",\"items\":{\"type\":\"string\"},\"type\":\"array\"},\"detail\":{\"description\":\"Summary is the default; complete adds the proof body\",\"enum\":[\"complete\",\"summary\"],\"type\":\"string\"},\"proof\":{\"description\":\"An inline proof object (supply this or proof_id)\",\"type\":\"object\"},\"proof_id\":{\"description\":\"A stored proof's id (supply this or proof)\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"verify_reconstruction_proof\",\"provider\":\"core\"}],\"tools_available\":24,\"tools_total\":24,\"version\":\"0.9.9\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "allow_tools": [
+       "session_info"
+      ],
+      "catalog_digest": "e874f7ca9390d79152365cb7f223fbb7ad9dd2c7f20bab53ee6a7be0a35c2dda",
+      "product": "fathom",
+      "source_revision": "f54526a7429caf600414f085dc324b11b105890b-dirty",
+      "state_dir": "<ABS>",
+      "target_roots": 1,
+      "tool_profile": "core+js",
+      "tools": [
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Static analysis of a JS/Electron application: modules, graph, IPC boundaries",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "analyze_javascript_application",
+        "provider": "javascript"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Bind caller-authored reconstruction claims to the subject's retained export: server-computed record digests, subject/export/producer bindings, stored as a verifiable proof",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "claims": {
+           "description": "Claims to bind: {claim_id, class, statement, evidence: [{inventory, key}]}; record digests are computed by the server, never supplied",
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "detail": {
+           "description": "Summary is the default; complete adds the stored proof body",
+           "enum": [
+            "complete",
+            "summary"
+           ],
+           "type": "string"
+          },
+          "export_mode": {
+           "description": "Bind the subject's retained video ingest document (YouTube-RE lane) instead of a Ghidra export; 'function' does not apply",
+           "enum": [
+            "video-ingest"
+           ],
+           "type": "string"
+          },
+          "function": {
+           "description": "Bind the per-function dossier export for this function instead of the overview export",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "claims",
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "build_reconstruction_obligation_ledger",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Combined census of a Python application with a built JavaScript frontend: the Python tree census, the JS bundle census of each detected frontend root, and the seam between them \u2014 template-to-bundle references, shared static-asset manifests, and API routes joined across both sides",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "detail": {
+           "description": "Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, location, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.",
+           "enum": [
+            "summary",
+            "complete"
+           ],
+           "type": "string"
+          },
+          "page": {
+           "description": "Zero-based page of the findings array to return, with 'page_size'.",
+           "minimum": 0,
+           "type": "integer"
+          },
+          "page_size": {
+           "description": "Findings per page when 'page' or 'page_size' is given (default 50).",
+           "maximum": 500,
+           "minimum": 1,
+           "type": "integer"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "census_combined_app",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Built-web-app bundle census: file inventory, entry points (HTML references,              vite/webpack/esbuild manifests), the chunk graph, source-map pairing, the              recovered-source census per map, and a structural string census for              generated files without maps",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "detail": {
+           "description": "Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, location, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.",
+           "enum": [
+            "summary",
+            "complete"
+           ],
+           "type": "string"
+          },
+          "page": {
+           "description": "Zero-based page of the findings array to return, with 'page_size'.",
+           "minimum": 0,
+           "type": "integer"
+          },
+          "page_size": {
+           "description": "Findings per page when 'page' or 'page_size' is given (default 50).",
+           "maximum": 500,
+           "minimum": 1,
+           "type": "integer"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "census_js_bundle",
+        "provider": "javascript"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Compare two artifacts: identity, sizes, and byte equality",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "a": {
+           "type": "string"
+          },
+          "b": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "a",
+          "b"
+         ],
+         "type": "object"
+        },
+        "name": "compare_artifacts",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Delete one stored reconstruction proof for a subject (operator verb)",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "proof_id": {
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "proof_id",
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "delete_reconstruction_proof",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Package evidence envelopes into a digest-sealed bundle",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "results": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "results"
+         ],
+         "type": "object"
+        },
+        "name": "export_evidence_bundle",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "observe",
+        "description": "Extract the packed entries of an ASAR archive into an output directory under a target root, with a sha256 manifest; unpacked entries and paths that would escape the output directory are reported in the manifest, never written",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "output_dir": {
+           "description": "Output directory under a configured target root",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "output_dir",
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "extract_asar",
+        "provider": "asar"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "ASAR archive inventory: entries, sizes, offsets, unpacked flags",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "inspect_asar",
+        "provider": "asar"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Source-map v3 parsing: sources, sourcesContent presence, segments, and generated-to-original position mapping",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "generated_column": {
+           "minimum": 0,
+           "type": "integer"
+          },
+          "generated_line": {
+           "minimum": 0,
+           "type": "integer"
+          },
+          "target": {
+           "description": "Path to a .map file under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "inspect_source_map",
+        "provider": "javascript"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Emit the fathom -> ardor translation cue (fathom-translation-cue/1) for a completed extraction: re-reads the extraction manifest, gates the named line (status OK + extract_rc 0, the \u00a73 sentence CLEARED of record, the placed tree present), fingerprints the placed tree, and writes the cue into the ardor cue spool; idempotent, and a differing cue at the same spool name is a CUE_CONFLICT refusal, never an overwrite",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "manifest": {
+           "description": "Manifest file override, under a configured target root; absent uses the intake config's cue_manifest_path",
+           "type": "string"
+          },
+          "manifest_line": {
+           "description": "1-based manifest line number",
+           "minimum": 1,
+           "type": "integer"
+          },
+          "slug": {
+           "description": "The extracted game's slug; with manifest_line, both must agree",
+           "type": "string"
+          },
+          "spool_dir": {
+           "description": "Cue spool directory override, under a configured target root; absent uses the intake config's cue_spool_dir",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "name": "intake_cue_translation",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Build a corpus declaration (corpus-declaration/1: path + sha256 per item, provenance, named consumer) over a directory under a target root; the declaration is the scope every intake run answers to, and is written to `out` or to the server state's content-addressed declaration store",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "consumer": {
+           "description": "The named consumer the declaration is authored for",
+           "type": "string"
+          },
+          "declared_by": {
+           "type": "string"
+          },
+          "origin_class": {
+           "type": "string"
+          },
+          "origin_name": {
+           "type": "string"
+          },
+          "out": {
+           "description": "Declaration file to write, under a configured target root; absent writes the content-addressed store under the server state dir",
+           "type": "string"
+          },
+          "target": {
+           "description": "Directory under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "intake_declare",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Provision and verify the intake sandbox: host primitives, user namespaces, and the locked tool closure realised offline with sandbox-fallback pinned false; any failure is a named refusal and nothing runs",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {},
+         "type": "object"
+        },
+        "name": "intake_preflight",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Run the screening pipeline over a declaration: hash-verified intake, the model gates of record, and sandboxed listing plus budgeted extraction into quarantine; per-item SCREEN_* verdicts, fail-closed, with the run record retained under the server state dir",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "declaration": {
+           "description": "Declaration file under a configured target root",
+           "type": "string"
+          },
+          "detail": {
+           "description": "Summary is the default; complete adds the full run record",
+           "enum": [
+            "complete",
+            "summary"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "declaration"
+         ],
+         "type": "object"
+        },
+        "name": "intake_screen",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Verify a declaration against the filesystem without screening: per item present / hash-ok / mismatch / missing",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "declaration": {
+           "description": "Declaration file under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "declaration"
+         ],
+         "type": "object"
+        },
+        "name": "intake_verify_declaration",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Runtime code match: line a static JS file up with what actually executed, from a V8 coverage document (Node/Electron/Chromium), reporting executed and not-executed lines and per-function call counts",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "coverage": {
+           "description": "Path to a V8 coverage JSON document under a configured target root",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path to the static JS file under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "coverage",
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "match_js_runtime_code",
+        "provider": "javascript"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Source-map source recovery: return each source's embedded sourcesContent with its sha256, byte and line counts; sources without embedded content are reported not-recoverable, never invented",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "target": {
+           "description": "Path to a .map file under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "recover_source_map_sources",
+        "provider": "javascript"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Run the GGUF intake gate (the pinned gguf-radar) over one artefact: a fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict with the gate's per-file report; static analysis only, the artefact is never loaded",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "scan_gguf_artifact",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Run the model-artefact intake gate (model_gate.py, the standing gate of record) over one artefact: static analysis only, GGUF inputs deferred to gguf-radar; a fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict with the gate's findings",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "expected_sha256": {
+           "description": "Expected SHA-256 of the artefact; the gate refuses a mismatch",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "scan_model_artifact",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Census one serve-verdict artefact (serve-gate/1, PREVENTION P-11):              classify the run VALID or INVALID under P-5 (absent, stale, malformed,              or declared-INVALID artefacts all classify INVALID, each with its              reason class), returning the artefact by reference plus its sha256.              The same census core serves the A2A verdict exchange.",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "max_age_s": {
+           "description": "Freshness bound in seconds: a verdict older than this classifies INVALID (stale)",
+           "minimum": 0,
+           "type": "integer"
+          },
+          "path": {
+           "description": "Path to the verdict artefact, under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "path"
+         ],
+         "type": "object"
+        },
+        "name": "scan_serve_verdict",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Server identity, catalog digest, and tool availability",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {},
+         "type": "object"
+        },
+        "name": "session_info",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Write, validate, or diff a fathom-spec/1 spec record (rebuild lane R11). operation \"write\" turns a census_cubism_model evidence envelope into a spec document under output_dir (requires title, fingerprint, author, origin_lane, content_label); \"validate\" checks a spec against the fathom-spec/1 contract and resolves evidence pointers when census is given; \"diff\" compares a spec against one model of a ground-truth census (requires reference, census, model). Specs carry statements and evidence pointers only \u2014 no copied code, text, or assets",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "author": {
+           "description": "write: RE-side author for the separation record",
+           "type": "string"
+          },
+          "both_sides": {
+           "description": "write: honesty note when one agent worked both sides of the title",
+           "type": "string"
+          },
+          "census": {
+           "description": "validate/diff: census envelope path under a configured target root",
+           "type": "string"
+          },
+          "content_label": {
+           "description": "write: Bloch content label",
+           "enum": [
+            "restricted",
+            "general"
+           ],
+           "type": "string"
+          },
+          "fingerprint": {
+           "description": "write: title build fingerprint (SHA-256 hex)",
+           "type": "string"
+          },
+          "model": {
+           "description": "diff: model name inside the reference census",
+           "type": "string"
+          },
+          "operation": {
+           "enum": [
+            "diff",
+            "validate",
+            "write"
+           ],
+           "type": "string"
+          },
+          "origin_lane": {
+           "description": "write: Bloch origin lane",
+           "type": "string"
+          },
+          "output_dir": {
+           "description": "write: output directory under a configured target root",
+           "type": "string"
+          },
+          "reference": {
+           "description": "diff: ground-truth census path under a configured target root",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root (census envelope for write; spec for validate/diff)",
+           "type": "string"
+          },
+          "title": {
+           "description": "write: title id",
+           "type": "string"
+          }
+         },
+         "required": [
+          "operation",
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "spec_record",
+        "provider": "spec"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Verify a bundle's digest and re-hash its subjects",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "bundle": {
+           "type": "object"
+          }
+         },
+         "required": [
+          "bundle"
+         ],
+         "type": "object"
+        },
+        "name": "verify_evidence_bundle",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Re-check a stored or inline reconstruction proof against the subject and the retained export: per-claim outcomes and an aggregate verdict, computed fresh on every call",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "claim_ids": {
+           "description": "Verify only these claims of the proof",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "detail": {
+           "description": "Summary is the default; complete adds the proof body",
+           "enum": [
+            "complete",
+            "summary"
+           ],
+           "type": "string"
+          },
+          "proof": {
+           "description": "An inline proof object (supply this or proof_id)",
+           "type": "object"
+          },
+          "proof_id": {
+           "description": "A stored proof's id (supply this or proof)",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "verify_reconstruction_proof",
+        "provider": "core"
+       }
+      ],
+      "tools_available": 24,
+      "tools_total": 24,
+      "version": "0.9.9"
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "session_info__js-roster-count",
+   "id": "session_info__js-roster-count",
+   "liveness": true,
+   "tool": "session_info",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":3,\"exhaustive\":true,\"total\":3},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"dependencies\":[\"electron\"],\"dev_dependencies\":[],\"main\":\"main.js\",\"name\":\"fixture-app\",\"version\":\"1.0.0\"},\"kind\":\"application\"},{\"confidence\":\"observed\",\"facts\":{\"modules\":[{\"electron\":false,\"exports\":[],\"imports\":[],\"module\":\"lib/util.js\",\"parse_errors\":[]},{\"electron\":true,\"exports\":[],\"imports\":[{\"kind\":\"require\",\"source\":\"electron\",\"specifiers\":[]},{\"kind\":\"require\",\"source\":\"./lib/util.js\",\"specifiers\":[]}],\"module\":\"main.js\",\"parse_errors\":[]},{\"electron\":true,\"exports\":[],\"imports\":[{\"kind\":\"require\",\"source\":\"electron\",\"specifiers\":[]}],\"module\":\"preload.js\",\"parse_errors\":[]}]},\"kind\":\"modules\"},{\"confidence\":\"derived\",\"facts\":{\"edges\":[{\"from\":\"main.js\",\"specifier\":\"./lib/util.js\",\"to\":\"lib/util.js\"}],\"external\":[\"electron\"],\"unresolved\":[]},\"kind\":\"module_graph\"},{\"confidence\":\"observed\",\"facts\":{\"modules\":[{\"boundaries\":{\"bridge_exposures\":[],\"ipc_dynamic\":[],\"ipc_handle\":[\"fixture:greet\"],\"ipc_invoke\":[],\"ipc_on\":[\"fixture:ping\"],\"ipc_send\":[],\"ipc_send_sync\":[],\"uses_electron\":true,\"windows\":[]},\"module\":\"main.js\"},{\"boundaries\":{\"bridge_exposures\":[],\"ipc_dynamic\":[],\"ipc_handle\":[],\"ipc_invoke\":[\"fixture:greet\"],\"ipc_on\":[],\"ipc_send\":[\"fixture:ping\"],\"ipc_send_sync\":[],\"uses_electron\":true,\"windows\":[]},\"module\":\"preload.js\"}]},\"kind\":\"electron_boundaries\"},{\"confidence\":\"derived\",\"facts\":{\"ambiguous\":[],\"channels\":[{\"channel\":\"fixture:greet\",\"handle\":1,\"invoke\":1,\"on\":0,\"send\":0,\"send_sync\":0,\"status\":\"paired\"},{\"channel\":\"fixture:ping\",\"handle\":0,\"invoke\":0,\"on\":1,\"send\":1,\"send_sync\":0,\"status\":\"paired\"}],\"counts\":{\"ambiguous\":0,\"channels\":2,\"paired\":2,\"unmatched\":0},\"dynamic_sites\":0},\"kind\":\"ipc_pairing\"}],\"provider\":\"javascript\",\"status\":\"complete\",\"tool\":\"analyze_javascript_application\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 3,
+       "exhaustive": true,
+       "total": 3
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "dependencies": [
+          "electron"
+         ],
+         "dev_dependencies": [],
+         "main": "main.js",
+         "name": "fixture-app",
+         "version": "1.0.0"
+        },
+        "kind": "application"
+       },
+       {
+        "confidence": "observed",
+        "facts": {
+         "modules": [
+          {
+           "electron": false,
+           "exports": [],
+           "imports": [],
+           "module": "lib/util.js",
+           "parse_errors": []
+          },
+          {
+           "electron": true,
+           "exports": [],
+           "imports": [
+            {
+             "kind": "require",
+             "source": "electron",
+             "specifiers": []
+            },
+            {
+             "kind": "require",
+             "source": "./lib/util.js",
+             "specifiers": []
+            }
+           ],
+           "module": "main.js",
+           "parse_errors": []
+          },
+          {
+           "electron": true,
+           "exports": [],
+           "imports": [
+            {
+             "kind": "require",
+             "source": "electron",
+             "specifiers": []
+            }
+           ],
+           "module": "preload.js",
+           "parse_errors": []
+          }
+         ]
+        },
+        "kind": "modules"
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "edges": [
+          {
+           "from": "main.js",
+           "specifier": "./lib/util.js",
+           "to": "lib/util.js"
+          }
+         ],
+         "external": [
+          "electron"
+         ],
+         "unresolved": []
+        },
+        "kind": "module_graph"
+       },
+       {
+        "confidence": "observed",
+        "facts": {
+         "modules": [
+          {
+           "boundaries": {
+            "bridge_exposures": [],
+            "ipc_dynamic": [],
+            "ipc_handle": [
+             "fixture:greet"
+            ],
+            "ipc_invoke": [],
+            "ipc_on": [
+             "fixture:ping"
+            ],
+            "ipc_send": [],
+            "ipc_send_sync": [],
+            "uses_electron": true,
+            "windows": []
+           },
+           "module": "main.js"
+          },
+          {
+           "boundaries": {
+            "bridge_exposures": [],
+            "ipc_dynamic": [],
+            "ipc_handle": [],
+            "ipc_invoke": [
+             "fixture:greet"
+            ],
+            "ipc_on": [],
+            "ipc_send": [
+             "fixture:ping"
+            ],
+            "ipc_send_sync": [],
+            "uses_electron": true,
+            "windows": []
+           },
+           "module": "preload.js"
+          }
+         ]
+        },
+        "kind": "electron_boundaries"
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "ambiguous": [],
+         "channels": [
+          {
+           "channel": "fixture:greet",
+           "handle": 1,
+           "invoke": 1,
+           "on": 0,
+           "send": 0,
+           "send_sync": 0,
+           "status": "paired"
+          },
+          {
+           "channel": "fixture:ping",
+           "handle": 0,
+           "invoke": 0,
+           "on": 1,
+           "send": 1,
+           "send_sync": 0,
+           "status": "paired"
+          }
+         ],
+         "counts": {
+          "ambiguous": 0,
+          "channels": 2,
+          "paired": 2,
+          "unmatched": 0
+         },
+         "dynamic_sites": 0
+        },
+        "kind": "ipc_pairing"
+       }
+      ],
+      "provider": "javascript",
+      "status": "complete",
+      "tool": "analyze_javascript_application",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "analyze_javascript_application__electron-app",
+   "id": "analyze_javascript_application__electron-app",
+   "liveness": true,
+   "tool": "analyze_javascript_application",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unavailable\",\"code\":\"target_unavailable\",\"message\":\"target /tmp/fathom-eval-07owum5l/state/no-such-app cannot be resolved: No such file or directory (os error 2)\",\"target\":\"/tmp/fathom-eval-07owum5l/state/no-such-app\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unavailable",
+       "code": "target_unavailable",
+       "message": "target /tmp/fathom-eval-07owum5l/state/no-such-app cannot be resolved: No such file or directory (os error 2)",
+       "target": "/tmp/fathom-eval-07owum5l/state/no-such-app"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "analyze_javascript_application__adv-missing-target",
+   "id": "analyze_javascript_application__adv-missing-target",
+   "liveness": true,
+   "tool": "analyze_javascript_application",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":0,\"exhaustive\":true,\"total\":0},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"modules\":[]},\"kind\":\"modules\"},{\"confidence\":\"derived\",\"facts\":{\"edges\":[],\"external\":[],\"unresolved\":[]},\"kind\":\"module_graph\"}],\"provider\":\"javascript\",\"status\":\"complete\",\"tool\":\"analyze_javascript_application\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 0,
+       "exhaustive": true,
+       "total": 0
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "modules": []
+        },
+        "kind": "modules"
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "edges": [],
+         "external": [],
+         "unresolved": []
+        },
+        "kind": "module_graph"
+       }
+      ],
+      "provider": "javascript",
+      "status": "complete",
+      "tool": "analyze_javascript_application",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "analyze_javascript_application__adv-no-js-tree",
+   "id": "analyze_javascript_application__adv-no-js-tree",
+   "liveness": true,
+   "tool": "analyze_javascript_application",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":4,\"exhaustive\":true,\"total\":4},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"chunk_edges\":[],\"entry_points\":[{\"file\":\"assets/app.js\",\"from\":\"index.html\",\"via\":\"html\"}],\"external_specifiers\":[],\"files\":{\"by_kind\":{\"generated_js\":2,\"html\":1,\"source_map\":1},\"inventory\":[{\"bytes\":82,\"kind\":\"generated_js\",\"path\":\"assets/app.js\",\"sha256\":\"e139c28ce34ea9f512a1aec5468adee59c179798053431ba3ef465b0786d0379\"},{\"bytes\":223,\"kind\":\"source_map\",\"path\":\"assets/app.js.map\",\"sha256\":\"20811cab8232e981727abd7637596901968d68d79b57c0fd28a1c053aa9a5182\"},{\"bytes\":46,\"kind\":\"generated_js\",\"path\":\"assets/chunk.js\",\"sha256\":\"278d6f6c4e378ff39358278844a44f4b28feab009d501f7a53653bc4ebbb3799\"},{\"bytes\":108,\"kind\":\"html\",\"path\":\"index.html\",\"sha256\":\"569bde7df3f6fd835e4740f252ce87b93c8349137b66bb4ebf2de61c9b6052b0\"}],\"total\":4},\"generated\":[{\"bytes\":82,\"has_source_map\":true,\"lines\":3,\"minified_likely\":false,\"path\":\"assets/app.js\",\"source_map\":\"assets/app.js.map\"},{\"bytes\":46,\"has_source_map\":false,\"lines\":2,\"minified_likely\":false,\"path\":\"assets/chunk.js\",\"source_map\":null}],\"html_references\":[{\"html\":\"index.html\",\"kind\":\"script\",\"module\":true,\"reference\":\"./assets/app.js\",\"resolved\":\"assets/app.js\"}],\"manifests\":[],\"recovered_sources\":{\"total\":2,\"with_content\":1,\"without_content\":1},\"source_maps\":[{\"generated\":\"assets/app.js\",\"map\":\"assets/app.js.map\",\"names_count\":1,\"segment_count\":3,\"sources\":[{\"bytes\":null,\"has_content\":false,\"lines\":null,\"sha256\":null,\"source\":\"src/orig.ts\"},{\"bytes\":19,\"has_content\":true,\"lines\":1,\"sha256\":\"2bf28849cade87113ec4170ef2bf9ffb1179fc9a276afa675c9de2424349560b\",\"source\":\"src/other.ts\"}],\"sources_count\":2,\"sources_with_content\":1}],\"string_census\":{\"files\":[{\"distinct_strings\":2,\"file\":\"assets/app.js\",\"string_literals\":2,\"url_strings\":[]},{\"distinct_strings\":1,\"file\":\"assets/chunk.js\",\"string_literals\":1,\"url_strings\":[]}],\"total_literals\":3},\"url_strings\":[],\"url_strings_truncated\":false},\"kind\":\"js_bundle_census\",\"limitations\":[\"entry points are read from HTML script references and the vite, webpack, esbuild, and django-staticfiles manifest formats; a build whose entry structure lives only in bundler configuration is inventoried, not traced\",\"the string census is a static literal census: strings built at runtime are not strings in the file and are not reported\"]}],\"provider\":\"javascript\",\"status\":\"partial\",\"tool\":\"census_js_bundle\",\"unknowns\":[{\"aspect\":\"original sources of unmapped generated files\",\"reason\":\"1 generated file(s) carry no source map (assets/chunk.js); their original sources are not recoverable from the build output \u2014 structural census only\"}]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 4,
+       "exhaustive": true,
+       "total": 4
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "chunk_edges": [],
+         "entry_points": [
+          {
+           "file": "assets/app.js",
+           "from": "index.html",
+           "via": "html"
+          }
+         ],
+         "external_specifiers": [],
+         "files": {
+          "by_kind": {
+           "generated_js": 2,
+           "html": 1,
+           "source_map": 1
+          },
+          "inventory": [
+           {
+            "bytes": 82,
+            "kind": "generated_js",
+            "path": "assets/app.js",
+            "sha256": "e139c28ce34ea9f512a1aec5468adee59c179798053431ba3ef465b0786d0379"
+           },
+           {
+            "bytes": 223,
+            "kind": "source_map",
+            "path": "assets/app.js.map",
+            "sha256": "20811cab8232e981727abd7637596901968d68d79b57c0fd28a1c053aa9a5182"
+           },
+           {
+            "bytes": 46,
+            "kind": "generated_js",
+            "path": "assets/chunk.js",
+            "sha256": "278d6f6c4e378ff39358278844a44f4b28feab009d501f7a53653bc4ebbb3799"
+           },
+           {
+            "bytes": 108,
+            "kind": "html",
+            "path": "index.html",
+            "sha256": "569bde7df3f6fd835e4740f252ce87b93c8349137b66bb4ebf2de61c9b6052b0"
+           }
+          ],
+          "total": 4
+         },
+         "generated": [
+          {
+           "bytes": 82,
+           "has_source_map": true,
+           "lines": 3,
+           "minified_likely": false,
+           "path": "assets/app.js",
+           "source_map": "assets/app.js.map"
+          },
+          {
+           "bytes": 46,
+           "has_source_map": false,
+           "lines": 2,
+           "minified_likely": false,
+           "path": "assets/chunk.js",
+           "source_map": null
+          }
+         ],
+         "html_references": [
+          {
+           "html": "index.html",
+           "kind": "script",
+           "module": true,
+           "reference": "./assets/app.js",
+           "resolved": "assets/app.js"
+          }
+         ],
+         "manifests": [],
+         "recovered_sources": {
+          "total": 2,
+          "with_content": 1,
+          "without_content": 1
+         },
+         "source_maps": [
+          {
+           "generated": "assets/app.js",
+           "map": "assets/app.js.map",
+           "names_count": 1,
+           "segment_count": 3,
+           "sources": [
+            {
+             "bytes": null,
+             "has_content": false,
+             "lines": null,
+             "sha256": null,
+             "source": "src/orig.ts"
+            },
+            {
+             "bytes": 19,
+             "has_content": true,
+             "lines": 1,
+             "sha256": "2bf28849cade87113ec4170ef2bf9ffb1179fc9a276afa675c9de2424349560b",
+             "source": "src/other.ts"
+            }
+           ],
+           "sources_count": 2,
+           "sources_with_content": 1
+          }
+         ],
+         "string_census": {
+          "files": [
+           {
+            "distinct_strings": 2,
+            "file": "assets/app.js",
+            "string_literals": 2,
+            "url_strings": []
+           },
+           {
+            "distinct_strings": 1,
+            "file": "assets/chunk.js",
+            "string_literals": 1,
+            "url_strings": []
+           }
+          ],
+          "total_literals": 3
+         },
+         "url_strings": [],
+         "url_strings_truncated": false
+        },
+        "kind": "js_bundle_census",
+        "limitations": [
+         "entry points are read from HTML script references and the vite, webpack, esbuild, and django-staticfiles manifest formats; a build whose entry structure lives only in bundler configuration is inventoried, not traced",
+         "the string census is a static literal census: strings built at runtime are not strings in the file and are not reported"
+        ]
+       }
+      ],
+      "provider": "javascript",
+      "status": "partial",
+      "tool": "census_js_bundle",
+      "unknowns": [
+       {
+        "aspect": "original sources of unmapped generated files",
+        "reason": "1 generated file(s) carry no source map (assets/chunk.js); their original sources are not recoverable from the build output \u2014 structural census only"
+       }
+      ]
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "census_js_bundle__built-bundle",
+   "id": "census_js_bundle__built-bundle",
+   "liveness": true,
+   "tool": "census_js_bundle",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unavailable\",\"code\":\"target_unavailable\",\"message\":\"target /tmp/fathom-eval-t2x5b92x/state/no-such-bundle cannot be resolved: No such file or directory (os error 2)\",\"target\":\"/tmp/fathom-eval-t2x5b92x/state/no-such-bundle\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unavailable",
+       "code": "target_unavailable",
+       "message": "target /tmp/fathom-eval-t2x5b92x/state/no-such-bundle cannot be resolved: No such file or directory (os error 2)",
+       "target": "/tmp/fathom-eval-t2x5b92x/state/no-such-bundle"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "census_js_bundle__adv-missing-target",
+   "id": "census_js_bundle__adv-missing-target",
+   "liveness": true,
+   "tool": "census_js_bundle",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":true,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"chunk_edges\":[],\"entry_points\":[],\"external_specifiers\":[],\"files\":{\"by_kind\":{\"other\":1},\"inventory\":[{\"bytes\":33,\"kind\":\"other\",\"path\":\"notes.txt\",\"sha256\":\"87ebb7cdfc1b9e8ff006e2d54fd1fc565ce5111b90981d64224f046acf1f6862\"}],\"total\":1},\"generated\":[],\"html_references\":[],\"manifests\":[],\"recovered_sources\":{\"total\":0,\"with_content\":0,\"without_content\":0},\"source_maps\":[],\"string_census\":{\"files\":[],\"total_literals\":0},\"url_strings\":[],\"url_strings_truncated\":false},\"kind\":\"js_bundle_census\",\"limitations\":[\"entry points are read from HTML script references and the vite, webpack, esbuild, and django-staticfiles manifest formats; a build whose entry structure lives only in bundler configuration is inventoried, not traced\",\"the string census is a static literal census: strings built at runtime are not strings in the file and are not reported\"]}],\"provider\":\"javascript\",\"status\":\"complete\",\"tool\":\"census_js_bundle\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": true,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "chunk_edges": [],
+         "entry_points": [],
+         "external_specifiers": [],
+         "files": {
+          "by_kind": {
+           "other": 1
+          },
+          "inventory": [
+           {
+            "bytes": 33,
+            "kind": "other",
+            "path": "notes.txt",
+            "sha256": "87ebb7cdfc1b9e8ff006e2d54fd1fc565ce5111b90981d64224f046acf1f6862"
+           }
+          ],
+          "total": 1
+         },
+         "generated": [],
+         "html_references": [],
+         "manifests": [],
+         "recovered_sources": {
+          "total": 0,
+          "with_content": 0,
+          "without_content": 0
+         },
+         "source_maps": [],
+         "string_census": {
+          "files": [],
+          "total_literals": 0
+         },
+         "url_strings": [],
+         "url_strings_truncated": false
+        },
+        "kind": "js_bundle_census",
+        "limitations": [
+         "entry points are read from HTML script references and the vite, webpack, esbuild, and django-staticfiles manifest formats; a build whose entry structure lives only in bundler configuration is inventoried, not traced",
+         "the string census is a static literal census: strings built at runtime are not strings in the file and are not reported"
+        ]
+       }
+      ],
+      "provider": "javascript",
+      "status": "complete",
+      "tool": "census_js_bundle",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "census_js_bundle__adv-wrong-format-text",
+   "id": "census_js_bundle__adv-wrong-format-text",
+   "liveness": true,
+   "tool": "census_js_bundle",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":4,\"exhaustive\":true,\"total\":4},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"data_start\":160,\"entry_count\":4,\"file_count\":3,\"header_bytes\":152,\"total_file_bytes\":102,\"unpacked_entries\":0},\"kind\":\"asar\"},{\"confidence\":\"observed\",\"facts\":{\"entries\":[{\"directory\":true,\"offset\":null,\"path\":\"lib\",\"size\":0,\"unpacked\":false},{\"directory\":false,\"offset\":0,\"path\":\"lib/util.js\",\"size\":40,\"unpacked\":false},{\"directory\":false,\"offset\":40,\"path\":\"main.js\",\"size\":21,\"unpacked\":false},{\"directory\":false,\"offset\":61,\"path\":\"package.json\",\"size\":41,\"unpacked\":false}],\"returned\":4,\"total\":4},\"kind\":\"entries\"}],\"provider\":\"asar\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-vd5gupxz/refs/js-asar/app.asar\",\"sha256\":\"d98526ae7ea0e4ddfdd5d509849bc4398c99c9a6dc020d11f90b9daa25c2713a\",\"size_bytes\":262},\"tool\":\"inspect_asar\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 4,
+       "exhaustive": true,
+       "total": 4
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "data_start": 160,
+         "entry_count": 4,
+         "file_count": 3,
+         "header_bytes": 152,
+         "total_file_bytes": 102,
+         "unpacked_entries": 0
+        },
+        "kind": "asar"
+       },
+       {
+        "confidence": "observed",
+        "facts": {
+         "entries": [
+          {
+           "directory": true,
+           "offset": null,
+           "path": "lib",
+           "size": 0,
+           "unpacked": false
+          },
+          {
+           "directory": false,
+           "offset": 0,
+           "path": "lib/util.js",
+           "size": 40,
+           "unpacked": false
+          },
+          {
+           "directory": false,
+           "offset": 40,
+           "path": "main.js",
+           "size": 21,
+           "unpacked": false
+          },
+          {
+           "directory": false,
+           "offset": 61,
+           "path": "package.json",
+           "size": 41,
+           "unpacked": false
+          }
+         ],
+         "returned": 4,
+         "total": 4
+        },
+        "kind": "entries"
+       }
+      ],
+      "provider": "asar",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-vd5gupxz/refs/js-asar/app.asar",
+       "sha256": "d98526ae7ea0e4ddfdd5d509849bc4398c99c9a6dc020d11f90b9daa25c2713a",
+       "size_bytes": 262
+      },
+      "tool": "inspect_asar",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_asar__valid-archive",
+   "id": "inspect_asar__valid-archive",
+   "liveness": true,
+   "tool": "inspect_asar",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":2,\"exhaustive\":true,\"total\":2},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"data_start\":104,\"entry_count\":2,\"file_count\":2,\"header_bytes\":96,\"total_file_bytes\":18,\"unpacked_entries\":1},\"kind\":\"asar\",\"limitations\":[\"unpacked entries are listed; their bytes live outside the archive\"]},{\"confidence\":\"observed\",\"facts\":{\"entries\":[{\"directory\":false,\"offset\":null,\"path\":\"loose.txt\",\"size\":5,\"unpacked\":true},{\"directory\":false,\"offset\":0,\"path\":\"packed.txt\",\"size\":13,\"unpacked\":false}],\"returned\":2,\"total\":2},\"kind\":\"entries\"}],\"provider\":\"asar\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-jv7dmmz1/refs/js-asar-unpacked/app.asar\",\"sha256\":\"c4187a03b13e0e54a03930fa87915c874a6ab1d9686fe1a827621fe3d57c196a\",\"size_bytes\":117},\"tool\":\"inspect_asar\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 2,
+       "exhaustive": true,
+       "total": 2
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "data_start": 104,
+         "entry_count": 2,
+         "file_count": 2,
+         "header_bytes": 96,
+         "total_file_bytes": 18,
+         "unpacked_entries": 1
+        },
+        "kind": "asar",
+        "limitations": [
+         "unpacked entries are listed; their bytes live outside the archive"
+        ]
+       },
+       {
+        "confidence": "observed",
+        "facts": {
+         "entries": [
+          {
+           "directory": false,
+           "offset": null,
+           "path": "loose.txt",
+           "size": 5,
+           "unpacked": true
+          },
+          {
+           "directory": false,
+           "offset": 0,
+           "path": "packed.txt",
+           "size": 13,
+           "unpacked": false
+          }
+         ],
+         "returned": 2,
+         "total": 2
+        },
+        "kind": "entries"
+       }
+      ],
+      "provider": "asar",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-jv7dmmz1/refs/js-asar-unpacked/app.asar",
+       "sha256": "c4187a03b13e0e54a03930fa87915c874a6ab1d9686fe1a827621fe3d57c196a",
+       "size_bytes": 117
+      },
+      "tool": "inspect_asar",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_asar__unpacked-entries",
+   "id": "inspect_asar__unpacked-entries",
+   "liveness": true,
+   "tool": "inspect_asar",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unsupported_target\",\"code\":\"unsupported_target\",\"message\":\"file too small to be an ASAR archive\",\"target\":\"asar archive\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unsupported_target",
+       "code": "unsupported_target",
+       "message": "file too small to be an ASAR archive",
+       "target": "asar archive"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_asar__adv-truncated",
+   "id": "inspect_asar__adv-truncated",
+   "liveness": true,
+   "tool": "inspect_asar",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unsupported_target\",\"code\":\"unsupported_target\",\"message\":\"bad ASAR size pickle\",\"target\":\"asar archive\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unsupported_target",
+       "code": "unsupported_target",
+       "message": "bad ASAR size pickle",
+       "target": "asar archive"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_asar__adv-wrong-format",
+   "id": "inspect_asar__adv-wrong-format",
+   "liveness": true,
+   "tool": "inspect_asar",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unavailable\",\"code\":\"target_unavailable\",\"message\":\"target /tmp/fathom-eval-yffzuq_1/state/no.asar cannot be resolved: No such file or directory (os error 2)\",\"target\":\"/tmp/fathom-eval-yffzuq_1/state/no.asar\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unavailable",
+       "code": "target_unavailable",
+       "message": "target /tmp/fathom-eval-yffzuq_1/state/no.asar cannot be resolved: No such file or directory (os error 2)",
+       "target": "/tmp/fathom-eval-yffzuq_1/state/no.asar"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_asar__adv-missing-file",
+   "id": "inspect_asar__adv-missing-file",
+   "liveness": true,
+   "tool": "inspect_asar",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":3,\"exhaustive\":true,\"total\":3},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"bytes_written\":102,\"entries\":4,\"files_written\":3,\"manifest_sha256\":\"eec841ca16b92d85cb895ec0768d03ab9e77ce17d4dc6dc3605643cdf5180e10\",\"output_dir\":\"/tmp/fathom-eval-il9ovtls/work/out\",\"skipped\":0},\"kind\":\"asar_extract\"}],\"provider\":\"asar\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-il9ovtls/refs/js-asar/app.asar\",\"sha256\":\"d98526ae7ea0e4ddfdd5d509849bc4398c99c9a6dc020d11f90b9daa25c2713a\",\"size_bytes\":262},\"tool\":\"extract_asar\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 3,
+       "exhaustive": true,
+       "total": 3
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "bytes_written": 102,
+         "entries": 4,
+         "files_written": 3,
+         "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+         "output_dir": "/tmp/fathom-eval-il9ovtls/work/out",
+         "skipped": 0
+        },
+        "kind": "asar_extract"
+       }
+      ],
+      "provider": "asar",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-il9ovtls/refs/js-asar/app.asar",
+       "sha256": "d98526ae7ea0e4ddfdd5d509849bc4398c99c9a6dc020d11f90b9daa25c2713a",
+       "size_bytes": 262
+      },
+      "tool": "extract_asar",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "extract_asar__valid-archive",
+   "id": "extract_asar__valid-archive",
+   "liveness": true,
+   "tool": "extract_asar",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":2},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"bytes_written\":13,\"entries\":2,\"files_written\":1,\"manifest_sha256\":\"186a87a95c3686657533d691645bc6fd65d2c6093363b73516c072ef7d97b80e\",\"output_dir\":\"/tmp/fathom-eval-0u0rl39i/work/out\",\"skipped\":1},\"kind\":\"asar_extract\",\"limitations\":[\"some entries were not extracted; each is named with its reason in the manifest\"]}],\"provider\":\"asar\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-0u0rl39i/refs/js-asar-unpacked/app.asar\",\"sha256\":\"c4187a03b13e0e54a03930fa87915c874a6ab1d9686fe1a827621fe3d57c196a\",\"size_bytes\":117},\"tool\":\"extract_asar\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 2
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "bytes_written": 13,
+         "entries": 2,
+         "files_written": 1,
+         "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+         "output_dir": "/tmp/fathom-eval-0u0rl39i/work/out",
+         "skipped": 1
+        },
+        "kind": "asar_extract",
+        "limitations": [
+         "some entries were not extracted; each is named with its reason in the manifest"
+        ]
+       }
+      ],
+      "provider": "asar",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-0u0rl39i/refs/js-asar-unpacked/app.asar",
+       "sha256": "c4187a03b13e0e54a03930fa87915c874a6ab1d9686fe1a827621fe3d57c196a",
+       "size_bytes": 117
+      },
+      "tool": "extract_asar",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "extract_asar__unpacked-skipped",
+   "id": "extract_asar__unpacked-skipped",
+   "liveness": true,
+   "tool": "extract_asar",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":2},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"bytes_written\":5,\"entries\":3,\"files_written\":1,\"manifest_sha256\":\"d28104d3a92e1d995f2a566a54585a12f39cfb6f14ffd33fb0e5953a1a8327b4\",\"output_dir\":\"/tmp/fathom-eval-6yh1v41y/work/out\",\"skipped\":1},\"kind\":\"asar_extract\",\"limitations\":[\"some entries were not extracted; each is named with its reason in the manifest\"]}],\"provider\":\"asar\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-6yh1v41y/refs/js-asar-slip/app.asar\",\"sha256\":\"9d60654e02b8bdeec6f785a8bd9e6193e06ce1381e3b23d5e5a9e4514184a95b\",\"size_bytes\":122},\"tool\":\"extract_asar\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 2
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "bytes_written": 5,
+         "entries": 3,
+         "files_written": 1,
+         "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+         "output_dir": "/tmp/fathom-eval-6yh1v41y/work/out",
+         "skipped": 1
+        },
+        "kind": "asar_extract",
+        "limitations": [
+         "some entries were not extracted; each is named with its reason in the manifest"
+        ]
+       }
+      ],
+      "provider": "asar",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-6yh1v41y/refs/js-asar-slip/app.asar",
+       "sha256": "9d60654e02b8bdeec6f785a8bd9e6193e06ce1381e3b23d5e5a9e4514184a95b",
+       "size_bytes": 122
+      },
+      "tool": "extract_asar",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "extract_asar__adv-slip-entry",
+   "id": "extract_asar__adv-slip-entry",
+   "liveness": true,
+   "tool": "extract_asar",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unsupported_target\",\"code\":\"unsupported_target\",\"message\":\"file too small to be an ASAR archive\",\"target\":\"asar archive\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unsupported_target",
+       "code": "unsupported_target",
+       "message": "file too small to be an ASAR archive",
+       "target": "asar archive"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "extract_asar__adv-truncated",
+   "id": "extract_asar__adv-truncated",
+   "liveness": true,
+   "tool": "extract_asar",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"file\":\"app.js.map\",\"generated_file\":\"app.js\",\"names_count\":1,\"segment_count\":3,\"source_root\":null,\"sources\":[{\"content_present\":false,\"source\":\"src/orig.ts\"},{\"content_present\":true,\"source\":\"src/other.ts\"}],\"sources_count\":2,\"version\":3},\"kind\":\"source_map\"}],\"provider\":\"javascript\",\"status\":\"complete\",\"tool\":\"inspect_source_map\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "file": "app.js.map",
+         "generated_file": "app.js",
+         "names_count": 1,
+         "segment_count": 3,
+         "source_root": null,
+         "sources": [
+          {
+           "content_present": false,
+           "source": "src/orig.ts"
+          },
+          {
+           "content_present": true,
+           "source": "src/other.ts"
+          }
+         ],
+         "sources_count": 2,
+         "version": 3
+        },
+        "kind": "source_map"
+       }
+      ],
+      "provider": "javascript",
+      "status": "complete",
+      "tool": "inspect_source_map",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_source_map__valid-map",
+   "id": "inspect_source_map__valid-map",
+   "liveness": true,
+   "tool": "inspect_source_map",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"file\":\"app.js.map\",\"generated_file\":\"app.js\",\"names_count\":1,\"segment_count\":3,\"source_root\":null,\"sources\":[{\"content_present\":false,\"source\":\"src/orig.ts\"},{\"content_present\":true,\"source\":\"src/other.ts\"}],\"sources_count\":2,\"version\":3},\"kind\":\"source_map\"},{\"confidence\":\"derived\",\"facts\":{\"generated\":{\"column\":12,\"line\":0},\"mapped\":true,\"original\":{\"column\":4,\"line\":2,\"name\":null,\"source\":\"src/orig.ts\"}},\"kind\":\"source_position\",\"limitations\":[\"Mapping uses greatest-lower-bound segment semantics per source-map v3; the covering segment's original position is reported, not an interpolated one.\"]}],\"provider\":\"javascript\",\"status\":\"complete\",\"tool\":\"inspect_source_map\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "file": "app.js.map",
+         "generated_file": "app.js",
+         "names_count": 1,
+         "segment_count": 3,
+         "source_root": null,
+         "sources": [
+          {
+           "content_present": false,
+           "source": "src/orig.ts"
+          },
+          {
+           "content_present": true,
+           "source": "src/other.ts"
+          }
+         ],
+         "sources_count": 2,
+         "version": 3
+        },
+        "kind": "source_map"
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "generated": {
+          "column": 12,
+          "line": 0
+         },
+         "mapped": true,
+         "original": {
+          "column": 4,
+          "line": 2,
+          "name": null,
+          "source": "src/orig.ts"
+         }
+        },
+        "kind": "source_position",
+        "limitations": [
+         "Mapping uses greatest-lower-bound segment semantics per source-map v3; the covering segment's original position is reported, not an interpolated one."
+        ]
+       }
+      ],
+      "provider": "javascript",
+      "status": "complete",
+      "tool": "inspect_source_map",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_source_map__position-mapping",
+   "id": "inspect_source_map__position-mapping",
+   "liveness": true,
+   "tool": "inspect_source_map",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"file\":\"app.js.map\",\"generated_file\":\"app.js\",\"names_count\":1,\"segment_count\":3,\"source_root\":null,\"sources\":[{\"content_present\":false,\"source\":\"src/orig.ts\"},{\"content_present\":true,\"source\":\"src/other.ts\"}],\"sources_count\":2,\"version\":3},\"kind\":\"source_map\"},{\"confidence\":\"derived\",\"facts\":{\"generated\":{\"column\":0,\"line\":1},\"mapped\":true,\"original\":{\"column\":1,\"line\":5,\"name\":null,\"source\":\"src/orig.ts\"}},\"kind\":\"source_position\",\"limitations\":[\"Mapping uses greatest-lower-bound segment semantics per source-map v3; the covering segment's original position is reported, not an interpolated one.\"]}],\"provider\":\"javascript\",\"status\":\"complete\",\"tool\":\"inspect_source_map\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "file": "app.js.map",
+         "generated_file": "app.js",
+         "names_count": 1,
+         "segment_count": 3,
+         "source_root": null,
+         "sources": [
+          {
+           "content_present": false,
+           "source": "src/orig.ts"
+          },
+          {
+           "content_present": true,
+           "source": "src/other.ts"
+          }
+         ],
+         "sources_count": 2,
+         "version": 3
+        },
+        "kind": "source_map"
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "generated": {
+          "column": 0,
+          "line": 1
+         },
+         "mapped": true,
+         "original": {
+          "column": 1,
+          "line": 5,
+          "name": null,
+          "source": "src/orig.ts"
+         }
+        },
+        "kind": "source_position",
+        "limitations": [
+         "Mapping uses greatest-lower-bound segment semantics per source-map v3; the covering segment's original position is reported, not an interpolated one."
+        ]
+       }
+      ],
+      "provider": "javascript",
+      "status": "complete",
+      "tool": "inspect_source_map",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_source_map__position-second-line",
+   "id": "inspect_source_map__position-second-line",
+   "liveness": true,
+   "tool": "inspect_source_map",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"file\":\"app.js.map\",\"generated_file\":\"app.js\",\"names_count\":1,\"segment_count\":3,\"source_root\":null,\"sources\":[{\"content_present\":false,\"source\":\"src/orig.ts\"},{\"content_present\":true,\"source\":\"src/other.ts\"}],\"sources_count\":2,\"version\":3},\"kind\":\"source_map\"},{\"confidence\":\"derived\",\"facts\":{\"generated\":{\"column\":0,\"line\":9},\"mapped\":false,\"original\":null},\"kind\":\"source_position\",\"limitations\":[\"Mapping uses greatest-lower-bound segment semantics per source-map v3; the covering segment's original position is reported, not an interpolated one.\"]}],\"provider\":\"javascript\",\"status\":\"complete\",\"tool\":\"inspect_source_map\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "file": "app.js.map",
+         "generated_file": "app.js",
+         "names_count": 1,
+         "segment_count": 3,
+         "source_root": null,
+         "sources": [
+          {
+           "content_present": false,
+           "source": "src/orig.ts"
+          },
+          {
+           "content_present": true,
+           "source": "src/other.ts"
+          }
+         ],
+         "sources_count": 2,
+         "version": 3
+        },
+        "kind": "source_map"
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "generated": {
+          "column": 0,
+          "line": 9
+         },
+         "mapped": false,
+         "original": null
+        },
+        "kind": "source_position",
+        "limitations": [
+         "Mapping uses greatest-lower-bound segment semantics per source-map v3; the covering segment's original position is reported, not an interpolated one."
+        ]
+       }
+      ],
+      "provider": "javascript",
+      "status": "complete",
+      "tool": "inspect_source_map",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_source_map__unmapped-position",
+   "id": "inspect_source_map__unmapped-position",
+   "liveness": true,
+   "tool": "inspect_source_map",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"invalid base64 digit in mappings: !\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "invalid base64 digit in mappings: !"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_source_map__adv-bad-vlq",
+   "id": "inspect_source_map__adv-bad-vlq",
+   "liveness": true,
+   "tool": "inspect_source_map",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unsupported_target\",\"code\":\"unsupported_target\",\"message\":\"source-map version must be 3, found Some(2)\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unsupported_target",
+       "code": "unsupported_target",
+       "message": "source-map version must be 3, found Some(2)"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_source_map__adv-wrong-version",
+   "id": "inspect_source_map__adv-wrong-version",
+   "liveness": true,
+   "tool": "inspect_source_map",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unsupported_target\",\"code\":\"unsupported_target\",\"message\":\"target is not a .map file\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unsupported_target",
+       "code": "unsupported_target",
+       "message": "target is not a .map file"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_source_map__adv-not-a-map",
+   "id": "inspect_source_map__adv-not-a-map",
+   "liveness": true,
+   "tool": "inspect_source_map",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unavailable\",\"code\":\"target_unavailable\",\"message\":\"target /tmp/fathom-eval-wfu1yge7/state/nope.js.map cannot be resolved: No such file or directory (os error 2)\",\"target\":\"/tmp/fathom-eval-wfu1yge7/state/nope.js.map\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unavailable",
+       "code": "target_unavailable",
+       "message": "target /tmp/fathom-eval-wfu1yge7/state/nope.js.map cannot be resolved: No such file or directory (os error 2)",
+       "target": "/tmp/fathom-eval-wfu1yge7/state/nope.js.map"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_source_map__adv-missing-file",
+   "id": "inspect_source_map__adv-missing-file",
+   "liveness": true,
+   "tool": "inspect_source_map",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"generated_line and generated_column must be supplied together\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "generated_line and generated_column must be supplied together"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_source_map__adv-half-position",
+   "id": "inspect_source_map__adv-half-position",
+   "liveness": true,
+   "tool": "inspect_source_map",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":2},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"file\":\"app.js.map\",\"generated_file\":\"app.js\",\"not_recoverable_count\":1,\"recovered_count\":1,\"sources\":[{\"bytes\":null,\"content\":null,\"lines\":null,\"sha256\":null,\"source\":\"src/orig.ts\",\"status\":\"not_recoverable\"},{\"bytes\":19,\"content\":\"export const x = 1;\",\"lines\":1,\"sha256\":\"2bf28849cade87113ec4170ef2bf9ffb1179fc9a276afa675c9de2424349560b\",\"source\":\"src/other.ts\",\"status\":\"recovered\"}],\"sources_count\":2},\"kind\":\"recovered_sources\"}],\"provider\":\"javascript\",\"status\":\"partial\",\"tool\":\"recover_source_map_sources\",\"unknowns\":[{\"aspect\":\"sources without embedded content\",\"reason\":\"one or more sources carry no sourcesContent string; those sources are reported not_recoverable and their text is not reconstructed\"}]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 2
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "file": "app.js.map",
+         "generated_file": "app.js",
+         "not_recoverable_count": 1,
+         "recovered_count": 1,
+         "sources": [
+          {
+           "bytes": null,
+           "content": null,
+           "lines": null,
+           "sha256": null,
+           "source": "src/orig.ts",
+           "status": "not_recoverable"
+          },
+          {
+           "bytes": 19,
+           "content": "export const x = 1;",
+           "lines": 1,
+           "sha256": "2bf28849cade87113ec4170ef2bf9ffb1179fc9a276afa675c9de2424349560b",
+           "source": "src/other.ts",
+           "status": "recovered"
+          }
+         ],
+         "sources_count": 2
+        },
+        "kind": "recovered_sources"
+       }
+      ],
+      "provider": "javascript",
+      "status": "partial",
+      "tool": "recover_source_map_sources",
+      "unknowns": [
+       {
+        "aspect": "sources without embedded content",
+        "reason": "one or more sources carry no sourcesContent string; those sources are reported not_recoverable and their text is not reconstructed"
+       }
+      ]
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "recover_source_map_sources__embedded-sources",
+   "id": "recover_source_map_sources__embedded-sources",
+   "liveness": true,
+   "tool": "recover_source_map_sources",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"invalid base64 digit in mappings: !\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "invalid base64 digit in mappings: !"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "recover_source_map_sources__adv-bad-vlq",
+   "id": "recover_source_map_sources__adv-bad-vlq",
+   "liveness": true,
+   "tool": "recover_source_map_sources",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unsupported_target\",\"code\":\"unsupported_target\",\"message\":\"target is not a .map file\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unsupported_target",
+       "code": "unsupported_target",
+       "message": "target is not a .map file"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "recover_source_map_sources__adv-not-a-map",
+   "id": "recover_source_map_sources__adv-not-a-map",
+   "liveness": true,
+   "tool": "recover_source_map_sources",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":2,\"exhaustive\":true,\"total\":2},\"findings\":[{\"confidence\":\"derived\",\"facts\":{\"coverage_file\":\"coverage.json\",\"executed_line_count\":3,\"executed_lines\":[1,3,4],\"function_count\":3,\"functions\":[{\"block_coverage\":true,\"call_count\":1,\"end_line\":4,\"executed\":true,\"name\":\"(top-level)\",\"start_line\":1},{\"block_coverage\":true,\"call_count\":1,\"end_line\":1,\"executed\":true,\"name\":\"add\",\"start_line\":1},{\"block_coverage\":false,\"call_count\":0,\"end_line\":2,\"executed\":false,\"name\":\"neverUsed\",\"start_line\":2}],\"lines\":[{\"executed\":true,\"line\":1},{\"executed\":false,\"line\":2},{\"executed\":true,\"line\":3},{\"executed\":true,\"line\":4}],\"nonblank_line_count\":4,\"not_executed_line_count\":1,\"not_executed_lines\":[2],\"target_file\":\"app.js\",\"target_sha256\":\"133a91325a692dbdc78fb0b96ee78a0ce8a9ad185356f18515726aebb7615142\"},\"kind\":\"js_runtime_code_match\",\"limitations\":[\"Executed means covered by a count > 0 V8 range in this capture and not overridden by a nested count == 0 range; a line reported not-executed was not seen running in this capture, which is not proof it can never run. V8 offsets are character positions; the line-up is computed over the file's characters.\"]}],\"provider\":\"javascript\",\"status\":\"complete\",\"tool\":\"match_js_runtime_code\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 2,
+       "exhaustive": true,
+       "total": 2
+      },
+      "findings": [
+       {
+        "confidence": "derived",
+        "facts": {
+         "coverage_file": "coverage.json",
+         "executed_line_count": 3,
+         "executed_lines": [
+          1,
+          3,
+          4
+         ],
+         "function_count": 3,
+         "functions": [
+          {
+           "block_coverage": true,
+           "call_count": 1,
+           "end_line": 4,
+           "executed": true,
+           "name": "(top-level)",
+           "start_line": 1
+          },
+          {
+           "block_coverage": true,
+           "call_count": 1,
+           "end_line": 1,
+           "executed": true,
+           "name": "add",
+           "start_line": 1
+          },
+          {
+           "block_coverage": false,
+           "call_count": 0,
+           "end_line": 2,
+           "executed": false,
+           "name": "neverUsed",
+           "start_line": 2
+          }
+         ],
+         "lines": [
+          {
+           "executed": true,
+           "line": 1
+          },
+          {
+           "executed": false,
+           "line": 2
+          },
+          {
+           "executed": true,
+           "line": 3
+          },
+          {
+           "executed": true,
+           "line": 4
+          }
+         ],
+         "nonblank_line_count": 4,
+         "not_executed_line_count": 1,
+         "not_executed_lines": [
+          2
+         ],
+         "target_file": "app.js",
+         "target_sha256": "133a91325a692dbdc78fb0b96ee78a0ce8a9ad185356f18515726aebb7615142"
+        },
+        "kind": "js_runtime_code_match",
+        "limitations": [
+         "Executed means covered by a count > 0 V8 range in this capture and not overridden by a nested count == 0 range; a line reported not-executed was not seen running in this capture, which is not proof it can never run. V8 offsets are character positions; the line-up is computed over the file's characters."
+        ]
+       }
+      ],
+      "provider": "javascript",
+      "status": "complete",
+      "tool": "match_js_runtime_code",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "match_js_runtime_code__coverage-pair",
+   "id": "match_js_runtime_code__coverage-pair",
+   "liveness": true,
+   "tool": "match_js_runtime_code",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unsupported_target\",\"code\":\"unsupported_target\",\"message\":\"coverage contains no script entry naming the target file\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unsupported_target",
+       "code": "unsupported_target",
+       "message": "coverage contains no script entry naming the target file"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "match_js_runtime_code__adv-no-matching-script",
+   "id": "match_js_runtime_code__adv-no-matching-script",
+   "liveness": true,
+   "tool": "match_js_runtime_code",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unsupported_target\",\"code\":\"unsupported_target\",\"message\":\"coverage is not a JSON document: expected ident at line 1 column 2\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unsupported_target",
+       "code": "unsupported_target",
+       "message": "coverage is not a JSON document: expected ident at line 1 column 2"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "match_js_runtime_code__adv-non-json-coverage",
+   "id": "match_js_runtime_code__adv-non-json-coverage",
+   "liveness": true,
+   "tool": "match_js_runtime_code",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unavailable\",\"code\":\"target_unavailable\",\"message\":\"target /tmp/fathom-eval-e2d0sv6j/state/no-cov.json cannot be resolved: No such file or directory (os error 2)\",\"target\":\"/tmp/fathom-eval-e2d0sv6j/state/no-cov.json\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unavailable",
+       "code": "target_unavailable",
+       "message": "target /tmp/fathom-eval-e2d0sv6j/state/no-cov.json cannot be resolved: No such file or directory (os error 2)",
+       "target": "/tmp/fathom-eval-e2d0sv6j/state/no-cov.json"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "match_js_runtime_code__adv-missing-coverage",
+   "id": "match_js_runtime_code__adv-missing-coverage",
+   "liveness": true,
+   "tool": "match_js_runtime_code",
+   "verdict": "PASS"
+  }
+ ],
+ "suite": "js",
+ "summary": {
+  "ERROR": 0,
+  "FAIL": 0,
+  "FAIL-CRASH": 0,
+  "PASS": 32,
+  "UNGRADED": 0,
+  "UNSTABLE": 0
+ },
+ "transport": "per-eval"
+}
