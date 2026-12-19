@@ -14,7 +14,13 @@
 //!   rung's discipline: exact-consumption or a named
 //!   refusal), emitting the position channel and
 //!   triangle submeshes as a deterministic Wavefront OBJ
-//!   plus a facts record. Streamed meshes whose resource
+//!   plus a facts record. The TexCoord0 channel rides
+//!   the OBJ as `vt` rows referenced by the faces where
+//!   the mesh carries one (FR-01 cure, 2026-12-19: the
+//!   OBJ previously carried no UVs at all — verified
+//!   against the export code and a real seat export;
+//!   the compressed-mesh path still counts its packed
+//!   UV vector in the facts without emitting it). Streamed meshes whose resource
 //!   does not resolve, non-triangle topologies, and
 //!   position channels in formats other than
 //!   float32/float16 are refused by name. The
@@ -43,6 +49,24 @@
 //!   bone table cross-validates against the file's own
 //!   object table (bones resolve to Transform objects,
 //!   the mesh pointer resolves to a Mesh object).
+//! - MeshRenderer (23) / MeshFilter (33) / Material
+//!   (21) → per-object JSON documents (FR-01 arm,
+//!   2026-12-19): pinned serialized-layout parsers in
+//!   this module, era-raced and cross-validated against
+//!   the file's own object table like the SMR arm. The
+//!   MeshRenderer document carries the GameObject and
+//!   material pointers; the MeshFilter document the
+//!   GameObject and mesh pointers (with the mesh's
+//!   name / vertex facts resolved in-file); the
+//!   Material document carries the name, the shader
+//!   pointer, and the saved properties — the texture
+//!   environment table (`_MainTex` and friends: texture
+//!   pointer + scale + offset per key) above all, since
+//!   that table is the material→texture leg of the
+//!   part→mesh→material→texture binding chain this arm
+//!   exists to close. A Material whose
+//!   `m_BuildTextureStacks` table is non-empty refuses
+//!   by name (that table's layout is not pinned here).
 //! - Sprite (213) / SpriteRenderer (212) → per-object
 //!   JSON documents (sprite arm, 2026-12-08): pinned
 //!   serialized-layout parsers fitted byte-exact against
@@ -144,8 +168,12 @@ use crate::unity::{
 
 const CLASS_GAME_OBJECT: i64 = 1;
 const CLASS_TRANSFORM: i64 = 4;
+const CLASS_MATERIAL: i64 = 21;
+const CLASS_MESH_RENDERER: i64 = 23;
 const CLASS_TEXTURE_2D: i64 = 28;
+const CLASS_MESH_FILTER: i64 = 33;
 const CLASS_MESH: i64 = 43;
+const CLASS_SHADER: i64 = 48;
 const CLASS_TEXT_ASSET: i64 = 49;
 const CLASS_ANIMATION_CLIP: i64 = 74;
 const CLASS_MONO_BEHAVIOUR: i64 = 114;
@@ -178,7 +206,9 @@ fn checked_payload_row_window(requested: usize) -> Result<usize, String> {
 /// Emission rank of one payload class in the payload walk
 /// (exhibitionist follow-on rung, 2026-12-08): the arm
 /// classes (GameObject / Transform / RectTransform /
-/// SkinnedMeshRenderer) emit first, under their own byte
+/// SkinnedMeshRenderer, and the FR-01 binding classes
+/// MeshRenderer / MeshFilter / Material) emit first,
+/// under their own byte
 /// budget (UNITY_ARM_EXTRACT_BYTES_MAX); Mesh follows —
 /// its skin sidecar is an arm document, written before
 /// the OBJ under the arm budget; AnimationClip and
@@ -189,6 +219,9 @@ fn checked_payload_row_window(requested: usize) -> Result<usize, String> {
 fn payload_class_rank(class_id: i64) -> u8 {
     match class_id {
         CLASS_GAME_OBJECT
+        | CLASS_MATERIAL
+        | CLASS_MESH_FILTER
+        | CLASS_MESH_RENDERER
         | CLASS_TRANSFORM
         | CLASS_RECT_TRANSFORM
         | CLASS_SKINNED_MESH_RENDERER => 0,
@@ -600,7 +633,11 @@ pub(crate) fn decode_typetree_field(
     let mut cursor = TtCursor::new(payload, little);
     let mut visits = 0_usize;
     let mut registry_seen = false;
-    let children = tree.nodes.first().map(|root| root.children.clone()).unwrap_or_default();
+    let children = tree
+        .nodes
+        .first()
+        .map(|root| root.children.clone())
+        .unwrap_or_default();
     for child_index in children {
         let is_target = tree.nodes[child_index].name == field;
         let value = decode_node(
@@ -1957,12 +1994,13 @@ fn emit_compressed_mesh_obj(mesh: &MeshData) -> Result<MeshEmit, String> {
     } else {
         None
     };
-    let mut emit = finish_obj(mesh, &positions, &indices, min, max, skin, true)?;
+    let mut emit = finish_obj(mesh, &positions, None, &indices, min, max, skin, true)?;
     // The remaining packed vectors are captured for
     // layout closure; their item counts are the facts
-    // record of what the payload carries (normals /
-    // tangents / UVs are not emitted as OBJ channels by
-    // this rung on either geometry path).
+    // record of what the payload carries (on the
+    // compressed path normals / tangents / UVs are not
+    // emitted as OBJ channels; the vertex-stream path
+    // emits TexCoord0 as `vt` rows — FR-01 cure).
     emit.facts["compressed_vectors"] = json!({
         "bone_indices_items": compressed.bone_indices.num_items,
         "float_colors_items": compressed.float_colors.num_items,
@@ -1985,17 +2023,28 @@ fn emit_compressed_mesh_obj(mesh: &MeshData) -> Result<MeshEmit, String> {
 fn finish_obj(
     mesh: &MeshData,
     positions: &[[f32; 3]],
+    uvs: Option<&[[f32; 2]]>,
     indices: &[u32],
     min: [f32; 3],
     max: [f32; 3],
     skin: Option<SkinData>,
     compressed_source: bool,
 ) -> Result<MeshEmit, String> {
+    // UV rows ride only when they align 1:1 with the
+    // position rows (Unity's shared vertex indexing):
+    // a mismatched UV span is dropped from the OBJ and
+    // named in the facts, never silently misaligned.
+    let uvs = uvs.filter(|rows| rows.len() == positions.len());
     let mut obj = String::new();
     obj.push_str("# fathom-unity-mesh/1\n");
     obj.push_str(&format!("o {}\n", mesh.name.replace(['\n', '\r'], " ")));
     for point in positions {
         obj.push_str(&format!("v {} {} {}\n", point[0], point[1], point[2]));
+    }
+    if let Some(rows) = uvs {
+        for uv in rows {
+            obj.push_str(&format!("vt {} {}\n", uv[0], uv[1]));
+        }
     }
     let mut submesh_facts = Vec::new();
     for (index, submesh) in mesh.submeshes.iter().enumerate() {
@@ -2037,7 +2086,11 @@ fn finish_obj(
                     "submesh {index} references a vertex outside the position span"
                 ));
             }
-            obj.push_str(&format!("f {a} {b} {c}\n"));
+            if uvs.is_some() {
+                obj.push_str(&format!("f {a}/{a} {b}/{b} {c}/{c}\n"));
+            } else {
+                obj.push_str(&format!("f {a} {b} {c}\n"));
+            }
         }
         fact["emit"] = json!("triangles");
         submesh_facts.push(fact);
@@ -2087,6 +2140,8 @@ fn finish_obj(
         "name": mesh.name,
         "skin": skin_facts,
         "streamed": mesh.vertex_data.is_empty() && !compressed_source,
+        "uv_count": uvs.map_or(0, |rows| rows.len()),
+        "uv_source": if uvs.is_some() { "texcoord0_channel" } else { "none" },
         "submeshes": submesh_facts,
         "vertex_count": positions.len(),
     });
@@ -2313,7 +2368,29 @@ fn emit_mesh_obj(
             return Err(format!("index format {other} is not 0 (u16) or 1 (u32)"));
         }
     };
-    finish_obj(mesh, &positions, &indices, min, max, skin, false)
+    // TexCoord0 (semantic 4) as the OBJ `vt` rows
+    // (FR-01 cure, 2026-12-19): decoded through the same
+    // channel-row reader as the skin channels. A channel
+    // of dimension under 2 carries no UV pair and emits
+    // none; the facts record names the outcome either
+    // way in `finish_obj`.
+    let uvs: Option<Vec<[f32; 2]>> = match mesh.channels.get(4) {
+        Some(channel) if (channel[3] & 0x0F) >= 2 => {
+            decode_channel_rows(mesh, vertex_bytes, &strides, &block_starts, 4, little)
+                .map(|rows| rows.iter().map(|row| [row[0], row[1]]).collect())
+        }
+        _ => None,
+    };
+    finish_obj(
+        mesh,
+        &positions,
+        uvs.as_deref(),
+        &indices,
+        min,
+        max,
+        skin,
+        false,
+    )
 }
 
 // ---------------------------------------------------------------------
@@ -2631,6 +2708,429 @@ fn parse_smr(
          (unity2022 / unity6000 x quality-word race, cross-validated against the file object table)"
             .to_string(),
     )
+}
+
+// ---------------------------------------------------------------------
+// Binding arm (FR-01, 2026-12-19): MeshRenderer (23),
+// MeshFilter (33), Material (21) — the classes the
+// part→mesh→material→texture chain walks. Layouts are
+// pinned like the SMR arm's: era-raced, exact
+// consumption, cross-validated against the file's own
+// object table. The Renderer base layout is the SMR
+// arm's (fitted byte-exact against Unity 2022.3 and
+// 6000-era player files); the Material layout is
+// fitted byte-exact against the Maji_Iki 6000.2
+// sharedassets0 population (30 materials, every one
+// exact-consumed under the reference reader's values)
+// plus the legacy single-keyword-string variant.
+// ---------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+struct MeshRendererData {
+    game_object: PPtr,
+    enabled: bool,
+    cast_shadows: bool,
+    receive_shadows: bool,
+    materials: Vec<PPtr>,
+    sorting_layer_id: i32,
+    sorting_layer: i16,
+    sorting_order: i16,
+    additional_vertex_streams: PPtr,
+    enlighten_vertex_stream: PPtr,
+    layout: &'static str,
+}
+
+/// Try one MeshRenderer layout variant: the Renderer
+/// base the SMR arm pins (flag bytes, rendering layer
+/// mask, the era-differing lightmap / priority /
+/// mesh-LOD block, lightmap tiling offsets, the
+/// material pointer array, static batch fields, probe
+/// pointers, sorting fields), then the MeshRenderer
+/// tail — the additional-vertex-streams and
+/// enlighten-vertex-stream mesh pointers. Returns None
+/// on any structural surprise.
+fn try_parse_mesh_renderer(
+    payload: &[u8],
+    little: bool,
+    generation_6000: bool,
+) -> Option<MeshRendererData> {
+    let mut cursor = MediaCursor::new(payload, little);
+    let game_object = read_pptr(&mut cursor)?;
+    let enabled = cursor.boolean()?;
+    let cast_shadows = cursor.boolean()?;
+    let receive_shadows = cursor.boolean()?;
+    cursor.take(9)?; // remaining renderer flag bytes
+    cursor.u32()?; // m_RenderingLayerMask
+    if generation_6000 {
+        cursor.take(4)?; // lightmap index pair (6000 placement)
+        cursor.i32()?; // m_RendererPriority
+        cursor.take(12)?; // small-culling / mesh-LOD block
+    } else {
+        cursor.i32()?; // m_RendererPriority
+        cursor.take(4)?; // lightmap index pair (2022 placement)
+    }
+    cursor.take(32)?; // lightmap tiling offsets (2 x Vector4)
+    let material_count = cursor.count(MESH_ELEMENTS_MAX)?;
+    let mut materials = Vec::with_capacity(material_count);
+    for _ in 0..material_count {
+        materials.push(read_pptr(&mut cursor)?);
+    }
+    cursor.take(4)?; // m_StaticBatchInfo
+    read_pptr(&mut cursor)?; // m_StaticBatchRoot
+    read_pptr(&mut cursor)?; // m_ProbeAnchor
+    read_pptr(&mut cursor)?; // m_LightProbeVolumeOverride
+    let sorting_layer_id = cursor.i32()?;
+    let sorting_layer = {
+        let raw = cursor.take(2)?;
+        if little {
+            i16::from_le_bytes(raw.try_into().ok()?)
+        } else {
+            i16::from_be_bytes(raw.try_into().ok()?)
+        }
+    };
+    let sorting_order = {
+        let raw = cursor.take(2)?;
+        if little {
+            i16::from_le_bytes(raw.try_into().ok()?)
+        } else {
+            i16::from_be_bytes(raw.try_into().ok()?)
+        }
+    };
+    let additional_vertex_streams = read_pptr(&mut cursor)?;
+    let enlighten_vertex_stream = read_pptr(&mut cursor)?;
+    if !cursor.at_end() {
+        return None;
+    }
+    Some(MeshRendererData {
+        game_object,
+        enabled,
+        cast_shadows,
+        receive_shadows,
+        materials,
+        sorting_layer_id,
+        sorting_layer,
+        sorting_order,
+        additional_vertex_streams,
+        enlighten_vertex_stream,
+        layout: if generation_6000 {
+            "unity6000"
+        } else {
+            "unity2022"
+        },
+    })
+}
+
+/// Parse a MeshRenderer payload: race the era variants,
+/// then cross-validate the winner against the file's
+/// own object table — the GameObject pointer must
+/// resolve to a GameObject, every non-null in-file
+/// material pointer to a Material, and the vertex
+/// stream pointers to Meshes. A variant that consumes
+/// the payload but fails validation is not believed
+/// (the SMR arm's rule).
+fn parse_mesh_renderer(
+    payload: &[u8],
+    little: bool,
+    class_of: &std::collections::HashMap<i64, i64>,
+) -> Result<MeshRendererData, String> {
+    let resolves = |pptr: PPtr, class_id: i64| -> bool {
+        pptr == (0, 0) || pptr.0 != 0 || class_of.get(&pptr.1) == Some(&class_id)
+    };
+    for generation_6000 in [true, false] {
+        let Some(renderer) = try_parse_mesh_renderer(payload, little, generation_6000) else {
+            continue;
+        };
+        if !resolves(renderer.game_object, CLASS_GAME_OBJECT) {
+            continue;
+        }
+        if !renderer
+            .materials
+            .iter()
+            .all(|material| resolves(*material, CLASS_MATERIAL))
+        {
+            continue;
+        }
+        if !resolves(renderer.additional_vertex_streams, CLASS_MESH)
+            || !resolves(renderer.enlighten_vertex_stream, CLASS_MESH)
+        {
+            continue;
+        }
+        return Ok(renderer);
+    }
+    Err("mesh renderer payload matches no validated layout variant \
+         (unity2022 / unity6000 race, cross-validated against the file object table)"
+        .to_string())
+}
+
+#[derive(Clone, Debug)]
+struct MeshFilterData {
+    game_object: PPtr,
+    mesh: PPtr,
+}
+
+/// Parse a MeshFilter payload: the GameObject pointer
+/// and the mesh pointer, exact consumption, the two
+/// pointers cross-validated against the file's object
+/// table (a null mesh is a legitimate stripped filter
+/// and resolves trivially).
+fn parse_mesh_filter(
+    payload: &[u8],
+    little: bool,
+    class_of: &std::collections::HashMap<i64, i64>,
+) -> Result<MeshFilterData, String> {
+    let fail = |what: &str| format!("mesh filter parse ran out of payload at {what}");
+    let mut cursor = MediaCursor::new(payload, little);
+    let game_object = read_pptr(&mut cursor).ok_or_else(|| fail("m_GameObject"))?;
+    let mesh = read_pptr(&mut cursor).ok_or_else(|| fail("m_Mesh"))?;
+    if !cursor.at_end() {
+        return Err(format!(
+            "mesh filter payload carries {} trailing bytes under the pinned layout",
+            payload.len() - cursor.position
+        ));
+    }
+    if game_object != (0, 0)
+        && game_object.0 == 0
+        && class_of.get(&game_object.1) != Some(&CLASS_GAME_OBJECT)
+    {
+        return Err(
+            "mesh filter game object pointer does not resolve to a GameObject in the file's object table"
+                .to_string(),
+        );
+    }
+    if mesh != (0, 0) && mesh.0 == 0 && class_of.get(&mesh.1) != Some(&CLASS_MESH) {
+        return Err(
+            "mesh filter mesh pointer does not resolve to a Mesh in the file's object table"
+                .to_string(),
+        );
+    }
+    Ok(MeshFilterData { game_object, mesh })
+}
+
+/// One saved texture environment of a Material: the
+/// texture pointer plus its scale / offset pair — the
+/// material→texture leg of the binding chain.
+#[derive(Clone, Debug)]
+struct TexEnvData {
+    name: String,
+    texture: PPtr,
+    scale: [f32; 2],
+    offset: [f32; 2],
+}
+
+#[derive(Clone, Debug)]
+struct MaterialData {
+    name: String,
+    shader: PPtr,
+    valid_keywords: Vec<String>,
+    invalid_keywords: Vec<String>,
+    shader_keywords: Option<String>,
+    lightmap_flags: u32,
+    enable_instancing_variants: bool,
+    double_sided_gi: bool,
+    custom_render_queue: i32,
+    string_tag_map: Vec<(String, String)>,
+    disabled_shader_passes: Vec<String>,
+    tex_envs: Vec<TexEnvData>,
+    ints: Vec<(String, i32)>,
+    floats: Vec<(String, f32)>,
+    colors: Vec<(String, [f32; 4])>,
+    layout: &'static str,
+}
+
+/// One serialized string array (count + strings).
+fn read_string_array(cursor: &mut MediaCursor) -> Option<Vec<String>> {
+    let count = cursor.count(MESH_ELEMENTS_MAX)?;
+    let mut values = Vec::with_capacity(count);
+    for _ in 0..count {
+        values.push(cursor.string()?);
+    }
+    Some(values)
+}
+
+/// The Material saved-properties block, shared by both
+/// era variants: texture environments, then the int /
+/// float / color property tables, each a (key, value)
+/// array.
+/// The four saved-property tables of one Material.
+struct SavedProperties {
+    tex_envs: Vec<TexEnvData>,
+    ints: Vec<(String, i32)>,
+    floats: Vec<(String, f32)>,
+    colors: Vec<(String, [f32; 4])>,
+}
+
+fn read_saved_properties(cursor: &mut MediaCursor) -> Option<SavedProperties> {
+    let tex_count = cursor.count(MESH_ELEMENTS_MAX)?;
+    let mut tex_envs = Vec::with_capacity(tex_count);
+    for _ in 0..tex_count {
+        let name = cursor.string()?;
+        let texture = read_pptr(cursor)?;
+        let mut scale = [0.0_f32; 2];
+        for slot in &mut scale {
+            *slot = cursor.f32()?;
+        }
+        let mut offset = [0.0_f32; 2];
+        for slot in &mut offset {
+            *slot = cursor.f32()?;
+        }
+        tex_envs.push(TexEnvData {
+            name,
+            texture,
+            scale,
+            offset,
+        });
+    }
+    let int_count = cursor.count(MESH_ELEMENTS_MAX)?;
+    let mut ints = Vec::with_capacity(int_count);
+    for _ in 0..int_count {
+        let name = cursor.string()?;
+        let value = cursor.i32()?;
+        ints.push((name, value));
+    }
+    let float_count = cursor.count(MESH_ELEMENTS_MAX)?;
+    let mut floats = Vec::with_capacity(float_count);
+    for _ in 0..float_count {
+        let name = cursor.string()?;
+        let value = cursor.f32()?;
+        floats.push((name, value));
+    }
+    let color_count = cursor.count(MESH_ELEMENTS_MAX)?;
+    let mut colors = Vec::with_capacity(color_count);
+    for _ in 0..color_count {
+        let name = cursor.string()?;
+        let mut value = [0.0_f32; 4];
+        for slot in &mut value {
+            *slot = cursor.f32()?;
+        }
+        colors.push((name, value));
+    }
+    Some(SavedProperties {
+        tex_envs,
+        ints,
+        floats,
+        colors,
+    })
+}
+
+/// Try one Material layout variant. The head (name,
+/// shader pointer) and the middle (lightmap flags, the
+/// instancing / double-sided flags, custom render
+/// queue, string tag map, disabled shader passes) are
+/// shared; the keyword block differs by era — the
+/// 6000-era form carries valid / invalid keyword
+/// string arrays and closes with the build texture
+/// stacks table, the legacy form carries one shader
+/// keywords string and no stacks table. A non-empty
+/// build texture stacks table refuses the 6000 variant
+/// (its entry layout is not pinned here), so such a
+/// material lands as a named refusal, never a guess.
+fn try_parse_material(payload: &[u8], little: bool, generation_6000: bool) -> Option<MaterialData> {
+    let mut cursor = MediaCursor::new(payload, little);
+    let name = cursor.string()?;
+    let shader = read_pptr(&mut cursor)?;
+    let (valid_keywords, invalid_keywords, shader_keywords) = if generation_6000 {
+        (
+            read_string_array(&mut cursor)?,
+            read_string_array(&mut cursor)?,
+            None,
+        )
+    } else {
+        (Vec::new(), Vec::new(), Some(cursor.string()?))
+    };
+    let lightmap_flags = cursor.u32()?;
+    let enable_instancing_variants = cursor.boolean()?;
+    let double_sided_gi = cursor.boolean()?;
+    cursor.align();
+    let custom_render_queue = cursor.i32()?;
+    let tag_count = cursor.count(MESH_ELEMENTS_MAX)?;
+    let mut string_tag_map = Vec::with_capacity(tag_count);
+    for _ in 0..tag_count {
+        let key = cursor.string()?;
+        let value = cursor.string()?;
+        string_tag_map.push((key, value));
+    }
+    let disabled_shader_passes = read_string_array(&mut cursor)?;
+    let SavedProperties {
+        tex_envs,
+        ints,
+        floats,
+        colors,
+    } = read_saved_properties(&mut cursor)?;
+    if generation_6000 {
+        let stacks = cursor.count(MESH_ELEMENTS_MAX)?;
+        if stacks != 0 {
+            return None;
+        }
+    }
+    if !cursor.at_end() {
+        return None;
+    }
+    Some(MaterialData {
+        name,
+        shader,
+        valid_keywords,
+        invalid_keywords,
+        shader_keywords,
+        lightmap_flags,
+        enable_instancing_variants,
+        double_sided_gi,
+        custom_render_queue,
+        string_tag_map,
+        disabled_shader_passes,
+        tex_envs,
+        ints,
+        floats,
+        colors,
+        layout: if generation_6000 {
+            "unity6000"
+        } else {
+            "legacy"
+        },
+    })
+}
+
+/// Parse a Material payload: race the era variants,
+/// then cross-validate the winner — a pointer whose
+/// target is present in the file's object table must
+/// resolve to the right class (Shader for the shader
+/// pointer, Texture2D for texture environments). A
+/// target ABSENT from the table does not refuse: in
+/// split `.assets` sets a same-file pointer can name
+/// an object another file of the set carries (the
+/// Maji_Iki materials' shader, path 475 in
+/// sharedassets0, lives outside that file's table —
+/// measured 2026-12-19, FR-01 proof run: the strict
+/// form refused 20 of 30 genuine materials).
+fn parse_material(
+    payload: &[u8],
+    little: bool,
+    class_of: &std::collections::HashMap<i64, i64>,
+) -> Result<MaterialData, String> {
+    let resolves = |pptr: PPtr, class_id: i64| -> bool {
+        pptr == (0, 0)
+            || pptr.0 != 0
+            || class_of.get(&pptr.1).is_none_or(|found| *found == class_id)
+    };
+    for generation_6000 in [true, false] {
+        let Some(material) = try_parse_material(payload, little, generation_6000) else {
+            continue;
+        };
+        if !resolves(material.shader, CLASS_SHADER) {
+            continue;
+        }
+        if !material
+            .tex_envs
+            .iter()
+            .all(|env| resolves(env.texture, CLASS_TEXTURE_2D))
+        {
+            continue;
+        }
+        return Ok(material);
+    }
+    Err("material payload matches no validated layout variant \
+         (unity6000 / legacy race, cross-validated against the file object table; \
+         a non-empty m_BuildTextureStacks table is refused by this arm)"
+        .to_string())
 }
 
 // ---------------------------------------------------------------------
@@ -4338,7 +4838,10 @@ fn class_name(class_id: i64) -> Option<&'static str> {
     match class_id {
         CLASS_GAME_OBJECT => Some("GameObject"),
         CLASS_TRANSFORM => Some("Transform"),
+        CLASS_MATERIAL => Some("Material"),
+        CLASS_MESH_RENDERER => Some("MeshRenderer"),
         CLASS_TEXTURE_2D => Some("Texture2D"),
+        CLASS_MESH_FILTER => Some("MeshFilter"),
         CLASS_MESH => Some("Mesh"),
         CLASS_TEXT_ASSET => Some("TextAsset"),
         CLASS_ANIMATION_CLIP => Some("AnimationClip"),
@@ -4725,6 +5228,12 @@ fn extract_payloads_from_source(
         std::collections::HashMap::new();
     let mut skinned_renderers: std::collections::HashMap<i64, Result<SmrData, String>> =
         std::collections::HashMap::new();
+    let mut mesh_renderers: std::collections::HashMap<i64, Result<MeshRendererData, String>> =
+        std::collections::HashMap::new();
+    let mut mesh_filters: std::collections::HashMap<i64, Result<MeshFilterData, String>> =
+        std::collections::HashMap::new();
+    let mut materials: std::collections::HashMap<i64, Result<MaterialData, String>> =
+        std::collections::HashMap::new();
     let mut sprites: std::collections::HashMap<i64, Result<SpriteData, String>> =
         std::collections::HashMap::new();
     let mut sprite_renderers: std::collections::HashMap<i64, Result<SpriteRendererData, String>> =
@@ -4752,6 +5261,24 @@ fn extract_payloads_from_source(
             CLASS_SKINNED_MESH_RENDERER => {
                 skinned_renderers
                     .insert(payload.path_id, parse_smr(slice, summary.little, &class_of));
+            }
+            CLASS_MESH_RENDERER => {
+                mesh_renderers.insert(
+                    payload.path_id,
+                    parse_mesh_renderer(slice, summary.little, &class_of),
+                );
+            }
+            CLASS_MESH_FILTER => {
+                mesh_filters.insert(
+                    payload.path_id,
+                    parse_mesh_filter(slice, summary.little, &class_of),
+                );
+            }
+            CLASS_MATERIAL => {
+                materials.insert(
+                    payload.path_id,
+                    parse_material(slice, summary.little, &class_of),
+                );
             }
             CLASS_SPRITE => {
                 sprites.insert(
@@ -4783,6 +5310,15 @@ fn extract_payloads_from_source(
             .get(&path_id)
             .and_then(|result| result.as_ref().ok())
             .map(|object| object.name.clone())
+    };
+    let material_name = |pptr: PPtr| -> Option<String> {
+        if pptr.0 != 0 {
+            return None;
+        }
+        materials
+            .get(&pptr.1)
+            .and_then(|result| result.as_ref().ok())
+            .map(|material| material.name.clone())
     };
     let transform_name = |path_id: i64| -> Option<String> {
         transforms
@@ -5675,6 +6211,212 @@ fn extract_payloads_from_source(
                 }
                 state.entries.push(entry);
             }
+            CLASS_MESH_RENDERER => {
+                let result = mesh_renderers.get(&payload.path_id);
+                let Some(Ok(renderer)) = result else {
+                    entry["reason"] = json!(match result {
+                        Some(Err(error)) => error.clone(),
+                        _ => "mesh renderer payload range lies outside the serialized file"
+                            .to_string(),
+                    });
+                    state.entries.push(entry);
+                    continue;
+                };
+                let named_material = |pptr: PPtr| -> Value {
+                    let mut value = pptr_json(pptr);
+                    value["name"] = json!(material_name(pptr));
+                    value
+                };
+                let document = json!({
+                    "additional_vertex_streams": pptr_json(renderer.additional_vertex_streams),
+                    "cast_shadows": renderer.cast_shadows,
+                    "enabled": renderer.enabled,
+                    "enlighten_vertex_stream": pptr_json(renderer.enlighten_vertex_stream),
+                    "format": "fathom-unity-mesh-renderer/1",
+                    "game_object": {
+                        "file_id": renderer.game_object.0,
+                        "name": if renderer.game_object.0 == 0 {
+                            go_name(renderer.game_object.1)
+                        } else {
+                            None
+                        },
+                        "path_id": renderer.game_object.1,
+                    },
+                    "layout": renderer.layout,
+                    "materials": renderer.materials.iter().map(|m| named_material(*m)).collect::<Vec<_>>(),
+                    "path_id": payload.path_id,
+                    "receive_shadows": renderer.receive_shadows,
+                    "sorting_layer": renderer.sorting_layer,
+                    "sorting_layer_id": renderer.sorting_layer_id,
+                    "sorting_order": renderer.sorting_order,
+                });
+                entry["mesh_renderer"] = json!({
+                    "game_object": pptr_json(renderer.game_object),
+                    "layout": renderer.layout,
+                    "material_count": renderer.materials.len(),
+                });
+                let dir = out_dir.join("renderers").join(&file_stem);
+                std::fs::create_dir_all(&dir).map_err(|error| io_error("create", &dir, error))?;
+                let file_name = format!("meshrenderer_{}.json", payload.path_id);
+                let document_bytes = serde_json::to_vec_pretty(&document).map_err(|error| {
+                    FathomError::new(
+                        ErrorCode::InvalidRequest,
+                        format!("mesh renderer document does not serialise: {error}"),
+                    )
+                })?;
+                match write_arm_budgeted(arm_written, &dir, &file_name, &document_bytes)? {
+                    Some(digest) => {
+                        entry["bytes_written"] = json!(document_bytes.len());
+                        entry["file_written"] = json!(format!("renderers/{file_stem}/{file_name}"));
+                        entry["sha256"] = json!(digest);
+                        entry["status"] = json!("extracted");
+                    }
+                    None => {
+                        entry["status"] = json!("skipped_budget");
+                    }
+                }
+                state.entries.push(entry);
+            }
+            CLASS_MESH_FILTER => {
+                let result = mesh_filters.get(&payload.path_id);
+                let Some(Ok(filter)) = result else {
+                    entry["reason"] = json!(match result {
+                        Some(Err(error)) => error.clone(),
+                        _ =>
+                            "mesh filter payload range lies outside the serialized file".to_string(),
+                    });
+                    state.entries.push(entry);
+                    continue;
+                };
+                let mesh_facts = if filter.mesh.0 == 0 {
+                    mesh_names.get(&filter.mesh.1).map(|(name, poses, verts)| {
+                        json!({
+                            "bind_pose_count": poses,
+                            "name": name,
+                            "vertex_count": verts,
+                        })
+                    })
+                } else {
+                    None
+                };
+                let document = json!({
+                    "format": "fathom-unity-mesh-filter/1",
+                    "game_object": {
+                        "file_id": filter.game_object.0,
+                        "name": if filter.game_object.0 == 0 {
+                            go_name(filter.game_object.1)
+                        } else {
+                            None
+                        },
+                        "path_id": filter.game_object.1,
+                    },
+                    "mesh": {
+                        "facts": mesh_facts,
+                        "file_id": filter.mesh.0,
+                        "path_id": filter.mesh.1,
+                    },
+                    "path_id": payload.path_id,
+                });
+                entry["mesh_filter"] = json!({
+                    "game_object": pptr_json(filter.game_object),
+                    "mesh": pptr_json(filter.mesh),
+                });
+                let dir = out_dir.join("meshfilters").join(&file_stem);
+                std::fs::create_dir_all(&dir).map_err(|error| io_error("create", &dir, error))?;
+                let file_name = format!("meshfilter_{}.json", payload.path_id);
+                let document_bytes = serde_json::to_vec_pretty(&document).map_err(|error| {
+                    FathomError::new(
+                        ErrorCode::InvalidRequest,
+                        format!("mesh filter document does not serialise: {error}"),
+                    )
+                })?;
+                match write_arm_budgeted(arm_written, &dir, &file_name, &document_bytes)? {
+                    Some(digest) => {
+                        entry["bytes_written"] = json!(document_bytes.len());
+                        entry["file_written"] =
+                            json!(format!("meshfilters/{file_stem}/{file_name}"));
+                        entry["sha256"] = json!(digest);
+                        entry["status"] = json!("extracted");
+                    }
+                    None => {
+                        entry["status"] = json!("skipped_budget");
+                    }
+                }
+                state.entries.push(entry);
+            }
+            CLASS_MATERIAL => {
+                let result = materials.get(&payload.path_id);
+                let Some(Ok(material)) = result else {
+                    entry["reason"] = json!(match result {
+                        Some(Err(error)) => error.clone(),
+                        _ => "material payload range lies outside the serialized file".to_string(),
+                    });
+                    state.entries.push(entry);
+                    continue;
+                };
+                let document = json!({
+                    "colors": material.colors.iter().map(|(name, value)| {
+                        json!({ "name": name, "value": value })
+                    }).collect::<Vec<_>>(),
+                    "custom_render_queue": material.custom_render_queue,
+                    "disabled_shader_passes": material.disabled_shader_passes,
+                    "double_sided_gi": material.double_sided_gi,
+                    "enable_instancing_variants": material.enable_instancing_variants,
+                    "floats": material.floats.iter().map(|(name, value)| {
+                        json!({ "name": name, "value": value })
+                    }).collect::<Vec<_>>(),
+                    "format": "fathom-unity-material/1",
+                    "ints": material.ints.iter().map(|(name, value)| {
+                        json!({ "name": name, "value": value })
+                    }).collect::<Vec<_>>(),
+                    "invalid_keywords": material.invalid_keywords,
+                    "layout": material.layout,
+                    "lightmap_flags": material.lightmap_flags,
+                    "name": material.name,
+                    "path_id": payload.path_id,
+                    "shader": pptr_json(material.shader),
+                    "shader_keywords": material.shader_keywords,
+                    "string_tag_map": material.string_tag_map.iter().map(|(key, value)| {
+                        json!({ "key": key, "value": value })
+                    }).collect::<Vec<_>>(),
+                    "tex_envs": material.tex_envs.iter().map(|env| {
+                        json!({
+                            "name": env.name,
+                            "offset": env.offset,
+                            "scale": env.scale,
+                            "texture": pptr_json(env.texture),
+                        })
+                    }).collect::<Vec<_>>(),
+                    "valid_keywords": material.valid_keywords,
+                });
+                entry["material"] = json!({
+                    "layout": material.layout,
+                    "name": material.name,
+                    "shader": pptr_json(material.shader),
+                    "tex_env_count": material.tex_envs.len(),
+                });
+                let dir = out_dir.join("materials").join(&file_stem);
+                std::fs::create_dir_all(&dir).map_err(|error| io_error("create", &dir, error))?;
+                let file_name = format!("material_{}.json", payload.path_id);
+                let document_bytes = serde_json::to_vec_pretty(&document).map_err(|error| {
+                    FathomError::new(
+                        ErrorCode::InvalidRequest,
+                        format!("material document does not serialise: {error}"),
+                    )
+                })?;
+                match write_arm_budgeted(arm_written, &dir, &file_name, &document_bytes)? {
+                    Some(digest) => {
+                        entry["bytes_written"] = json!(document_bytes.len());
+                        entry["file_written"] = json!(format!("materials/{file_stem}/{file_name}"));
+                        entry["sha256"] = json!(digest);
+                        entry["status"] = json!("extracted");
+                    }
+                    None => {
+                        entry["status"] = json!("skipped_budget");
+                    }
+                }
+                state.entries.push(entry);
+            }
             _ => unreachable!("class_name gate admits only the rung classes"),
         }
     }
@@ -5686,7 +6428,8 @@ fn extract_payloads_from_source(
 /// a content classification, AnimationClip → curve
 /// document, MonoBehaviour → raw + typetree-decoded,
 /// GameObject / Transform / RectTransform /
-/// SkinnedMeshRenderer / Sprite / SpriteRenderer →
+/// SkinnedMeshRenderer / Sprite / SpriteRenderer /
+/// MeshRenderer / MeshFilter / Material →
 /// native-class JSON documents)
 /// from a UnityFS bundle, a standalone SerializedFile,
 /// or a directory of them.
@@ -6356,6 +7099,115 @@ mod tests {
         w_u32(&mut out, 0); // stream size
         w_str(&mut out, ""); // stream path
         out
+    }
+
+    /// The quad fixture with a TexCoord0 channel:
+    /// five channel rows (position at offset 0,
+    /// TexCoord0 at offset 12, both on stream 0), so
+    /// each vertex row is position (3 f32) + UV (2 f32).
+    fn uv_mesh_payload() -> Vec<u8> {
+        let mut out = Vec::new();
+        w_str(&mut out, "uvquad");
+        w_i32(&mut out, 1);
+        w_u32(&mut out, 0);
+        w_u32(&mut out, 6);
+        w_i32(&mut out, 0);
+        w_u32(&mut out, 0);
+        w_u32(&mut out, 0);
+        w_u32(&mut out, 4);
+        out.extend_from_slice(&[0; 24]);
+        w_i32(&mut out, 0);
+        w_i32(&mut out, 0);
+        w_i32(&mut out, 0);
+        w_i32(&mut out, 0);
+        w_i32(&mut out, 0);
+        w_i32(&mut out, 0);
+        w_u32(&mut out, 0);
+        w_i32(&mut out, 0);
+        w_i32(&mut out, 0);
+        out.push(0);
+        out.push(1);
+        out.push(1);
+        out.push(1);
+        align4(&mut out);
+        w_i32(&mut out, 0);
+        let indices: [u16; 6] = [0, 1, 2, 2, 1, 3];
+        let mut index_bytes = Vec::new();
+        for index in indices {
+            index_bytes.extend_from_slice(&index.to_le_bytes());
+        }
+        w_field_bytes(&mut out, &index_bytes);
+        w_u32(&mut out, 4);
+        w_i32(&mut out, 5); // channels
+        out.extend_from_slice(&[0, 0, 0, 3]); // position
+        out.extend_from_slice(&[0, 0, 0, 0]);
+        out.extend_from_slice(&[0, 0, 0, 0]);
+        out.extend_from_slice(&[0, 0, 0, 0]);
+        out.extend_from_slice(&[0, 12, 0, 2]); // TexCoord0
+        let points: [[f32; 5]; 4] = [
+            [0.0, 0.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 1.0, 0.0],
+            [1.0, 1.0, 0.0, 1.0, 1.0],
+            [0.0, 1.0, 0.0, 0.0, 1.0],
+        ];
+        let mut vertex_bytes = Vec::new();
+        for point in points {
+            for component in point {
+                vertex_bytes.extend_from_slice(&component.to_le_bytes());
+            }
+        }
+        w_field_bytes(&mut out, &vertex_bytes);
+        for float_variant in [
+            true, true, true, true, false, false, false, true, false, false,
+        ] {
+            w_u32(&mut out, 0);
+            if float_variant {
+                w_f32(&mut out, 0.0);
+                w_f32(&mut out, 0.0);
+            }
+            w_field_bytes(&mut out, &[]);
+            out.push(0);
+            align4(&mut out);
+        }
+        w_u32(&mut out, 0);
+        for component in [0.5, 0.5, 0.0] {
+            w_f32(&mut out, component);
+        }
+        for component in [0.5, 0.5, 0.0] {
+            w_f32(&mut out, component);
+        }
+        w_i32(&mut out, 0);
+        w_field_bytes(&mut out, &[]);
+        w_field_bytes(&mut out, &[]);
+        w_f32(&mut out, 0.0);
+        w_f32(&mut out, 0.0);
+        w_u32(&mut out, 0);
+        w_u32(&mut out, 0);
+        w_str(&mut out, "");
+        out
+    }
+
+    #[test]
+    fn mesh_obj_emits_uv_rows_and_uv_faces() {
+        let payload = uv_mesh_payload();
+        let mesh = parse_mesh(&payload, true, Some("2021.3.6f1")).unwrap();
+        let emit = emit_mesh_obj(&mesh, None, true).unwrap();
+        assert!(emit.obj.contains("vt 0 0\n"), "obj: {}", emit.obj);
+        assert!(emit.obj.contains("vt 1 1\n"), "obj: {}", emit.obj);
+        assert!(emit.obj.contains("f 1/1 2/2 3/3\n"), "obj: {}", emit.obj);
+        assert!(emit.obj.contains("f 3/3 2/2 4/4\n"), "obj: {}", emit.obj);
+        assert_eq!(emit.facts["uv_count"], 4);
+        assert_eq!(emit.facts["uv_source"], "texcoord0_channel");
+        // The position-only fixture still emits plain
+        // faces and no vt rows (no fabricated UVs).
+        let plain = emit_mesh_obj(
+            &parse_mesh(&mesh_payload(0, 0), true, Some("2021.3.6f1")).unwrap(),
+            None,
+            true,
+        )
+        .unwrap();
+        assert!(!plain.obj.contains("vt "), "obj: {}", plain.obj);
+        assert_eq!(plain.facts["uv_count"], 0);
     }
 
     #[test]
@@ -8150,6 +9002,146 @@ mod tests {
         out
     }
 
+    /// MeshRenderer fixture (Unity 6000 layout race
+    /// winner): GameObject 2002, one material (2012).
+    fn hero_mesh_renderer_payload() -> Vec<u8> {
+        let mut out = Vec::new();
+        w_pptr(&mut out, 0, 2002); // game object
+        out.push(1); // enabled
+        out.push(1); // cast shadows
+        out.push(1); // receive shadows
+        out.extend_from_slice(&[0; 9]); // remaining flag bytes
+        w_u32(&mut out, 1); // rendering layer mask
+        out.extend_from_slice(&[0; 4]); // lightmap pair (6000)
+        w_i32(&mut out, 0); // renderer priority (6000)
+        out.extend_from_slice(&[0; 12]); // small-culling / mesh-LOD block
+        out.extend_from_slice(&[0; 32]); // lightmap tiling
+        w_i32(&mut out, 1); // materials
+        w_pptr(&mut out, 0, 2012);
+        out.extend_from_slice(&[0; 4]); // static batch info
+        w_pptr(&mut out, 0, 0); // static batch root
+        w_pptr(&mut out, 0, 0); // probe anchor
+        w_pptr(&mut out, 0, 0); // light probe volume override
+        w_i32(&mut out, 0); // sorting layer id
+        out.extend_from_slice(&[0; 4]); // sorting layer + order
+        w_pptr(&mut out, 0, 0); // additional vertex streams
+        w_pptr(&mut out, 0, 0); // enlighten vertex stream
+        out
+    }
+
+    /// MeshFilter fixture: GameObject 2002, mesh 2001.
+    fn hero_mesh_filter_payload() -> Vec<u8> {
+        let mut out = Vec::new();
+        w_pptr(&mut out, 0, 2002);
+        w_pptr(&mut out, 0, 2001);
+        out
+    }
+
+    /// Material fixture (Unity 6000 layout): name
+    /// "FixtureMat", shader 2014, one texture
+    /// environment (_MainTex → external file 1, path
+    /// 47, scale 1/1, offset 0/0), one float, one
+    /// color, empty build texture stacks.
+    fn hero_material_payload() -> Vec<u8> {
+        let mut out = Vec::new();
+        w_str(&mut out, "FixtureMat");
+        w_pptr(&mut out, 0, 2014); // shader
+        w_i32(&mut out, 1); // valid keywords
+        w_str(&mut out, "_FIXTURE");
+        w_i32(&mut out, 0); // invalid keywords
+        w_u32(&mut out, 4); // lightmap flags
+        out.push(0); // enable instancing variants
+        out.push(0); // double sided GI
+        align4(&mut out);
+        w_i32(&mut out, -1); // custom render queue
+        w_i32(&mut out, 0); // string tag map
+        w_i32(&mut out, 0); // disabled shader passes
+        w_i32(&mut out, 1); // tex envs
+        w_str(&mut out, "_MainTex");
+        w_pptr(&mut out, 1, 47);
+        w_f32(&mut out, 1.0);
+        w_f32(&mut out, 1.0);
+        w_f32(&mut out, 0.0);
+        w_f32(&mut out, 0.0);
+        w_i32(&mut out, 0); // ints
+        w_i32(&mut out, 1); // floats
+        w_str(&mut out, "_Glossiness");
+        w_f32(&mut out, 0.5);
+        w_i32(&mut out, 1); // colors
+        w_str(&mut out, "_Color");
+        for _ in 0..4 {
+            w_f32(&mut out, 1.0);
+        }
+        w_i32(&mut out, 0); // build texture stacks
+        out
+    }
+
+    #[test]
+    fn mesh_renderer_and_filter_parse_and_validate() {
+        let mut class_of = std::collections::HashMap::new();
+        class_of.insert(2001, CLASS_MESH);
+        class_of.insert(2002, CLASS_GAME_OBJECT);
+        class_of.insert(2012, CLASS_MATERIAL);
+        let renderer = parse_mesh_renderer(&hero_mesh_renderer_payload(), true, &class_of).unwrap();
+        assert_eq!(renderer.game_object, (0, 2002));
+        assert!(renderer.enabled);
+        assert_eq!(renderer.materials, vec![(0, 2012)]);
+        assert_eq!(renderer.layout, "unity6000");
+        let filter = parse_mesh_filter(&hero_mesh_filter_payload(), true, &class_of).unwrap();
+        assert_eq!(filter.mesh, (0, 2001));
+        // Adversarial: a filter whose mesh pointer
+        // resolves to a GameObject is refused, and a
+        // truncated renderer payload matches no variant.
+        let mut bad_filter = Vec::new();
+        w_pptr(&mut bad_filter, 0, 2002);
+        w_pptr(&mut bad_filter, 0, 2002);
+        assert!(parse_mesh_filter(&bad_filter, true, &class_of).is_err());
+        let mut truncated = hero_mesh_renderer_payload();
+        truncated.truncate(truncated.len() - 4);
+        assert!(parse_mesh_renderer(&truncated, true, &class_of).is_err());
+    }
+
+    #[test]
+    fn material_parse_6000_and_legacy() {
+        let mut class_of = std::collections::HashMap::new();
+        class_of.insert(2014, CLASS_SHADER);
+        let material = parse_material(&hero_material_payload(), true, &class_of).unwrap();
+        assert_eq!(material.name, "FixtureMat");
+        assert_eq!(material.shader, (0, 2014));
+        assert_eq!(material.valid_keywords, vec!["_FIXTURE".to_string()]);
+        assert_eq!(material.layout, "unity6000");
+        assert_eq!(material.tex_envs.len(), 1);
+        assert_eq!(material.tex_envs[0].name, "_MainTex");
+        assert_eq!(material.tex_envs[0].texture, (1, 47));
+        assert_eq!(material.tex_envs[0].scale, [1.0, 1.0]);
+        assert_eq!(material.floats, vec![("_Glossiness".to_string(), 0.5)]);
+        // Legacy variant: one shader-keywords string
+        // in place of the keyword arrays, no stacks
+        // table at the tail.
+        let mut legacy = Vec::new();
+        w_str(&mut legacy, "LegacyMat");
+        w_pptr(&mut legacy, 0, 2014);
+        w_str(&mut legacy, "");
+        w_u32(&mut legacy, 4);
+        legacy.push(0);
+        legacy.push(0);
+        align4(&mut legacy);
+        w_i32(&mut legacy, -1);
+        w_i32(&mut legacy, 0);
+        w_i32(&mut legacy, 0);
+        w_i32(&mut legacy, 0); // tex envs
+        w_i32(&mut legacy, 0); // ints
+        w_i32(&mut legacy, 0); // floats
+        w_i32(&mut legacy, 0); // colors
+        let material = parse_material(&legacy, true, &class_of).unwrap();
+        assert_eq!(material.layout, "legacy");
+        assert_eq!(material.shader_keywords.as_deref(), Some(""));
+        // Adversarial: a shader pointer resolving to
+        // the wrong class refuses both variants.
+        class_of.insert(2014, CLASS_MESH);
+        assert!(parse_material(&hero_material_payload(), true, &class_of).is_err());
+    }
+
     /// A version-22 SerializedFile carrying the arm's
     /// planted control: a skinned Mesh (known bind poses
     /// and per-vertex weights), its GameObject, its bone
@@ -8337,6 +9329,113 @@ mod tests {
         assert_eq!(go_doc["name"], "Hero");
         assert_eq!(go_doc["components"][0]["class"], "Transform");
         assert_eq!(go_doc["components"][0]["path_id"], 2003);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A version-22 SerializedFile carrying the FR-01
+    /// binding chain: a Mesh, its GameObject, the
+    /// MeshFilter and MeshRenderer binding them, the
+    /// Material, and a Shader stub (class 48 emits no
+    /// document; it exists so the Material's shader
+    /// pointer cross-validates in-file).
+    fn build_binding_sf() -> Vec<u8> {
+        let payloads: [(i64, i32, Vec<u8>); 6] = [
+            (2001, 0, skinned_mesh_payload()),
+            (2002, 1, hero_game_object_payload()),
+            (2010, 2, hero_mesh_filter_payload()),
+            (2011, 3, hero_mesh_renderer_payload()),
+            (2012, 4, hero_material_payload()),
+            (2014, 5, vec![0; 4]),
+        ];
+        let mut body: Vec<u8> = Vec::new();
+        body.extend_from_slice(b"2022.3.62f3\0");
+        body.extend_from_slice(&0_u32.to_le_bytes());
+        body.push(1);
+        body.extend_from_slice(&6_u32.to_le_bytes());
+        for class_id in [43_i32, 1, 33, 23, 21, 48] {
+            body.extend_from_slice(&class_id.to_le_bytes());
+            body.push(0);
+            body.extend_from_slice(&0_i16.to_le_bytes());
+            body.extend_from_slice(&[0x22; 16]);
+            body.extend_from_slice(&0_u32.to_le_bytes());
+            body.extend_from_slice(&0_u32.to_le_bytes());
+            body.extend_from_slice(&0_i32.to_le_bytes());
+        }
+        body.extend_from_slice(&6_u32.to_le_bytes());
+        align4(&mut body);
+        let mut byte_start = 0_u64;
+        for (path_id, type_index, payload) in &payloads {
+            body.extend_from_slice(&path_id.to_le_bytes());
+            body.extend_from_slice(&byte_start.to_le_bytes());
+            body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            body.extend_from_slice(&type_index.to_le_bytes());
+            byte_start += payload.len() as u64;
+        }
+        let total = 48 + body.len() + payloads.iter().map(|(_, _, p)| p.len()).sum::<usize>();
+        let data_offset = (48 + body.len()) as i64;
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(&22_u32.to_be_bytes());
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.push(0);
+        out.extend_from_slice(&[0; 3]);
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        out.extend_from_slice(&(total as i64).to_be_bytes());
+        out.extend_from_slice(&data_offset.to_be_bytes());
+        out.extend_from_slice(&0_i64.to_be_bytes());
+        out.extend_from_slice(&body);
+        for (_, _, payload) in &payloads {
+            out.extend_from_slice(payload);
+        }
+        assert_eq!(out.len(), total);
+        out
+    }
+
+    #[test]
+    fn tool_extracts_binding_chain_documents() {
+        let sf = build_binding_sf();
+        let (root, _value) = run_payload_tool("binding-chain", &sf);
+        let manifest = manifest_at(&root);
+        assert_eq!(manifest["totals"]["entries"], 5, "manifest: {manifest}");
+        assert_eq!(manifest["totals"]["extracted"], 5, "manifest: {manifest}");
+
+        let renderer = entry_for(&manifest, "MeshRenderer");
+        assert_eq!(renderer["status"], "extracted");
+        assert_eq!(renderer["mesh_renderer"]["material_count"], 1);
+        let renderer_path = root
+            .join("out")
+            .join(renderer["file_written"].as_str().unwrap());
+        let renderer_doc: Value =
+            serde_json::from_str(&std::fs::read_to_string(&renderer_path).unwrap()).unwrap();
+        assert_eq!(renderer_doc["format"], "fathom-unity-mesh-renderer/1");
+        assert_eq!(renderer_doc["game_object"]["name"], "Hero");
+        assert_eq!(renderer_doc["materials"][0]["path_id"], 2012);
+        assert_eq!(renderer_doc["materials"][0]["name"], "FixtureMat");
+
+        let filter = entry_for(&manifest, "MeshFilter");
+        assert_eq!(filter["status"], "extracted");
+        let filter_path = root
+            .join("out")
+            .join(filter["file_written"].as_str().unwrap());
+        let filter_doc: Value =
+            serde_json::from_str(&std::fs::read_to_string(&filter_path).unwrap()).unwrap();
+        assert_eq!(filter_doc["mesh"]["path_id"], 2001);
+        assert_eq!(filter_doc["mesh"]["facts"]["name"], "skinned");
+
+        let material = entry_for(&manifest, "Material");
+        assert_eq!(material["status"], "extracted");
+        let material_path = root
+            .join("out")
+            .join(material["file_written"].as_str().unwrap());
+        let material_doc: Value =
+            serde_json::from_str(&std::fs::read_to_string(&material_path).unwrap()).unwrap();
+        assert_eq!(material_doc["format"], "fathom-unity-material/1");
+        assert_eq!(material_doc["name"], "FixtureMat");
+        assert_eq!(material_doc["shader"]["path_id"], 2014);
+        assert_eq!(material_doc["tex_envs"][0]["name"], "_MainTex");
+        assert_eq!(material_doc["tex_envs"][0]["texture"]["path_id"], 47);
+        assert_eq!(material_doc["tex_envs"][0]["texture"]["file_id"], 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 
