@@ -261,7 +261,7 @@ pub fn resolve_accessing(
 // ---------------------------------------------------------------------------
 
 /// On-disk format tag of a watchpoint census artefact.
-pub const WATCH_CENSUS_FORMAT: &str = "fathom-watch-census/1";
+pub const WATCH_CENSUS_FORMAT: &str = fathom_core::session_table::WATCH_CENSUS_FORMAT_TAG;
 
 /// State subdirectory holding watchpoint censuses.
 pub const WATCH_SESSIONS_DIR_NAME: &str = "watch-sessions";

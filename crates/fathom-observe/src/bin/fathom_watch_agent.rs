@@ -345,11 +345,11 @@ impl Tracer {
             "r12": regs.r12, "r13": regs.r13, "r14": regs.r14, "r15": regs.r15,
             "rip": regs.rip, "eflags": regs.eflags, "orig_rax": regs.orig_rax,
         });
-        for slot in 0..WATCH_SLOTS as usize {
+        for (slot, watch) in self.slots.iter().enumerate() {
             if fired & (1 << slot) == 0 {
                 continue;
             }
-            if let Some(watch) = &self.slots[slot] {
+            if let Some(watch) = watch {
                 emit(&json!({
                     "event": "hit",
                     "watch": watch.watch_id,

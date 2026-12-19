@@ -52,6 +52,11 @@ pub const SESSION_TABLE_FORMAT: &str = "fathom-session-table/1";
 /// embeds (owned by the scan family, lane L1).
 pub const SCAN_SESSION_FORMAT_TAG: &str = "fathom-scan-session/1";
 
+/// Format tag of the watchpoint-census artefact the
+/// `watchpoints` section carries (owned by the
+/// watchpoint family, lane L4).
+pub const WATCH_CENSUS_FORMAT_TAG: &str = "fathom-watch-census/1";
+
 /// State subdirectory holding session tables written under
 /// a bare or relative name.
 pub const SESSION_TABLES_DIR_NAME: &str = "session-tables";
@@ -292,6 +297,19 @@ pub fn scan_session_identity(session: &Value) -> Option<(String, String)> {
     let scan_id = object.get("scan_id")?.as_str()?.to_string();
     let sha = object.get("target_exe_sha256")?.as_str()?.to_string();
     Some((scan_id, sha))
+}
+
+/// The identity fields of a watchpoint-census entry:
+/// `(watch_id, target_exe_sha256)`, when the value is a
+/// watchpoint-census artefact at all.
+pub fn watch_census_identity(census: &Value) -> Option<(String, String)> {
+    let object = census.as_object()?;
+    if object.get("format")?.as_str()? != WATCH_CENSUS_FORMAT_TAG {
+        return None;
+    }
+    let watch_id = object.get("watch_id")?.as_str()?.to_string();
+    let sha = object.get("target_exe_sha256")?.as_str()?.to_string();
+    Some((watch_id, sha))
 }
 
 /// Canonical identity string of one opaque section entry.
