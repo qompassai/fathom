@@ -10,10 +10,10 @@ description = "fathom native-binary provider: Ghidra headless analysis, artifact
 blake3.workspace = true
 ecb.workspace = true
 brotli = "3"
-fathom-core = { version = "0.7.0", path = "../fathom-core" }
+fathom-core = { version = "0.8.0", path = "../fathom-core" }
 base64.workspace = true
 aes = "0.8"
-fathom-managed = { version = "0.7.0", path = "../fathom-managed" }
+fathom-managed = { version = "0.8.0", path = "../fathom-managed" }
 flate2.workspace = true
 goblin = "0.10"
 image = { version = "0.25", default-features = false, features = ["png", "webp"] }

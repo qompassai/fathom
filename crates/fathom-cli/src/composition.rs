@@ -613,6 +613,15 @@ mod tests {
         // fathom-observe, provider `process`, observe
         // pack) over the same spine, speaking to the
         // seat-only collector inside the target.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 314);
+        // 316 at the CE-programme L6 landing, 2026-12-18:
+        // +2 for the patch-script family (patch_check,
+        // patch_apply; fathom-observe, provider `process`,
+        // observe + execute classes) over the same spine —
+        // the programme's only target-writing surface,
+        // recording fathom-patch-record/1 entries into the
+        // session table. The count here is re-measured
+        // mechanically by this test at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 316);
     }
 }
