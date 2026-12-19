@@ -603,6 +603,10 @@ mod tests {
         // +3 for the watchpoint family (watch_set, watch_hits,
         // watch_clear; fathom-observe, provider `process`,
         // observe pack) over the same spine.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 308);
+        // 310 at the CE-programme L3 landing, 2026-12-18:
+        // +2 for the dissect family (dissect_structure,
+        // dissect_compare; fathom-observe, provider
+        // `process`, observe pack) over the same spine.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 310);
     }
 }
