@@ -661,6 +661,18 @@ mod tests {
         // mechanism for both). The count here is
         // re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 321);
+        // 322 at the FSB5 decode landing, 2026-12-19: +1
+        // for decode_fsb5 (fathom-native, the T2 rung:
+        // FSB5 bank decode — PCM-family streams rewrapped
+        // to WAV verbatim, codec-15 Vorbis streams
+        // reconstructed to Ogg Vorbis from the pinned
+        // setup-header table (T2-D1) and decoded to PCM
+        // through lewton (T2-D2); unknown setup ids are
+        // refused by name, never force-fit; BLOCH
+        // origin_lane=ntranch, content_label=sfw
+        // mechanism). The count here is re-measured
+        // mechanically by this test at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 322);
     }
 }

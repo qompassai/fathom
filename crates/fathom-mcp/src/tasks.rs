@@ -82,6 +82,7 @@ pub const TASK_CAPABLE_TOOLS: &[&str] = &[
     "census_unity_monobehaviours",
     "convert_mv_android",
     "convert_mv_desktop",
+    "decode_fsb5",
     "decompile_rpyc",
     "decrypt_blob_set",
     "expand_unity_monobehaviours",
@@ -525,7 +526,9 @@ mod tests {
             assert_eq!(id.len(), 37, "task- + 32 hex chars: {id}");
             assert!(id.starts_with("task-"), "{id}");
             assert!(
-                id[5..].chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+                id[5..]
+                    .chars()
+                    .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
                 "lowercase hex body: {id}"
             );
             assert!(seen.insert(id), "ids must not repeat");
@@ -568,7 +571,7 @@ mod tests {
             TASK_CAPABLE_TOOLS.windows(2).all(|pair| pair[0] < pair[1]),
             "the set must be strictly sorted"
         );
-        assert_eq!(TASK_CAPABLE_TOOLS.len(), 37);
+        assert_eq!(TASK_CAPABLE_TOOLS.len(), 38);
         // Members across every family the rule names.
         for name in [
             "extract_zip_archive",
@@ -578,6 +581,7 @@ mod tests {
             "normalize_asset_tree",
             "recover_cubism_models",
             "decrypt_blob_set",
+            "decode_fsb5",
             "decompile_rpyc",
             "convert_mv_desktop",
             "verify_mv_desktop",

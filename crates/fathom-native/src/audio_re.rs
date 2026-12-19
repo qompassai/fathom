@@ -46,11 +46,11 @@ use fathom_core::evidence::{
 };
 use fathom_core::limits::{
     ARCHIVE_TARGET_BYTES_MAX, AUDIO_ANALYZE_BYTES_MAX, AUDIO_ANALYZE_SEGMENTS_MAX,
-    AUDIO_SILENCE_RUNS_MAX, CRI_ACB_BYTES_MAX, CRI_AFS2_ENTRIES_MAX, CRI_USM_BYTES_MAX, CRI_USM_FILES_MAX,
-    CRI_UTF_COLUMNS_MAX,
-    CRI_UTF_ROWS_MAX, CRI_UTF_SCHEMA_BYTES_MAX, CRI_UTF_STRINGS_BYTES_MAX, FSB5_BANKS_MAX,
-    FSB5_NAME_BYTES_MAX, FSB5_SUBSOUNDS_MAX, GAME_EXTRACT_BYTES_MAX, MV_FILE_BYTES_MAX,
-    MV_FILES_MAX, PROCESS_OUTPUT_BYTES_MAX, VGMSTREAM_TIMEOUT_SECS,
+    AUDIO_SILENCE_RUNS_MAX, CRI_ACB_BYTES_MAX, CRI_AFS2_ENTRIES_MAX, CRI_USM_BYTES_MAX,
+    CRI_USM_FILES_MAX, CRI_UTF_COLUMNS_MAX, CRI_UTF_ROWS_MAX, CRI_UTF_SCHEMA_BYTES_MAX,
+    CRI_UTF_STRINGS_BYTES_MAX, FSB5_BANKS_MAX, FSB5_NAME_BYTES_MAX, FSB5_SUBSOUNDS_MAX,
+    GAME_EXTRACT_BYTES_MAX, MV_FILE_BYTES_MAX, MV_FILES_MAX, PROCESS_OUTPUT_BYTES_MAX,
+    VGMSTREAM_TIMEOUT_SECS,
 };
 use fathom_core::paths;
 use fathom_core::process::{ProcessSpec, run as run_process};
@@ -107,7 +107,7 @@ fn round6(value: f64) -> f64 {
 }
 
 /// Read `count` bytes at `offset` from a seekable file.
-fn read_at(file: &mut File, offset: u64, count: usize) -> Result<Vec<u8>> {
+pub(crate) fn read_at(file: &mut File, offset: u64, count: usize) -> Result<Vec<u8>> {
     file.seek(SeekFrom::Start(offset))
         .map_err(|error| mismatch(format!("cannot seek target: {error}")))?;
     let mut buffer = vec![0u8; count];
@@ -223,6 +223,10 @@ pub(crate) struct Fsb5Subsound {
     pub(crate) name: Option<String>,
     pub(crate) num_samples: u64,
     pub(crate) sample_rate: Option<u32>,
+    /// Extra chunk 11 (FSB Vorbis): the setup-header
+    /// id (a CRC32) selecting the bank-external Vorbis
+    /// setup packet, when the chunk is present.
+    pub(crate) vorbis_setup_id: Option<u32>,
 }
 
 /// One FSB5 bank inside a (possibly concatenated) file.
@@ -318,6 +322,14 @@ fn parse_fsb5_sample_headers(
                             // below the exclusive end.
                             sub.loop_end = Some(end.saturating_add(1));
                         }
+                    }
+                    (11, Some(payload)) => {
+                        // FSB Vorbis data chunk: u32
+                        // setup id (CRC32 of the setup
+                        // packet FMOD holds internally);
+                        // the rest is a seek table this
+                        // parse does not consume.
+                        sub.vorbis_setup_id = u32_le(payload, 0);
                     }
                     (0x0E, Some(payload)) => {
                         if let (Some(channels), Some(layers)) = (sub.channels, u32_le(payload, 0)) {
@@ -560,6 +572,7 @@ pub(crate) fn fsb5_subsound_row(bank: &Fsb5Bank, sub: &Fsb5Subsound) -> Value {
         "name": sub.name,
         "num_samples": sub.num_samples,
         "sample_rate": sub.sample_rate,
+        "vorbis_setup_id": sub.vorbis_setup_id,
     })
 }
 
@@ -1816,14 +1829,11 @@ fn usm_payload_magic(stream: &UsmStream) -> Option<bool> {
     }
     let head = &stream.first_payload;
     let found = match stream.codec.as_deref() {
-        Some("vp9") => head
-            .windows(3)
-            .any(|w| w == [0x49, 0x83, 0x42]),
-        Some("h264") => head
-            .windows(4)
-            .take(16)
-            .any(|w| w == [0, 0, 0, 1])
-            || head.windows(3).take(16).any(|w| w == [0, 0, 1]),
+        Some("vp9") => head.windows(3).any(|w| w == [0x49, 0x83, 0x42]),
+        Some("h264") => {
+            head.windows(4).take(16).any(|w| w == [0, 0, 0, 1])
+                || head.windows(3).take(16).any(|w| w == [0, 0, 1])
+        }
         Some("mpeg1video") => head.windows(4).take(16).any(|w| w == [0, 0, 1, 0]),
         Some("adx") => head.len() >= 2 && head[0] == 0x80 && head[1] == 0x00,
         Some("hca") => head.len() >= 4 && &head[0..4] == b"HCA\0",
@@ -1908,11 +1918,9 @@ fn parse_usm(bytes: &[u8]) -> std::result::Result<UsmParsed, String> {
                                     Some(4) => Some("hca".to_string()),
                                     _ => None,
                                 };
-                                stream.sampling_rate =
-                                    utf_u64(bytes, &table, 0, "sampling_rate");
+                                stream.sampling_rate = utf_u64(bytes, &table, 0, "sampling_rate");
                                 stream.channels = utf_u64(bytes, &table, 0, "num_channels");
-                                stream.total_samples =
-                                    utf_u64(bytes, &table, 0, "total_samples");
+                                stream.total_samples = utf_u64(bytes, &table, 0, "total_samples");
                             } else {
                                 stream.codec_id = utf_u64(bytes, &table, 0, "mpeg_codec");
                                 stream.codec = match stream.codec_id {
@@ -1923,12 +1931,9 @@ fn parse_usm(bytes: &[u8]) -> std::result::Result<UsmParsed, String> {
                                 };
                                 stream.width = utf_u64(bytes, &table, 0, "width");
                                 stream.height = utf_u64(bytes, &table, 0, "height");
-                                stream.total_frames =
-                                    utf_u64(bytes, &table, 0, "total_frames");
-                                stream.framerate_n =
-                                    utf_u64(bytes, &table, 0, "framerate_n");
-                                stream.framerate_d =
-                                    utf_u64(bytes, &table, 0, "framerate_d");
+                                stream.total_frames = utf_u64(bytes, &table, 0, "total_frames");
+                                stream.framerate_n = utf_u64(bytes, &table, 0, "framerate_n");
+                                stream.framerate_d = utf_u64(bytes, &table, 0, "framerate_d");
                             }
                         }
                     }
@@ -1954,7 +1959,12 @@ fn parse_usm(bytes: &[u8]) -> std::result::Result<UsmParsed, String> {
 
 /// One stream's census row as JSON.
 fn usm_stream_row(stream: &UsmStream) -> Value {
-    let duration_seconds = match (stream.kind, stream.total_frames, stream.framerate_n, stream.framerate_d) {
+    let duration_seconds = match (
+        stream.kind,
+        stream.total_frames,
+        stream.framerate_n,
+        stream.framerate_d,
+    ) {
         ("video" | "alpha", Some(frames), Some(n), Some(d)) if n > 0 && d > 0 => {
             Some(frames as f64 * d as f64 / n as f64)
         }
@@ -2009,8 +2019,9 @@ fn collect_usm_files(root: &Path) -> Result<Vec<PathBuf>> {
     let mut files: Vec<PathBuf> = Vec::new();
     let mut stack: Vec<PathBuf> = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        let entries = std::fs::read_dir(&dir)
-            .map_err(|error| mismatch(format!("cannot read directory {}: {error}", dir.display())))?;
+        let entries = std::fs::read_dir(&dir).map_err(|error| {
+            mismatch(format!("cannot read directory {}: {error}", dir.display()))
+        })?;
         for entry in entries {
             let entry = entry.map_err(|error| mismatch(format!("cannot read entry: {error}")))?;
             let path = entry.path();
@@ -2087,7 +2098,11 @@ pub fn census_cri_usm(_registry: &Registry, config: &Config, args: &Value) -> Re
                         if parsed.streams.iter().any(|s| s.kind == "audio") {
                             files_with_audio += 1;
                         }
-                        if parsed.streams.iter().any(|s| s.codec.as_deref() == Some("hca")) {
+                        if parsed
+                            .streams
+                            .iter()
+                            .any(|s| s.codec.as_deref() == Some("hca"))
+                        {
                             files_with_hca += 1;
                         }
                         if parsed
@@ -2173,7 +2188,12 @@ pub fn census_cri_usm(_registry: &Registry, config: &Config, args: &Value) -> Re
     for limitation in &parsed.limitations {
         evidence.add_unknown("cri usm parse", limitation.clone());
     }
-    let row = usm_file_row(&path, &path.display().to_string(), bytes.len() as u64, &parsed);
+    let row = usm_file_row(
+        &path,
+        &path.display().to_string(),
+        bytes.len() as u64,
+        &parsed,
+    );
     let document = json!({
         "file": row,
         "format": "CRI Sofdec USM",
@@ -2271,10 +2291,7 @@ pub fn demux_cri_usm(_registry: &Registry, config: &Config, args: &Value) -> Res
             Some("hca") => "hca",
             _ => "bin",
         };
-        let name = format!(
-            "stream_{}_{}.{ext}",
-            stream.kind, stream.channel
-        );
+        let name = format!("stream_{}_{}.{ext}", stream.kind, stream.channel);
         let mut row = usm_stream_row(stream);
         let mut status = "extracted";
         if spent + data.len() as u64 > GAME_EXTRACT_BYTES_MAX {
@@ -2352,7 +2369,6 @@ pub fn demux_cri_usm(_registry: &Registry, config: &Config, args: &Value) -> Res
     }
     Ok(evidence.to_value())
 }
-
 
 // ----------------------------------------------------------------
 // CRI USM VP9 tile-prefix repair
@@ -2566,7 +2582,13 @@ pub fn repair_cri_usm_vp9(_registry: &Registry, config: &Config, args: &Value) -
         let stream_packets = packets.get(&key).cloned().unwrap_or_default();
         let mut row = usm_stream_row(stream);
         let repair = if stream.codec.as_deref() == Some("vp9") {
-            repair_vp9_stream(stream, &stream_packets, &output_dir, &mut spent, &mut failures)
+            repair_vp9_stream(
+                stream,
+                &stream_packets,
+                &output_dir,
+                &mut spent,
+                &mut failures,
+            )
         } else {
             json!({"frames": [], "status": "skipped_not_vp9"})
         };
@@ -2648,7 +2670,6 @@ pub fn repair_cri_usm_vp9(_registry: &Registry, config: &Config, args: &Value) -
     }
     Ok(evidence.to_value())
 }
-
 
 // ----------------------------------------------------------------
 // RPG Maker MV/MZ encrypted audio
@@ -4144,7 +4165,13 @@ mod tests {
     /// a 24-byte chunk header (payload offset byte
     /// 24, padding, channel, payload type) + payload
     /// + padding.
-    fn usm_chunk(magic: &[u8; 4], channel: u8, payload_type: u8, payload: &[u8], padding: usize) -> Vec<u8> {
+    fn usm_chunk(
+        magic: &[u8; 4],
+        channel: u8,
+        payload_type: u8,
+        payload: &[u8],
+        padding: usize,
+    ) -> Vec<u8> {
         let size = 24 + payload.len() + padding;
         let mut out = Vec::new();
         out.extend_from_slice(magic);
@@ -4225,9 +4252,8 @@ mod tests {
     /// IVF stream header of the cal-box calibration encode
     /// (128x128, VP9 profile 0), verbatim from the seat
     /// calibration set.
-    const VP9_BOX_HEADER_HEX: &str = concat!(
-        "444b494600002000565039308000800018000000010000000300000000000000",
-    );
+    const VP9_BOX_HEADER_HEX: &str =
+        concat!("444b494600002000565039308000800018000000010000000300000000000000",);
     /// cal-box frame 0: a 68-byte single-tile keyframe.
     const VP9_BOX_FRAME_HEX: &str = concat!(
         "824983420007f007f60038241c1842000030600000673fffff59af1147f35655be7ffffb69afb5dbd9fffed52aee8563ff29",
@@ -4235,9 +4261,8 @@ mod tests {
     );
     /// IVF stream header of the cal-b calibration encode
     /// (568x320, VP9 profile 0).
-    const VP9_WIDE_HEADER_HEX: &str = concat!(
-        "444b494600002000565039303802400118000000010000000c00000000000000",
-    );
+    const VP9_WIDE_HEADER_HEX: &str =
+        concat!("444b494600002000565039303802400118000000010000000c00000000000000",);
     /// cal-b frame 0: a 9,886-byte keyframe with two tile
     /// columns and conformant stored tile_size prefixes
     /// (derived sizes [2441, 7203] when stripped).
@@ -4492,9 +4517,8 @@ mod tests {
         let mut offset = start;
         for index in 0..tiles {
             if index + 1 < tiles {
-                let size = u32::from_be_bytes(
-                    frame[offset..offset + 4].try_into().expect("prefix"),
-                ) as usize;
+                let size = u32::from_be_bytes(frame[offset..offset + 4].try_into().expect("prefix"))
+                    as usize;
                 out.extend_from_slice(&frame[offset + 4..offset + 4 + size]);
                 offset += 4 + size;
             } else {
@@ -4570,7 +4594,9 @@ mod tests {
         let mut corrupt = standard.clone();
         corrupt[1000] ^= 0xFF;
         let ivf = vp9_ivf(&header, &[&corrupt]);
-        let error = crate::vp9::repair_ivf(&ivf).err().expect("corrupt frame must fail");
+        let error = crate::vp9::repair_ivf(&ivf)
+            .err()
+            .expect("corrupt frame must fail");
         assert!(
             error.0.contains("frame 0") && error.0.contains("no candidate size closes the chain"),
             "unexpected error: {}",
@@ -4580,7 +4606,9 @@ mod tests {
         let mut corrupt_stripped = vp9_strip_prefixes(&standard);
         corrupt_stripped[1000] ^= 0xFF;
         let ivf = vp9_ivf(&header, &[&corrupt_stripped]);
-        let error = crate::vp9::repair_ivf(&ivf).err().expect("corrupt stripped frame must fail");
+        let error = crate::vp9::repair_ivf(&ivf)
+            .err()
+            .expect("corrupt stripped frame must fail");
         assert!(
             error.0.contains("no candidate size closes the chain"),
             "unexpected error: {}",
