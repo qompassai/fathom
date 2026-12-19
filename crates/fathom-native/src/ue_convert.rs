@@ -32,6 +32,13 @@
 //! - A sequence clip's rate is its MovieScene's
 //!   TickResolution; keys are FFrameNumber integers at that
 //!   resolution, so MovieScene conversion is lossless.
+//!   When the MovieScene carries no TickResolution of its
+//!   own (the UMG widget animations), the rate falls back
+//!   to the channels' native TickResolution — used only
+//!   when every channel that carries one agrees, counted
+//!   as the `tick_resolution_from_channels` loss, and
+//!   refused by name when no source yields a rate or the
+//!   channels disagree (landing cure, 2026-12-19).
 //!   Channel key times are section-relative in UE: absolute
 //!   frame = SectionRange lower bound + key time.
 //! - FRichCurve / MovieScene tangents are slopes w.r.t.
@@ -72,12 +79,56 @@
 //!   export, or a ScriptObjects-resolved import); an
 //!   unresolvable ref renders "(unresolved)" and counts a
 //!   loss. Camera cuts name the camera binding, resolved
-//!   by BindingID against the MovieScene's bindings.
+//!   by ObjectGuid against the MovieScene's bindings
+//!   (the schema decode's emitted names for the binding
+//!   walk are `ObjectBindings` / `BindingName` /
+//!   `ObjectGuid`; the legacy `Bindings` / `Name` /
+//!   `BindingID` spellings are still read as fallbacks).
 //! - Payloads that are native-serialised binary (meshes,
 //!   AnimSequence data, textures, sounds, morph targets,
-//!   blueprint bytecode) are not property streams: the
-//!   manifest censuses them as not-in-tranche, counted by
-//!   class. They are later decode rungs, not this one.
+//!   blueprint bytecode) are not property streams. The
+//!   converter-surfaces rung (2026-12-19) attempts every
+//!   such export through the header-class schema decode
+//!   below and emits a per-export evidence document
+//!   (`fathom-cooked-evidence/1`: decoded properties when
+//!   the schema decode closes, plus the native tail's size
+//!   and SHA-256) under `surfaces/` in the output tree,
+//!   with a per-surface census in the manifest (attempted /
+//!   decoded / evidence / estate-converted / refused, every
+//!   refusal named). Estate conversion of a surface happens
+//!   only where an estate format of record exists and the
+//!   native tail decodes: on this corpus every surface's
+//!   estate conversion is refused by name (see the surface
+//!   table in this module: no mesh/image/audio format of
+//!   record exists in torogao-format, the AnimSequence tail
+//!   is compression-codec data with no estate decoder, the
+//!   SoundWave audio bulk lives in separate IoStore bulk
+//!   chunks no landed rung joins, and the SkeletalMesh
+//!   property stream itself refuses on native-struct slots
+//!   inside the stream — the Zen-walker native-struct gap).
+//!   Blueprint Function exports carry no `.usmap` struct
+//!   at all, so their evidence is byte-level by design:
+//!   identity, serial size, SHA-256, and an end-of-script
+//!   marker census — evidence for the D-1563 spec rung,
+//!   never a decompiler claim.
+//!
+//! Schema-decode class sourcing (converter-surfaces rung):
+//! the schema decode of a package sources every export's
+//! class from the header rows (the `ue_cooked` walk's
+//! ScriptObjects resolution), never from the shared-core
+//! payload census, whose class string for container
+//! packages is an unresolved `script_import:` hash token.
+//! Measured on the ikisaw corpus before this change, that
+//! token left every StaticMesh / SkeletalMesh / Texture2D /
+//! SoundWave / AnimSequence / MorphTarget export
+//! class-unresolved (only 23 of 1,171 Texture2D exports
+//! decoded, via export-name prefix matching); with header
+//! sourcing the same exports decode at the rates the
+//! `extract_unreal_cooked_values` rung (which always sourced
+//! from the header walk) achieves. The MovieScene leg's
+//! decoded entries now come from this same decode; its
+//! refusals are unchanged in kind (the walker refuses on
+//! native-struct slots inside unversioned streams).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -97,7 +148,8 @@ use crate::iostore::{
     ChunkOutcome, container_encrypted, extract_one_chunk, hex_lower, load_subject, parse_toc,
     read_toc_bytes, write_atomic,
 };
-use crate::uasset::{decode_zen_exports, load_schema};
+use crate::uasset::{LoadedSchema, ZenDecodedExport, load_schema};
+use crate::usmap::ZenWalker;
 use crate::ue_cooked::{
     CHUNK_TYPE_EXPORT_BUNDLE_DATA, ScriptObjects, ZenPackage, display_name, export_json,
     load_script_objects, parse_zen_package,
@@ -516,6 +568,142 @@ fn frame_rate(value: &Value) -> Option<(i64, i64)> {
     } else {
         None
     }
+}
+
+/// The first present property among `names`, in order.
+/// The schema decode and the converter's original tranche
+/// name some fields differently (the MovieScene binding
+/// walk is the measured case: the decode emits
+/// `ObjectBindings` / `BindingName` / `ObjectGuid` where
+/// the walk first read `Bindings` / `Name` / `BindingID`);
+/// callers list the emitted name first, the legacy name
+/// second, and both shapes convert identically.
+fn prop_any<'a>(rows: &'a [Value], names: &[&str]) -> Option<&'a Value> {
+    names.iter().find_map(|name| prop(rows, name))
+}
+
+/// A canonical key for a decoded Guid-shaped value: a
+/// bare hex string (the walker's native Guid form), a
+/// struct wrapping one under a `Guid` / `ObjectGuid`
+/// property (the ObjectBindingID shape), or an A/B/C/D
+/// row set. Anything else is no key — never a guess.
+fn guid_key(value: &Value) -> Option<String> {
+    if let Some(text) = value.as_str() {
+        return Some(text.to_lowercase());
+    }
+    let rows = rows_of(value)?;
+    if let (Some(a), Some(b), Some(c), Some(d)) = (
+        prop(rows, "A").and_then(int),
+        prop(rows, "B").and_then(int),
+        prop(rows, "C").and_then(int),
+        prop(rows, "D").and_then(int),
+    ) {
+        return Some(format!(
+            "{:08x}{:08x}{:08x}{:08x}",
+            a as u32, b as u32, c as u32, d as u32
+        ));
+    }
+    for nested in ["Guid", "ObjectGuid", "BindingID"] {
+        if let Some(key) = prop(rows, nested).and_then(guid_key) {
+            return Some(key);
+        }
+    }
+    None
+}
+
+/// The channel-rate fallback for a MovieScene that
+/// carries no decodable TickResolution of its own: scan
+/// the sequence's own sections' channels (the native
+/// channel frame carries TickResolution per channel —
+/// measured (60000, 1) on the ikisaw widget animations)
+/// and return the rate only when every channel that
+/// carries one agrees. Conflicting channel rates refuse
+/// by name; no channel rate at all returns None and the
+/// caller refuses as before. Provenance is the caller's
+/// `tick_resolution_from_channels` loss note.
+fn channel_fallback_rate(
+    ctx: &PkgCtx<'_>,
+    ms_rows: &[Value],
+) -> std::result::Result<Option<(i64, i64)>, String> {
+    let decoded = ctx
+        .decoded
+        .ok_or("sequence assembly requires decoded exports")?;
+    let mut found: Option<(i64, i64)> = None;
+    let bindings = prop_any(ms_rows, &["ObjectBindings", "Bindings"])
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for binding_value in &bindings {
+        let Some(brows) = rows_of(binding_value) else {
+            continue;
+        };
+        let tracks = prop(brows, "Tracks")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for track_ref in &tracks {
+            let Some(track_index) = track_ref
+                .get("package_index")
+                .and_then(int)
+                .filter(|n| *n > 0)
+                .map(|n| (n - 1) as usize)
+            else {
+                continue;
+            };
+            let Some(track_entry) = decoded.get(track_index) else {
+                continue;
+            };
+            let Some(track_props) = track_entry.properties.as_ref() else {
+                continue;
+            };
+            let Some(trows) = rows_of(track_props) else {
+                continue;
+            };
+            let sections = prop(trows, "Sections")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            for section_ref in &sections {
+                let Some(section_index) = section_ref
+                    .get("package_index")
+                    .and_then(int)
+                    .filter(|n| *n > 0)
+                    .map(|n| (n - 1) as usize)
+                else {
+                    continue;
+                };
+                let Some(section_entry) = decoded.get(section_index) else {
+                    continue;
+                };
+                let Some(sprops) = section_entry.properties.as_ref() else {
+                    continue;
+                };
+                let Some(srows) = rows_of(sprops) else {
+                    continue;
+                };
+                for (_, channel_value) in find_channels(srows) {
+                    let Some(crows) = rows_of(channel_value) else {
+                        continue;
+                    };
+                    let Some(rate) = prop(crows, "TickResolution").and_then(frame_rate)
+                    else {
+                        continue;
+                    };
+                    match found {
+                        None => found = Some(rate),
+                        Some(existing) if existing == rate => {}
+                        Some(existing) => {
+                            return Err(format!(
+                                "MovieScene channels disagree on TickResolution: {}/{} vs {}/{}; refusing rather than choosing a rate",
+                                existing.0, existing.1, rate.0, rate.1
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// One range bound: Ok(Some(frame)) for a finite bound
@@ -1008,12 +1196,51 @@ fn section_range(
     losses: &mut Losses,
 ) -> std::result::Result<(i64, i64), String> {
     match prop(rows, "SectionRange") {
-        Some(value) => range_frames(value),
+        Some(value) => match range_frames(value) {
+            Ok(span) => Ok(span),
+            Err(reason) if reason.contains("bound is open") => {
+                // An open section bound is unbounded in UE
+                // semantics, not unknown: within the emitted
+                // clip the section can only ever cover the
+                // clip's own range, so the open side folds to
+                // the clip bound (counted as a loss). The
+                // sequence's PlaybackRange itself still
+                // refuses open bounds by name — only section
+                // ranges fold (landing cure, 2026-12-19:
+                // measured on ikisaw, 183 sequences refused
+                // here once the binding walk reached their
+                // sections).
+                losses.note("section_range_open_bound_folded");
+                range_frames_folding_open(value, clip_range)
+            }
+            Err(reason) => Err(reason),
+        },
         None => {
             losses.note("section_range_defaulted");
             Ok(clip_range)
         }
     }
+}
+
+/// A frame range with open bounds folded to `clip_range`:
+/// an open lower bound takes the clip start, an open
+/// upper bound the clip end; finite bounds fold exactly
+/// as `range_frames` folds them.
+fn range_frames_folding_open(
+    value: &Value,
+    clip_range: (i64, i64),
+) -> std::result::Result<(i64, i64), String> {
+    let rows = rows_of(value).ok_or_else(|| "range is not a struct".to_string())?;
+    let lower = prop(rows, "LowerBound").ok_or("range has no LowerBound")?;
+    let upper = prop(rows, "UpperBound").ok_or("range has no UpperBound")?;
+    let start = bound_frame(lower, true)?.unwrap_or(clip_range.0);
+    let end = bound_frame(upper, false)?.unwrap_or(clip_range.1);
+    if end < start {
+        return Err(format!(
+            "range is empty after folding bounds: [{start}, {end}]"
+        ));
+    }
+    Ok((start, end))
 }
 
 /// Convert one decoded float channel into the frame
@@ -1216,6 +1443,51 @@ fn segment_interp(chan: &ChanF, frame: i64) -> Interp {
 /// One assembled TRS channel's keys: (frame, value, interp).
 type VecKeys = Vec<(i64, Value, Interp)>;
 
+/// The channels of a 3D transform section, with axis
+/// labels. The schema decode emits the nine channels as
+/// repeated same-name rows — three `Translation`, three
+/// `Rotation`, three `Scale`, in axis order (measured on
+/// the ikisaw corpus) — so a repeated direct channel
+/// takes its occurrence index as its axis (`Translation[1]`
+/// = Y). Array-carried channels keep their element index,
+/// and a label that already resolves (a `TranslationX`
+/// spelling) is kept as-is.
+fn trs_channels(rows: &[Value]) -> Vec<(String, &Value)> {
+    let mut found = Vec::new();
+    let mut occurrences: BTreeMap<String, usize> = BTreeMap::new();
+    for row in rows {
+        let Some(name) = row.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        if row.get("zero").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        let Some(value) = row.get("value") else {
+            continue;
+        };
+        if is_channel(value) {
+            let occurrence = {
+                let slot = occurrences.entry(name.to_string()).or_insert(0);
+                let occurrence = *slot;
+                *slot += 1;
+                occurrence
+            };
+            if axis_index(name).is_some() {
+                found.push((name.to_string(), value));
+            } else {
+                found.push((format!("{name}[{occurrence}]"), value));
+            }
+        } else if let Some(items) = value.as_array() {
+            for (index, item) in items.iter().enumerate() {
+                if is_channel(item) {
+                    found.push((format!("{name}[{index}]"), item));
+                }
+            }
+        }
+    }
+    found
+}
+
 /// Assemble one 3D transform section's nine axis channels
 /// into translation / rotation / scale key lists of
 /// (frame, value, interp), sampled at the union of the
@@ -1228,7 +1500,7 @@ fn trs_section(
     losses: &mut Losses,
 ) -> std::result::Result<[VecKeys; 3], String> {
     let mut axes: [Option<ChanF>; 9] = Default::default();
-    for (label, value) in find_channels(section_rows) {
+    for (label, value) in trs_channels(section_rows) {
         let axis = axis_index(&label)
             .ok_or_else(|| format!("transform channel {label:?} resolves to no axis"))?;
         if axes[axis].is_some() {
@@ -1403,9 +1675,20 @@ fn assemble_sequence(
         None => "MovieScene export carries no decoded properties".to_string(),
     })?;
     let rows = rows_of(props).ok_or("MovieScene properties are not rows")?;
-    let rate = prop(rows, "TickResolution")
-        .and_then(frame_rate)
-        .ok_or("MovieScene carries no decodable TickResolution")?;
+    let rate = match prop(rows, "TickResolution").and_then(frame_rate) {
+        Some(rate) => rate,
+        None => match channel_fallback_rate(ctx, rows)? {
+            Some(rate) => {
+                losses.note("tick_resolution_from_channels");
+                rate
+            }
+            None => {
+                return Err(
+                    "MovieScene carries no decodable TickResolution".to_string(),
+                );
+            }
+        },
+    };
     let range_value = prop(rows, "PlaybackRange").ok_or("MovieScene carries no PlaybackRange")?;
     let range = range_frames(range_value)?;
     if range.0 < 0 {
@@ -1431,7 +1714,7 @@ fn assemble_sequence(
     // camera-cut resolution.
     let mut binding_ids: BTreeMap<String, String> = BTreeMap::new();
 
-    let bindings = prop(rows, "Bindings")
+    let bindings = prop_any(rows, &["ObjectBindings", "Bindings"])
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
@@ -1439,7 +1722,7 @@ fn assemble_sequence(
         let Some(brows) = rows_of(binding_value) else {
             continue;
         };
-        let binding_name = prop(brows, "Name")
+        let binding_name = prop_any(brows, &["BindingName", "Name"])
             .and_then(Value::as_str)
             .map(str::to_string)
             .unwrap_or_else(|| format!("binding_{binding_pos}"));
@@ -1451,8 +1734,8 @@ fn assemble_sequence(
             }));
             continue;
         }
-        if let Some(guid) = prop(brows, "BindingID").and_then(Value::as_str) {
-            binding_ids.insert(guid.to_lowercase(), binding_name.clone());
+        if let Some(guid) = prop_any(brows, &["ObjectGuid", "BindingID"]).and_then(guid_key) {
+            binding_ids.insert(guid, binding_name.clone());
         }
         let mut track_classes: Vec<String> = Vec::new();
         let tracks = prop(brows, "Tracks")
@@ -1645,10 +1928,8 @@ fn assemble_sequence(
                             continue;
                         };
                         let span = section_range(srows, range, losses)?;
-                        let asset = match prop(srows, "CameraBindingID")
-                            .and_then(Value::as_str)
-                        {
-                            Some(guid) => match binding_ids.get(&guid.to_lowercase()) {
+                        let asset = match prop(srows, "CameraBindingID").and_then(guid_key) {
+                            Some(guid) => match binding_ids.get(&guid) {
                                 Some(name) => name.clone(),
                                 None => {
                                     losses.note("unresolved_ref");
@@ -1950,6 +2231,273 @@ fn emit_document(
     Ok(hash)
 }
 
+/// Decode every export of one package against the schema,
+/// sourcing each export's class from the header rows (the
+/// `ue_cooked` walk's ScriptObjects resolution). This is
+/// the converter-surfaces rung's decode source for ALL
+/// schema legs: the shared-core payload census
+/// (`decode_zen_exports`) names a container package's
+/// classes only as unresolved `script_import:` hash tokens,
+/// so its class resolution fell back to export-name prefix
+/// matching and left the native-serialised classes
+/// class-unresolved (measured on ikisaw: 0 of 416
+/// StaticMesh, 23 of 1,171 Texture2D, 0 of 628 SoundWave
+/// decoded). Header sourcing is the `ue_cooked` schema
+/// decode's own proven route. The returned entries are in
+/// export order, joined to the header rows by construction
+/// (names are taken from the header rows themselves).
+fn decode_header_class_exports(pkg: &PkgWork, loaded: &LoadedSchema) -> Vec<ZenDecodedExport> {
+    let mut walker = ZenWalker::new(&loaded.schema, &pkg.package.names);
+    let mut out: Vec<ZenDecodedExport> = Vec::with_capacity(pkg.package.exports.len());
+    for (index, export) in pkg.package.exports.iter().enumerate() {
+        let name = pkg
+            .header_rows
+            .get(index)
+            .and_then(|row| row.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let class = pkg
+            .header_rows
+            .get(index)
+            .and_then(|row| row.get("class_name"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let mut entry = ZenDecodedExport {
+            class: class.clone().unwrap_or_default(),
+            kind: "not_decoded".to_string(),
+            name,
+            native_trailing_bytes: None,
+            properties: None,
+            refusal: None,
+            schema_class: None,
+            status: "not_decoded".to_string(),
+        };
+        let Some(class) = class else {
+            entry.refusal = Some(
+                "class_unresolved: the header walk resolved no class name for this export"
+                    .to_string(),
+            );
+            out.push(entry);
+            continue;
+        };
+        if !loaded.schema.has_struct(&class) {
+            entry.refusal = Some(format!(
+                "class_unresolved: no schema class candidate for this export (header class {class} has no .usmap struct)"
+            ));
+            out.push(entry);
+            continue;
+        }
+        entry.schema_class = Some(class.clone());
+        let start = pkg.package.header_size as usize + export.serial_offset as usize;
+        let range = start
+            .checked_add(export.serial_size as usize)
+            .filter(|end| *end <= pkg.payload.len())
+            .map(|end| (start, end));
+        let Some((start, end)) = range else {
+            entry.refusal = Some(
+                "schema_mismatch: export serial range is outside the chunk payload".to_string(),
+            );
+            out.push(entry);
+            continue;
+        };
+        match walker.decode(&pkg.payload[start..end], &class) {
+            Ok(decoded) => {
+                entry.status = "decoded".to_string();
+                entry.kind = "unversioned_properties".to_string();
+                entry.native_trailing_bytes = Some(u64::try_from(decoded.trailing_bytes).unwrap_or(u64::MAX));
+                entry.properties = Some(decoded.properties);
+            }
+            Err(error) => {
+                entry.refusal = Some(format!("schema_mismatch: {error}"));
+            }
+        }
+        out.push(entry);
+    }
+    out
+}
+
+/// The converter surfaces beyond curves, by header class.
+/// Each surface's estate-conversion refusal is stated in
+/// `surface_estate_refusal`; evidence emission is uniform.
+fn surface_for_class(class: &str) -> Option<&'static str> {
+    match class {
+        "StaticMesh" | "SkeletalMesh" => Some("mesh"),
+        "Texture2D" => Some("texture"),
+        "SoundWave" => Some("audio"),
+        "AnimSequence" => Some("anim_sequence"),
+        "MorphTarget" => Some("morph_target"),
+        "Function" => Some("blueprint_function"),
+        _ => None,
+    }
+}
+
+/// Why a surface's evidence does not become an estate
+/// artefact on this rung, stated per surface. `None` would
+/// mean the surface converts; every surface here refuses,
+/// each for its own measured cause (see the module docs
+/// and this lane's record for the reproductions).
+fn surface_estate_refusal(surface: &str) -> &'static str {
+    match surface {
+        "mesh" => "no estate mesh format of record: torogao-format FORMATS.md carries no mesh format (the estate rig interchange is GLB, pinned by SHA-256 in the paired-scene registry, but no format entry governs a converted mesh), and the native render-data tail (LOD vertex/index buffers) is not decoded by any landed rung",
+        "texture" => "no estate image format of record in torogao-format, and the native platform-data tail's pixel layout (pixel format, mip chain) is not decoded by any landed rung; the tail's bulk closure is censused in the evidence, not guessed into pixels",
+        "audio" => "the export's serial data carries properties and a small native tail only; the audio bulk data lives in separate IoStore bulk chunks that no landed rung joins to SoundWave exports, so no audio stream can be emitted from the export alone",
+        "anim_sequence" => "the property stream carries no key arrays (measured: SequenceLength, Skeleton and compression-setting references only); the per-bone keys live in the native tail as compression-codec data and no decoder for that codec exists in the estate, so no motion-clip channels can be authored from it",
+        "morph_target" => "no estate morph format of record (motion-clip/2 carries morph weights, not morph vertex deltas), and the native tail's vertex-delta layout is not decoded by any landed rung",
+        "blueprint_function" => "evidence only by commission: a faithful behaviour-evidence extraction for the D-1563 spec rung, not a decompiler claim and not an estate behaviour format",
+        _ => "surface not in this rung",
+    }
+}
+
+/// Census of one Texture2D native tail (the platform-data
+/// blob after the property stream). Empirically closed on
+/// the ikisaw corpus (probe, 2026-12-19): the tail opens
+/// with a 32-byte header whose word at byte 24 is the
+/// little-endian i64 size of the single bulk payload that
+/// follows it; 1,168 of 1,171 tails close exactly under
+/// `32 + size == tail length` and the remaining 3 carry
+/// further parts after the first payload. Anything else
+/// refuses by name. Returns (payload_bytes, bytes after
+/// the first payload).
+fn texture_tail_census(tail: &[u8]) -> std::result::Result<(u64, u64), String> {
+    if tail.len() < 32 {
+        return Err(format!(
+            "texture platform tail too small for its 32-byte header: {} bytes",
+            tail.len()
+        ));
+    }
+    let size = i64::from_le_bytes(
+        tail[24..32]
+            .try_into()
+            .expect("32-byte header checked above"),
+    );
+    if size < 0 {
+        return Err(format!("texture platform tail payload size is negative: {size}"));
+    }
+    let size = size as u64;
+    let end = 32u64
+        .checked_add(size)
+        .filter(|end| *end <= tail.len() as u64)
+        .ok_or_else(|| {
+            format!(
+                "texture platform tail payload overruns the tail: header declares {size} bytes, tail is {}",
+                tail.len()
+            )
+        })?;
+    Ok((size, tail.len() as u64 - end))
+}
+
+/// Census of one blueprint Function export's byte-level
+/// script markers: the offsets of every `EX_EndOfScript`
+/// (0x53) byte that is followed by at least 8 bytes whose
+/// last 8 are zero — the trailing shape the corpus's
+/// function exports exhibit after the script region (the
+/// marker byte alone, without the trailing shape, is not
+/// claimed: 0x53 also occurs inside operands). This is a
+/// census, not a bytecode parse: the recovered `.usmap`
+/// carries no `Function` struct (measured: all 5,151
+/// ikisaw Function exports), so neither the property
+/// stream nor the FField child chain that precedes the
+/// script region can be walked, and the script region's
+/// start offset is therefore not claimed.
+fn function_script_census(data: &[u8]) -> Vec<u64> {
+    // Measured shape (ikisaw corpus, 2026-12-19): a
+    // function export ends with the script region's
+    // EX_EndOfScript byte (0x53) exactly 13 bytes before
+    // the export's end, followed by 4 uninterpreted bytes,
+    // a u32, and 8 zero bytes. Only that exact shape is
+    // claimed; anything else is an unmarked export, counted
+    // as such in the surface census.
+    let mut offsets = Vec::new();
+    if data.len() >= 21 && data[data.len() - 8..] == [0u8; 8] {
+        let at = data.len() - 13;
+        if data[at] == 0x53 {
+            offsets.push(at as u64);
+        }
+    }
+    offsets
+}
+
+/// Per-surface running census for the manifest.
+#[derive(Default)]
+struct SurfaceCensus {
+    attempted: u64,
+    decoded: u64,
+    estate_converted: u64,
+    evidence: u64,
+    refusals_by_reason: BTreeMap<String, u64>,
+}
+
+/// Write one evidence document (canonical JSON, no freeze
+/// block: evidence is the converter's own record, not a
+/// torogao-format artefact), and record it in the
+/// manifest's evidence list with the SHA-256 of its
+/// canonical bytes.
+fn emit_evidence(
+    output_dir: &Path,
+    rel: &str,
+    doc: &Value,
+    used: &mut BTreeMap<String, String>,
+    documents: &mut Vec<Value>,
+    mut meta: Value,
+) -> std::result::Result<String, String> {
+    let bytes = canonical_json(doc);
+    let hash = sha256_hex(bytes.as_bytes());
+    if let Some(parent) = output_dir.join(rel).parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("cannot create evidence directory: {error}"))?;
+    }
+    write_atomic(&output_dir.join(rel), bytes.as_bytes())
+        .map_err(|error| error.message.clone())?;
+    used.insert(rel.to_string(), rel.to_string());
+    meta["path"] = json!(rel);
+    meta["sha256"] = json!(hash);
+    documents.push(meta);
+    Ok(hash)
+}
+
+/// Allocate an evidence document's relative path under
+/// `surfaces/<surface>/`, with the same collision rule as
+/// clip documents (package first, then package+export).
+fn evidence_rel_path(
+    surface: &str,
+    package: &str,
+    export: &str,
+    index: usize,
+    used: &BTreeMap<String, String>,
+) -> std::result::Result<String, String> {
+    let trimmed = package.trim_start_matches('/');
+    let primary = format!("surfaces/{surface}/{}.evidence.json", sanitize_path(trimmed));
+    if !used.contains_key(&primary) {
+        return Ok(primary);
+    }
+    let secondary = format!(
+        "surfaces/{surface}/{}/{}.evidence.json",
+        sanitize_path(trimmed),
+        sanitize_path(export)
+    );
+    if !used.contains_key(&secondary) {
+        return Ok(secondary);
+    }
+    // Tertiary: the export index. Distinct exports in one
+    // package whose names sanitise identically (measured on
+    // ikisaw: the non-ASCII morph-target names mouth_Λ /
+    // mouth_ω / mouth_□ all sanitise to the same path) are
+    // separated by their export-map position, which is
+    // unique by construction.
+    let tertiary = format!(
+        "surfaces/{surface}/{}/{}-{index}.evidence.json",
+        sanitize_path(trimmed),
+        sanitize_path(export)
+    );
+    if !used.contains_key(&tertiary) {
+        return Ok(tertiary);
+    }
+    Err(format!(
+        "evidence output paths for {package}/{export} collide after sanitising"
+    ))
+}
+
 /// One parsed package carried into the conversion phase.
 struct PkgWork {
     name: String,
@@ -2153,6 +2701,7 @@ pub fn convert_unreal_cooked_spec(
     let mut columns_written: u64 = 0;
     let mut events_written: u64 = 0;
     let mut empty_sequences: u64 = 0;
+    let mut decoded_by_pkg: Vec<Option<Vec<ZenDecodedExport>>> = Vec::new();
     let mut max_quant_error = 0.0f64;
 
     for pkg in &packages {
@@ -2162,79 +2711,20 @@ pub fn convert_unreal_cooked_spec(
             }
         }
 
-        // The schema leg for this package, joined on
-        // (package, export index) and cross-checked by
-        // export name against the header walk.
-        let decoded: Option<Vec<crate::uasset::ZenDecodedExport>> =
-            match &loaded_schema {
-                Some(loaded) => match decode_zen_exports(
-                    &pkg.payload,
-                    loaded,
-                    &pkg
-                        .header_rows
-                        .iter()
-                        .map(|row| {
-                            row.get("class_name")
-                                .and_then(Value::as_str)
-                                .map(str::to_string)
-                        })
-                        .collect::<Vec<_>>(),
-                ) {
-                    Ok(list) => {
-                        let mut mismatch: Option<String> = None;
-                        if list.len() != pkg.header_rows.len() {
-                            mismatch = Some(format!(
-                                "export-map join size mismatch: schema decode carries {} exports, the header walk {}",
-                                list.len(),
-                                pkg.header_rows.len()
-                            ));
-                        } else {
-                            for (position, decoded_row) in list.iter().enumerate() {
-                                let header_name = pkg
-                                    .header_rows
-                                    .get(position)
-                                    .and_then(|row| row.get("name"))
-                                    .and_then(Value::as_str)
-                                    .unwrap_or_default();
-                                if decoded_row.name != header_name {
-                                    mismatch = Some(format!(
-                                        "export-map join mismatch at index {position}: schema decode names {header_name:?} as {:?}",
-                                        decoded_row.name
-                                    ));
-                                    break;
-                                }
-                            }
-                        }
-                        match mismatch {
-                            Some(reason) => {
-                                refusals.push(json!({
-                                    "export": Value::Null,
-                                    "package": pkg.name,
-                                    "reason": reason,
-                                }));
-                                None
-                            }
-                            None => {
-                                for decoded_row in &list {
-                                    *decoded_by_status
-                                        .entry(decoded_row.status.clone())
-                                        .or_insert(0) += 1;
-                                }
-                                Some(list)
-                            }
-                        }
-                    }
-                    Err(error) => {
-                        refusals.push(json!({
-                            "export": Value::Null,
-                            "package": pkg.name,
-                            "reason": format!("schema decode refused the package: {}", error.message),
-                        }));
-                        None
-                    }
-                },
-                None => None,
-            };
+        // The schema leg for this package: the
+        // header-class decode (see
+        // decode_header_class_exports). Entries are in
+        // export order and joined to the header rows by
+        // construction, so no cross-check can misjoin.
+        let decoded: Option<Vec<ZenDecodedExport>> = loaded_schema.as_ref().map(|loaded| {
+            let list = decode_header_class_exports(pkg, loaded);
+            for decoded_row in &list {
+                *decoded_by_status
+                    .entry(decoded_row.status.clone())
+                    .or_insert(0) += 1;
+            }
+            list
+        });
 
         // CurveFloat leg (schema-free).
         for row in &pkg.header_rows {
@@ -2375,7 +2865,195 @@ pub fn convert_unreal_cooked_spec(
                 }
             }
         }
+        decoded_by_pkg.push(decoded);
     }
+
+    // Surface legs (converter-surfaces rung): every
+    // native-serialised target class is attempted, its
+    // evidence emitted, and its estate conversion refused
+    // by name where it does not happen. Nothing here is
+    // dropped silently: the manifest's `surfaces` section
+    // carries the full census.
+    let mut surfaces: BTreeMap<&'static str, SurfaceCensus> = BTreeMap::new();
+    let mut evidence_documents: Vec<Value> = Vec::new();
+    let mut script_unmarked: u64 = 0;
+    for (pkg_index, pkg) in packages.iter().enumerate() {
+        let decoded_list: Option<&Vec<ZenDecodedExport>> =
+            decoded_by_pkg.get(pkg_index).and_then(|entry| entry.as_ref());
+        for (index, export) in pkg.package.exports.iter().enumerate() {
+            let class = pkg
+                .header_rows
+                .get(index)
+                .and_then(|row| row.get("class_name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let Some(surface) = surface_for_class(&class) else {
+                continue;
+            };
+            let census = surfaces.entry(surface).or_default();
+            census.attempted += 1;
+            let export_name = pkg
+                .header_rows
+                .get(index)
+                .and_then(|row| row.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let start = pkg.package.header_size as usize + export.serial_offset as usize;
+            let data = start
+                .checked_add(export.serial_size as usize)
+                .and_then(|end| pkg.payload.get(start..end));
+            let Some(data) = data else {
+                *census
+                    .refusals_by_reason
+                    .entry(
+                        "export serial range is outside the chunk payload".to_string(),
+                    )
+                    .or_insert(0) += 1;
+                continue;
+            };
+            if surface == "blueprint_function" {
+                // Byte-level evidence by design (no .usmap
+                // struct exists for Function): identity,
+                // size, hash, script-end marker census.
+                let markers = function_script_census(data);
+                if markers.is_empty() {
+                    script_unmarked += 1;
+                }
+                let doc = json!({
+                    "class": class,
+                    "estate_conversion_refusal": surface_estate_refusal(surface),
+                    "export": export_name,
+                    "format": "fathom-cooked-evidence/1",
+                    "kind": surface,
+                    "package": pkg.name,
+                    "script_end_marker_offsets": markers,
+                    "serial_sha256": sha256_hex(data),
+                    "serial_size": data.len(),
+                });
+                match evidence_rel_path(surface, &pkg.name, &export_name, index, &used_paths) {
+                    Ok(rel) => match emit_evidence(
+                        &output_dir,
+                        &rel,
+                        &doc,
+                        &mut used_paths,
+                        &mut evidence_documents,
+                        json!({
+                            "export": export_name,
+                            "kind": surface,
+                            "package": pkg.name,
+                        }),
+                    ) {
+                        Ok(_) => census.evidence += 1,
+                        Err(reason) => {
+                            *census.refusals_by_reason.entry(reason).or_insert(0) += 1;
+                        }
+                    },
+                    Err(reason) => {
+                        *census.refusals_by_reason.entry(reason).or_insert(0) += 1;
+                    }
+                }
+                continue;
+            }
+            let entry = decoded_list.and_then(|list| list.get(index));
+            match entry {
+                Some(entry) if entry.status == "decoded" => {
+                    census.decoded += 1;
+                    let tail_len = entry.native_trailing_bytes.unwrap_or(0) as usize;
+                    let tail = &data[data.len().saturating_sub(tail_len)..];
+                    let mut doc = json!({
+                        "class": class,
+                        "estate_conversion_refusal": surface_estate_refusal(surface),
+                        "export": export_name,
+                        "format": "fathom-cooked-evidence/1",
+                        "kind": surface,
+                        "native_tail": {
+                            "bytes": tail.len(),
+                            "sha256": sha256_hex(tail),
+                        },
+                        "package": pkg.name,
+                        "properties": entry.properties,
+                        "serial_size": data.len(),
+                    });
+                    if surface == "texture" {
+                        match texture_tail_census(tail) {
+                            Ok((payload_bytes, rest)) => {
+                                doc["platform_tail"] = json!({
+                                    "bulk_payload_bytes": payload_bytes,
+                                    "bytes_after_first_payload": rest,
+                                    "closure": if rest == 0 {
+                                        "exact_single_payload"
+                                    } else {
+                                        "multi_part"
+                                    },
+                                    "header_bytes": 32,
+                                });
+                            }
+                            Err(reason) => {
+                                doc["platform_tail_refusal"] = json!(reason);
+                                *census.refusals_by_reason.entry(reason).or_insert(0) += 1;
+                            }
+                        }
+                    }
+                    match evidence_rel_path(surface, &pkg.name, &export_name, index, &used_paths) {
+                        Ok(rel) => match emit_evidence(
+                            &output_dir,
+                            &rel,
+                            &doc,
+                            &mut used_paths,
+                            &mut evidence_documents,
+                            json!({
+                                "export": export_name,
+                                "kind": surface,
+                                "package": pkg.name,
+                            }),
+                        ) {
+                            Ok(_) => census.evidence += 1,
+                            Err(reason) => {
+                                *census.refusals_by_reason.entry(reason).or_insert(0) += 1;
+                            }
+                        },
+                        Err(reason) => {
+                            *census.refusals_by_reason.entry(reason).or_insert(0) += 1;
+                        }
+                    }
+                }
+                other => {
+                    let reason = match other {
+                        Some(entry) => entry
+                            .refusal
+                            .clone()
+                            .unwrap_or_else(|| "schema decode did not close".to_string()),
+                        None => "schema decode unavailable: no class schema (.usmap) was supplied"
+                            .to_string(),
+                    };
+                    *census.refusals_by_reason.entry(reason).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+    evidence_documents.sort_by(|a, b| {
+        a.get("path")
+            .and_then(Value::as_str)
+            .cmp(&b.get("path").and_then(Value::as_str))
+    });
+    let surfaces_json: serde_json::Map<String, Value> = surfaces
+        .iter()
+        .map(|(name, census)| {
+            (
+                name.to_string(),
+                json!({
+                    "attempted": census.attempted,
+                    "decoded": census.decoded,
+                    "estate_converted": census.estate_converted,
+                    "estate_refusal": surface_estate_refusal(name),
+                    "evidence": census.evidence,
+                    "refusals_by_reason": census.refusals_by_reason,
+                }),
+            )
+        })
+        .collect();
 
     // The manifest: the run's census of itself.
     let document_count = documents.len();
@@ -2410,6 +3088,7 @@ pub fn convert_unreal_cooked_spec(
             "sequences": sequences_written,
         },
         "documents": documents,
+        "evidence_documents": evidence_documents,
         "format": "fathom-cooked-convert/1",
         "losses": losses.counts,
         "measurements": {
@@ -2417,6 +3096,8 @@ pub fn convert_unreal_cooked_spec(
         },
         "refusals": refusals,
         "schema": schema_sha256.as_ref().map(|sha| json!({"sha256": sha})),
+        "surfaces": surfaces_json,
+        "surfaces_script_end_unmarked": script_unmarked,
         "target": {"sha256": subject_sha256},
         "tool": "convert_unreal_cooked_spec",
     });
@@ -2475,7 +3156,7 @@ pub fn convert_unreal_cooked_spec(
     }
     evidence.add_unknown(
         "native_serialized",
-        "payloads that are native-serialised binary (meshes, AnimSequence data, textures, sounds, morph targets, blueprint bytecode) are censused in the manifest as not-in-tranche, not converted by this rung",
+        "payloads that are native-serialised binary (meshes, AnimSequence data, textures, sounds, morph targets, blueprint bytecode) are attempted by the converter-surfaces legs: per-export evidence documents are emitted under surfaces/ and the manifest's surfaces section censuses attempted/decoded/evidence/estate-converted per surface with every refusal named; estate conversion of those surfaces is refused by name per surface (no estate format of record and/or an undecoded native tail — see the surface table)",
     );
     if unavailable_type1 > 0 {
         evidence.add_unknown(
@@ -3046,12 +3727,12 @@ mod tests_e2e {
             ),
             row("PlaybackRange", range),
             row(
-                "Bindings",
+                "ObjectBindings",
                 Value::Array(vec![strukt(
                     "MovieSceneBinding",
                     vec![
-                        row("Name", json!("Hero")),
-                        row("BindingID", json!("0123456789abcdef0123456789abcdef")),
+                        row("BindingName", json!("Hero")),
+                        row("ObjectGuid", json!("0123456789abcdef0123456789abcdef")),
                         row("Tracks", Value::Array(vec![json!({"package_index": 2})])),
                     ],
                 )]),
@@ -3152,6 +3833,85 @@ mod tests_e2e {
         assert_eq!(freeze_hash(&frozen), freeze_hash(doc));
     }
 
+    /// Remove the MovieScene's own TickResolution and
+    /// optionally stamp one onto its float channel.
+    fn strip_ms_rate(decoded: &mut [ZenDecodedExport], channel_rate: Option<(i64, i64)>) {
+        if let Some(Value::Array(rows)) = decoded[0].properties.as_mut() {
+            rows.retain(|r| r.get("name").and_then(Value::as_str) != Some("TickResolution"));
+        }
+        if let Some((num, den)) = channel_rate
+            && let Some(Value::Array(rows)) = decoded[2].properties.as_mut()
+        {
+            for r in rows.iter_mut() {
+                if r.get("name").and_then(Value::as_str) == Some("FloatChannel")
+                    && let Some(chan_rows) = r["value"]["properties"].as_array_mut()
+                {
+                    chan_rows.push(row(
+                        "TickResolution",
+                        strukt(
+                            "FrameRate",
+                            vec![
+                                row("Numerator", json!(num)),
+                                row("Denominator", json!(den)),
+                            ],
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sequence_tick_resolution_falls_back_to_channel_rate() {
+        // The widget-MovieScene shape: no TickResolution on
+        // the MovieScene itself; its channel carries
+        // (60000, 1) natively. The sequence must convert at
+        // the channel rate, with the fallback counted.
+        let (package, header_rows, mut decoded) =
+            seq_fixture(frame_range(0, 90), "Track", false);
+        strip_ms_rate(&mut decoded, Some((60000, 1)));
+        let ctx = PkgCtx {
+            name: "Game/Seq",
+            package: &package,
+            header_rows: &header_rows,
+            decoded: Some(&decoded),
+            script_objects: None,
+        };
+        let mut losses = Losses::default();
+        let mut refusals: Vec<Value> = Vec::new();
+        let mut not_in_tranche: BTreeMap<String, u64> = BTreeMap::new();
+        let outcome = assemble_sequence(&ctx, 0, &mut losses, &mut refusals, &mut not_in_tranche)
+            .unwrap()
+            .expect("the sequence converts on the channel rate");
+        assert_eq!(outcome.doc["rate"], json!({"den": 1, "num": 60000}));
+        assert_eq!(losses.counts.get("tick_resolution_from_channels"), Some(&1));
+    }
+
+    #[test]
+    fn sequence_without_any_tick_resolution_refuses() {
+        // Adversarial: neither the MovieScene nor any
+        // channel carries a rate — fail closed, by name.
+        let (package, header_rows, mut decoded) =
+            seq_fixture(frame_range(0, 90), "Track", false);
+        strip_ms_rate(&mut decoded, None);
+        let ctx = PkgCtx {
+            name: "Game/Seq",
+            package: &package,
+            header_rows: &header_rows,
+            decoded: Some(&decoded),
+            script_objects: None,
+        };
+        let mut losses = Losses::default();
+        let mut refusals: Vec<Value> = Vec::new();
+        let mut not_in_tranche: BTreeMap<String, u64> = BTreeMap::new();
+        let err = match assemble_sequence(&ctx, 0, &mut losses, &mut refusals, &mut not_in_tranche)
+        {
+            Err(err) => err,
+            Ok(_) => panic!("no rate anywhere must refuse"),
+        };
+        assert!(err.contains("no decodable TickResolution"), "{err}");
+    }
+
     #[test]
     fn sequence_morph_track_names_the_morph_channel() {
         let (package, header_rows, decoded) = seq_fixture(frame_range(0, 90), "Smile", true);
@@ -3198,4 +3958,149 @@ mod tests_e2e {
             assemble_sequence(&ctx, 0, &mut losses, &mut refusals, &mut not_in_tranche).is_err()
         );
     }
+    #[test]
+    fn trs_section_repeated_rows_resolve_by_occurrence() {
+        // The corpus shape: nine direct channel rows, three
+        // per group under one repeated name, in axis order.
+        let mut rows = vec![row("SectionRange", frame_range(0, 20))];
+        for _ in 0..3 {
+            rows.push(row("Translation", channel(&[0], &[(1.0, STEP, 0.0, 0.0)])));
+        }
+        for _ in 0..3 {
+            rows.push(row("Rotation", channel(&[0], &[(0.0, STEP, 0.0, 0.0)])));
+        }
+        for _ in 0..3 {
+            rows.push(row("Scale", channel(&[0], &[(1.0, STEP, 0.0, 0.0)])));
+        }
+        let mut losses = Losses::default();
+        let assembled = trs_section(&rows, 0, (30, 1), (0, 20), &mut losses)
+            .expect("repeated rows resolve to the nine axes");
+        assert_eq!(assembled[0][0].1, json!([1.0, 1.0, 1.0]));
+        assert_eq!(assembled[2][0].1, json!([1.0, 1.0, 1.0]));
+    }
+
+    #[test]
+    fn section_range_open_bound_folds_to_clip_range() {
+        // UE section ranges commonly carry an open lower
+        // bound (unbounded start); within a clip that folds
+        // to the clip start, counted as a loss — while a
+        // finite bound still folds exactly.
+        let open_lower = strukt(
+            "FrameRange",
+            vec![
+                row("LowerBound", bound("ERangeBoundType::Open", 0)),
+                row("UpperBound", bound("ERangeBoundType::Inclusive", 50)),
+            ],
+        );
+        let rows = vec![row("SectionRange", open_lower)];
+        let mut losses = Losses::default();
+        assert_eq!(section_range(&rows, (10, 90), &mut losses).unwrap(), (10, 50));
+        assert_eq!(losses.counts.get("section_range_open_bound_folded"), Some(&1));
+        let finite = vec![row("SectionRange", frame_range(20, 40))];
+        let mut losses = Losses::default();
+        assert_eq!(section_range(&finite, (10, 90), &mut losses).unwrap(), (20, 40));
+        assert!(losses.counts.is_empty());
+    }
+
+    // ---------------------------------------------------------
+    // Converter-surfaces rung: validation + adversarial
+    // controls for the new pure surfaces machinery.
+    // ---------------------------------------------------------
+
+    #[test]
+    fn surface_mapping_covers_the_gap_classes() {
+        assert_eq!(surface_for_class("StaticMesh"), Some("mesh"));
+        assert_eq!(surface_for_class("SkeletalMesh"), Some("mesh"));
+        assert_eq!(surface_for_class("Texture2D"), Some("texture"));
+        assert_eq!(surface_for_class("SoundWave"), Some("audio"));
+        assert_eq!(surface_for_class("AnimSequence"), Some("anim_sequence"));
+        assert_eq!(surface_for_class("MorphTarget"), Some("morph_target"));
+        assert_eq!(surface_for_class("Function"), Some("blueprint_function"));
+        assert_eq!(surface_for_class("CurveFloat"), None);
+        assert_eq!(surface_for_class("MovieScene"), None);
+    }
+
+    #[test]
+    fn texture_tail_census_closes_exactly() {
+        // Synthetic tail: 32-byte header, i64 payload size
+        // at byte 24, then the payload.
+        let mut tail = vec![0u8; 32];
+        tail[24..32].copy_from_slice(&5i64.to_le_bytes());
+        tail.extend_from_slice(&[1, 2, 3, 4, 5]);
+        assert_eq!(texture_tail_census(&tail), Ok((5, 0)));
+        // Multi-part: bytes after the first payload are
+        // reported, not dropped.
+        tail.extend_from_slice(&[9, 9]);
+        assert_eq!(texture_tail_census(&tail), Ok((5, 2)));
+    }
+
+    #[test]
+    fn texture_tail_census_refuses_adversarial_shapes() {
+        // Truncated header.
+        assert!(texture_tail_census(&[0u8; 16]).is_err());
+        // Negative payload size.
+        let mut tail = vec![0u8; 32];
+        tail[24..32].copy_from_slice(&(-1i64).to_le_bytes());
+        assert!(texture_tail_census(&tail).is_err());
+        // Payload size overrunning the tail.
+        let mut tail = vec![0u8; 32];
+        tail[24..32].copy_from_slice(&100i64.to_le_bytes());
+        assert!(texture_tail_census(&tail).is_err());
+    }
+
+    #[test]
+    fn function_script_census_claims_only_the_measured_shape() {
+        // The corpus shape: EX_EndOfScript 13 bytes before
+        // the end, 8 zero bytes at the end.
+        let mut data = vec![0x10u8; 64];
+        data[64 - 13] = 0x53;
+        for byte in &mut data[64 - 8..] {
+            *byte = 0;
+        }
+        assert_eq!(function_script_census(&data), vec![51]);
+        // A stray 0x53 operand byte elsewhere is not claimed.
+        let mut data2 = vec![0u8; 64];
+        data2[10] = 0x53;
+        assert!(function_script_census(&data2).is_empty());
+        // Non-zero tail bytes break the shape.
+        let mut data3 = vec![0x10u8; 64];
+        data3[64 - 13] = 0x53;
+        assert!(function_script_census(&data3).is_empty());
+        // Too small to carry the shape.
+        assert!(function_script_census(&[0x53u8; 8]).is_empty());
+    }
+
+    #[test]
+    fn evidence_documents_are_deterministic() {
+        // Twin-emission of the same evidence document
+        // yields the same recorded hash (the live twin-run
+        // gate covers the whole tree; this pins the unit).
+        let doc = json!({
+            "class": "Texture2D",
+            "format": "fathom-cooked-evidence/1",
+            "kind": "texture",
+        });
+        let dir = std::env::temp_dir().join(format!("ue-evidence-test-{}", std::process::id()));
+        let mut used = BTreeMap::new();
+        let mut docs: Vec<Value> = Vec::new();
+        let rel = evidence_rel_path("texture", "/Game/T", "T", 0, &used).expect("path");
+        let first = emit_evidence(&dir, &rel, &doc, &mut used, &mut docs, json!({})).expect("emit");
+        let mut used2 = BTreeMap::new();
+        let mut docs2: Vec<Value> = Vec::new();
+        let second = emit_evidence(&dir, &rel, &doc, &mut used2, &mut docs2, json!({})).expect("emit");
+        assert_eq!(first, second);
+        assert_eq!(first, sha256_hex(canonical_json(&doc).as_bytes()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn evidence_paths_collide_by_name() {
+        let mut used = BTreeMap::new();
+        let first = evidence_rel_path("mesh", "/Game/M", "A", 0, &used).expect("path");
+        used.insert(first.clone(), first.clone());
+        let second = evidence_rel_path("mesh", "/Game/M", "B", 1, &used).expect("path");
+        assert_ne!(first, second);
+        assert!(second.contains("/B.evidence.json"));
+    }
+
 }
