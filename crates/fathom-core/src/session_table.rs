@@ -23,11 +23,12 @@
 //!   feed runtime verification.
 //!
 //! Pointer chains are typed here because lane L2 owns
-//! them; the structure / watchpoint / patch sections are
-//! carried as opaque deterministic JSON in v1 — the lanes
-//! that produce them (L3 / L4 / L6) own their shapes, and
-//! the envelope treats every entry by its canonical JSON
-//! identity. Scan sessions are likewise embedded as the
+//! them, and dissected structures because lane L3 owns
+//! them; the watchpoint / patch sections are carried as
+//! opaque deterministic JSON in v1 — the lanes that
+//! produce them (L4 / L6) own their shapes, and the
+//! envelope treats every opaque entry by its canonical
+//! JSON identity. Scan sessions are likewise embedded as the
 //! JSON of the `fathom-scan-session/1` artefact, shallowly
 //! validated here (format tag + identity fields) and
 //! deeply validated by the producing lane's loader.
@@ -42,7 +43,8 @@ use crate::config::Config;
 use crate::error::{ErrorCode, FathomError};
 use crate::evidence::sha256_hex;
 use crate::limits::{
-    POINTER_CHAIN_OFFSETS_MAX, SESSION_TABLE_BYTES_MAX, SESSION_TABLE_ENTRIES_MAX,
+    DISSECT_FIELDS_MAX, DISSECT_SIZE_MAX, POINTER_CHAIN_OFFSETS_MAX, SESSION_TABLE_BYTES_MAX,
+    SESSION_TABLE_ENTRIES_MAX,
 };
 
 /// On-disk format tag of a session-table artefact.
@@ -106,6 +108,246 @@ impl PointerChain {
     }
 }
 
+/// The field-type vocabulary of a dissected structure:
+/// the scan family's numeric census (lane L1) plus the
+/// three layout kinds dissection adds — a pointer-width
+/// slot that held an address into a mapped region, an
+/// opaque byte run (padding, text, unclassified spans),
+/// and a slot no evidence classified.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+pub enum FieldType {
+    #[serde(rename = "u8")]
+    U8,
+    #[serde(rename = "i8")]
+    I8,
+    #[serde(rename = "u16")]
+    U16,
+    #[serde(rename = "i16")]
+    I16,
+    #[serde(rename = "u32")]
+    U32,
+    #[serde(rename = "i32")]
+    I32,
+    #[serde(rename = "u64")]
+    U64,
+    #[serde(rename = "i64")]
+    I64,
+    #[serde(rename = "f32")]
+    F32,
+    #[serde(rename = "f64")]
+    F64,
+    #[serde(rename = "pointer")]
+    Pointer,
+    #[serde(rename = "bytes")]
+    Bytes,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+
+impl FieldType {
+    /// Parse the wire name; the scan family's aliases
+    /// (`dword`, `float`, ...) resolve to the same types.
+    pub fn parse(text: &str) -> Result<Self, FathomError> {
+        Ok(match text {
+            "u8" | "byte" => FieldType::U8,
+            "i8" => FieldType::I8,
+            "u16" | "word" | "2byte" => FieldType::U16,
+            "i16" => FieldType::I16,
+            "u32" | "dword" | "4byte" => FieldType::U32,
+            "i32" => FieldType::I32,
+            "u64" | "qword" | "8byte" => FieldType::U64,
+            "i64" => FieldType::I64,
+            "f32" | "float" => FieldType::F32,
+            "f64" | "double" => FieldType::F64,
+            "pointer" | "ptr" => FieldType::Pointer,
+            "bytes" | "byte_array" => FieldType::Bytes,
+            "unknown" => FieldType::Unknown,
+            other => {
+                return Err(invalid(format!(
+                    "field type '{other}' is not supported; use one of u8, i8, u16, i16, u32, i32, u64, i64, f32, f64, pointer, bytes, unknown"
+                )));
+            }
+        })
+    }
+
+    /// Canonical wire name.
+    pub fn name(self) -> &'static str {
+        match self {
+            FieldType::U8 => "u8",
+            FieldType::I8 => "i8",
+            FieldType::U16 => "u16",
+            FieldType::I16 => "i16",
+            FieldType::U32 => "u32",
+            FieldType::I32 => "i32",
+            FieldType::U64 => "u64",
+            FieldType::I64 => "i64",
+            FieldType::F32 => "f32",
+            FieldType::F64 => "f64",
+            FieldType::Pointer => "pointer",
+            FieldType::Bytes => "bytes",
+            FieldType::Unknown => "unknown",
+        }
+    }
+
+    /// The width a field of this type must occupy when
+    /// the type fixes it; `None` for the variable kinds
+    /// (a pointer field takes the target's pointer
+    /// width; byte runs and unclassified slots are as
+    /// wide as the evidence found them).
+    pub fn fixed_size(self) -> Option<u64> {
+        match self {
+            FieldType::U8 | FieldType::I8 => Some(1),
+            FieldType::U16 | FieldType::I16 => Some(2),
+            FieldType::U32 | FieldType::I32 | FieldType::F32 => Some(4),
+            FieldType::U64 | FieldType::I64 | FieldType::F64 => Some(8),
+            FieldType::Pointer | FieldType::Bytes | FieldType::Unknown => None,
+        }
+    }
+
+    /// Whether the type is one of the float kinds.
+    pub fn is_float(self) -> bool {
+        matches!(self, FieldType::F32 | FieldType::F64)
+    }
+}
+
+/// One field of a dissected structure: where it sits,
+/// how wide it is, the type the dissection evidence
+/// supports, and the named evidence behind the call.
+/// The evidence tags are the dissect design's sources:
+/// `value_pattern` (the bytes decode plausibly as the
+/// type), `zero_filled` (zero in every instance),
+/// `ascii_pattern` (printable text), the pointer tag
+/// `points_into_mapped_region`, the comparison tags
+/// `cross_instance_stable` / `cross_instance_varies`,
+/// and `caller_hint` (the operator's guess, which
+/// outranks the heuristics).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct DissectedField {
+    /// Byte offset from the structure's base.
+    pub offset: u64,
+    /// Width in bytes; at least 1.
+    pub size: u64,
+    /// The guessed (or caller-given) type.
+    pub field_type: FieldType,
+    /// Caller-assigned field name, when one was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Named evidence tags behind the type call,
+    /// sorted; empty for a hand-authored field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<String>,
+}
+
+/// Prefix of every content-derived structure name.
+pub const DISSECTED_STRUCTURE_ID_PREFIX: &str = "struct-";
+
+/// One dissected structure definition: a named field
+/// layout spanning `size` bytes. Layout only — no
+/// runtime addresses ride in the definition — so the
+/// same target state reproduces the same entry at any
+/// load base, and a structure's identity in a diff is
+/// its name: across game builds, a same-named structure
+/// whose layout moved is the update report.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct DissectedStructure {
+    /// The structure's name: caller-given, or the
+    /// content-derived `struct-<16 hex>` of
+    /// [`DissectedStructure::content_id`].
+    pub name: String,
+    /// Total span of the structure in bytes.
+    pub size: u64,
+    /// Fields in ascending offset order, never
+    /// overlapping, each ending inside `size`.
+    pub fields: Vec<DissectedField>,
+}
+
+impl DissectedStructure {
+    /// The content-derived name for an unnamed layout:
+    /// a digest of the canonical (size, fields) form.
+    /// Identical dissection reproduces the identical
+    /// name on any run; a caller-given name is never an
+    /// input to it.
+    pub fn content_id(&self) -> String {
+        let seed = serde_json::json!({ "size": self.size, "fields": self.fields });
+        let digest = sha256_hex(seed.to_string().as_bytes());
+        format!("{DISSECTED_STRUCTURE_ID_PREFIX}{}", &digest[..16])
+    }
+
+    /// Validate the layout against a target pointer
+    /// width: the shape checks every producer and
+    /// consumer relies on.
+    pub fn validate(&self, pointer_size: u8) -> Result<(), FathomError> {
+        if self.name.trim().is_empty() {
+            return Err(invalid("a dissected structure needs a name"));
+        }
+        if self.size == 0 || self.size > DISSECT_SIZE_MAX {
+            return Err(invalid(format!(
+                "dissected structure '{}' spans {} bytes; the span is 1..={DISSECT_SIZE_MAX}",
+                self.name, self.size
+            )));
+        }
+        if self.fields.len() > DISSECT_FIELDS_MAX {
+            return Err(invalid(format!(
+                "dissected structure '{}' carries {} fields, over the {DISSECT_FIELDS_MAX} cap",
+                self.name,
+                self.fields.len()
+            )));
+        }
+        let mut end = 0u64;
+        for field in &self.fields {
+            if field.size == 0 {
+                return Err(invalid(format!(
+                    "structure '{}' field at offset {} has zero width",
+                    self.name, field.offset
+                )));
+            }
+            if field.offset < end {
+                return Err(invalid(format!(
+                    "structure '{}' fields overlap or are unordered at offset {}",
+                    self.name, field.offset
+                )));
+            }
+            end = field.offset.checked_add(field.size).ok_or_else(|| {
+                invalid(format!(
+                    "structure '{}' field at offset {} overflows the address space",
+                    self.name, field.offset
+                ))
+            })?;
+            if end > self.size {
+                return Err(invalid(format!(
+                    "structure '{}' field at offset {} ends at {end}, past the structure size {}",
+                    self.name, field.offset, self.size
+                )));
+            }
+            if let Some(fixed) = field.field_type.fixed_size()
+                && field.size != fixed
+            {
+                return Err(invalid(format!(
+                    "structure '{}' field at offset {} is {} bytes but type {} is {fixed} bytes",
+                    self.name,
+                    field.offset,
+                    field.size,
+                    field.field_type.name()
+                )));
+            }
+            if field.field_type == FieldType::Pointer && field.size != u64::from(pointer_size) {
+                return Err(invalid(format!(
+                    "structure '{}' field at offset {} is a {}-byte pointer field on a {pointer_size}-byte-pointer target",
+                    self.name, field.offset, field.size
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// The structure's canonical identity string: its
+    /// canonical JSON (object keys are sorted by the
+    /// JSON model, so this is stable across producers).
+    pub fn identity(&self) -> String {
+        serde_json::to_string(self).expect("dissected structure serializes")
+    }
+}
+
 /// The target identity a session table binds: the facts
 /// that must match before two tables are about the same
 /// target, and that a consumer checks before trusting the
@@ -137,9 +379,9 @@ pub struct SessionTable {
     pub scan_sessions: Vec<Value>,
     /// Pointer chains found in this session.
     pub pointer_chains: Vec<PointerChain>,
-    /// Dissected structures (opaque in v1; lane L3 owns
-    /// the shape).
-    pub structures: Vec<Value>,
+    /// Dissected structures (typed; lane L3 owns the
+    /// shape).
+    pub structures: Vec<DissectedStructure>,
     /// Watchpoint censuses (opaque in v1; lane L4 owns
     /// the shape).
     pub watchpoints: Vec<Value>,
@@ -158,7 +400,7 @@ impl SessionTable {
         target: TableTarget,
         scan_sessions: Vec<Value>,
         mut pointer_chains: Vec<PointerChain>,
-        structures: Vec<Value>,
+        mut structures: Vec<DissectedStructure>,
         watchpoints: Vec<Value>,
         patch_records: Vec<Value>,
     ) -> Result<SessionTable, FathomError> {
@@ -178,7 +420,6 @@ impl SessionTable {
         }
         for (name, entries) in [
             ("scan_sessions", &scan_sessions),
-            ("structures", &structures),
             ("watchpoints", &watchpoints),
             ("patch_records", &patch_records),
         ] {
@@ -194,6 +435,48 @@ impl SessionTable {
                 "section pointer_chains carries {} entries, over the {SESSION_TABLE_ENTRIES_MAX} cap",
                 pointer_chains.len()
             )));
+        }
+        if structures.len() > SESSION_TABLE_ENTRIES_MAX {
+            return Err(invalid(format!(
+                "section structures carries {} entries, over the {SESSION_TABLE_ENTRIES_MAX} cap",
+                structures.len()
+            )));
+        }
+        // Structures are canonicalised like chains: field
+        // order is by offset, evidence tags are sorted,
+        // entries are sorted by name. A name carried twice
+        // must carry the identical layout or the assembly
+        // refuses — a name is an identity, not a label two
+        // layouts may share.
+        for structure in &mut structures {
+            structure.fields.sort_by_key(|f| f.offset);
+            for field in &mut structure.fields {
+                field.evidence.sort();
+                field.evidence.dedup();
+            }
+        }
+        structures.sort_by(|a, b| {
+            a.name
+                .cmp(&b.name)
+                .then_with(|| a.identity().cmp(&b.identity()))
+        });
+        let mut deduped: Vec<DissectedStructure> = Vec::with_capacity(structures.len());
+        for structure in structures {
+            match deduped.last() {
+                Some(last) if last.name == structure.name => {
+                    if *last != structure {
+                        return Err(invalid(format!(
+                            "two different layouts are both named '{}'; a structure name is an identity — refused",
+                            structure.name
+                        )));
+                    }
+                }
+                _ => deduped.push(structure),
+            }
+        }
+        let structures = deduped;
+        for structure in &structures {
+            structure.validate(target.pointer_size)?;
         }
         for chain in &pointer_chains {
             chain.validate()?;
@@ -221,7 +504,7 @@ impl SessionTable {
             target,
             scan_sessions: sorted_opaque(scan_sessions),
             pointer_chains,
-            structures: sorted_opaque(structures),
+            structures,
             watchpoints: sorted_opaque(watchpoints),
             patch_records: sorted_opaque(patch_records),
         };
@@ -281,6 +564,9 @@ impl SessionTable {
         }
         for chain in &self.pointer_chains {
             chain.validate()?;
+        }
+        for structure in &self.structures {
+            structure.validate(self.target.pointer_size)?;
         }
         Ok(())
     }
@@ -435,7 +721,14 @@ pub fn diff_tables(a: &SessionTable, b: &SessionTable) -> TableDiff {
         |entries: &Vec<Value>| -> Vec<String> { entries.iter().map(opaque_identity).collect() };
     let scan_sessions = diff_keyed(&sessions(a), &sessions(b));
     let pointer_chains = diff_unkeyed(&chains(a), &chains(b));
-    let structures = diff_unkeyed(&opaque(&a.structures), &opaque(&b.structures));
+    let structures_of = |table: &SessionTable| -> BTreeMap<String, String> {
+        table
+            .structures
+            .iter()
+            .map(|s| (s.name.clone(), s.identity()))
+            .collect()
+    };
+    let structures = diff_keyed(&structures_of(a), &structures_of(b));
     let watchpoints = diff_unkeyed(&opaque(&a.watchpoints), &opaque(&b.watchpoints));
     let patch_records = diff_unkeyed(&opaque(&a.patch_records), &opaque(&b.patch_records));
     let target_same = a.target == b.target;
@@ -765,7 +1058,7 @@ mod tests {
                 chain("game", 0x1000, &[0x10, 0x8]),
                 chain("game", 0x2000, &[0x0]),
             ],
-            vec![json!({"b": 1}), json!({"a": 1})],
+            vec![structure("beta"), structure("alpha")],
             vec![],
             vec![],
         )
@@ -777,7 +1070,7 @@ mod tests {
                 chain("game", 0x1000, &[0x10, 0x8]),
                 chain("game", 0x2000, &[0x0]),
             ],
-            vec![json!({"a": 1}), json!({"b": 1})],
+            vec![structure("alpha"), structure("beta")],
             vec![],
             vec![],
         )
@@ -848,7 +1141,7 @@ mod tests {
             target(),
             vec![session("scan-0123456789abcdef", &"a".repeat(64), 3)],
             vec![chain("game", 0x1000, &[0x10, 0x8])],
-            vec![json!({"kind": "struct"})],
+            vec![structure("alpha")],
             vec![],
             vec![],
         )
@@ -900,6 +1193,120 @@ mod tests {
         let diff = diff_tables(&a, &b);
         assert!(!diff.identical);
         assert!(!diff.target_same);
+    }
+
+    fn structure(name: &str) -> DissectedStructure {
+        DissectedStructure {
+            name: name.to_string(),
+            size: 16,
+            fields: vec![
+                DissectedField {
+                    offset: 0,
+                    size: 4,
+                    field_type: FieldType::U32,
+                    name: None,
+                    evidence: vec!["value_pattern".to_string()],
+                },
+                DissectedField {
+                    offset: 8,
+                    size: 8,
+                    field_type: FieldType::Pointer,
+                    name: None,
+                    evidence: vec!["points_into_mapped_region".to_string()],
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn validation_field_type_wire_names() {
+        let cases = [
+            (FieldType::U8, "\"u8\""),
+            (FieldType::I8, "\"i8\""),
+            (FieldType::U16, "\"u16\""),
+            (FieldType::I16, "\"i16\""),
+            (FieldType::U32, "\"u32\""),
+            (FieldType::I32, "\"i32\""),
+            (FieldType::U64, "\"u64\""),
+            (FieldType::I64, "\"i64\""),
+            (FieldType::F32, "\"f32\""),
+            (FieldType::F64, "\"f64\""),
+            (FieldType::Pointer, "\"pointer\""),
+            (FieldType::Bytes, "\"bytes\""),
+            (FieldType::Unknown, "\"unknown\""),
+        ];
+        for (kind, wire) in cases {
+            assert_eq!(serde_json::to_string(&kind).unwrap(), wire);
+            assert_eq!(FieldType::parse(kind.name()).unwrap(), kind);
+        }
+        assert_eq!(FieldType::parse("dword").unwrap(), FieldType::U32);
+        assert_eq!(FieldType::parse("float").unwrap(), FieldType::F32);
+        assert!(FieldType::parse("string").is_err());
+    }
+
+    #[test]
+    fn validation_structure_content_id_is_content_derived() {
+        // The id is over (size, fields) only: the name a
+        // caller gave is never an input, so two producers
+        // dissecting the same layout derive the same id.
+        let a = structure("alpha");
+        let b = structure("beta");
+        assert_eq!(a.content_id(), b.content_id());
+        assert!(a.content_id().starts_with(DISSECTED_STRUCTURE_ID_PREFIX));
+        let mut moved = structure("alpha");
+        moved.fields[0].field_type = FieldType::I32;
+        assert_ne!(a.content_id(), moved.content_id());
+    }
+
+    #[test]
+    fn validation_diff_reports_changed_structure_by_name() {
+        let a = SessionTable::assemble(
+            target(),
+            vec![],
+            vec![],
+            vec![structure("hero")],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+        let mut hero = structure("hero");
+        hero.fields[0].field_type = FieldType::I32;
+        let b =
+            SessionTable::assemble(target(), vec![], vec![], vec![hero], vec![], vec![]).unwrap();
+        let diff = diff_tables(&a, &b);
+        assert!(!diff.identical);
+        assert_eq!(diff.structures.changed, vec!["hero".to_string()]);
+        assert_eq!(diff.difference_count(), 1);
+    }
+
+    #[test]
+    fn adversarial_assemble_refuses_bad_structures() {
+        let assemble = |structures: Vec<DissectedStructure>| {
+            SessionTable::assemble(target(), vec![], vec![], structures, vec![], vec![])
+        };
+        // Overlapping fields.
+        let mut bad = structure("bad");
+        bad.fields[1].offset = 2;
+        assert!(assemble(vec![bad]).is_err());
+        // A pointer field at the wrong width for the target.
+        let mut bad = structure("bad");
+        bad.fields[1].size = 4;
+        assert!(assemble(vec![bad]).is_err());
+        // A fixed-type field at the wrong width.
+        let mut bad = structure("bad");
+        bad.fields[0].size = 8;
+        assert!(assemble(vec![bad]).is_err());
+        // A field ending past the structure size.
+        let mut bad = structure("bad");
+        bad.size = 12;
+        assert!(assemble(vec![bad]).is_err());
+        // Two different layouts under one name.
+        let mut other = structure("alpha");
+        other.fields[0].field_type = FieldType::I32;
+        assert!(assemble(vec![structure("alpha"), other]).is_err());
+        // Identical duplicates dedup to one entry.
+        let table = assemble(vec![structure("alpha"), structure("alpha")]).unwrap();
+        assert_eq!(table.structures.len(), 1);
     }
 
     #[test]

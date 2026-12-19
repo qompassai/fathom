@@ -498,6 +498,17 @@ pub const WATCH_STACK_SNAPSHOT_BYTES: usize = 64;
 /// unbounded.
 pub const WATCH_THREADS_MAX: usize = 512;
 
+/// Bytes one dissection window spans at most; a structure
+/// larger than this is dissected in named pieces, never
+/// read unbounded (lane L3).
+pub const DISSECT_SIZE_MAX: u64 = 1_048_576;
+
+/// Fields one dissected structure carries at most.
+pub const DISSECT_FIELDS_MAX: usize = 4_096;
+
+/// Instances one dissect_compare call reads at most.
+pub const DISSECT_INSTANCES_MAX: usize = 16;
+
 /// Rows read from one protected-bundle manifest.
 pub const MPAB_MANIFEST_ROWS_MAX: usize = 10_000;
 
