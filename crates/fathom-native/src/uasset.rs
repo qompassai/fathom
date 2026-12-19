@@ -2044,6 +2044,97 @@ fn apply_schema_decode(
     }
 }
 
+/// One export's schema-decode outcome, in the flat shape
+/// the cooked-asset converter (`ue_convert`) joins against
+/// the header-level rows: the census entry's own fields,
+/// lifted out of the evidence document.
+pub(crate) struct ZenDecodedExport {
+    /// Export-map class string from the shared core (a
+    /// `script_import:` hash form when the class is a script
+    /// import the header cannot name).
+    pub(crate) class: String,
+    /// Payload kind from the shared-core census.
+    pub(crate) kind: String,
+    /// Export name.
+    pub(crate) name: String,
+    /// Native-serialisation tail size after a schema decode.
+    pub(crate) native_trailing_bytes: Option<u64>,
+    /// Decoded property rows (the `DecodedStream` grammar),
+    /// present only on a successful schema decode.
+    pub(crate) properties: Option<Value>,
+    /// Named decode refusal, when the decode was refused.
+    pub(crate) refusal: Option<String>,
+    /// Schema class the export decoded as, when one was
+    /// resolved.
+    pub(crate) schema_class: Option<String>,
+    /// Census status after any schema decode.
+    pub(crate) status: String,
+}
+
+/// Decode every export of one Zen package against a loaded
+/// schema: the per-export pipeline of `census_zen_package`
+/// (header parse, shared-core payload census, then the
+/// unversioned-stream schema decode) factored out for the
+/// converter rung, which consumes the rows themselves
+/// rather than the census evidence document. Behaviour is
+/// the census's own: a payload that disagrees with the
+/// schema is a named refusal on that export, never a
+/// partial decode.
+pub(crate) fn decode_zen_exports(
+    bytes: &[u8],
+    loaded: &LoadedSchema,
+) -> Result<Vec<ZenDecodedExport>> {
+    let summary = parse_zen_summary(bytes).map_err(|error| {
+        if error.code == ErrorCode::UnsupportedTarget {
+            error
+        } else {
+            FathomError::new(
+                ErrorCode::ArtifactIntegrityMismatch,
+                "zen package header does not validate under the proven zen-package/1 layout",
+            )
+        }
+    })?;
+    let mut walker = ZenWalker::new(&loaded.schema, &summary.names);
+    let mut out = Vec::with_capacity(summary.exports.len());
+    for export in &summary.exports {
+        let mut entry = census_zen_payload(bytes, &summary.names, &export.payload);
+        let is_unversioned =
+            entry.get("kind").and_then(Value::as_str) == Some("unversioned_properties");
+        let is_not_decoded =
+            entry.get("status").and_then(Value::as_str) == Some("not_decoded");
+        if is_unversioned && is_not_decoded {
+            apply_schema_decode(bytes, &mut walker, loaded, export, &mut entry);
+        }
+        out.push(ZenDecodedExport {
+            class: export.payload.class.clone(),
+            kind: entry
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_string(),
+            name: export.payload.name.clone(),
+            native_trailing_bytes: entry
+                .get("native_trailing_bytes")
+                .and_then(Value::as_u64),
+            properties: entry.get("properties").cloned(),
+            refusal: entry
+                .get("decode_refusal")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            schema_class: entry
+                .get("schema_class")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            status: entry
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_string(),
+        });
+    }
+    Ok(out)
+}
+
 pub fn census_zen_package(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
     let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;

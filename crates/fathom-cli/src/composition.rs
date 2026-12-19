@@ -630,6 +630,15 @@ mod tests {
         // schema decode over the same spine. The count
         // here is re-measured mechanically by this test at
         // this landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 317);
+        // 318 at the cooked-asset converter landing,
+        // 2026-12-18: +1 for convert_unreal_cooked_spec
+        // (the fathom -> torogao/lumen converter rung:
+        // decoded cooked assets out as frozen
+        // torogao-motion-clip/2 spec documents plus a
+        // census manifest; GAP item 2 of the three-target
+        // build-proof programme). The count here is
+        // re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 318);
     }
 }

@@ -85,7 +85,7 @@ type Result<T> = std::result::Result<T, FathomError>;
 
 /// The IoStore chunk type byte of an ExportBundleData
 /// chunk — the chunks that carry one Zen package each.
-const CHUNK_TYPE_EXPORT_BUNDLE_DATA: u8 = 1;
+pub(crate) const CHUNK_TYPE_EXPORT_BUNDLE_DATA: u8 = 1;
 /// The IoStore chunk type byte of the ScriptObjects
 /// chunk in the global container.
 const CHUNK_TYPE_SCRIPT_OBJECTS: u8 = 5;
@@ -201,7 +201,7 @@ fn parse_name_batch(bytes: &[u8], at: usize) -> std::result::Result<(Vec<String>
 /// engine's FName display rule; proven against the
 /// container directory index, whose file names carry
 /// the same suffixes).
-fn display_name(names: &[String], index: u32, number: u32) -> std::result::Result<String, String> {
+pub(crate) fn display_name(names: &[String], index: u32, number: u32) -> std::result::Result<String, String> {
     let text = names
         .get(index as usize)
         .ok_or("name index out of range".to_string())?;
@@ -220,7 +220,7 @@ fn display_name(names: &[String], index: u32, number: u32) -> std::result::Resul
 /// batch plus a map from each entry's GlobalIndex to
 /// its name-batch index.
 #[derive(Debug)]
-struct ScriptObjects {
+pub(crate) struct ScriptObjects {
     count_field: i32,
     entries: BTreeMap<u64, u32>,
     names: Vec<String>,
@@ -230,7 +230,7 @@ impl ScriptObjects {
     /// Resolve one FPackageObjectIndex value to its
     /// script-object name, when the value is a global
     /// index present in the table.
-    fn resolve(&self, value: u64) -> Option<String> {
+    pub(crate) fn resolve(&self, value: u64) -> Option<String> {
         let name_index = self.entries.get(&value)?;
         self.names.get(*name_index as usize).cloned()
     }
@@ -276,35 +276,35 @@ fn parse_script_objects(bytes: &[u8]) -> std::result::Result<ScriptObjects, Stri
 /// One export-map entry, with its serial offset already
 /// rebased onto the chunk's export-data region.
 #[derive(Clone, Debug)]
-struct ExportEntry {
-    class_index: u64,
-    flags: u32,
-    name_index: u32,
-    name_number: u32,
-    outer_index: u64,
+pub(crate) struct ExportEntry {
+    pub(crate) class_index: u64,
+    pub(crate) flags: u32,
+    pub(crate) name_index: u32,
+    pub(crate) name_number: u32,
+    pub(crate) outer_index: u64,
     public_hash: u64,
-    serial_offset: u64,
-    serial_size: u64,
-    super_index: u64,
-    template_index: u64,
+    pub(crate) serial_offset: u64,
+    pub(crate) serial_size: u64,
+    pub(crate) super_index: u64,
+    pub(crate) template_index: u64,
 }
 
 /// One fully closed Zen package header.
 #[derive(Clone, Debug)]
-struct ZenPackage {
-    continuation: &'static str,
-    cooked_header_size: u32,
-    exports: Vec<ExportEntry>,
-    header_size: u32,
-    imported_hashes: Vec<u64>,
-    imports: Vec<u64>,
-    layout: &'static str,
-    names: Vec<String>,
-    package_flags: u32,
-    package_name_index: u32,
-    package_name_number: u32,
-    serial_base: u64,
-    trailing_bytes: u64,
+pub(crate) struct ZenPackage {
+    pub(crate) continuation: &'static str,
+    pub(crate) cooked_header_size: u32,
+    pub(crate) exports: Vec<ExportEntry>,
+    pub(crate) header_size: u32,
+    pub(crate) imported_hashes: Vec<u64>,
+    pub(crate) imports: Vec<u64>,
+    pub(crate) layout: &'static str,
+    pub(crate) names: Vec<String>,
+    pub(crate) package_flags: u32,
+    pub(crate) package_name_index: u32,
+    pub(crate) package_name_number: u32,
+    pub(crate) serial_base: u64,
+    pub(crate) trailing_bytes: u64,
 }
 
 /// Try one summary layout (`summary_size` bytes, then
@@ -492,7 +492,7 @@ struct SummaryFields {
 /// header, arbitrating the summary layout by exact
 /// closure. A chunk that closes under no layout is a
 /// named refusal.
-fn parse_zen_package(bytes: &[u8]) -> std::result::Result<ZenPackage, String> {
+pub(crate) fn parse_zen_package(bytes: &[u8]) -> std::result::Result<ZenPackage, String> {
     if bytes.len() < 52 {
         return Err("chunk too small for a Zen summary".to_string());
     }
@@ -643,7 +643,7 @@ fn curve_key_json(key: &CurveKey) -> Value {
 /// (a curve that does not close is a named per-export
 /// refusal, not a package refusal — the header values
 /// stand).
-fn export_json(
+pub(crate) fn export_json(
     chunk: &[u8],
     package: &ZenPackage,
     export: &ExportEntry,
@@ -776,7 +776,7 @@ fn apply_cooked_schema_decode(
 /// is returned as a named reason; the caller records
 /// it as an unknown and proceeds with unresolved
 /// script indices (raw values still reported).
-fn load_script_objects(
+pub(crate) fn load_script_objects(
     game_toc_path: &Path,
     ooz_decoder: Option<&Path>,
     scratch_dir: &Path,

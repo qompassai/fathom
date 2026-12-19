@@ -85,6 +85,7 @@ pub mod tauri;
 pub mod texture_codec;
 pub mod uasset;
 pub mod ue_cooked;
+pub mod ue_convert;
 pub mod ui;
 pub mod unity;
 pub mod unity_clip_census;
@@ -1578,6 +1579,45 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(ue_cooked::extract_unreal_cooked_values),
+    );
+    registry.register(
+        descriptor(
+            "convert_unreal_cooked_spec",
+            ToolClass::Observe,
+            "unreal",
+            "Convert one Unreal IoStore container's decoded cooked assets \
+             into frozen estate spec documents (torogao-motion-clip/2) \
+             under an output directory, plus a manifest.json censusing \
+             every export it did not convert and why. The schema-free \
+             leg converts CurveFloat exports from their FRichCurve keys \
+             (quantised onto a 1000/1 frame grid, the run's maximum \
+             quantisation error measured into the manifest; a frame \
+             collision refuses the curve). With an operator-supplied \
+             .usmap schema (optional `schema` path, optional \
+             `class_overrides` map of export name to schema class), \
+             MovieScene exports assemble into sequence clips at their \
+             own TickResolution: float channels, nine-axis 3D transform \
+             sections sampled into joint TRS channels with Rotator \
+             components composed to quaternions, skeletal-animation / \
+             audio / camera-cut tracks as exposure columns, and event \
+             sections whose shape is recognised. Every document is \
+             canonical JSON frozen by SHA-256 over its canonical bytes, \
+             so converting the same container twice yields byte- \
+             identical output; truncated or corrupt exports refuse by \
+             name, never a partial silent spec. Native-serialised \
+             payloads (meshes, AnimSequence data, textures, sounds, \
+             morph targets, bytecode) are censused in the manifest as \
+             not-in-tranche, not converted",
+            target_and(
+                json!({
+                    "class_overrides": {"type": "object", "description": "Optional map of export name to schema class name, taking precedence over export-map and name-prefix class resolution", "additionalProperties": {"type": "string"}},
+                    "output_dir": {"type": "string", "description": "Output directory under a configured target root"},
+                    "schema": {"type": "string", "description": "Optional .usmap schema path under a configured target root; enables MovieScene sequence conversion"},
+                }),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(ue_convert::convert_unreal_cooked_spec),
     );
     registry.register(
         descriptor(
