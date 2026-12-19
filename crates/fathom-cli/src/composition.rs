@@ -607,6 +607,12 @@ mod tests {
         // +2 for the dissect family (dissect_structure,
         // dissect_compare; fathom-observe, provider
         // `process`, observe pack) over the same spine.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 310);
+        // 314 at the CE-programme L5 landing, 2026-12-18:
+        // +4 for the mono runtime family (mono_attach,
+        // mono_enum, mono_instances, mono_resolve;
+        // fathom-observe, provider `process`, observe
+        // pack) over the same spine, speaking to the
+        // seat-only collector inside the target.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 314);
     }
 }
