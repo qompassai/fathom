@@ -99,6 +99,7 @@ pub mod vp9_tables;
 pub mod vrm;
 pub mod vrm_census;
 pub mod web;
+pub mod xor_bundle;
 pub mod zen_schema;
 #[cfg(test)]
 mod zzz_probe;
@@ -822,6 +823,21 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(blob_decrypt::decrypt_blob_set),
+    );
+    registry.register(
+        descriptor(
+            "decrypt_xor_unityfs_set",
+            ToolClass::Observe,
+            "game",
+            "Decrypt a whole repeating-XOR UnityFS bundle set (the .je carrier class): the key is recovered per set from the bundles' own known plaintext  --  the UnityFS signature, the format word's zero high bytes and the player-version string anchor every key slot for periods up to 18  --  and every candidate is verified mechanically (revision string printable and NUL-terminated, flags inside the documented ArchiveFlags space, and the decrypted bytes classing plain_unityfs: magic at offset 0 and the header's declared bundle size equal to the decrypted length exactly). An operator-supplied key_hex skips recovery. Files already classing plain_unityfs are carried through byte-identical; a file whose key cannot be recovered or whose decryption fails verification is refused by name, written nowhere, and named in the deterministic xor-decryption-manifest.json at the output root (per-file action, key period, recovered-key SHA-256, declared size, output SHA-256), which is also the verb's evidence finding. Outputs are written to the mirrored relative path with a .bundle suffix; originals are never modified; the recovered key itself is never written to the output tree (its SHA-256 and period only). The AssetBundle container map is never consulted for this title family  --  it spins indefinitely on the proving title, and the family's asset paths are censused from the title's FileLogs/DependLogs listings instead",
+            target_and(
+                json!({"key_hex": {"type": "string", "description": "Optional explicit repeating-XOR key as hex; skips known-plaintext recovery"},
+                       "max_period": {"type": "integer", "description": "Optional recovery bound for the key period (default 18, the anchor-covered span; longer periods need key_hex)"},
+                       "output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(xor_bundle::decrypt_xor_unityfs_set),
     );
     registry.register(
         descriptor(

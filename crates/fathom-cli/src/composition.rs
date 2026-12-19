@@ -639,6 +639,15 @@ mod tests {
         // build-proof programme). The count here is
         // re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 318);
+        // 319 at the .je XOR bundle landing, 2026-12-19:
+        // +1 for decrypt_xor_unityfs_set (fathom-native,
+        // the repeating-XOR UnityFS rung: known-plaintext
+        // key recovery over the header anchors, verified
+        // decryption, container map never consulted;
+        // BLOCH origin_lane=ntranch, content_label=sfw
+        // mechanism). The count here is re-measured
+        // mechanically by this test at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 319);
     }
 }
