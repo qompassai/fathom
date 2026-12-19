@@ -1,0 +1,15 @@
+[package]
+name = "fathom-mono-collector"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "fathom seat-only Mono/IL2CPP runtime collector: a cdylib loaded inside a seat target, speaking the fathom-mono-collector/1 protocol over a seat Unix socket; enumeration runs through the runtime's own public embedding surface (Mono embedding API / IL2CPP il2cpp_* exports)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+libc = "0.2"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
