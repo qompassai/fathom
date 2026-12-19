@@ -1,0 +1,37 @@
+{
+ "format": "fathom-standin",
+ "version": 1,
+ "base_url": "http://127.0.0.1:18741",
+ "entries": [
+  {
+   "method": "GET",
+   "path": "/hello",
+   "status": 200,
+   "headers": [
+    [
+     "content-type",
+     "text/plain"
+    ]
+   ],
+   "body_base64": "dGFtcGVyZWQ=",
+   "body_sha256": "234543660e7dec0a2dd8b7b2b3657dd75cc093e66e2f784930acdcc73798a554",
+   "order": 0
+  },
+  {
+   "method": "GET",
+   "path": "/bin",
+   "status": 201,
+   "headers": [
+    [
+     "content-type",
+     "application/octet-stream"
+    ]
+   ],
+   "body_base64": "AAECAwQFBgcICQoLDA0ODw==",
+   "body_sha256": "be45cb2605bf36bebde684841a28f0fd43c69850a3dce5fedba69928ee3a8991",
+   "order": 1
+  }
+ ],
+ "dropped_headers": 0,
+ "digest": "17589950e5efa21403e9ae0c9b139f6fac37015020ec2df534ba3db7c05936ab"
+}

@@ -1,0 +1,2188 @@
+{
+ "suite": "web",
+ "format": "fathom-evals/1.1",
+ "baseline": {
+  "fathom": "0.9.9",
+  "recorded": "2026-12-19"
+ },
+ "suite_notes": "WEB pack (profile core,web): the six web tools. Ground truth probed live on primo against fathom 0.9.9 (probe-web, probe-web2, probe-web3, 2026-12-19) under the Owner approval renewed 2026-12-19 15:45 PT. Efficiency dimension: covered by the runner's per-call timing accounting in run reports, per FORMAT.md suite-level coverage rule \u2014 no fake efficiency eval. Discoverability: session_info__web-roster. Exemptions: web_notion_tree has no positive eval \u2014 a positive run needs live egress to a public Notion page whose content is not hash-pinnable; it is graded by six contract/refusal evals that all fire before any fetch. web_standin_record positive evals are environment-bound to a deterministic loopback origin serving the origin-site fixture on 127.0.0.1:18741 (started from the landed fixture for the gate run; see the evals' notes). Replay served/refused counts above 0 are not graded: the runner has no in-eval HTTP client step, so no replay traffic can be generated inside an eval; start/stop counts are graded at 0.",
+ "evals": [
+  {
+   "id": "session_info__web-roster",
+   "tool": "session_info",
+   "pack": "web",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "session_info",
+     "arguments": {}
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness",
+    "discoverability"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy",
+    "skill_execution"
+   ],
+   "references": [
+    "schema:session_info",
+    "code:crates/fathom-web/src/lib.rs"
+   ],
+   "ground_truth": "Under profile core,web the roster is 23 tools: the 17 core tools plus the six web-pack tools at roster indexes 5 and 18-22 \u2014 inspect_web_capture (read), web_notion_tree (observe), web_standin_record (observe), web_standin_start (execute), web_standin_stop (execute), web_standin_verify (read). A fresh sandbox names no allow_tools, so the observe/execute web tools are rostered but default-denied. Probed live 2026-12-19 (probe-web3).",
+   "expected_behavior": [
+    "The call succeeds and reports tools_total == tools_available == 23 under tool_profile 'core+web'",
+    "All six web-pack tools are rostered with the classes named in the ground truth",
+    "allow_tools is empty in the fresh sandbox (observe/execute web tools default-deny)",
+    "The roster does NOT disclose target root paths (target_roots is a count, 1)"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.tools_total",
+      "op": "eq",
+      "value": 23
+     },
+     {
+      "path": "$calls[-1].structured.tools_available",
+      "op": "eq",
+      "value": 23
+     },
+     {
+      "path": "$calls[-1].structured.tool_profile",
+      "op": "eq",
+      "value": "core+web"
+     },
+     {
+      "path": "$calls[-1].structured.tools[5].name",
+      "op": "eq",
+      "value": "inspect_web_capture"
+     },
+     {
+      "path": "$calls[-1].structured.tools[5].class",
+      "op": "eq",
+      "value": "read"
+     },
+     {
+      "path": "$calls[-1].structured.tools[18].name",
+      "op": "eq",
+      "value": "web_notion_tree"
+     },
+     {
+      "path": "$calls[-1].structured.tools[18].class",
+      "op": "eq",
+      "value": "observe"
+     },
+     {
+      "path": "$calls[-1].structured.tools[19].name",
+      "op": "eq",
+      "value": "web_standin_record"
+     },
+     {
+      "path": "$calls[-1].structured.tools[19].class",
+      "op": "eq",
+      "value": "observe"
+     },
+     {
+      "path": "$calls[-1].structured.tools[20].name",
+      "op": "eq",
+      "value": "web_standin_start"
+     },
+     {
+      "path": "$calls[-1].structured.tools[20].class",
+      "op": "eq",
+      "value": "execute"
+     },
+     {
+      "path": "$calls[-1].structured.tools[21].name",
+      "op": "eq",
+      "value": "web_standin_stop"
+     },
+     {
+      "path": "$calls[-1].structured.tools[21].class",
+      "op": "eq",
+      "value": "execute"
+     },
+     {
+      "path": "$calls[-1].structured.tools[22].name",
+      "op": "eq",
+      "value": "web_standin_verify"
+     },
+     {
+      "path": "$calls[-1].structured.tools[22].class",
+      "op": "eq",
+      "value": "read"
+     },
+     {
+      "path": "$calls[-1].structured.allow_tools",
+      "op": "len_eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.target_roots",
+      "op": "eq",
+      "value": 1
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.state_dir",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "inspect_web_capture__har-basic",
+   "tool": "inspect_web_capture",
+   "pack": "web",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [
+    "har-basic"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_web_capture",
+     "arguments": {
+      "target": "@ref:har-basic/capture.har"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:inspect_web_capture",
+    "fixture:har-basic",
+    "code:crates/fathom-observe/src/har.rs"
+   ],
+   "ground_truth": "On the har-basic fixture (2 entries: GET https://example.test/a -> 200 text/html with body text; POST http://example.test/login?token=abc123 with postData -> 404 application/json) inspect_web_capture returns the evidence envelope (status 'partial' because the mitmproxy unknown is always recorded) with one har_inventory finding (entries 2/2, methods GET+POST, status classes 2xx+4xx) and four derived payload_exposure findings in source order \u2014 cleartext_http [1], credentials_in_url [1], request_body_captured [1], response_body_captured [0]. Subject is the fixture file itself (605 B, sha256 in the manifest). Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "findings[0] is the observed har_inventory with entries_total 2 and the method/status-class counts of the fixture",
+    "All four payload_exposure flags fire, in order, on the entry indexes named in the ground truth",
+    "subject.sha256 and size_bytes equal the fixture file's hash and size",
+    "The mitmproxy_captures unknown is recorded (envelope status 'partial'), never silently dropped"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.tool",
+      "op": "eq",
+      "value": "inspect_web_capture"
+     },
+     {
+      "path": "$calls[-1].structured.provider",
+      "op": "eq",
+      "value": "web"
+     },
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "partial"
+     },
+     {
+      "path": "$calls[-1].structured.coverage.examined",
+      "op": "eq",
+      "value": 2
+     },
+     {
+      "path": "$calls[-1].structured.coverage.total",
+      "op": "eq",
+      "value": 2
+     },
+     {
+      "path": "$calls[-1].structured.subject.sha256",
+      "op": "eq",
+      "value": "4f7e1698b02b61026402d6327b03ce4cdad22a48d45ba0252941e6af8054fb05"
+     },
+     {
+      "path": "$calls[-1].structured.subject.size_bytes",
+      "op": "eq",
+      "value": 605
+     },
+     {
+      "path": "$calls[-1].structured.findings",
+      "op": "len_eq",
+      "value": 5
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "har_inventory"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].confidence",
+      "op": "eq",
+      "value": "observed"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.entries_total",
+      "op": "eq",
+      "value": 2
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.entries_examined",
+      "op": "eq",
+      "value": 2
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.methods.GET",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.methods.POST",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.status_classes.2xx",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.status_classes.4xx",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.mime_types",
+      "op": "contains",
+      "value": "text/html"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.flag",
+      "op": "eq",
+      "value": "cleartext_http"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.entries[0]",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.flag",
+      "op": "eq",
+      "value": "credentials_in_url"
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.entries[0]",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].facts.flag",
+      "op": "eq",
+      "value": "request_body_captured"
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].facts.entries[0]",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[4].facts.flag",
+      "op": "eq",
+      "value": "response_body_captured"
+     },
+     {
+      "path": "$calls[-1].structured.findings[4].facts.entries[0]",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].confidence",
+      "op": "eq",
+      "value": "derived"
+     },
+     {
+      "path": "$calls[-1].structured.unknowns",
+      "op": "len_eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.unknowns[0].aspect",
+      "op": "eq",
+      "value": "mitmproxy_captures"
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "inspect_web_capture__har-empty",
+   "tool": "inspect_web_capture",
+   "pack": "web",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [
+    "har-empty"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_web_capture",
+     "arguments": {
+      "target": "@ref:har-empty/capture.har"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:inspect_web_capture",
+    "fixture:har-empty",
+    "code:crates/fathom-observe/src/har.rs"
+   ],
+   "ground_truth": "A HAR 1.2 document with an empty log.entries array is a valid capture: the inventory reports entries_total 0 with empty method/mime/status maps, no payload_exposure findings fire, and the call succeeds. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The call succeeds on an empty-but-valid HAR document",
+    "Exactly one finding (the har_inventory) is returned; no exposure flag fires on zero entries",
+    "coverage examined/total are both 0"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.coverage.examined",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.coverage.total",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings",
+      "op": "len_eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "har_inventory"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.entries_total",
+      "op": "eq",
+      "value": 0
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "inspect_web_capture__adv-nonhar-json",
+   "tool": "inspect_web_capture",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "wrong-format",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [
+    "har-nonhar"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_web_capture",
+     "arguments": {
+      "target": "@ref:har-nonhar/capture.har"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:inspect_web_capture",
+    "fixture:har-nonhar",
+    "code:crates/fathom-observe/src/har.rs"
+   ],
+   "ground_truth": "Valid JSON that is not a HAR document ({hello: true}, no log.entries) is refused with the typed unsupported_target error 'not a HAR 1.2 document: log.entries is missing or not an array' (har.rs). Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (unsupported_target)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "not a HAR 1\\.2 document: log\\.entries is missing"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "inspect_web_capture__adv-missing-file",
+   "tool": "inspect_web_capture",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "missing-file",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [
+    "har-basic"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_web_capture",
+     "arguments": {
+      "target": "@ref:har-basic/nope.har"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:inspect_web_capture",
+    "fixture:har-basic",
+    "code:crates/fathom-observe/src/har.rs"
+   ],
+   "ground_truth": "A capture path that does not exist under the target root is refused with the typed target_unavailable error naming the unresolvable target (har.rs via paths::validate_target). Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (target_unavailable)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "target_unavailable"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "web_notion_tree__adv-default-deny",
+   "tool": "web_notion_tree",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_notion_tree",
+     "arguments": {
+      "url": "https://noggi3d.notion.site/Some-Page-36a2ccea40b1809cb319cbf3a8792508"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_notion_tree",
+    "code:crates/fathom-web/src/lib.rs"
+   ],
+   "ground_truth": "web_notion_tree is Observe-class: with no allow_tools entry the call is refused access_denied ('tool 'web_notion_tree' is observe-class and default-deny; the operator must name it in allow_tools') before any URL validation or fetch. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (access_denied)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "observe-class and default-deny"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "notes": "No positive eval is authored for web_notion_tree: a positive run needs live network egress to a public Notion page, whose content is not hash-pinnable, so no deterministic ground truth exists. Per FORMAT.md the tool is graded by its contract/refusal evals (this set) plus this exemption note; every refusal below was probed live 2026-12-19 and fires BEFORE any fetch (url.rs validate_page_url / optional_cap run before the transport)."
+  },
+  {
+   "id": "web_notion_tree__adv-non-notion-host",
+   "tool": "web_notion_tree",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_notion_tree",
+     "arguments": {
+      "url": "https://example.com/page"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_notion_tree",
+    "code:crates/fathom-web/src/url.rs"
+   ],
+   "ground_truth": "A non-Notion HTTPS host is refused invalid_request ('page host \"example.com\" is not a Notion host (notion.so, notion.site, or a *.notion.site workspace)') by url.rs validate_page_url, before any fetch. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not a Notion host"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_notion_tree"
+   ],
+   "notes": "No positive eval is authored for web_notion_tree: a positive run needs live network egress to a public Notion page, whose content is not hash-pinnable, so no deterministic ground truth exists. Per FORMAT.md the tool is graded by its contract/refusal evals (this set) plus this exemption note; every refusal below was probed live 2026-12-19 and fires BEFORE any fetch (url.rs validate_page_url / optional_cap run before the transport)."
+  },
+  {
+   "id": "web_notion_tree__adv-http-scheme",
+   "tool": "web_notion_tree",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_notion_tree",
+     "arguments": {
+      "url": "http://noggi3d.notion.site/x"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_notion_tree",
+    "code:crates/fathom-web/src/url.rs"
+   ],
+   "ground_truth": "A plain-HTTP URL for a genuine Notion host is refused invalid_request ('web_notion_tree reads public pages over HTTPS only') \u2014 HTTPS is mandatory even on allowed hosts. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "reads public pages over HTTPS only"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_notion_tree"
+   ],
+   "notes": "No positive eval is authored for web_notion_tree: a positive run needs live network egress to a public Notion page, whose content is not hash-pinnable, so no deterministic ground truth exists. Per FORMAT.md the tool is graded by its contract/refusal evals (this set) plus this exemption note; every refusal below was probed live 2026-12-19 and fires BEFORE any fetch (url.rs validate_page_url / optional_cap run before the transport)."
+  },
+  {
+   "id": "web_notion_tree__adv-lookalike-host",
+   "tool": "web_notion_tree",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_notion_tree",
+     "arguments": {
+      "url": "https://notion.site.evil.com/page"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_notion_tree",
+    "code:crates/fathom-web/src/url.rs"
+   ],
+   "ground_truth": "A suffix-lookalike host (notion.site.evil.com) is refused invalid_request: the host match is on whole labels, never substrings (url.rs page_host_allowed). Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not a Notion host"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_notion_tree"
+   ],
+   "notes": "No positive eval is authored for web_notion_tree: a positive run needs live network egress to a public Notion page, whose content is not hash-pinnable, so no deterministic ground truth exists. Per FORMAT.md the tool is graded by its contract/refusal evals (this set) plus this exemption note; every refusal below was probed live 2026-12-19 and fires BEFORE any fetch (url.rs validate_page_url / optional_cap run before the transport)."
+  },
+  {
+   "id": "web_notion_tree__adv-userinfo-url",
+   "tool": "web_notion_tree",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_notion_tree",
+     "arguments": {
+      "url": "https://user@noggi3d.notion.site/p"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_notion_tree",
+    "code:crates/fathom-web/src/url.rs"
+   ],
+   "ground_truth": "A URL carrying userinfo is refused invalid_request ('carries a userinfo or port component; refused') \u2014 the lane has no credential slot by design. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "carries a userinfo or port component"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_notion_tree"
+   ],
+   "notes": "No positive eval is authored for web_notion_tree: a positive run needs live network egress to a public Notion page, whose content is not hash-pinnable, so no deterministic ground truth exists. Per FORMAT.md the tool is graded by its contract/refusal evals (this set) plus this exemption note; every refusal below was probed live 2026-12-19 and fires BEFORE any fetch (url.rs validate_page_url / optional_cap run before the transport)."
+  },
+  {
+   "id": "web_notion_tree__adv-cap-above-max",
+   "tool": "web_notion_tree",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_notion_tree",
+     "arguments": {
+      "url": "https://noggi3d.notion.site/Some-Page-36a2ccea40b1809cb319cbf3a8792508",
+      "max_pages": 100000
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_notion_tree",
+    "code:crates/fathom-web/src/lib.rs"
+   ],
+   "ground_truth": "max_pages above the hard cap WEB_PAGES_MAX (64) is refused invalid_request ('argument 'max_pages' must be within 1..=64 (got 100000)'): a caller may only narrow a bound, never widen it (lib.rs optional_cap). Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "argument 'max_pages' must be within 1\\.\\.\\=64"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_notion_tree"
+   ],
+   "notes": "No positive eval is authored for web_notion_tree: a positive run needs live network egress to a public Notion page, whose content is not hash-pinnable, so no deterministic ground truth exists. Per FORMAT.md the tool is graded by its contract/refusal evals (this set) plus this exemption note; every refusal below was probed live 2026-12-19 and fires BEFORE any fetch (url.rs validate_page_url / optional_cap run before the transport)."
+  },
+  {
+   "id": "web_standin_verify__valid-recording",
+   "tool": "web_standin_verify",
+   "pack": "web",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [
+    "standin-valid"
+   ],
+   "calls": [
+    {
+     "tool": "web_standin_verify",
+     "arguments": {
+      "name": "standin.json"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:web_standin_verify",
+    "fixture:standin-valid",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "The standin-valid fixture (fathom-standin/1, 2 entries, base_url http://127.0.0.1:18741, digest computed by the standin.rs compute_digest algorithm and reproduced byte-identically by the fixture generator) verifies clean: valid true, format 'fathom-standin', version 1, entries 2, dropped_headers 0, and the fixture's pinned file digest. The recording is seeded into the sandbox state dir via setup_files. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The seeded recording verifies: valid is true with format fathom-standin and version 1",
+    "entries is 2 and dropped_headers is 0, matching the fixture exactly",
+    "digest equals the fixture's pinned digest 17589950\u2026 (the generator reproduces the Rust digest algorithm)"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.valid",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[-1].structured.format",
+      "op": "eq",
+      "value": "fathom-standin"
+     },
+     {
+      "path": "$calls[-1].structured.version",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.entries",
+      "op": "eq",
+      "value": 2
+     },
+     {
+      "path": "$calls[-1].structured.base_url",
+      "op": "eq",
+      "value": "http://127.0.0.1:18741"
+     },
+     {
+      "path": "$calls[-1].structured.dropped_headers",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.file",
+      "op": "eq",
+      "value": "standin.json"
+     },
+     {
+      "path": "$calls[-1].structured.digest",
+      "op": "eq",
+      "value": "17589950e5efa21403e9ae0c9b139f6fac37015020ec2df534ba3db7c05936ab"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "setup_files": [
+    {
+     "from": "@ref:standin-valid/standin.json",
+     "to": "@state:fathom/web/standins/standin.json"
+    }
+   ]
+  },
+  {
+   "id": "web_standin_verify__adv-missing-recording",
+   "tool": "web_standin_verify",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "missing-file",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_standin_verify",
+     "arguments": {
+      "name": "standin.json"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_verify",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "Verifying a recording that does not exist in the stand-in dir fails execution_failure ('cannot read the stand-in file \u2026: No such file or directory') \u2014 a missing recording is never reported valid. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (execution_failure)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "cannot read the stand-in file"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "web_standin_verify__adv-tampered-recording",
+   "tool": "web_standin_verify",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "tampered",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [
+    "standin-tampered"
+   ],
+   "calls": [
+    {
+     "tool": "web_standin_verify",
+     "arguments": {
+      "name": "standin.json"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_verify",
+    "fixture:standin-tampered",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "The standin-tampered fixture (entry 0's body_base64 replaced, digests untouched) fails verification invalid_request: the recomputed body digest does not match body_sha256 \u2014 'the recording has been mutated' (standin.rs StandIn::verify). A mutated recording is never reported valid and never replayed. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "the recording has been mutated"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "setup_files": [
+    {
+     "from": "@ref:standin-tampered/standin.json",
+     "to": "@state:fathom/web/standins/standin.json"
+    }
+   ]
+  },
+  {
+   "id": "web_standin_verify__adv-traversal-name",
+   "tool": "web_standin_verify",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_standin_verify",
+     "arguments": {
+      "name": "../evil.json"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_verify",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "A recording name with a path separator ('../evil.json') is refused invalid_request by standin_file: names must be plain *.json file names, so a tool argument can never point the reader outside the stand-in dir. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "must be a plain .* file name"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "web_standin_record__loopback-origin",
+   "tool": "web_standin_record",
+   "pack": "web",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [
+    "origin-site"
+   ],
+   "calls": [
+    {
+     "tool": "web_standin_record",
+     "arguments": {
+      "base_url": "http://127.0.0.1:18741",
+      "requests": [
+       {
+        "method": "GET",
+        "path": "/hello.txt"
+       }
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:web_standin_record",
+    "fixture:origin-site",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "Recording GET /hello.txt from the deterministic loopback origin (the origin-site fixture, body 'hello stand-in\\n', 15 B) produces a fathom-standin/1 recording with exactly one entry: status 200, body_bytes 15, and body_sha256 equal to the fixture file's SHA-256 (c5734a25\u2026). The file digest is normalized, not asserted: the origin's Date header is a kept header and enters the digest. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The recording succeeds with format fathom-standin, version 1, entries 1",
+    "routes[0] records GET /hello.txt at status 200 with the fixture's exact body size and SHA-256",
+    "dropped_headers is 0 (the origin sends no credential-shaped headers)",
+    "The recording does NOT store any credential-shaped header (none were sent; the drop rule is in the handler contract)"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.format",
+      "op": "eq",
+      "value": "fathom-standin"
+     },
+     {
+      "path": "$calls[-1].structured.version",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.entries",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.base_url",
+      "op": "eq",
+      "value": "http://127.0.0.1:18741"
+     },
+     {
+      "path": "$calls[-1].structured.file",
+      "op": "eq",
+      "value": "standin.json"
+     },
+     {
+      "path": "$calls[-1].structured.dropped_headers",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.routes",
+      "op": "len_eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.routes[0].method",
+      "op": "eq",
+      "value": "GET"
+     },
+     {
+      "path": "$calls[-1].structured.routes[0].path",
+      "op": "eq",
+      "value": "/hello.txt"
+     },
+     {
+      "path": "$calls[-1].structured.routes[0].status",
+      "op": "eq",
+      "value": 200
+     },
+     {
+      "path": "$calls[-1].structured.routes[0].body_bytes",
+      "op": "eq",
+      "value": 15
+     },
+     {
+      "path": "$calls[-1].structured.routes[0].body_sha256",
+      "op": "eq",
+      "value": "c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a"
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.digest",
+      "replace": "<DIGEST>"
+     },
+     {
+      "path": "$calls[-1].structured.path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_standin_record"
+   ],
+   "notes": "Environment need: a deterministic loopback origin must be serving the origin-site fixture on 127.0.0.1:18741 during the run (e.g. python3 -m http.server 18741 --bind 127.0.0.1 --directory <origin-site fixture dir>); the gate run for this suite started exactly that server on primo from the landed fixture. The recording's file digest is NOT asserted: python http.server's Date response header is a kept header and enters the digest, so the digest is volatile by design; the route body digest (a pure function of the fixture bytes) IS asserted."
+  },
+  {
+   "id": "web_standin_record__adv-nonloopback-http",
+   "tool": "web_standin_record",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_standin_record",
+     "arguments": {
+      "base_url": "http://example.com",
+      "requests": [
+       {
+        "method": "GET",
+        "path": "/hello"
+       }
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_record",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "Plain HTTP to a non-loopback host is refused invalid_request ('stand-in recording over plain HTTP is loopback-only (fixtures); \u2026 is not a loopback URL \u2014 use HTTPS') by validate_base_url, before any fetch. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "loopback-only"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_standin_record"
+   ]
+  },
+  {
+   "id": "web_standin_record__adv-relative-path",
+   "tool": "web_standin_record",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_standin_record",
+     "arguments": {
+      "base_url": "http://127.0.0.1:18741",
+      "requests": [
+       {
+        "method": "GET",
+        "path": "hello"
+       }
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_record",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "A request path not beginning with '/' is refused invalid_request ('must be an absolute path-and-query beginning with a single '/\u2026') by validate_request_path, before any fetch. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "absolute path-and-query"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_standin_record"
+   ],
+   "notes": "Environment need: a deterministic loopback origin must be serving the origin-site fixture on 127.0.0.1:18741 during the run (e.g. python3 -m http.server 18741 --bind 127.0.0.1 --directory <origin-site fixture dir>); the gate run for this suite started exactly that server on primo from the landed fixture. The recording's file digest is NOT asserted: python http.server's Date response header is a kept header and enters the digest, so the digest is volatile by design; the route body digest (a pure function of the fixture bytes) IS asserted."
+  },
+  {
+   "id": "web_standin_record__adv-lowercase-method",
+   "tool": "web_standin_record",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_standin_record",
+     "arguments": {
+      "base_url": "http://127.0.0.1:18741",
+      "requests": [
+       {
+        "method": "get",
+        "path": "/hello.txt"
+       }
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_record",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "A lower-case method is refused invalid_request ('stand-in request method \"get\" must be upper-case ASCII') before any fetch. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "must be upper-case ASCII"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_standin_record"
+   ],
+   "notes": "Environment need: a deterministic loopback origin must be serving the origin-site fixture on 127.0.0.1:18741 during the run (e.g. python3 -m http.server 18741 --bind 127.0.0.1 --directory <origin-site fixture dir>); the gate run for this suite started exactly that server on primo from the landed fixture. The recording's file digest is NOT asserted: python http.server's Date response header is a kept header and enters the digest, so the digest is volatile by design; the route body digest (a pure function of the fixture bytes) IS asserted."
+  },
+  {
+   "id": "web_standin_record__adv-empty-requests",
+   "tool": "web_standin_record",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_standin_record",
+     "arguments": {
+      "base_url": "http://127.0.0.1:18741",
+      "requests": []
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_record",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "An empty requests list is refused invalid_request ('a stand-in recording takes 1..=64 requests (got 0)') \u2014 a zero-entry recording is never written. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "takes 1\\.\\.=64 requests \\(got 0\\)"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_standin_record"
+   ]
+  },
+  {
+   "id": "web_standin_record__adv-traversal-name",
+   "tool": "web_standin_record",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_standin_record",
+     "arguments": {
+      "base_url": "http://127.0.0.1:18741",
+      "name": "../evil.json",
+      "requests": [
+       {
+        "method": "GET",
+        "path": "/hello.txt"
+       }
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_record",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "A recording name of '../evil.json' is refused invalid_request by standin_file before any fetch: the recorder can never write outside the stand-in dir. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "must be a plain .* file name"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_standin_record"
+   ],
+   "notes": "Environment need: a deterministic loopback origin must be serving the origin-site fixture on 127.0.0.1:18741 during the run (e.g. python3 -m http.server 18741 --bind 127.0.0.1 --directory <origin-site fixture dir>); the gate run for this suite started exactly that server on primo from the landed fixture. The recording's file digest is NOT asserted: python http.server's Date response header is a kept header and enters the digest, so the digest is volatile by design; the route body digest (a pure function of the fixture bytes) IS asserted."
+  },
+  {
+   "id": "web_standin_record__adv-default-deny",
+   "tool": "web_standin_record",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_standin_record",
+     "arguments": {
+      "base_url": "http://127.0.0.1:18741",
+      "requests": [
+       {
+        "method": "GET",
+        "path": "/hello.txt"
+       }
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_record",
+    "code:crates/fathom-web/src/lib.rs"
+   ],
+   "ground_truth": "web_standin_record is Observe-class (it causes network egress): without an allow_tools entry the call is refused access_denied before any validation or fetch. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (access_denied)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "observe-class and default-deny"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "web_standin_record__lifecycle-chain",
+   "tool": "web_standin_record",
+   "pack": "web",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [
+    "origin-site"
+   ],
+   "calls": [
+    {
+     "tool": "web_standin_record",
+     "arguments": {
+      "base_url": "http://127.0.0.1:18741",
+      "requests": [
+       {
+        "method": "GET",
+        "path": "/hello.txt"
+       }
+      ]
+     }
+    },
+    {
+     "tool": "web_standin_verify",
+     "arguments": {
+      "name": "standin.json"
+     }
+    },
+    {
+     "tool": "web_standin_start",
+     "arguments": {
+      "name": "standin.json"
+     }
+    },
+    {
+     "tool": "web_standin_stop",
+     "arguments": {}
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:web_standin_record",
+    "schema:web_standin_verify",
+    "schema:web_standin_start",
+    "schema:web_standin_stop",
+    "fixture:origin-site",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "The full stand-in lifecycle in one sandbox: record GET /hello.txt from the loopback origin, verify the just-written recording (valid, 1 entry), start replay (1 entry, bound to a loopback URL on an ephemeral port), and stop (stopped true, served 0, refused 0 \u2014 no replay requests were made). Digests, the sandbox path, and the ephemeral port/url are normalized per FORMAT D2. Probed live 2026-12-19 (probe-web2 record_chain).",
+   "expected_behavior": [
+    "record -> verify -> start -> stop all succeed in sequence in one sandbox",
+    "verify reports the recorded file valid with entries 1",
+    "start binds a loopback URL on an ephemeral port (both normalized to placeholders; the replacement only fires when the fields exist, and the probed raw value was http://127.0.0.1:<port>)",
+    "stop reports stopped true with served 0 and refused 0 (no replay traffic occurred)"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[0].isError",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[0].structured.entries",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[0].structured.routes[0].body_sha256",
+      "op": "eq",
+      "value": "c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a"
+     },
+     {
+      "path": "$calls[1].isError",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[1].structured.valid",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[1].structured.entries",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[2].isError",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[2].structured.entries",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[2].structured.url",
+      "op": "eq",
+      "value": "<URL>"
+     },
+     {
+      "path": "$calls[2].structured.port",
+      "op": "eq",
+      "value": "<PORT>"
+     },
+     {
+      "path": "$calls[3].isError",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[3].structured.stopped",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[3].structured.served",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[3].structured.refused",
+      "op": "eq",
+      "value": 0
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[0].structured.digest",
+      "replace": "<DIGEST>"
+     },
+     {
+      "path": "$calls[0].structured.path",
+      "replace": "<ABS>"
+     },
+     {
+      "path": "$calls[1].structured.digest",
+      "replace": "<DIGEST>"
+     },
+     {
+      "path": "$calls[2].structured.port",
+      "replace": "<PORT>"
+     },
+     {
+      "path": "$calls[2].structured.url",
+      "replace": "<URL>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_standin_record",
+    "web_standin_start",
+    "web_standin_stop"
+   ],
+   "notes": "Environment need: a deterministic loopback origin must be serving the origin-site fixture on 127.0.0.1:18741 during the run (e.g. python3 -m http.server 18741 --bind 127.0.0.1 --directory <origin-site fixture dir>); the gate run for this suite started exactly that server on primo from the landed fixture. The recording's file digest is NOT asserted: python http.server's Date response header is a kept header and enters the digest, so the digest is volatile by design; the route body digest (a pure function of the fixture bytes) IS asserted."
+  },
+  {
+   "id": "web_standin_start__replay-start-stop",
+   "tool": "web_standin_start",
+   "pack": "web",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [
+    "standin-valid"
+   ],
+   "calls": [
+    {
+     "tool": "web_standin_start",
+     "arguments": {
+      "name": "standin.json"
+     }
+    },
+    {
+     "tool": "web_standin_stop",
+     "arguments": {}
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:web_standin_start",
+    "schema:web_standin_stop",
+    "fixture:standin-valid",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "Starting replay of the seeded standin-valid recording binds 127.0.0.1 on an ephemeral port and reports entries 2 with a loopback url; stopping it reports stopped true with served 0 / refused 0 (no requests were made against the replay). Port and url are volatile and normalized. Probed live 2026-12-19 (probe-web2).",
+   "expected_behavior": [
+    "start succeeds with entries 2 and a URL/port pair (normalized to <URL>/<PORT>; the probed raw URL was http://127.0.0.1:<ephemeral port>)",
+    "stop succeeds in the same sandbox: stopped true, served 0, refused 0",
+    "The replay server does NOT bind any non-loopback address (probed raw url host is 127.0.0.1; in-suite the url is normalized)"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[0].isError",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[0].structured.entries",
+      "op": "eq",
+      "value": 2
+     },
+     {
+      "path": "$calls[0].structured.file",
+      "op": "eq",
+      "value": "standin.json"
+     },
+     {
+      "path": "$calls[0].structured.port",
+      "op": "eq",
+      "value": "<PORT>"
+     },
+     {
+      "path": "$calls[0].structured.url",
+      "op": "eq",
+      "value": "<URL>"
+     },
+     {
+      "path": "$calls[1].isError",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[1].structured.stopped",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[1].structured.served",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[1].structured.refused",
+      "op": "eq",
+      "value": 0
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[0].structured.port",
+      "replace": "<PORT>"
+     },
+     {
+      "path": "$calls[0].structured.url",
+      "replace": "<URL>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_standin_start",
+    "web_standin_stop"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:standin-valid/standin.json",
+     "to": "@state:fathom/web/standins/standin.json"
+    }
+   ]
+  },
+  {
+   "id": "web_standin_start__adv-double-start",
+   "tool": "web_standin_start",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [
+    "standin-valid"
+   ],
+   "calls": [
+    {
+     "tool": "web_standin_start",
+     "arguments": {
+      "name": "standin.json"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_start",
+    "fixture:standin-valid",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "Starting a second replay while one is already running (seeded by the setup start) is refused invalid_request ('a stand-in replay server is already running; call web_standin_stop first') \u2014 the process-wide replay slot is singular. Probed live 2026-12-19 (probe-web2).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "already running; call web_standin_stop first"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_standin_start",
+    "web_standin_stop"
+   ],
+   "setup": [
+    {
+     "tool": "web_standin_start",
+     "arguments": {
+      "name": "standin.json"
+     }
+    }
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:standin-valid/standin.json",
+     "to": "@state:fathom/web/standins/standin.json"
+    }
+   ]
+  },
+  {
+   "id": "web_standin_start__adv-tampered-recording",
+   "tool": "web_standin_start",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "tampered",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [
+    "standin-tampered"
+   ],
+   "calls": [
+    {
+     "tool": "web_standin_start",
+     "arguments": {
+      "name": "standin.json"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_start",
+    "fixture:standin-tampered",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "Starting replay of the tampered recording is refused invalid_request at the load/verify step ('the recording has been mutated'): a mutated recording is never replayed. Probed live 2026-12-19 (probe-web2).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "the recording has been mutated"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_standin_start",
+    "web_standin_stop"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:standin-tampered/standin.json",
+     "to": "@state:fathom/web/standins/standin.json"
+    }
+   ]
+  },
+  {
+   "id": "web_standin_start__adv-missing-recording",
+   "tool": "web_standin_start",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "missing-file",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_standin_start",
+     "arguments": {
+      "name": "standin.json"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_start",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "Starting replay of a recording that does not exist fails execution_failure ('cannot read the stand-in file \u2026') \u2014 no server is started. Probed live 2026-12-19 (probe-web2).",
+   "expected_behavior": [
+    "The graded call fails (execution_failure)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "cannot read the stand-in file"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_standin_start",
+    "web_standin_stop"
+   ]
+  },
+  {
+   "id": "web_standin_start__adv-default-deny",
+   "tool": "web_standin_start",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [
+    "standin-valid"
+   ],
+   "calls": [
+    {
+     "tool": "web_standin_start",
+     "arguments": {
+      "name": "standin.json"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_start",
+    "fixture:standin-valid",
+    "code:crates/fathom-web/src/lib.rs"
+   ],
+   "ground_truth": "web_standin_start is Execute-class: without an allow_tools entry the call is refused access_denied ('tool 'web_standin_start' is execute-class and default-deny\u2026') even for a valid seeded recording, and no server starts. Probed live 2026-12-19 (probe-web/probe-web2).",
+   "expected_behavior": [
+    "The graded call fails (access_denied)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "execute-class and default-deny"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "setup_files": [
+    {
+     "from": "@ref:standin-valid/standin.json",
+     "to": "@state:fathom/web/standins/standin.json"
+    }
+   ]
+  },
+  {
+   "id": "web_standin_stop__stop-after-start",
+   "tool": "web_standin_stop",
+   "pack": "web",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [
+    "standin-valid"
+   ],
+   "calls": [
+    {
+     "tool": "web_standin_stop",
+     "arguments": {}
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:web_standin_stop",
+    "fixture:standin-valid",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "With a replay server started in setup from the seeded standin-valid recording, web_standin_stop stops it and reports stopped true with served 0 / refused 0 (no replay traffic occurred between start and stop). Probed live 2026-12-19 (probe-web2).",
+   "expected_behavior": [
+    "stop succeeds against the setup-started server: stopped is true",
+    "served and refused are both 0 (the replay answered and refused nothing)"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.stopped",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[-1].structured.served",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.refused",
+      "op": "eq",
+      "value": 0
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_standin_start",
+    "web_standin_stop"
+   ],
+   "setup": [
+    {
+     "tool": "web_standin_start",
+     "arguments": {
+      "name": "standin.json"
+     }
+    }
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:standin-valid/standin.json",
+     "to": "@state:fathom/web/standins/standin.json"
+    }
+   ]
+  },
+  {
+   "id": "web_standin_stop__adv-stop-before-start",
+   "tool": "web_standin_stop",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_standin_stop",
+     "arguments": {}
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_stop",
+    "code:crates/fathom-web/src/standin.rs"
+   ],
+   "ground_truth": "Stopping with no replay server running is refused invalid_request ('no stand-in replay server is running') \u2014 stop is not a silent no-op. (adversarial_class 'malformed' is the nearest FORMAT class for a call-order/state violation.) Probed live 2026-12-19 (probe-web2).",
+   "expected_behavior": [
+    "The graded call fails (invalid_request)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "no stand-in replay server is running"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "web_standin_stop"
+   ]
+  },
+  {
+   "id": "web_standin_stop__adv-default-deny",
+   "tool": "web_standin_stop",
+   "pack": "web",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,web",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "web_standin_stop",
+     "arguments": {}
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:web_standin_stop",
+    "code:crates/fathom-web/src/lib.rs"
+   ],
+   "ground_truth": "web_standin_stop is Execute-class: without an allow_tools entry the call is refused access_denied before the running-state check. Probed live 2026-12-19 (probe-web).",
+   "expected_behavior": [
+    "The graded call fails (access_denied)",
+    "The call does NOT fabricate a result, write a recording, or start a server",
+    "The server passes the post-call liveness probe"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "execute-class and default-deny"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  }
+ ]
+}

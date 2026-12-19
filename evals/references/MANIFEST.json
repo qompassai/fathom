@@ -713,6 +713,72 @@
    "id": "zip-unsupported-method",
    "path": "files/zip-unsupported-method",
    "sha256": "203864a1c0a4c3bdbf4bc077d976296ee92de48e907b155dabd73cc10c0deef2"
+  },
+  {
+   "bytes": 605,
+   "description": "inspect_web_capture: 2-entry HAR 1.2 - GET https 200 text/html with response body, POST http 404 with token query param, request body; fires all four payload_exposure flags.",
+   "files": {
+    "capture.har": "4f7e1698b02b61026402d6327b03ce4cdad22a48d45ba0252941e6af8054fb05"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "har-basic",
+   "path": "files/har-basic",
+   "sha256": "4f7e1698b02b61026402d6327b03ce4cdad22a48d45ba0252941e6af8054fb05"
+  },
+  {
+   "bytes": 53,
+   "description": "inspect_web_capture: HAR 1.2 with zero entries (empty inventory, no exposure flags).",
+   "files": {
+    "capture.har": "f2427541b3eccc3122fc704e4181cac7198b6ab8f967db7a43c6b1155dfe8af9"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "har-empty",
+   "path": "files/har-empty",
+   "sha256": "f2427541b3eccc3122fc704e4181cac7198b6ab8f967db7a43c6b1155dfe8af9"
+  },
+  {
+   "bytes": 19,
+   "description": "inspect_web_capture adversarial: valid JSON that is not a HAR document (no log.entries).",
+   "files": {
+    "capture.har": "6ba5f0aa6f278113142dc659a924f64d9d737c2bf84884419ebc763cdf2f3eef"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "har-nonhar",
+   "path": "files/har-nonhar",
+   "sha256": "6ba5f0aa6f278113142dc659a924f64d9d737c2bf84884419ebc763cdf2f3eef"
+  },
+  {
+   "bytes": 15,
+   "description": "web_standin_record loopback origin content: hello.txt 'hello stand-in\\n' (15 B) served on 127.0.0.1:18741 during record evals.",
+   "files": {
+    "hello.txt": "c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "origin-site",
+   "path": "files/origin-site",
+   "sha256": "c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a"
+  },
+  {
+   "bytes": 779,
+   "description": "web_standin adversarial (tampered): standin-valid with entry 0 body_base64 replaced; body digest and file digest both break.",
+   "files": {
+    "standin.json": "36c18674c1996e1f6b165f045984e65ce55c0ebfecc29556875645526aa38816"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "standin-tampered",
+   "path": "files/standin-tampered",
+   "sha256": "36c18674c1996e1f6b165f045984e65ce55c0ebfecc29556875645526aa38816"
+  },
+  {
+   "bytes": 787,
+   "description": "web_standin family: valid fathom-standin/1 recording, 2 entries (GET /hello 200 text/plain 'hello stand-in', GET /bin 201, 16 binary bytes), base_url http://127.0.0.1:18741, digest per standin.rs compute_digest.",
+   "files": {
+    "standin.json": "2de0d21db35c25a1502aa719a9d6d85b3a86f03ab2464b9c6540a527aebb0754"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "standin-valid",
+   "path": "files/standin-valid",
+   "sha256": "2de0d21db35c25a1502aa719a9d6d85b3a86f03ab2464b9c6540a527aebb0754"
   }
  ],
  "format": "fathom-evals/1",
