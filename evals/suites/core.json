@@ -1,0 +1,74 @@
+{
+ "baseline": {
+  "fathom": "0.9.9",
+  "recorded": "2026-12-19"
+ },
+ "evals": [
+  {
+   "adversarial_class": null,
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {},
+     "tool": "session_info"
+    }
+   ],
+   "expected_behavior": [
+    "The call succeeds (isError is false)",
+    "structured.product equals 'fathom'",
+    "structured.version equals '0.9.9'",
+    "structured.tools_total equals 17 under the core profile",
+    "The server passes the post-call liveness probe (server/discover)"
+   ],
+   "fixtures": [],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].isError",
+      "value": false
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.product",
+      "value": "fathom"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.version",
+      "value": "0.9.9"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.tools_total",
+      "value": 17
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.tool_profile",
+      "value": "core"
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.state_dir",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "ground_truth": "session_info returns a bare identity object (not an evidence envelope) for the serving build: product is 'fathom', version is the baseline build '0.9.9', and under the core profile tools_total is 17 (the live core census). Volatile fields (state_dir, catalog_digest, source_revision, the tools array) are not asserted.",
+   "id": "session_info__smoke",
+   "kind": "positive",
+   "pack": "core",
+   "profile": "core",
+   "tool": "session_info",
+   "transport": "stdio"
+  }
+ ],
+ "format": "fathom-evals/1",
+ "suite": "core"
+}

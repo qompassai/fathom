@@ -1,0 +1,2592 @@
+{
+ "fathom": "0.9.9",
+ "format": "fathom-evals/1",
+ "generated": "2026-12-19",
+ "summary": {
+  "covered": 1,
+  "failing": 0,
+  "passing": 1,
+  "total": 322,
+  "uncovered": 321
+ },
+ "tools": {
+  "add_function_tag": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "add_memory_reference": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "add_struct_field": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "analysis_status": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "analyze_art_style": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "art",
+   "provider": "art",
+   "status": "uncovered"
+  },
+  "analyze_audio_file": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "audio",
+   "status": "uncovered"
+  },
+  "analyze_function": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "analyze_javascript_application": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "js",
+   "provider": "javascript",
+   "status": "uncovered"
+  },
+  "aotopsy_analyze": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "aotopsy",
+   "status": "uncovered"
+  },
+  "apply_data_type": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "apply_function_documentation": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "apply_style_via_lumen": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "art",
+   "provider": "art",
+   "status": "uncovered"
+  },
+  "batch_add_function_tags": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "batch_create_labels": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "batch_delete_labels": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "batch_remove_function_tags": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "batch_set_comments": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "binary_overview": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "blutter_analyze": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "blutter",
+   "status": "uncovered"
+  },
+  "build_animation_original_brief": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "media",
+   "provider": "video",
+   "status": "uncovered"
+  },
+  "build_animation_rebuild_brief": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "media",
+   "provider": "video",
+   "status": "uncovered"
+  },
+  "build_reconstruction_obligation_ledger": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "build_video_guide": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "media",
+   "provider": "video",
+   "status": "uncovered"
+  },
+  "capture_danbooru_media": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "media",
+   "provider": "video",
+   "status": "uncovered"
+  },
+  "capture_process": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "census_addressables": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "census_akpk_container": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "wwise",
+   "status": "uncovered"
+  },
+  "census_akpk_event_graph": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "wwise",
+   "status": "uncovered"
+  },
+  "census_android_device": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "android",
+   "status": "uncovered"
+  },
+  "census_animation_techniques": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "media",
+   "provider": "video",
+   "status": "uncovered"
+  },
+  "census_animator_graph": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_animator_states": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_apple_target": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "apple",
+   "provider": "apple",
+   "status": "uncovered"
+  },
+  "census_asset_tree": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_audio_tree": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "audio",
+   "status": "uncovered"
+  },
+  "census_bink_audio": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "audio",
+   "status": "uncovered"
+  },
+  "census_blend_file": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "games",
+   "provider": "blender",
+   "status": "uncovered"
+  },
+  "census_combined_app": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "census_cri_acb": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "cri",
+   "status": "uncovered"
+  },
+  "census_cri_usm": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "cri",
+   "status": "uncovered"
+  },
+  "census_cubism_model": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "cubism",
+   "status": "uncovered"
+  },
+  "census_dialogue_tree": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "dialogue",
+   "status": "uncovered"
+  },
+  "census_dragonbones": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_fsb5_container": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "fmod",
+   "status": "uncovered"
+  },
+  "census_game_tree": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_glb_rigpack": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_gltf_geometry": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "mesh",
+   "status": "uncovered"
+  },
+  "census_godot_project": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "godot",
+   "status": "uncovered"
+  },
+  "census_html5_shell": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_il2cpp_crypto": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_il2cpp_metadata": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "census_js_bundle": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "js",
+   "provider": "javascript",
+   "status": "uncovered"
+  },
+  "census_media_file": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "art",
+   "provider": "art",
+   "status": "uncovered"
+  },
+  "census_pe_exception_directory": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "pe",
+   "status": "uncovered"
+  },
+  "census_pgmmv_project": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_python_app": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "python",
+   "status": "uncovered"
+  },
+  "census_spine_interaction_grammar": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_spine_json": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_tauri_assets": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_uasset": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "unreal",
+   "status": "uncovered"
+  },
+  "census_ui_tree": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "ui",
+   "status": "uncovered"
+  },
+  "census_unity_media_objects": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "census_unity_monobehaviours": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "census_unityfs_clips": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "census_vrm": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_web_tree": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "census_zen_package": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "unreal",
+   "status": "uncovered"
+  },
+  "clear_function_comments": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "clone_data_type": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "compare_artifacts": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "compare_motion_to_bar": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "media",
+   "provider": "video",
+   "status": "uncovered"
+  },
+  "compare_programs_documentation": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "convert_mv_android": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "games",
+   "provider": "rpgmaker",
+   "status": "uncovered"
+  },
+  "convert_mv_desktop": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "games",
+   "provider": "rpgmaker",
+   "status": "uncovered"
+  },
+  "convert_number": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "local",
+   "status": "uncovered"
+  },
+  "convert_unreal_cooked_spec": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unreal",
+   "status": "uncovered"
+  },
+  "create_array_type": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "create_data_type_category": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "create_enum": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "create_function": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "create_function_signature": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "create_function_tag": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "create_label": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "create_pointer_type": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "create_struct": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "create_typedef": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "create_union": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "decode_fsb5": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "fmod",
+   "status": "uncovered"
+  },
+  "decode_godot_save": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "godot",
+   "status": "uncovered"
+  },
+  "decode_godot_textures": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "godot",
+   "status": "uncovered"
+  },
+  "decode_mhy1_container": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "decode_mhy1_payload": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "decode_packed_il2cpp_metadata": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "managed",
+   "provider": "managed",
+   "status": "uncovered"
+  },
+  "decode_protected_metadata": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "decode_unity_textures": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "decompile_rpyc": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "renpy",
+   "status": "uncovered"
+  },
+  "decrypt_blob_set": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "decrypt_xor_unityfs_set": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "delete_bookmark": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "delete_data_type": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "delete_function": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "delete_label": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "delete_reconstruction_proof": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "delete_video_ingest": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "media",
+   "provider": "video",
+   "status": "uncovered"
+  },
+  "demangle_swift_symbols": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "apple",
+   "provider": "apple",
+   "status": "uncovered"
+  },
+  "demux_cri_usm": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "cri",
+   "status": "uncovered"
+  },
+  "detect_crypto_constants": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "detect_malware_behaviors": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "diff_functions": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "disassemble_bytes": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "discern_hand_animation": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "art",
+   "provider": "art",
+   "status": "uncovered"
+  },
+  "dissect_compare": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "dissect_structure": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "expand_unity_monobehaviours": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "export_evidence_bundle": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "extract_asar": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "js",
+   "provider": "asar",
+   "status": "uncovered"
+  },
+  "extract_cri_acb": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "cri",
+   "status": "uncovered"
+  },
+  "extract_firmware_regions": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "firmware",
+   "status": "uncovered"
+  },
+  "extract_fsb5_audio": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "fmod",
+   "status": "uncovered"
+  },
+  "extract_gamemaker_audio": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "gamemaker",
+   "status": "uncovered"
+  },
+  "extract_godot_pck": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "godot",
+   "status": "uncovered"
+  },
+  "extract_iocs_with_context": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "extract_iostore_chunks": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unreal",
+   "status": "uncovered"
+  },
+  "extract_rar_archive": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "archive",
+   "status": "uncovered"
+  },
+  "extract_renpy_archive": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "renpy",
+   "status": "uncovered"
+  },
+  "extract_rgss_archive": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "rpgmaker",
+   "status": "uncovered"
+  },
+  "extract_rpgmaker_dialogue": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "dialogue",
+   "status": "uncovered"
+  },
+  "extract_rpgmaker_mv_audio": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "rpgmaker",
+   "status": "uncovered"
+  },
+  "extract_rpgmaker_mv_data": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "rpgmaker",
+   "status": "uncovered"
+  },
+  "extract_rpgmaker_mv_event_graphs": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "rpgmaker",
+   "status": "uncovered"
+  },
+  "extract_rpgmaker_mv_images": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "rpgmaker",
+   "status": "uncovered"
+  },
+  "extract_unity_audio_clips": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "extract_unity_bundle": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "extract_unity_media_objects": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "extract_unity_payloads": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "extract_unreal_cooked_values": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unreal",
+   "status": "uncovered"
+  },
+  "extract_unreal_pak": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unreal",
+   "status": "uncovered"
+  },
+  "extract_xp3_archive": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "kirikiri",
+   "status": "uncovered"
+  },
+  "extract_zip_archive": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "archive",
+   "status": "uncovered"
+  },
+  "find_anti_analysis_techniques": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "find_next_undefined_function": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "find_similar_functions": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "force_stop_android_app": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "observe",
+   "provider": "android",
+   "status": "uncovered"
+  },
+  "get_bulk_function_hashes": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_bulk_xrefs": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_comment": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_data_type_size": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_entry_points": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_enum_values": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_external_location": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_full_call_graph": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_function_call_graph": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_function_documentation": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_function_hash": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_function_jump_targets": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_function_labels": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_function_pcode": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_function_signature": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_function_tags": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_function_variables": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_function_xrefs": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_plate_comment": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_program_options": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_project_info": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_property": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_struct_layout": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_type_size": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_valid_data_types": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_xrefs_from": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "get_xrefs_to": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "il2cpp_apply": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra-il2cpp",
+   "status": "uncovered"
+  },
+  "il2cpp_decompile": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra-il2cpp",
+   "status": "uncovered"
+  },
+  "il2cpp_xrefs": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra-il2cpp",
+   "status": "uncovered"
+  },
+  "ingest_youtube_video": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "media",
+   "provider": "video",
+   "status": "uncovered"
+  },
+  "inspect_android_apk": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "observe",
+   "provider": "android",
+   "status": "uncovered"
+  },
+  "inspect_archive_container": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "archive",
+   "status": "uncovered"
+  },
+  "inspect_artifact": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "artifact",
+   "status": "uncovered"
+  },
+  "inspect_asar": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "js",
+   "provider": "asar",
+   "status": "uncovered"
+  },
+  "inspect_beam_module": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "beam",
+   "status": "uncovered"
+  },
+  "inspect_binary_layout": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "native-layout",
+   "status": "uncovered"
+  },
+  "inspect_evm_bytecode": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "observe",
+   "provider": "evm",
+   "status": "uncovered"
+  },
+  "inspect_fbx_binary": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "mesh",
+   "status": "uncovered"
+  },
+  "inspect_firmware": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "observe",
+   "provider": "firmware",
+   "status": "uncovered"
+  },
+  "inspect_gamemaker_datawin": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "gamemaker",
+   "status": "uncovered"
+  },
+  "inspect_gltf_model": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "mesh",
+   "status": "uncovered"
+  },
+  "inspect_godot_pck": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "godot",
+   "status": "uncovered"
+  },
+  "inspect_gpu_code_object": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "gpu",
+   "status": "uncovered"
+  },
+  "inspect_iostore_container": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "unreal",
+   "status": "uncovered"
+  },
+  "inspect_managed_assembly": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "managed",
+   "provider": "managed",
+   "status": "uncovered"
+  },
+  "inspect_mhy1_container": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "inspect_pe_resources": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "pe",
+   "status": "uncovered"
+  },
+  "inspect_protected_bundle": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "inspect_python_artifact": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "python",
+   "status": "uncovered"
+  },
+  "inspect_rar_archive": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "archive",
+   "status": "uncovered"
+  },
+  "inspect_renpy_archive": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "renpy",
+   "status": "uncovered"
+  },
+  "inspect_rgs_scene": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "fyrox",
+   "status": "uncovered"
+  },
+  "inspect_rgss_archive": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "rpgmaker",
+   "status": "uncovered"
+  },
+  "inspect_source_map": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "js",
+   "provider": "javascript",
+   "status": "uncovered"
+  },
+  "inspect_system4_afa": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "system4",
+   "status": "uncovered"
+  },
+  "inspect_system4_ain": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "system4",
+   "status": "uncovered"
+  },
+  "inspect_system4_ex": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "system4",
+   "status": "uncovered"
+  },
+  "inspect_uasset_package": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "unreal",
+   "status": "uncovered"
+  },
+  "inspect_unity_bundle": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "unity",
+   "status": "uncovered"
+  },
+  "inspect_unreal_pak": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "unreal",
+   "status": "uncovered"
+  },
+  "inspect_web_capture": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "web",
+   "provider": "web",
+   "status": "uncovered"
+  },
+  "inspect_xp3_archive": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "kirikiri",
+   "status": "uncovered"
+  },
+  "inspect_zip_archive": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "archive",
+   "status": "uncovered"
+  },
+  "install_android_apk": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "observe",
+   "provider": "android",
+   "status": "uncovered"
+  },
+  "intake_cue_translation": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "intake_declare": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "intake_preflight": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "intake_screen": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "intake_verify_declaration": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "jadart_decompile": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "jadart",
+   "status": "uncovered"
+  },
+  "launch_android_activity": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "observe",
+   "provider": "android",
+   "status": "uncovered"
+  },
+  "list_analyzers": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_bookmarks": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_calling_conventions": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_class_members": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_classes": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_data_items": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_data_items_by_xrefs": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_data_type_categories": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_data_types": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_external_locations": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_firmware_regions": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "observe",
+   "provider": "firmware",
+   "status": "uncovered"
+  },
+  "list_function_tags": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_functions": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_names": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_namespaces": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_open_programs": {
+   "availability": "not_implemented",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_option_groups": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_project_files": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_projects": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_properties": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_property_maps": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_scripts": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "list_strings": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "match_functions_across_builds": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "native-layout",
+   "status": "uncovered"
+  },
+  "match_js_runtime_code": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "js",
+   "provider": "javascript",
+   "status": "uncovered"
+  },
+  "measure_reference_motion": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "media",
+   "provider": "video",
+   "status": "uncovered"
+  },
+  "merge_program_documentation": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "modify_struct_field": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "mono_attach": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "mono_enum": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "mono_instances": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "mono_resolve": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "move_data_type_to_category": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "normalize_asset_tree": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "observe_browser": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "browser",
+   "status": "uncovered"
+  },
+  "observe_captured_media": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "media",
+   "provider": "video",
+   "status": "uncovered"
+  },
+  "patch_apply": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "patch_check": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "pointer_rescan": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "pointer_scan": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "pointermap_snapshot": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "project_info": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "pull_android_apk": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "android",
+   "status": "uncovered"
+  },
+  "read_android_logcat": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "android",
+   "status": "uncovered"
+  },
+  "read_spine_skel": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "read_video_ingest": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "media",
+   "provider": "video",
+   "status": "uncovered"
+  },
+  "reconstruct_rpgmaker_story_graph": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "dialogue",
+   "status": "uncovered"
+  },
+  "recover_cubism_models": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "cubism",
+   "status": "uncovered"
+  },
+  "recover_source_map_sources": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "js",
+   "provider": "javascript",
+   "status": "uncovered"
+  },
+  "recover_zen_schema": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "unreal",
+   "status": "uncovered"
+  },
+  "remap_palette": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "art",
+   "provider": "art",
+   "status": "uncovered"
+  },
+  "remove_function_tag": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "remove_reference": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "remove_struct_field": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "rename_data": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "rename_data_type": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "rename_function": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "rename_function_by_address": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "rename_global_variable": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "rename_label": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "rename_variable": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "repair_cri_usm_vp9": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "cri",
+   "status": "uncovered"
+  },
+  "route_intake_artifact": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "intake",
+   "status": "uncovered"
+  },
+  "scan_aob": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "scan_gguf_artifact": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "scan_key_candidates": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "games",
+   "provider": "unreal",
+   "status": "uncovered"
+  },
+  "scan_model_artifact": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "scan_new": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "scan_next": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "scan_results": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "scan_serve_verdict": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "search_byte_patterns": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "search_data_types": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "search_functions_by_tag": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "search_instructions": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "search_inventory": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "session_info": {
+   "availability": "available",
+   "class": "read",
+   "evals": [
+    "session_info__smoke"
+   ],
+   "pack": "core",
+   "provider": "core",
+   "status": "passing"
+  },
+  "session_table": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "set_bookmark": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "set_comment": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "set_decompiler_comment": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "set_decompiler_variable_type": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "set_disassembly_comment": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "set_function_no_return": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "set_function_prototype": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "set_function_tag_comment": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "set_local_variable_type": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "set_parameter_type": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "set_plate_comment": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "spec_record": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "core",
+   "provider": "spec",
+   "status": "uncovered"
+  },
+  "transcode_godot_audio": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "godot",
+   "status": "uncovered"
+  },
+  "transcode_mv_audio": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "games",
+   "provider": "rpgmaker",
+   "status": "uncovered"
+  },
+  "validate_data_type": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "validate_data_type_exists": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "validate_function_prototype": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "ghidra",
+   "provider": "ghidra",
+   "status": "uncovered"
+  },
+  "verify_evidence_bundle": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "verify_mv_desktop": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "games",
+   "provider": "rpgmaker",
+   "status": "uncovered"
+  },
+  "verify_reconstruction_proof": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "core",
+   "provider": "core",
+   "status": "uncovered"
+  },
+  "verify_vrm_humanoid": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "games",
+   "provider": "game",
+   "status": "uncovered"
+  },
+  "watch_clear": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "watch_hits": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "watch_set": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "observe",
+   "provider": "process",
+   "status": "uncovered"
+  },
+  "web_notion_tree": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "web",
+   "provider": "web",
+   "status": "uncovered"
+  },
+  "web_standin_record": {
+   "availability": "available",
+   "class": "observe",
+   "evals": [],
+   "pack": "web",
+   "provider": "web",
+   "status": "uncovered"
+  },
+  "web_standin_start": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "web",
+   "provider": "web",
+   "status": "uncovered"
+  },
+  "web_standin_stop": {
+   "availability": "available",
+   "class": "execute",
+   "evals": [],
+   "pack": "web",
+   "provider": "web",
+   "status": "uncovered"
+  },
+  "web_standin_verify": {
+   "availability": "available",
+   "class": "read",
+   "evals": [],
+   "pack": "web",
+   "provider": "web",
+   "status": "uncovered"
+  }
+ }
+}
