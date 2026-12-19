@@ -485,6 +485,18 @@ pub const SESSION_TABLE_ENTRIES_MAX: usize = 10_000;
 
 /// Bytes one session-table artefact occupies at most.
 pub const SESSION_TABLE_BYTES_MAX: usize = 67_108_864;
+
+/// Patches one patch script carries at most (lane L6); a
+/// larger script is refused at parse, never truncated.
+pub const PATCH_SITES_MAX: usize = 256;
+
+/// Bytes one patch site's expect/write pair carries at
+/// most (lane L6).
+pub const PATCH_BYTES_MAX: usize = 4_096;
+
+/// Bytes of script text one patch_check / patch_apply
+/// call accepts at most (lane L6).
+pub const PATCH_SCRIPT_BYTES_MAX: usize = 1_048_576;
 /// Snapshots one watchpoint census stores at most; past
 /// the cap the census keeps counting and reports the
 /// truncation, never silently.

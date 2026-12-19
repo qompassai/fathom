@@ -13,6 +13,7 @@ pub mod config;
 pub mod error;
 pub mod evidence;
 pub mod limits;
+pub mod patchscript;
 pub mod paths;
 pub mod policy;
 pub mod process;
