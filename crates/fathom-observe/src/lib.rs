@@ -20,6 +20,7 @@ mod firmware_regions;
 mod har;
 pub mod memscan;
 pub mod mono;
+pub mod patch;
 mod pck;
 pub mod pointers;
 mod rgs;
@@ -33,6 +34,7 @@ use fathom_core::registry::{Registry, descriptor, target_schema};
 pub use dissect::register_dissect;
 pub use memscan::register_memscan;
 pub use mono::register_mono_runtime;
+pub use patch::register_patchscript;
 pub use pointers::register_pointers;
 use serde_json::json;
 pub use watchpoint::register_watchpoint;
@@ -44,6 +46,7 @@ pub fn register(registry: &mut Registry) {
     watchpoint::register_watchpoint(registry);
     dissect::register_dissect(registry);
     mono::register_mono_runtime(registry);
+    patch::register_patchscript(registry);
     registry.register(
         descriptor(
             "capture_process",
