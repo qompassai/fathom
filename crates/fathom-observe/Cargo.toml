@@ -7,7 +7,7 @@ rust-version.workspace = true
 description = "fathom observe set: process capture, HAR reading, EVM selectors, browser, firmware, and Android providers"
 
 [dependencies]
-fathom-core = { version = "0.9.8", path = "../fathom-core" }
+fathom-core = { version = "0.9.9", path = "../fathom-core" }
 flate2.workspace = true
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "intel", "instr_info", "op_code_info"] }
 libc = "0.2"
@@ -15,4 +15,4 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-fathom-managed = { version = "0.9.8", path = "../fathom-managed" }
+fathom-managed = { version = "0.9.9", path = "../fathom-managed" }
