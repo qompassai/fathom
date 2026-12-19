@@ -594,6 +594,11 @@ mod tests {
         // +4 for the memory-scan family (scan_new, scan_next,
         // scan_results, scan_aob; fathom-observe, provider
         // `process`, observe pack) over the seat-session spine.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 301);
+        // 305 at the CE-programme L2 landing, 2026-12-18:
+        // +4 for the pointer family + session table
+        // (pointermap_snapshot, pointer_scan, pointer_rescan,
+        // session_table; fathom-observe, provider `process`,
+        // observe pack) over the same spine.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 305);
     }
 }

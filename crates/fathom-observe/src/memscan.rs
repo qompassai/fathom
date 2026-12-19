@@ -524,7 +524,7 @@ impl ProtectionFilter {
         }
     }
 
-    fn admits(self, region: &MemoryRegion) -> bool {
+    pub fn admits(self, region: &MemoryRegion) -> bool {
         if !region.readable {
             return false;
         }
@@ -626,7 +626,7 @@ fn persist_session(config: &Config, session: &ScanSession) -> Result<String, Fat
 
 /// Load a persisted scan session by id. The id shape is
 /// validated before it names a file (no traversal).
-fn load_session(config: &Config, scan_id: &str) -> Result<ScanSession, FathomError> {
+pub fn load_session(config: &Config, scan_id: &str) -> Result<ScanSession, FathomError> {
     let hex = scan_id.strip_prefix("scan-").unwrap_or("");
     if hex.len() != 16
         || !hex

@@ -21,6 +21,7 @@ pub mod proof;
 pub mod registry;
 pub mod seat;
 pub mod serve_verdict;
+pub mod session_table;
 
 /// Fathom's version, from the workspace manifest.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

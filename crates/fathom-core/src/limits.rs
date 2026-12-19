@@ -464,6 +464,28 @@ pub const MEMSCAN_REGION_BYTES_MAX: u64 = 1_073_741_824;
 /// Pairs one `scan_results` page returns at most.
 pub const MEMSCAN_RESULTS_PAGE_MAX: usize = 10_000;
 
+/// Edges one pointermap snapshot records at most; past
+/// the cap the snapshot truncates and reports it, never
+/// silently (lane L2).
+pub const POINTERMAP_EDGES_MAX: usize = 4_000_000;
+
+/// Offsets one pointer chain carries at most; also the
+/// ceiling on the pointer_scan max_depth argument.
+pub const POINTER_CHAIN_OFFSETS_MAX: usize = 16;
+
+/// Chains one pointer_scan returns at most; past the
+/// cap the result truncates and reports it.
+pub const POINTER_SCAN_CHAINS_MAX: usize = 100_000;
+
+/// Ceiling on the pointer_scan max_offset argument.
+pub const POINTER_SCAN_OFFSET_LIMIT: u64 = 16_777_216;
+
+/// Entries one session-table section carries at most.
+pub const SESSION_TABLE_ENTRIES_MAX: usize = 10_000;
+
+/// Bytes one session-table artefact occupies at most.
+pub const SESSION_TABLE_BYTES_MAX: usize = 67_108_864;
+
 /// Rows read from one protected-bundle manifest.
 pub const MPAB_MANIFEST_ROWS_MAX: usize = 10_000;
 
