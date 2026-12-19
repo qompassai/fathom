@@ -1067,6 +1067,19 @@ mod tests {
     // no float field, so the battery passed while real input
     // refused. The tests below pin both halves of the cure.
 
+    /// True when any node of the value is a float. Payloads
+    /// are built from integers, strings, and objects only
+    /// (see `json::Json::F64`), so a float anywhere in a
+    /// payload means a parsed input number leaked into it.
+    fn contains_float(value: &Json) -> bool {
+        match value {
+            Json::F64(_) => true,
+            Json::Array(items) => items.iter().any(contains_float),
+            Json::Object(fields) => fields.iter().any(|(_, v)| contains_float(v)),
+            _ => false,
+        }
+    }
+
     #[test]
     fn emit_real_line19_shape_with_float_seconds() {
         // Modelled on the real manifest line 19
@@ -1104,8 +1117,13 @@ mod tests {
         );
         // Parsed numbers never flow into the payload: no
         // `seconds` field, and no float anywhere in it.
+        // Checked structurally, not by substring: the payload
+        // carries the emitter's version stamp as a string
+        // ("fathom-intake cue 0.8.1" at the 0.8.1 sweep), and
+        // a substring scan for "8.1" false-fires on it. The
+        // invariant is that no F64 node exists in the payload.
         assert_eq!(receipt.payload.get("seconds"), None);
-        assert!(!receipt.payload.render_compact().contains("8.1"));
+        assert!(!contains_float(&receipt.payload));
         fs::remove_dir_all(&w.root).ok();
     }
 

@@ -202,6 +202,12 @@ pub struct Symbols {
     handles: Option<Vec<(String, usize)>>,
 }
 
+impl Default for Symbols {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Symbols {
     pub fn new() -> Self {
         Symbols {
