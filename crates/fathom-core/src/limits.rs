@@ -509,6 +509,21 @@ pub const DISSECT_FIELDS_MAX: usize = 4_096;
 /// Instances one dissect_compare call reads at most.
 pub const DISSECT_INSTANCES_MAX: usize = 16;
 
+/// Bytes one collector protocol frame carries at most,
+/// either direction; a larger frame is refused, never
+/// allocated (lane L5; mirrors the collector's own cap).
+pub const MONO_RESPONSE_BYTES_MAX: usize = 67_108_864;
+
+/// Characters one mono class name argument carries at
+/// most; longer names are refused before they reach the
+/// collector (lane L5).
+pub const MONO_CLASS_NAME_MAX: usize = 512;
+
+/// Attempts mono_attach makes to reach the collector
+/// before refusing: the runtime inside a fresh target
+/// needs a moment to come up after the preload (lane L5).
+pub const MONO_ATTACH_ATTEMPTS: usize = 20;
+
 /// Rows read from one protected-bundle manifest.
 pub const MPAB_MANIFEST_ROWS_MAX: usize = 10_000;
 
