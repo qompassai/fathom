@@ -39,4 +39,4 @@ default = ["cue-cli"]
 cue-cli = ["dep:fathom-native"]
 
 [dependencies]
-fathom-native = { version = "0.9.6", path = "../fathom-native", optional = true }
+fathom-native = { version = "0.9.7", path = "../fathom-native", optional = true }
