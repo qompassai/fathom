@@ -85,10 +85,32 @@ pub struct FathomServer {
 
 impl FathomServer {
     pub fn new(registry: Arc<Registry>, config: Arc<Config>) -> Self {
+        Self::with_task_store(registry, config, Arc::new(TaskStore::new()))
+    }
+
+    /// A handler instance sharing one task store with every
+    /// other instance built from it (FR-05, 2026-12-19).
+    ///
+    /// The store's lifetime is the *process*, not the handler
+    /// instance: the streamable-HTTP transport builds a fresh
+    /// handler per request (stateless mode) and per session, so
+    /// a store owned by one instance orphans every task handle
+    /// the moment a collecting client makes its next request —
+    /// `server/discover` on connect included — and `tasks/get`
+    /// answers `unknown task` for work that ran fine. The HTTP
+    /// router mints one store and hands a clone of the `Arc` to
+    /// every instance its factory builds; the stdio transport
+    /// serves a single instance, where a private store is the
+    /// same thing by construction.
+    pub fn with_task_store(
+        registry: Arc<Registry>,
+        config: Arc<Config>,
+        tasks: Arc<TaskStore>,
+    ) -> Self {
         FathomServer {
             config,
             registry,
-            tasks: Arc::new(TaskStore::new()),
+            tasks,
         }
     }
 
@@ -524,6 +546,51 @@ mod tests {
             server.supported_protocol_versions().as_ref(),
             &[ProtocolVersion::V_2026_07_28]
         );
+    }
+
+    #[test]
+    fn task_handles_survive_across_instances_sharing_one_store() {
+        // FR-05 regression (2026-12-19): the streamable-HTTP
+        // transport builds a fresh handler per request/session —
+        // a stock client's discover-on-connect lands on a new
+        // instance — so a task submitted through one instance
+        // must be collectable through a later one. The cure is
+        // the shared store the HTTP router hands to every
+        // instance it builds; this test pins that shape.
+        let store = Arc::new(TaskStore::new());
+        let submitter = FathomServer::with_task_store(
+            Arc::new(registry()),
+            Arc::new(Config::restrictive_default()),
+            Arc::clone(&store),
+        );
+        let response = submitter
+            .call_tool_as_task("session_info".to_string(), json!({}))
+            .expect("task-mode call");
+        let CallToolResponse::Task(created) = response else {
+            panic!("expected a task result, got {response:?}");
+        };
+        let task_id = created.task.task_id.clone();
+        // A later instance — the re-discover / next-request
+        // handler — sees the same handle, and the run's terminal
+        // state lands in the shared store it reads from.
+        let collector = FathomServer::with_task_store(
+            Arc::new(registry()),
+            Arc::new(Config::restrictive_default()),
+            Arc::clone(&store),
+        );
+        assert!(
+            collector.tasks.snapshot(&task_id).is_some(),
+            "handle must survive across instances"
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let snapshot = collector.tasks.snapshot(&task_id).expect("handle");
+            if snapshot.status().is_terminal() {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "task never landed");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 
     #[test]
