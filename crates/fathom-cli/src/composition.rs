@@ -619,9 +619,17 @@ mod tests {
         // observe + execute classes) over the same spine —
         // the programme's only target-writing surface,
         // recording fathom-patch-record/1 entries into the
-        // session table. The count here is re-measured
-        // mechanically by this test at this landing, not
-        // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 316);
+        // session table.
+        // 317 at the Zen-schema recovery landing,
+        // 2026-12-18: +1 for recover_zen_schema
+        // (fathom-native, provider `unreal_pe_schema`,
+        // observe class) over the same spine, recovering a
+        // cooked title's .usmap property schema from its
+        // shipping executable's static registration data;
+        // extract_unreal_cooked_values gains the optional
+        // schema decode over the same spine. The count
+        // here is re-measured mechanically by this test at
+        // this landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 317);
     }
 }
