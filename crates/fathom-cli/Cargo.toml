@@ -13,17 +13,17 @@ path = "src/main.rs"
 [dependencies]
 axum.workspace = true
 clap.workspace = true
-fathom-a2a = { version = "0.9.7", path = "../fathom-a2a" }
-fathom-art = { version = "0.9.7", path = "../fathom-art" }
-fathom-core = { version = "0.9.7", path = "../fathom-core" }
-fathom-intake = { version = "0.9.7", path = "../fathom-intake" }
-fathom-js = { version = "0.9.7", path = "../fathom-js" }
-fathom-managed = { version = "0.9.7", path = "../fathom-managed" }
-fathom-mcp-server = { version = "0.9.7", path = "../fathom-mcp" }
-fathom-native = { version = "0.9.7", path = "../fathom-native" }
-fathom-observe = { version = "0.9.7", path = "../fathom-observe" }
-fathom-video = { version = "0.9.7", path = "../fathom-video" }
-fathom-web = { version = "0.9.7", path = "../fathom-web" }
+fathom-a2a = { version = "0.9.8", path = "../fathom-a2a" }
+fathom-art = { version = "0.9.8", path = "../fathom-art" }
+fathom-core = { version = "0.9.8", path = "../fathom-core" }
+fathom-intake = { version = "0.9.8", path = "../fathom-intake" }
+fathom-js = { version = "0.9.8", path = "../fathom-js" }
+fathom-managed = { version = "0.9.8", path = "../fathom-managed" }
+fathom-mcp-server = { version = "0.9.8", path = "../fathom-mcp" }
+fathom-native = { version = "0.9.8", path = "../fathom-native" }
+fathom-observe = { version = "0.9.8", path = "../fathom-observe" }
+fathom-video = { version = "0.9.8", path = "../fathom-video" }
+fathom-web = { version = "0.9.8", path = "../fathom-web" }
 serde_json.workspace = true
 tokio.workspace = true
 
