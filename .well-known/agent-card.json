@@ -5,9 +5,9 @@
         "description": "This agent's interface is MCP over stdio, not A2A. The card is a capability manifest and discovery record, not an A2A endpoint declaration; no A2A endpoint exists for this agent. The params carry the invocation facts a client config generator needs to wire this server from the card alone.",
         "params": {
           "generatedFrom": {
-            "date": "2026-12-18",
+            "date": "2026-12-19",
             "generator": "gunsmith 0.13.0",
-            "sourceCommit": "b3f421d"
+            "sourceCommit": "83cf1dc"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -1972,5 +1972,5 @@
       "url": "/opt/fathom/bin/fathom"
     }
   ],
-  "version": "0.9.3"
+  "version": "0.9.5"
 }
