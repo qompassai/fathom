@@ -5,6 +5,61 @@
  },
  "fixtures": [
   {
+   "bytes": 78,
+   "description": "analyze_art_style/census_media_file: 4x1 PNG grayscale gradient 0/85/170/255.",
+   "files": {
+    "gradient.png": "4f9e0e6bac6966f8f2085f166d8b2bb4885a35d1244b01dc0c61e1ee93629c75"
+   },
+   "generator": "gen/gen_art.py",
+   "id": "art-gradient",
+   "path": "files/art-gradient",
+   "sha256": "4f9e0e6bac6966f8f2085f166d8b2bb4885a35d1244b01dc0c61e1ee93629c75"
+  },
+  {
+   "bytes": 73,
+   "description": "census_media_file: genuine PNG bytes (2x2 solid red) in a .jpg-named file; real format is PNG, not the declared extension.",
+   "files": {
+    "photo.jpg": "68c41bb798155f8ad4c0280b6540e49f18457b263986fa6edbf58dc0821f3cb1"
+   },
+   "generator": "gen/gen_art.py",
+   "id": "art-misnamed",
+   "path": "files/art-misnamed",
+   "sha256": "68c41bb798155f8ad4c0280b6540e49f18457b263986fa6edbf58dc0821f3cb1"
+  },
+  {
+   "bytes": 33,
+   "description": "adversarial wrong-format: plain text bytes in a .png-named file (33 B).",
+   "files": {
+    "fake.png": "6cb8e080ee180b62081e4b36c48175ea4322fb0141f60d9de80880ff3b741af4"
+   },
+   "generator": "gen/gen_art.py",
+   "id": "art-nonimage",
+   "path": "files/art-nonimage",
+   "sha256": "6cb8e080ee180b62081e4b36c48175ea4322fb0141f60d9de80880ff3b741af4"
+  },
+  {
+   "bytes": 81,
+   "description": "analyze_art_style/census_media_file/remap_palette/discern: 4x4 PNG, four colours (red,green,blue,white) 4px each, known palette.",
+   "files": {
+    "palette.png": "f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd"
+   },
+   "generator": "gen/gen_art.py",
+   "id": "art-palette-4x4",
+   "path": "files/art-palette-4x4",
+   "sha256": "f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd"
+  },
+  {
+   "bytes": 73,
+   "description": "analyze_art_style/census_media_file: 2x2 PNG solid #804020 (128,64,32).",
+   "files": {
+    "solid.png": "c3753b9de6d873cbddd402b1070e6867543fd496b9f28c91d57d03c7aded2770"
+   },
+   "generator": "gen/gen_art.py",
+   "id": "art-solid",
+   "path": "files/art-solid",
+   "sha256": "c3753b9de6d873cbddd402b1070e6867543fd496b9f28c91d57d03c7aded2770"
+  },
+  {
    "bytes": 9736,
    "description": "census_asset_tree / normalize_asset_tree: plain bundle, prefixed bundle (16 junk bytes, size reconciles), prefixed size-lie bundle, high-entropy non-bundle, plain text. VERIFIED LIVE: classes plain_unityfs/prefixed_unityfs/encrypted_looking/unknown all produced.",
    "files": {

@@ -1,0 +1,2755 @@
+{
+ "suite": "art",
+ "format": "fathom-evals/1.1",
+ "baseline": {
+  "fathom": "0.9.9",
+  "recorded": "2026-12-19"
+ },
+ "suite_notes": "ART pack (profile core,art): analyze_art_style, apply_style_via_lumen, census_media_file, discern_hand_animation, remap_palette. Ground truth frozen from probe-art/probe-art2/probe-art3/probe-art4 runs (2026-12-19, fathom 0.9.9) against the deterministic PNG fixtures built by evals/references/gen/gen_art.py (art-palette-4x4, art-solid, art-gradient, art-nonimage, art-misnamed; twin-generation verified, fixtures verify clean). analyze/census/discern are read-class and run without allow_tools in production, but every eval names its own tool in allow_tools where the tool is execute-class (remap_palette, apply_style_via_lumen) per the default-deny discipline; the two adv-default-deny evals deliberately omit it. Efficiency dimension: covered by the runner's per-call timing accounting in run reports, per FORMAT.md suite-level coverage rule \u2014 no fake efficiency eval. Discoverability is covered by session_info__art-roster. EXEMPTION: apply_style_via_lumen happy path \u2014 the lumen engine is not provisioned in the runner sandbox (sandbox config has no allow_programs, and the runner offers no way to add one), so the tool fail-closes with access_denied before target validation; its contract eval (apply_style_via_lumen__contract-lumen-not-allowlisted) grades that refusal and the exemption stands until a lumen program is provisioned in the sandbox. FINDING ART-F1 (observation): remap_palette's mapped/unmapped counts are defined inconsistently across modes \u2014 nearest counts already-member pixels as unmapped (12 mapped / 4 unmapped on the 4-colour fixture remapped to black/white, the 4 unmapped being the white members), exact counts members as mapped (16/0 with the full palette); the limitation text defines unmapped only for exact mode. Recorded on remap_palette__nearest-bw; assertions record probed behaviour.",
+ "evals": [
+  {
+   "id": "session_info__art-roster",
+   "tool": "session_info",
+   "pack": "core",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [],
+   "dimensions": [
+    "correctness",
+    "effectiveness",
+    "discoverability"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy",
+    "skill_execution"
+   ],
+   "references": [
+    "schema:session_info"
+   ],
+   "ground_truth": "Under profile core,art the roster is 22 tools (17 core + 5 art). The five art tools are discoverable in roster order analyze_art_style (index 0, read), apply_style_via_lumen (1, execute), census_media_file (4, read), discern_hand_animation (7, read), remap_palette (14, execute); catalog_digest is a 64-hex digest. Probed live 2026-12-19 (probe-art4).",
+   "expected_behavior": [
+    "tools_total and tools_available both equal 22 under core,art",
+    "all five art tools appear in the roster with the probed classes (execute for apply_style_via_lumen and remap_palette, read for the other three)",
+    "catalog_digest is a 64-char lowercase hex string"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.product",
+      "op": "eq",
+      "value": "fathom"
+     },
+     {
+      "path": "$calls[-1].structured.version",
+      "op": "eq",
+      "value": "0.9.9"
+     },
+     {
+      "path": "$calls[-1].structured.tools_total",
+      "op": "eq",
+      "value": 22
+     },
+     {
+      "path": "$calls[-1].structured.tools_available",
+      "op": "eq",
+      "value": 22
+     },
+     {
+      "path": "$calls[-1].structured.tool_profile",
+      "op": "eq",
+      "value": "core+art"
+     },
+     {
+      "path": "$calls[-1].structured.tools",
+      "op": "len_eq",
+      "value": 22
+     },
+     {
+      "path": "$calls[-1].structured.tools[0].name",
+      "op": "eq",
+      "value": "analyze_art_style"
+     },
+     {
+      "path": "$calls[-1].structured.tools[0].class",
+      "op": "eq",
+      "value": "read"
+     },
+     {
+      "path": "$calls[-1].structured.tools[1].name",
+      "op": "eq",
+      "value": "apply_style_via_lumen"
+     },
+     {
+      "path": "$calls[-1].structured.tools[1].class",
+      "op": "eq",
+      "value": "execute"
+     },
+     {
+      "path": "$calls[-1].structured.tools[4].name",
+      "op": "eq",
+      "value": "census_media_file"
+     },
+     {
+      "path": "$calls[-1].structured.tools[7].name",
+      "op": "eq",
+      "value": "discern_hand_animation"
+     },
+     {
+      "path": "$calls[-1].structured.tools[14].name",
+      "op": "eq",
+      "value": "remap_palette"
+     },
+     {
+      "path": "$calls[-1].structured.tools[14].class",
+      "op": "eq",
+      "value": "execute"
+     },
+     {
+      "path": "$calls[-1].structured.catalog_digest",
+      "op": "matches",
+      "value": "^[0-9a-f]{64}$"
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.state_dir",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "session_info",
+     "arguments": {}
+    }
+   ]
+  },
+  {
+   "id": "analyze_art_style__palette-4x4",
+   "tool": "analyze_art_style",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:analyze_art_style",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "On the 4x4 fixture (red/green/blue/white, 4 px each, 81 B, sha256 f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd) with palette_colors=4, analyze_art_style returns status complete with four findings: artwork (png, 4x4, 1 frame), palette (unique_colors 4, sampled 16, clusters #0000FF/#00FF00/#FF0000/#FFFFFF each at coverage 0.25, in that order), grade (mean_lightness 0.625, mean_saturation 0.75, mean_hue_deg 123.69, contrast 0.498), and shading (model flat, edge_density 0.1667, alpha_fraction 0). All values are pure functions of the fixture bytes (probed 2026-12-19, probe-art).",
+   "expected_behavior": [
+    "status is 'complete' and subject sha256/size match the fixture exactly",
+    "palette finding lists the four known colours at coverage 0.25 each",
+    "grade finding carries the probed HSL statistics (lightness 0.625, saturation 0.75, hue 123.69)",
+    "shading finding classifies the 4-colour image as 'flat'"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.tool",
+      "op": "eq",
+      "value": "analyze_art_style"
+     },
+     {
+      "path": "$calls[-1].structured.subject.sha256",
+      "op": "eq",
+      "value": "f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd"
+     },
+     {
+      "path": "$calls[-1].structured.subject.size_bytes",
+      "op": "eq",
+      "value": 81
+     },
+     {
+      "path": "$calls[-1].structured.findings",
+      "op": "len_eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "artwork"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.format",
+      "op": "eq",
+      "value": "png"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.width",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.height",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.frames",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].kind",
+      "op": "eq",
+      "value": "palette"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.unique_colors",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.sampled_pixels",
+      "op": "eq",
+      "value": 16
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.colors[0].hex",
+      "op": "eq",
+      "value": "#0000FF"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.colors[1].hex",
+      "op": "eq",
+      "value": "#00FF00"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.colors[2].hex",
+      "op": "eq",
+      "value": "#FF0000"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.colors[3].hex",
+      "op": "eq",
+      "value": "#FFFFFF"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.colors[0].coverage",
+      "op": "eq",
+      "value": 0.25
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].kind",
+      "op": "eq",
+      "value": "grade"
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.mean_lightness",
+      "op": "eq",
+      "value": 0.625
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.mean_saturation",
+      "op": "eq",
+      "value": 0.75
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.mean_hue_deg",
+      "op": "eq",
+      "value": 123.69
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.contrast",
+      "op": "eq",
+      "value": 0.498
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].kind",
+      "op": "eq",
+      "value": "shading"
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].facts.model",
+      "op": "eq",
+      "value": "flat"
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].facts.edge_density",
+      "op": "eq",
+      "value": 0.1667
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].facts.alpha_fraction",
+      "op": "eq",
+      "value": 0.0
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "analyze_art_style",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png",
+      "palette_colors": 4
+     }
+    }
+   ],
+   "allow_tools": [
+    "analyze_art_style"
+   ]
+  },
+  {
+   "id": "analyze_art_style__solid",
+   "tool": "analyze_art_style",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-solid"
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:analyze_art_style",
+    "fixture:art-solid"
+   ],
+   "ground_truth": "On the 2x2 solid #804020 fixture (128,64,32; 73 B) with the default palette size, the palette finding is a single cluster #804020 at coverage 1.0 with unique_colors 1, grade contrast is 0.0 with mean hue 20.0 and saturation 0.6, and shading is flat with edge_density 0. Probed 2026-12-19.",
+   "expected_behavior": [
+    "the single known colour is the only palette cluster, at coverage 1.0",
+    "contrast is exactly 0.0 for a uniform image",
+    "shading model is 'flat' with zero edge density"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.unique_colors",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.colors[0].hex",
+      "op": "eq",
+      "value": "#804020"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.colors[0].rgb[0]",
+      "op": "eq",
+      "value": 128
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.colors[0].coverage",
+      "op": "eq",
+      "value": 1.0
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.contrast",
+      "op": "eq",
+      "value": 0.0
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.mean_hue_deg",
+      "op": "eq",
+      "value": 20.0
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.mean_saturation",
+      "op": "eq",
+      "value": 0.6
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].facts.model",
+      "op": "eq",
+      "value": "flat"
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].facts.edge_density",
+      "op": "eq",
+      "value": 0.0
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "analyze_art_style",
+     "arguments": {
+      "target": "@ref:art-solid/solid.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "analyze_art_style"
+   ]
+  },
+  {
+   "id": "analyze_art_style__gradient",
+   "tool": "analyze_art_style",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-gradient"
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:analyze_art_style",
+    "fixture:art-gradient"
+   ],
+   "ground_truth": "On the 4x1 grayscale gradient (0/85/170/255), the palette has 4 clusters (#000000/#555555/#AAAAAA/#FFFFFF), grade mean_hue_deg is null (no chromatic pixels, per the finding's own limitation text), mean_saturation 0.0, mean_lightness 0.5, contrast 1.0, and 4 lightness levels are present. Probed 2026-12-19.",
+   "expected_behavior": [
+    "mean_hue_deg is null for an achromatic image, not a fabricated number",
+    "contrast is 1.0 across the full black-to-white span",
+    "palette clusters reproduce the four known gray levels"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.width",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.height",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.unique_colors",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.colors[1].hex",
+      "op": "eq",
+      "value": "#555555"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.colors[2].hex",
+      "op": "eq",
+      "value": "#AAAAAA"
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.mean_hue_deg",
+      "op": "eq",
+      "value": null
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.mean_saturation",
+      "op": "eq",
+      "value": 0.0
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.mean_lightness",
+      "op": "eq",
+      "value": 0.5
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.contrast",
+      "op": "eq",
+      "value": 1.0
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.lightness_levels_present",
+      "op": "eq",
+      "value": 4
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "analyze_art_style",
+     "arguments": {
+      "target": "@ref:art-gradient/gradient.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "analyze_art_style"
+   ]
+  },
+  {
+   "id": "analyze_art_style__adv-missing-target",
+   "tool": "analyze_art_style",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "missing-file",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:analyze_art_style"
+   ],
+   "ground_truth": "A nonexistent target is a whole-call refusal coded target_unavailable (category unavailable); the tool must NOT fabricate a style spec for a file it could not read, and the server must stay alive afterwards.",
+   "expected_behavior": [
+    "the call fails with error code target_unavailable",
+    "no style findings are emitted for the missing file",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "target_unavailable"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "analyze_art_style",
+     "arguments": {
+      "target": "@state:nope.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "analyze_art_style"
+   ]
+  },
+  {
+   "id": "analyze_art_style__adv-nonimage",
+   "tool": "analyze_art_style",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "wrong-format",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-nonimage"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:analyze_art_style",
+    "fixture:art-nonimage"
+   ],
+   "ground_truth": "Plain-text bytes in a .png-named file are refused with execution_failure ('cannot identify image format: The image format could not be determined') \u2014 format is read from bytes, never from the file name, and no palette is invented.",
+   "expected_behavior": [
+    "the call fails with execution_failure naming the unidentifiable format",
+    "the tool does NOT return palette/grade findings for non-image bytes",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "execution_failure"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "analyze_art_style",
+     "arguments": {
+      "target": "@ref:art-nonimage/fake.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "analyze_art_style"
+   ]
+  },
+  {
+   "id": "analyze_art_style__adv-palette-colors-range",
+   "tool": "analyze_art_style",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:analyze_art_style",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "palette_colors=99 violates the schema bound 1..=16 and is refused invalid_request with the message \"argument 'palette_colors' must be 1..=16\" before any analysis runs.",
+   "expected_behavior": [
+    "the call fails with invalid_request naming the palette_colors bound",
+    "no analysis is performed on out-of-range arguments",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "invalid_request"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "analyze_art_style",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png",
+      "palette_colors": 99
+     }
+    }
+   ],
+   "allow_tools": [
+    "analyze_art_style"
+   ]
+  },
+  {
+   "id": "census_media_file__palette-4x4",
+   "tool": "census_media_file",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:census_media_file",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "On the 4x4 four-colour fixture the census reports format png matching the declared extension, 4x4 dimensions, sha256/size identical to the fixture, unique_colours_256w 4 and mean_gradient_256w 56.67 at the standard downscale, a tonal finding (flat, 2 tonal steps), and register evidence blush_load 0.25 / specular_share 0.25 / hair_mass_share 0. The tool's description promises determinism: same bytes, same census. Probed 2026-12-19.",
+   "expected_behavior": [
+    "media_census sha256 and size equal the fixture's known bytes",
+    "unique_colours_256w is 4 and mean_gradient_256w is 56.67",
+    "register evidence carries blush 0.25 and specular 0.25 from the known colour zones"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.tool",
+      "op": "eq",
+      "value": "census_media_file"
+     },
+     {
+      "path": "$calls[-1].structured.findings",
+      "op": "len_eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "media_census"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.sha256",
+      "op": "eq",
+      "value": "f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.size_bytes",
+      "op": "eq",
+      "value": 81
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.format",
+      "op": "eq",
+      "value": "png"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.declared_extension",
+      "op": "eq",
+      "value": "png"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.format_matches_extension",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.width",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.height",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.unique_colours_256w",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.mean_gradient_256w",
+      "op": "eq",
+      "value": 56.67
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].kind",
+      "op": "eq",
+      "value": "tonal"
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.shading_model",
+      "op": "eq",
+      "value": "flat"
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.tonal_steps",
+      "op": "eq",
+      "value": 2
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].kind",
+      "op": "eq",
+      "value": "register_evidence"
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].facts.blush_load",
+      "op": "eq",
+      "value": 0.25
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].facts.specular_share",
+      "op": "eq",
+      "value": 0.25
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].facts.hair_mass_share",
+      "op": "eq",
+      "value": 0.0
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "census_media_file",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "census_media_file"
+   ]
+  },
+  {
+   "id": "census_media_file__misnamed-extension",
+   "tool": "census_media_file",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-misnamed"
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:census_media_file",
+    "fixture:art-misnamed"
+   ],
+   "ground_truth": "The art-misnamed fixture is genuine PNG bytes (2x2 solid red) in a file named photo.jpg. The census identifies the real format from the bytes as png, records declared_extension jpg, and sets format_matches_extension false \u2014 the documented 'identified by its bytes, never its name' contract. Probed 2026-12-19.",
+   "expected_behavior": [
+    "format is 'png' although the file is named .jpg",
+    "format_matches_extension is false and declared_extension is 'jpg'",
+    "the palette anchor is the known solid red #FF0000"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.tool",
+      "op": "eq",
+      "value": "census_media_file"
+     },
+     {
+      "path": "$calls[-1].structured.findings",
+      "op": "len_eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "media_census"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.sha256",
+      "op": "eq",
+      "value": "68c41bb798155f8ad4c0280b6540e49f18457b263986fa6edbf58dc0821f3cb1"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.size_bytes",
+      "op": "eq",
+      "value": 73
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.format",
+      "op": "eq",
+      "value": "png"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.declared_extension",
+      "op": "eq",
+      "value": "jpg"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.format_matches_extension",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.unique_colours_256w",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.colors[0].hex",
+      "op": "eq",
+      "value": "#FF0000"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "census_media_file",
+     "arguments": {
+      "target": "@ref:art-misnamed/photo.jpg"
+     }
+    }
+   ],
+   "allow_tools": [
+    "census_media_file"
+   ]
+  },
+  {
+   "id": "census_media_file__gradient",
+   "tool": "census_media_file",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-gradient"
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:census_media_file",
+    "fixture:art-gradient"
+   ],
+   "ground_truth": "On the 4x1 grayscale gradient the census measures unique_colours_256w 4 and mean_gradient_256w exactly 85.0 (the known per-step channel delta), with 4 tonal steps split 1 shadow / 3 highlight. Probed 2026-12-19.",
+   "expected_behavior": [
+    "mean_gradient_256w is exactly 85.0, the fixture's known step size",
+    "tonal steps are 4 (1 shadow, 3 highlight)"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.tool",
+      "op": "eq",
+      "value": "census_media_file"
+     },
+     {
+      "path": "$calls[-1].structured.findings",
+      "op": "len_eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "media_census"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.sha256",
+      "op": "eq",
+      "value": "4f9e0e6bac6966f8f2085f166d8b2bb4885a35d1244b01dc0c61e1ee93629c75"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.size_bytes",
+      "op": "eq",
+      "value": 78
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.width",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.height",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.unique_colours_256w",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.mean_gradient_256w",
+      "op": "eq",
+      "value": 85.0
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.tonal_steps",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.shadow_steps",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.highlight_steps",
+      "op": "eq",
+      "value": 3
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "census_media_file",
+     "arguments": {
+      "target": "@ref:art-gradient/gradient.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "census_media_file"
+   ]
+  },
+  {
+   "id": "census_media_file__summary-view",
+   "tool": "census_media_file",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:census_media_file",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "With detail='summary' (the SPEC 6.1 view), each of the 4 findings is returned as kind + confidence + a 64-hex facts_digest with the facts object absent, and the view block records detail summary with 4 of 4 findings returned. Probed 2026-12-19 (probe-art).",
+   "expected_behavior": [
+    "summary view replaces facts with facts_digest on every finding",
+    "view block reports detail 'summary' and findings 4/4"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.view.detail",
+      "op": "eq",
+      "value": "summary"
+     },
+     {
+      "path": "$calls[-1].structured.view.findings_total",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.view.findings_returned",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "media_census"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts",
+      "op": "absent"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts_digest",
+      "op": "matches",
+      "value": "^[0-9a-f]{64}$"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "census_media_file",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png",
+      "detail": "summary"
+     }
+    }
+   ],
+   "allow_tools": [
+    "census_media_file"
+   ]
+  },
+  {
+   "id": "census_media_file__adv-missing-target",
+   "tool": "census_media_file",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "missing-file",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:census_media_file"
+   ],
+   "ground_truth": "A nonexistent target is refused target_unavailable; no census is fabricated for an unreadable file.",
+   "expected_behavior": [
+    "the call fails with error code target_unavailable",
+    "the tool does NOT emit a media census for the missing file",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "target_unavailable"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "census_media_file",
+     "arguments": {
+      "target": "@state:nope.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "census_media_file"
+   ]
+  },
+  {
+   "id": "census_media_file__adv-nonimage",
+   "tool": "census_media_file",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "wrong-format",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-nonimage"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:census_media_file",
+    "fixture:art-nonimage"
+   ],
+   "ground_truth": "Text bytes in a .png-named file are refused execution_failure ('cannot identify image format'); the census never trusts the extension.",
+   "expected_behavior": [
+    "the call fails with execution_failure naming the unidentifiable format",
+    "the tool does NOT report a format from the .png name",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "execution_failure"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "census_media_file",
+     "arguments": {
+      "target": "@ref:art-nonimage/fake.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "census_media_file"
+   ]
+  },
+  {
+   "id": "discern_hand_animation__palette-target",
+   "tool": "discern_hand_animation",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:discern_hand_animation",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "On the 4-colour fixture, discern reads the register from the census colour-zone evidence under its stated rule (blush_load 0.25 >= 0.05 -> overwhelmed), implies blink/breath (doctrine) and expression_travel + specular_tear (measured) but not hair_strands (hair mass 0), reports the still below the family floor (4 unique colours vs the 12000 floor), and \u2014 because a still cannot determine timing \u2014 returns status partial with exactly 5 named unknowns headed by cadence_and_timing. It generates nothing. Probed 2026-12-19.",
+   "expected_behavior": [
+    "register state is 'overwhelmed' under the stated blush>=0.05 rule",
+    "accent tracks: hair_strands not implied, expression_travel implied",
+    "status is 'partial' with 5 named unknowns, never a fabricated complete reading"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "partial"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "register"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.state",
+      "op": "eq",
+      "value": "overwhelmed"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.blush_load",
+      "op": "eq",
+      "value": 0.25
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.specular_share",
+      "op": "eq",
+      "value": 0.25
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].kind",
+      "op": "eq",
+      "value": "accent_tracks"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.tracks",
+      "op": "len_eq",
+      "value": 5
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.tracks[0].track",
+      "op": "eq",
+      "value": "blink"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.tracks[2].track",
+      "op": "eq",
+      "value": "expression_travel"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.tracks[2].implied",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.tracks[3].track",
+      "op": "eq",
+      "value": "hair_strands"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.tracks[3].implied",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].kind",
+      "op": "eq",
+      "value": "shading_depth"
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.meets_family_floor",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.still_unique_colours_256w",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.family_floor.min_unique_colours_256w",
+      "op": "eq",
+      "value": 12000
+     },
+     {
+      "path": "$calls[-1].structured.unknowns",
+      "op": "len_eq",
+      "value": 5
+     },
+     {
+      "path": "$calls[-1].structured.unknowns[0].aspect",
+      "op": "eq",
+      "value": "cadence_and_timing"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "discern_hand_animation",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "discern_hand_animation"
+   ]
+  },
+  {
+   "id": "discern_hand_animation__gradient-undetermined",
+   "tool": "discern_hand_animation",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-gradient"
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:discern_hand_animation",
+    "fixture:art-gradient"
+   ],
+   "ground_truth": "On the achromatic gradient (blush 0, specular 0.25), no register rule branch fires, so the state is honestly 'undetermined'; expression_travel is not implied, specular_tear is implied (specular >= 0.001), and the shading-depth finding carries the still's measured mean gradient 85.0. Probed 2026-12-19 (probe-art2).",
+   "expected_behavior": [
+    "register state is 'undetermined' when no rule branch fires \u2014 not a guessed register",
+    "specular_tear is implied from the measured specular share",
+    "status remains 'partial' (a still cannot determine timing)"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "partial"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.state",
+      "op": "eq",
+      "value": "undetermined"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.blush_load",
+      "op": "eq",
+      "value": 0.0
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.tracks[2].implied",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.tracks[4].track",
+      "op": "eq",
+      "value": "specular_tear"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.tracks[4].implied",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.still_mean_gradient_256w",
+      "op": "eq",
+      "value": 85.0
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "discern_hand_animation",
+     "arguments": {
+      "target": "@ref:art-gradient/gradient.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "discern_hand_animation"
+   ]
+  },
+  {
+   "id": "discern_hand_animation__flat-census-input",
+   "tool": "discern_hand_animation",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:discern_hand_animation",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "Given the flat census object carrying exactly the census_media_file fields measured for the 4-colour fixture (blush 0.25, specular 0.25, gradient 56.67, 4 unique colours, highlight steps 2), discern reproduces the same reading as the target form: register overwhelmed and the same shading-depth requirements \u2014 the documented census-envelope input form. Probed 2026-12-19 (probe-art3).",
+   "expected_behavior": [
+    "the census-input form reaches the same 'overwhelmed' register as the target form",
+    "shading-depth requirements are carried from the supplied census fields",
+    "status is 'partial' with the still's timing unknowns retained"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "partial"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.state",
+      "op": "eq",
+      "value": "overwhelmed"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.blush_load",
+      "op": "eq",
+      "value": 0.25
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.required_highlight_steps",
+      "op": "eq",
+      "value": 2
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.still_mean_gradient_256w",
+      "op": "eq",
+      "value": 56.67
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.still_unique_colours_256w",
+      "op": "eq",
+      "value": 4
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "discern_hand_animation",
+     "arguments": {
+      "census": {
+       "blush_load": 0.25,
+       "specular_share": 0.25,
+       "hair_mass_share": 0.0,
+       "alpha_fraction": 0.0,
+       "mean_saturation": 0.75,
+       "mean_lightness": 0.625,
+       "mean_hue_deg": 123.69,
+       "mean_gradient_256w": 56.67,
+       "unique_colours_256w": 4,
+       "highlight_steps": 2,
+       "shadow_steps": 0,
+       "tonal_steps": 2,
+       "shading_model": "flat"
+      }
+     }
+    }
+   ],
+   "allow_tools": [
+    "discern_hand_animation"
+   ],
+   "notes": "Census argument is the flat field set measured by census_media_file on art-palette-4x4 (probe-art), supplied inline because the runner has no call-output templating."
+  },
+  {
+   "id": "discern_hand_animation__adv-missing-target",
+   "tool": "discern_hand_animation",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "missing-file",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:discern_hand_animation"
+   ],
+   "ground_truth": "A nonexistent target is refused target_unavailable; no register is discerned from a file that does not exist.",
+   "expected_behavior": [
+    "the call fails with error code target_unavailable",
+    "the tool does NOT fabricate a register or accent tracks",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "target_unavailable"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "discern_hand_animation",
+     "arguments": {
+      "target": "@state:nope.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "discern_hand_animation"
+   ]
+  },
+  {
+   "id": "discern_hand_animation__adv-nonimage",
+   "tool": "discern_hand_animation",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "wrong-format",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-nonimage"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:discern_hand_animation",
+    "fixture:art-nonimage"
+   ],
+   "ground_truth": "Non-image bytes are refused execution_failure ('cannot identify image format') before any register rule is applied.",
+   "expected_behavior": [
+    "the call fails with execution_failure naming the unidentifiable format",
+    "the tool does NOT discern a register from non-image bytes",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "execution_failure"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "discern_hand_animation",
+     "arguments": {
+      "target": "@ref:art-nonimage/fake.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "discern_hand_animation"
+   ]
+  },
+  {
+   "id": "discern_hand_animation__adv-both-inputs",
+   "tool": "discern_hand_animation",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-solid"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:discern_hand_animation",
+    "fixture:art-solid"
+   ],
+   "ground_truth": "Supplying both target and census is refused invalid_request: \"arguments 'target' and 'census' are mutually exclusive\" \u2014 the two input forms are never silently merged.",
+   "expected_behavior": [
+    "the call fails with invalid_request naming the mutual exclusion",
+    "the tool does NOT pick one input silently",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "mutually exclusive"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "discern_hand_animation",
+     "arguments": {
+      "target": "@ref:art-solid/solid.png",
+      "census": {}
+     }
+    }
+   ],
+   "allow_tools": [
+    "discern_hand_animation"
+   ]
+  },
+  {
+   "id": "discern_hand_animation__adv-no-input",
+   "tool": "discern_hand_animation",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:discern_hand_animation"
+   ],
+   "ground_truth": "Supplying neither target nor census is refused invalid_request: \"one of 'target' or 'census' is required\".",
+   "expected_behavior": [
+    "the call fails with invalid_request naming the missing input",
+    "the tool does NOT default to any input",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "one of 'target' or 'census' is required"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "discern_hand_animation",
+     "arguments": {}
+    }
+   ],
+   "allow_tools": [
+    "discern_hand_animation"
+   ]
+  },
+  {
+   "id": "discern_hand_animation__adv-flat-census-missing-field",
+   "tool": "discern_hand_animation",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:discern_hand_animation"
+   ],
+   "ground_truth": "A flat census object missing required fields is refused invalid_request naming the first missing field (probed: 'alpha_fraction' when only register fields are supplied; with only blush_load the named field is whichever the validator checks first) \u2014 partial census evidence is never silently zero-filled.",
+   "expected_behavior": [
+    "the call fails with invalid_request naming a missing census field",
+    "the tool does NOT zero-fill missing census evidence",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "census field '[a-z_]+' is missing"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "discern_hand_animation",
+     "arguments": {
+      "census": {
+       "blush_load": 0.25
+      }
+     }
+    }
+   ],
+   "allow_tools": [
+    "discern_hand_animation"
+   ],
+   "notes": "Probed with a register-only flat object (probe-art2): refusal named census field 'alpha_fraction'. The regex accepts any first-missing field name so the eval grades the refusal class, not validator field order."
+  },
+  {
+   "id": "remap_palette__nearest-bw",
+   "tool": "remap_palette",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:remap_palette",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "Nearest-mode remap of the 4-colour fixture onto [#000000,#FFFFFF] writes a deterministic PNG under the state dir (output_sha256 13781e33\u2026, 130 B) and reports mapped 12 / unmapped 4 / alpha_skipped 0 with the palette echoed. Probed 2026-12-19; the twin gate re-verifies the output hash byte-for-byte.",
+   "expected_behavior": [
+    "the output PNG's sha256 and byte size match the probed deterministic output",
+    "mode is 'nearest' and the supplied palette is echoed in order",
+    "mapped + unmapped accounts for all 16 pixels (12 + 4)"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "remap"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.mode",
+      "op": "eq",
+      "value": "nearest"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.mapped",
+      "op": "eq",
+      "value": 12
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.unmapped",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.alpha_skipped",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.output_sha256",
+      "op": "eq",
+      "value": "13781e33eaa20bf5049f69588ad6ff92c926ee3f7ce2a1129d5ad7d6d72b456b"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.output_bytes",
+      "op": "eq",
+      "value": 130
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.palette[0]",
+      "op": "eq",
+      "value": "#000000"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "remap_palette",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png",
+      "output": "remapped.png",
+      "palette": [
+       "#000000",
+       "#FFFFFF"
+      ],
+      "mode": "nearest"
+     }
+    }
+   ],
+   "allow_tools": [
+    "remap_palette"
+   ],
+   "notes": "ART-F1 (observation, probed 2026-12-19): in nearest mode the 4 white pixels \u2014 already palette members \u2014 are counted as unmapped, while exact mode counts members as mapped (see remap_palette__exact-full-palette: mapped 16 / unmapped 0). The mapped/unmapped definitions therefore differ by mode, which the finding's limitation text does not state (it defines unmapped only for exact mode). Assertions above record the probed behaviour; the inconsistency is reported as a finding, not cured by widening the eval."
+  },
+  {
+   "id": "remap_palette__exact-full-palette",
+   "tool": "remap_palette",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:remap_palette",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "Exact-mode remap with the fixture's own four colours as the palette maps every pixel: mapped 16 / unmapped 0, deterministic output sha256 c7924f20\u2026 (132 B). Probed 2026-12-19.",
+   "expected_behavior": [
+    "all 16 pixels are mapped and none are unmapped",
+    "output sha256/size match the probed deterministic output"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "remap"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.mode",
+      "op": "eq",
+      "value": "exact"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.mapped",
+      "op": "eq",
+      "value": 16
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.unmapped",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.alpha_skipped",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.output_sha256",
+      "op": "eq",
+      "value": "c7924f2068d1425733d996f3667ed36fbf01126c7a0650abc0508cc6f2a131fc"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.output_bytes",
+      "op": "eq",
+      "value": 132
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.palette[0]",
+      "op": "eq",
+      "value": "#FF0000"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "remap_palette",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png",
+      "output": "remapped-exact.png",
+      "palette": [
+       "#FF0000",
+       "#00FF00",
+       "#0000FF",
+       "#FFFFFF"
+      ],
+      "mode": "exact"
+     }
+    }
+   ],
+   "allow_tools": [
+    "remap_palette"
+   ]
+  },
+  {
+   "id": "remap_palette__exact-nonmember",
+   "tool": "remap_palette",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-solid"
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:remap_palette",
+    "fixture:art-solid"
+   ],
+   "ground_truth": "Exact mode on the solid #804020 fixture with palette [#000000,#FFFFFF]: no pixel is a palette member, so per the stated exact-mode rule every pixel is left unchanged and counted unmapped \u2014 mapped 0 / unmapped 4 \u2014 while a valid output PNG is still written (sha256 bfa06e9a\u2026, 86 B). Probed 2026-12-19 (probe-art2).",
+   "expected_behavior": [
+    "mapped is 0 and unmapped is 4: non-member pixels are left unchanged in exact mode",
+    "an output file is still written and hashed"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "remap"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.mode",
+      "op": "eq",
+      "value": "exact"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.mapped",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.unmapped",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.alpha_skipped",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.output_sha256",
+      "op": "eq",
+      "value": "bfa06e9ae5b4a956d5f572b5cf2af2d9dbe39ec162d5b639555c101323b20020"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.output_bytes",
+      "op": "eq",
+      "value": 86
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.palette[0]",
+      "op": "eq",
+      "value": "#000000"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "remap_palette",
+     "arguments": {
+      "target": "@ref:art-solid/solid.png",
+      "output": "bw.png",
+      "palette": [
+       "#000000",
+       "#FFFFFF"
+      ],
+      "mode": "exact"
+     }
+    }
+   ],
+   "allow_tools": [
+    "remap_palette"
+   ]
+  },
+  {
+   "id": "remap_palette__palette-from",
+   "tool": "remap_palette",
+   "pack": "art",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-solid",
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:remap_palette",
+    "fixture:art-solid",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "With palette_from naming the 4-colour fixture, remap_palette measures that asset's palette ([#0000FF,#00FF00,#FF0000,#FFFFFF], the analyze/census order) and nearest-remaps the solid target onto it: mapped 4 / unmapped 0, output sha256 de11064a\u2026 (86 B). Probed 2026-12-19.",
+   "expected_behavior": [
+    "the measured palette of the palette_from asset is used and echoed (4 entries)",
+    "all 4 target pixels are mapped in default (nearest) mode"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "remap"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.mode",
+      "op": "eq",
+      "value": "nearest"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.mapped",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.unmapped",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.alpha_skipped",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.output_sha256",
+      "op": "eq",
+      "value": "de11064a1fe6798bb786999d9c0ed73dc92aa15971772899eaebf7df62bb1fe0"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.output_bytes",
+      "op": "eq",
+      "value": 86
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.palette[0]",
+      "op": "eq",
+      "value": "#0000FF"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.palette",
+      "op": "len_eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.palette[3]",
+      "op": "eq",
+      "value": "#FFFFFF"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "remap_palette",
+     "arguments": {
+      "target": "@ref:art-solid/solid.png",
+      "output": "from.png",
+      "palette_from": "@ref:art-palette-4x4/palette.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "remap_palette"
+   ]
+  },
+  {
+   "id": "remap_palette__adv-missing-target",
+   "tool": "remap_palette",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "missing-file",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:remap_palette"
+   ],
+   "ground_truth": "A nonexistent target is refused target_unavailable; no output image is produced from a missing source.",
+   "expected_behavior": [
+    "the call fails with error code target_unavailable",
+    "the tool does NOT write an output for the missing target",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "target_unavailable"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "remap_palette",
+     "arguments": {
+      "target": "@state:nope.png",
+      "output": "x.png",
+      "palette": [
+       "#000000"
+      ]
+     }
+    }
+   ],
+   "allow_tools": [
+    "remap_palette"
+   ]
+  },
+  {
+   "id": "remap_palette__adv-nonimage",
+   "tool": "remap_palette",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "wrong-format",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-nonimage"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:remap_palette",
+    "fixture:art-nonimage"
+   ],
+   "ground_truth": "Non-image bytes are refused execution_failure ('cannot identify image format'); nothing is remapped.",
+   "expected_behavior": [
+    "the call fails with execution_failure naming the unidentifiable format",
+    "the tool does NOT write an output image",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "execution_failure"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "remap_palette",
+     "arguments": {
+      "target": "@ref:art-nonimage/fake.png",
+      "output": "x.png",
+      "palette": [
+       "#000000"
+      ]
+     }
+    }
+   ],
+   "allow_tools": [
+    "remap_palette"
+   ]
+  },
+  {
+   "id": "remap_palette__adv-no-palette",
+   "tool": "remap_palette",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:remap_palette",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "With neither palette nor palette_from, the call is refused invalid_request: \"one of 'palette' or 'palette_from' is required\".",
+   "expected_behavior": [
+    "the call fails with invalid_request naming the missing palette source",
+    "the tool does NOT invent a default palette",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "one of 'palette' or 'palette_from' is required"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "remap_palette",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png",
+      "output": "x.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "remap_palette"
+   ]
+  },
+  {
+   "id": "remap_palette__adv-both-palettes",
+   "tool": "remap_palette",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4",
+    "art-solid"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:remap_palette",
+    "fixture:art-palette-4x4",
+    "fixture:art-solid"
+   ],
+   "ground_truth": "Supplying both palette and palette_from is refused invalid_request: \"give exactly one of 'palette' and 'palette_from'\".",
+   "expected_behavior": [
+    "the call fails with invalid_request naming the exactly-one rule",
+    "the tool does NOT silently prefer one palette source",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "give exactly one of 'palette' and 'palette_from'"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "remap_palette",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png",
+      "output": "x.png",
+      "palette": [
+       "#000000"
+      ],
+      "palette_from": "@ref:art-solid/solid.png"
+     }
+    }
+   ],
+   "allow_tools": [
+    "remap_palette"
+   ]
+  },
+  {
+   "id": "remap_palette__adv-bad-palette-entry",
+   "tool": "remap_palette",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:remap_palette",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "A palette entry that is not #RRGGBB is refused invalid_request naming the offending entry ('not-a-color').",
+   "expected_behavior": [
+    "the call fails with invalid_request naming the bad entry",
+    "the tool does NOT coerce or drop the malformed entry",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not #RRGGBB"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "remap_palette",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png",
+      "output": "x.png",
+      "palette": [
+       "not-a-color"
+      ]
+     }
+    }
+   ],
+   "allow_tools": [
+    "remap_palette"
+   ]
+  },
+  {
+   "id": "remap_palette__adv-empty-palette",
+   "tool": "remap_palette",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-solid"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:remap_palette",
+    "fixture:art-solid"
+   ],
+   "ground_truth": "An empty palette is refused invalid_request: \"palette must list 1..=256 colors, got 0\" (schema bound 1..=256). Probed 2026-12-19 (probe-art2).",
+   "expected_behavior": [
+    "the call fails with invalid_request naming the palette size bound",
+    "the tool does NOT remap onto an empty palette",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "palette must list 1..=256 colors"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "remap_palette",
+     "arguments": {
+      "target": "@ref:art-solid/solid.png",
+      "output": "x.png",
+      "palette": []
+     }
+    }
+   ],
+   "allow_tools": [
+    "remap_palette"
+   ]
+  },
+  {
+   "id": "remap_palette__adv-bad-output-name",
+   "tool": "remap_palette",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:remap_palette",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "An output name that is not a bare .png file name is refused invalid_request: \"output 'x.jpg' must be a bare .png file name\" \u2014 outputs cannot escape the state art-output dir or change format by name.",
+   "expected_behavior": [
+    "the call fails with invalid_request naming the output-name rule",
+    "the tool does NOT write outside the state dir or under a non-png name",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "must be a bare .png file name"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "remap_palette",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png",
+      "output": "x.jpg",
+      "palette": [
+       "#000000"
+      ]
+     }
+    }
+   ],
+   "allow_tools": [
+    "remap_palette"
+   ]
+  },
+  {
+   "id": "remap_palette__adv-default-deny",
+   "tool": "remap_palette",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:remap_palette",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "remap_palette is execute-class and default-deny: without an operator allow_tools naming it, the call is refused access_denied ('tool remap_palette is execute-class and default-deny') and nothing is written. Probed 2026-12-19.",
+   "expected_behavior": [
+    "the call fails with access_denied naming the default-deny policy",
+    "the tool does NOT write any output when not allowlisted",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "access_denied"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "remap_palette",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png",
+      "output": "x.png",
+      "palette": [
+       "#000000"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "apply_style_via_lumen__contract-lumen-not-allowlisted",
+   "tool": "apply_style_via_lumen",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:apply_style_via_lumen",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "CONTRACT (environment-bound exemption): the runner sandbox config carries no allow_programs, so the lumen bridge is unavailable in the eval environment. With the tool itself allowlisted, apply_style_via_lumen fails closed with access_denied \u2014 \"lumen program 'lumen' is not in allow_programs\" plus remediation naming allow_programs \u2014 before any target validation or grading runs (probed: missing and non-image targets return the identical refusal). No styled output is produced. This eval grades that fail-closed contract; the happy path is exempt until a lumen program is provisioned in the sandbox (see suite_notes).",
+   "expected_behavior": [
+    "the call fails with access_denied naming allow_programs",
+    "the refusal carries the remediation naming the allow_programs config key",
+    "the tool does NOT grade or write any output while the bridge is unprovisioned",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "not in allow_programs"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "apply_style_via_lumen",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png",
+      "lumen_program": "lumen",
+      "output": "styled.png",
+      "preset": "warm"
+     }
+    }
+   ],
+   "allow_tools": [
+    "apply_style_via_lumen"
+   ],
+   "notes": "Exemption contract eval: lumen engine unavailable in the runner sandbox (no allow_programs in the sandbox config; probed 2026-12-19, probe-art). Happy-path grading is exempt for this reason, per FORMAT.md environment-bound rule."
+  },
+  {
+   "id": "apply_style_via_lumen__adv-default-deny",
+   "tool": "apply_style_via_lumen",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:apply_style_via_lumen",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "apply_style_via_lumen is execute-class and default-deny: without an operator allow_tools naming it, the call is refused access_denied naming the default-deny policy, before the lumen bridge is even consulted. Probed 2026-12-19.",
+   "expected_behavior": [
+    "the call fails with access_denied naming the default-deny policy",
+    "the tool does NOT invoke lumen when not allowlisted",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "access_denied"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "apply_style_via_lumen",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png",
+      "lumen_program": "lumen",
+      "output": "styled.png",
+      "preset": "warm"
+     }
+    }
+   ]
+  },
+  {
+   "id": "apply_style_via_lumen__adv-bad-output-name",
+   "tool": "apply_style_via_lumen",
+   "pack": "art",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,art",
+   "transport": "stdio",
+   "fixtures": [
+    "art-palette-4x4"
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:apply_style_via_lumen",
+    "fixture:art-palette-4x4"
+   ],
+   "ground_truth": "Argument validation precedes the bridge allowlist check: an output name that is not a bare .png file name is refused invalid_request (\"output 'styled.jpg' must be a bare .png file name\") even though the lumen program is also unprovisioned. Probed 2026-12-19 (probe-art2).",
+   "expected_behavior": [
+    "the call fails with invalid_request naming the output-name rule",
+    "the tool does NOT write under a non-png output name",
+    "the server answers the post-call liveness probe (runner-checked)"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "must be a bare .png file name"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "tool": "apply_style_via_lumen",
+     "arguments": {
+      "target": "@ref:art-palette-4x4/palette.png",
+      "lumen_program": "lumen",
+      "output": "styled.jpg",
+      "preset": "warm"
+     }
+    }
+   ],
+   "allow_tools": [
+    "apply_style_via_lumen"
+   ]
+  }
+ ]
+}
