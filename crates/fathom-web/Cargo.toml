@@ -8,6 +8,6 @@ description = "fathom web set: public Notion page-tree extraction — the full b
 
 [dependencies]
 base64.workspace = true
-fathom-core = { version = "0.8.0", path = "../fathom-core" }
+fathom-core = { version = "0.9.0", path = "../fathom-core" }
 serde.workspace = true
 serde_json.workspace = true
