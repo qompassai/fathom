@@ -36,6 +36,7 @@ pub mod dialogue;
 pub mod dispatch;
 pub mod dragonbones;
 pub mod engine;
+pub mod fsb5_decode;
 pub mod function_match;
 pub mod game;
 pub mod gamemaker;
@@ -47,9 +48,9 @@ pub mod godot_project;
 pub mod godot_save;
 pub mod gpu;
 pub mod il2cpp;
-pub mod il2cpp_metadata;
 pub mod il2cpp_crypto;
 pub mod il2cpp_layout;
+pub mod il2cpp_metadata;
 pub mod iostore;
 pub mod jadart;
 pub mod keyhunt;
@@ -86,8 +87,8 @@ pub mod system4;
 pub mod tauri;
 pub mod texture_codec;
 pub mod uasset;
-pub mod ue_cooked;
 pub mod ue_convert;
+pub mod ue_cooked;
 pub mod ui;
 pub mod unity;
 pub mod unity_clip_census;
@@ -1515,6 +1516,19 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(audio_re::extract_fsb5_audio),
+    );
+    registry.register(
+        descriptor(
+            "decode_fsb5",
+            ToolClass::Observe,
+            "fmod",
+            "Decode an FMOD FSB5 container (one or more concatenated              banks) natively into an output directory under a target              root, with a manifest: PCM streams become WAV, Vorbis              streams are reconstructed into standard Ogg Vorbis and              decoded to PCM WAV through the pinned FMOD setup table              (a setup id the table does not carry is refused by              name), and all other codecs are named not_decoded",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(fsb5_decode::decode_fsb5),
     );
     registry.register(
         descriptor(
