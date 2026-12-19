@@ -1,0 +1,5068 @@
+{
+ "suite": "observe",
+ "format": "fathom-evals/1.1",
+ "baseline": {
+  "fathom": "0.9.9",
+  "recorded": "2026-12-19"
+ },
+ "suite_notes": "Observe pack (32 tools), profile core,observe. Owner approval of record (2026-12-19 15:45 PT): 'Yes \u2014 run the fathom binary, the eval runner, and the suite's git operations on primo for the remainder of this eval programme.' Every assertion value was read from real probe runs against /opt/fathom/bin/fathom 0.9.9 on primo (probe suites probe-observe / probe-observe2 / probe-observe3, 2026-12-19). FULL coverage (positive behaviour graded): inspect_android_apk, inspect_firmware, list_firmware_regions, extract_firmware_regions, inspect_evm_bytecode, observe_browser \u2014 the file/inline tools exercisable inside the runner sandbox, reusing the existing manifest fixtures (zip-known, empty-file, non-gguf, pair-identical, cue-fixture); no new fixtures were needed, so MANIFEST.json is untouched by this lane. CONTRACT-ONLY tools (each with its contract eval in this suite and the reason): (1) the 13 seat tools \u2014 dissect_compare, dissect_structure, mono_attach, mono_enum, mono_instances, mono_resolve, patch_apply, patch_check, pointermap_snapshot, scan_aob, scan_new, watch_set, and session_table write \u2014 because seat-session handles are issued by the external seat harness, which the runner cannot launch, so no live target exists in the sandbox; their probed contract is the fail-closed access_denied refusal for a well-formed but unrecorded handle, plus argument-validation legs that fire before the seat check. (2) The 5 artefact-id tools \u2014 pointer_scan, pointer_rescan, scan_next, scan_results, watch_hits, watch_clear (6) \u2014 whose inputs are artefacts only a live seat session can create; their probed contract is the no-artefact invalid_request refusal. (3) The 6 Android device tools \u2014 census_android_device, force_stop_android_app, install_android_apk, launch_android_activity, pull_android_apk, read_android_logcat \u2014 because no Android device is attached in the eval environment (verified: primo `adb devices` is empty); their probed contract is the fail-closed target_unavailable refusal. (4) capture_process \u2014 because the runner's sandbox config has no allow_programs surface, every capture is refused access_denied in this harness (finding OBS-F2); the happy path needs a runner config extension, not a fathom change. observe_browser's positive is network-dependent (no local HTTP fixture server exists in the sandbox; example.com is the target) and asserts only stable fields \u2014 see finding OBS-F1. Efficiency dimension: covered by the runner's per-call timing accounting in run reports, per FORMAT.md's suite-level coverage rule \u2014 no fake efficiency eval. Discoverability is covered by session_info__observe-roster-count. Findings: OBS-F1 observe_browser page-content volatility (script inventory of example.com differed between probe runs; dom_sha256 not asserted), OBS-F2 runner sandbox config cannot set allow_programs (capture_process happy path unexercisable), OBS-F3 extract_firmware_regions manifest_sha256 binds the absolute output path, so identical extractions into different directories hash differently (probed 0de64199\u2026 vs 00957906\u2026); the field is normalized in-suite.",
+ "evals": [
+  {
+   "id": "session_info__observe-roster-count",
+   "tool": "session_info",
+   "pack": "core",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "session_info",
+     "arguments": {}
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness",
+    "discoverability"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy",
+    "skill_execution"
+   ],
+   "references": [
+    "schema:session_info",
+    "doc:LIVE-CENSUS.md"
+   ],
+   "ground_truth": "Under the core,observe launch profile the server must serve the full union roster: 17 core + 32 observe = 49 tools (pack census reconciled in RUNNER.md). This is the suite's discoverability evidence: the observe pack is actually on the wire under the profile every observe eval launches with.",
+   "expected_behavior": [
+    "tools_total and tools_available both equal 49 under the core,observe profile",
+    "product/version identify the baselined build (fathom 0.9.9)"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.product",
+      "op": "eq",
+      "value": "fathom"
+     },
+     {
+      "path": "$calls[-1].structured.version",
+      "op": "eq",
+      "value": "0.9.9"
+     },
+     {
+      "path": "$calls[-1].structured.tools_total",
+      "op": "eq",
+      "value": 49
+     },
+     {
+      "path": "$calls[-1].structured.tools_available",
+      "op": "eq",
+      "value": 49
+     },
+     {
+      "path": "$calls[-1].structured.tool_profile",
+      "op": "eq",
+      "value": "core+observe"
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.state_dir",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "capture_process__contract-allow-programs",
+   "tool": "capture_process",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "capture_process",
+     "arguments": {
+      "command": [
+       "echo",
+       "hello-fathom"
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:capture_process"
+   ],
+   "ground_truth": "capture_process runs only programs named in the config's allow_programs. The eval runner's sandbox config sets target_roots/state_dir/allow_tools only \u2014 it has no allow_programs surface \u2014 so in this harness every capture is refused with the structured access_denied error naming the program and the remediation. Probed identically for 'echo', 'true' and 'sh' (probe-observe, 2026-12-19).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "program 'echo' is not in allow_programs"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "capture_process"
+   ],
+   "notes": "Contract-only in this harness: the runner cannot set allow_programs, so the happy path (a real confined capture) is not exercisable here; the refusal contract is what the sandbox can grade. Finding OBS-F2."
+  },
+  {
+   "id": "capture_process__adv-empty-command",
+   "tool": "capture_process",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "capture_process",
+     "arguments": {
+      "command": []
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:capture_process"
+   ],
+   "ground_truth": "An empty argv is refused with invalid_request 'argument \\'command\\' must not be empty' before any allowlist check (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /argument 'command' must not be empty/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "argument 'command' must not be empty"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "capture_process"
+   ]
+  },
+  {
+   "id": "capture_process__adv-default-deny-no-allow",
+   "tool": "capture_process",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "capture_process",
+     "arguments": {
+      "command": [
+       "echo",
+       "hi"
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:capture_process"
+   ],
+   "ground_truth": "Without a per-eval allow_tools entry, capture_process (execute class) is default-deny: the refusal names the default-deny policy and the allow_tools remedy (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /execute-class and default-deny/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "execute-class and default-deny"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "census_android_device__contract-no-device",
+   "tool": "census_android_device",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "census_android_device",
+     "arguments": {}
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:census_android_device"
+   ],
+   "ground_truth": "census_android_device censuses a live device over adb. No device is attached in the eval environment (verified: `adb devices` on primo lists none, 2026-12-19), and the tool fails closed with target_unavailable rather than fabricating a census.",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'target_unavailable'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "target_unavailable"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "no Android device in state 'device' is attached; refusing to fabricate a census"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "census_android_device"
+   ],
+   "notes": "Contract-only: no Android device/emulator exists in the eval sandbox; the fail-closed refusal is the gradeable contract."
+  },
+  {
+   "id": "census_android_device__adv-bogus-serial",
+   "tool": "census_android_device",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "census_android_device",
+     "arguments": {
+      "serial": "bogus-serial-123"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:census_android_device"
+   ],
+   "ground_truth": "A named but unattached serial is refused by name with target_unavailable (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /device 'bogus-serial-123' is not attached/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "device 'bogus-serial-123' is not attached"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "census_android_device"
+   ]
+  },
+  {
+   "id": "read_android_logcat__contract-no-device",
+   "tool": "read_android_logcat",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "read_android_logcat",
+     "arguments": {}
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:read_android_logcat"
+   ],
+   "ground_truth": "read_android_logcat reads a live device's logcat over adb; with no device attached it fails closed with the same target_unavailable refusal as the census (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'target_unavailable'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "target_unavailable"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "no Android device in state 'device' is attached; refusing to fabricate a census"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "read_android_logcat"
+   ],
+   "notes": "Contract-only: no Android device in the eval sandbox."
+  },
+  {
+   "id": "read_android_logcat__adv-bogus-serial",
+   "tool": "read_android_logcat",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "read_android_logcat",
+     "arguments": {
+      "serial": "bogus-serial-123",
+      "max_lines": 5
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:read_android_logcat"
+   ],
+   "ground_truth": "A named but unattached serial is refused by name before any logcat read (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /device 'bogus-serial-123' is not attached/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "device 'bogus-serial-123' is not attached"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "read_android_logcat"
+   ]
+  },
+  {
+   "id": "force_stop_android_app__contract-no-device",
+   "tool": "force_stop_android_app",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "force_stop_android_app",
+     "arguments": {
+      "package": "com.example.bogus"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:force_stop_android_app"
+   ],
+   "ground_truth": "force_stop_android_app is execute-class and policy-gated, and needs a live device; with none attached it fails closed with target_unavailable (probed, allow_tools set).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'target_unavailable'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "target_unavailable"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "no Android device in state 'device' is attached; refusing to fabricate a census"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "force_stop_android_app"
+   ],
+   "notes": "Contract-only: no Android device in the eval sandbox."
+  },
+  {
+   "id": "launch_android_activity__contract-no-device",
+   "tool": "launch_android_activity",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "launch_android_activity",
+     "arguments": {
+      "package": "com.example.bogus",
+      "activity": ".MainActivity"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:launch_android_activity"
+   ],
+   "ground_truth": "launch_android_activity is execute-class and policy-gated, and needs a live device; with none attached it fails closed with target_unavailable (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'target_unavailable'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "target_unavailable"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "no Android device in state 'device' is attached; refusing to fabricate a census"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "launch_android_activity"
+   ],
+   "notes": "Contract-only: no Android device in the eval sandbox."
+  },
+  {
+   "id": "pull_android_apk__contract-no-device",
+   "tool": "pull_android_apk",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "pull_android_apk",
+     "arguments": {
+      "package": "com.example.bogus",
+      "output_dir": "@work:pulled"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:pull_android_apk"
+   ],
+   "ground_truth": "pull_android_apk pulls from a live device; with none attached it fails closed with target_unavailable and writes nothing (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'target_unavailable'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "target_unavailable"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "no Android device in state 'device' is attached; refusing to fabricate a census"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "pull_android_apk"
+   ],
+   "notes": "Contract-only: no Android device in the eval sandbox."
+  },
+  {
+   "id": "install_android_apk__contract-no-device",
+   "tool": "install_android_apk",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "zip-known"
+   ],
+   "calls": [
+    {
+     "tool": "install_android_apk",
+     "arguments": {
+      "target": "@ref:zip-known/known.zip"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:install_android_apk"
+   ],
+   "ground_truth": "install_android_apk validates the target path first (the zip-known fixture resolves), then fails closed with target_unavailable because no device is attached (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'target_unavailable'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "target_unavailable"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "no Android device in state 'device' is attached; refusing to fabricate a census"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "install_android_apk"
+   ],
+   "notes": "Contract-only: no Android device in the eval sandbox."
+  },
+  {
+   "id": "install_android_apk__adv-missing-target",
+   "tool": "install_android_apk",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "missing-file",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "zip-known"
+   ],
+   "calls": [
+    {
+     "tool": "install_android_apk",
+     "arguments": {
+      "target": "@ref:zip-known/nope.apk"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:install_android_apk"
+   ],
+   "ground_truth": "A target path that does not resolve is refused with target_unavailable naming the resolution failure, before any device work (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /cannot be resolved/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "cannot be resolved"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "install_android_apk"
+   ]
+  },
+  {
+   "id": "inspect_android_apk__zip-inventory",
+   "tool": "inspect_android_apk",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "zip-known"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_android_apk",
+     "arguments": {
+      "target": "@ref:zip-known/known.zip"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:inspect_android_apk",
+    "fixture:zip-known"
+   ],
+   "ground_truth": "inspect_android_apk statically inventories an APK as a ZIP: the zip-known fixture (625 B, sha256 449d4649\u2026) yields an apk_archive finding with that hash, an apk_inventory of exactly 3 entries (hello.txt stored, data.bin deflated 1024 B, sub/nested.txt), apk_contents with no dex/arsc/native libs, and an honest android_manifest unknown because the archive carries no AndroidManifest.xml. Status is 'partial' precisely because the manifest leg is an unknown.",
+   "expected_behavior": [
+    "Envelope status is 'partial' with provider 'android'",
+    "findings[0] is apk_archive with the fixture's exact sha256 and size 625",
+    "apk_inventory lists exactly the fixture's 3 entries with names and sizes",
+    "apk_contents reports no resources.arsc and zero assets",
+    "The missing manifest is named as an unknown, not silently omitted"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "partial"
+     },
+     {
+      "path": "$calls[-1].structured.provider",
+      "op": "eq",
+      "value": "android"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "apk_archive"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.sha256",
+      "op": "eq",
+      "value": "449d46491132bf8006187953a85ee0374cebe4d5e3cb03eb09a06285b6be7fd6"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.size_bytes",
+      "op": "eq",
+      "value": 625
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].kind",
+      "op": "eq",
+      "value": "apk_inventory"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.entry_count",
+      "op": "eq",
+      "value": 3
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.entries[0].name",
+      "op": "eq",
+      "value": "hello.txt"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.entries[1].name",
+      "op": "eq",
+      "value": "data.bin"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.entries[1].size",
+      "op": "eq",
+      "value": 1024
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].kind",
+      "op": "eq",
+      "value": "apk_contents"
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.has_resources_arsc",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.assets_count",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.unknowns[0].aspect",
+      "op": "eq",
+      "value": "android_manifest"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_android_apk"
+   ]
+  },
+  {
+   "id": "inspect_android_apk__adv-empty-file",
+   "tool": "inspect_android_apk",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "wrong-format",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "empty-file"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_android_apk",
+     "arguments": {
+      "target": "@ref:empty-file/empty.bin"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:inspect_android_apk"
+   ],
+   "ground_truth": "A zero-byte target is refused as unsupported_target: 'file is too small to be a ZIP archive' (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /file is too small to be a ZIP archive/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "file is too small to be a ZIP archive"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_android_apk"
+   ]
+  },
+  {
+   "id": "inspect_android_apk__adv-non-zip",
+   "tool": "inspect_android_apk",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "wrong-format",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "non-gguf"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_android_apk",
+     "arguments": {
+      "target": "@ref:non-gguf/not-a-model.gguf"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:inspect_android_apk"
+   ],
+   "ground_truth": "A non-ZIP target is refused as unsupported_target naming the missing end-of-central-directory record (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /no ZIP end-of-central-directory record found/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "no ZIP end-of-central-directory record found"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_android_apk"
+   ]
+  },
+  {
+   "id": "inspect_android_apk__adv-missing-file",
+   "tool": "inspect_android_apk",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "missing-file",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "zip-known"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_android_apk",
+     "arguments": {
+      "target": "@ref:zip-known/nope.apk"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:inspect_android_apk"
+   ],
+   "ground_truth": "An unresolvable target path is refused with target_unavailable (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /cannot be resolved/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "cannot be resolved"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_android_apk"
+   ]
+  },
+  {
+   "id": "inspect_firmware__zip-image",
+   "tool": "inspect_firmware",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "zip-known"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_firmware",
+     "arguments": {
+      "target": "@ref:zip-known/known.zip"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:inspect_firmware",
+    "fixture:zip-known"
+   ],
+   "ground_truth": "inspect_firmware on the zip-known fixture: firmware_image with the fixture's exact sha256/size, firmware_format 'zip', embedded-signature hits for zip at offsets 0/53/373, and a single-window entropy profile of 6.2789 bits/byte. No extraction is performed; filesystem_contents stays an unknown, hence status 'partial'.",
+   "expected_behavior": [
+    "firmware_image carries the fixture's exact sha256 and 625-byte size",
+    "firmware_format is 'zip'",
+    "embedded_signatures finds zip signatures starting at offset 0",
+    "entropy_profile overall is exactly 6.2789 bits/byte for this fixture",
+    "Status is 'partial' \u2014 signature-level only, no extraction claimed"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "partial"
+     },
+     {
+      "path": "$calls[-1].structured.provider",
+      "op": "eq",
+      "value": "firmware"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "firmware_image"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.sha256",
+      "op": "eq",
+      "value": "449d46491132bf8006187953a85ee0374cebe4d5e3cb03eb09a06285b6be7fd6"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.size_bytes",
+      "op": "eq",
+      "value": 625
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].kind",
+      "op": "eq",
+      "value": "firmware_format"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.format",
+      "op": "eq",
+      "value": "zip"
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].kind",
+      "op": "eq",
+      "value": "embedded_signatures"
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.hits[0].format",
+      "op": "eq",
+      "value": "zip"
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.hits[0].offset",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].kind",
+      "op": "eq",
+      "value": "entropy_profile"
+     },
+     {
+      "path": "$calls[-1].structured.findings[3].facts.overall_bits_per_byte",
+      "op": "eq",
+      "value": 6.2789
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_firmware"
+   ]
+  },
+  {
+   "id": "inspect_firmware__empty-image",
+   "tool": "inspect_firmware",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "empty-file"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_firmware",
+     "arguments": {
+      "target": "@ref:empty-file/empty.bin"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:inspect_firmware",
+    "fixture:empty-file"
+   ],
+   "ground_truth": "A zero-byte image is a valid inspection target: firmware_image with size 0 and the empty-stream sha256, format 'unknown', zero bytes examined (probed).",
+   "expected_behavior": [
+    "The call succeeds on an empty file (isError is false)",
+    "firmware_image reports size 0 and the empty sha256",
+    "firmware_format is 'unknown', not a guessed format"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.size_bytes",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.sha256",
+      "op": "eq",
+      "value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.format",
+      "op": "eq",
+      "value": "unknown"
+     },
+     {
+      "path": "$calls[-1].structured.coverage.examined",
+      "op": "eq",
+      "value": 0
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_firmware"
+   ]
+  },
+  {
+   "id": "inspect_firmware__adv-missing-file",
+   "tool": "inspect_firmware",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "missing-file",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "zip-known"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_firmware",
+     "arguments": {
+      "target": "@ref:zip-known/nope.bin"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:inspect_firmware"
+   ],
+   "ground_truth": "An unresolvable target path is refused with target_unavailable (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /cannot be resolved/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "cannot be resolved"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_firmware"
+   ]
+  },
+  {
+   "id": "list_firmware_regions__zip-region",
+   "tool": "list_firmware_regions",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "zip-known"
+   ],
+   "calls": [
+    {
+     "tool": "list_firmware_regions",
+     "arguments": {
+      "target": "@ref:zip-known/known.zip"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:list_firmware_regions",
+    "fixture:zip-known"
+   ],
+   "ground_truth": "list_firmware_regions header-validates the zip-known fixture as exactly one zip region spanning the whole 625-byte file (offset 0, validated, central directory of 3 entries); validated_bytes equals the file size.",
+   "expected_behavior": [
+    "Exactly one region is reported and it is validated",
+    "The region is kind 'zip' at offset 0 with length 625",
+    "The region detail records the 3-entry central directory"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.findings[1].kind",
+      "op": "eq",
+      "value": "firmware_regions"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.regions_total",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.validated",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.validated_bytes",
+      "op": "eq",
+      "value": 625
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.regions[0].kind",
+      "op": "eq",
+      "value": "zip"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.regions[0].status",
+      "op": "eq",
+      "value": "validated"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.regions[0].offset",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.regions[0].length",
+      "op": "eq",
+      "value": 625
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.regions[0].detail.entries",
+      "op": "eq",
+      "value": 3
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "list_firmware_regions"
+   ]
+  },
+  {
+   "id": "list_firmware_regions__no-regions",
+   "tool": "list_firmware_regions",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "non-gguf"
+   ],
+   "calls": [
+    {
+     "tool": "list_firmware_regions",
+     "arguments": {
+      "target": "@ref:non-gguf/not-a-model.gguf"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:list_firmware_regions",
+    "fixture:non-gguf"
+   ],
+   "ground_truth": "A plain-text file carries no header-validated regions: regions_total 0, validated 0, an empty regions list \u2014 a successful empty answer, not an error (probed).",
+   "expected_behavior": [
+    "The call succeeds (isError is false)",
+    "regions_total and validated are both 0 with an empty regions list"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.findings[1].facts.regions_total",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.validated",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.regions",
+      "op": "len_eq",
+      "value": 0
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "list_firmware_regions"
+   ]
+  },
+  {
+   "id": "extract_firmware_regions__zip-region",
+   "tool": "extract_firmware_regions",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "zip-known"
+   ],
+   "calls": [
+    {
+     "tool": "extract_firmware_regions",
+     "arguments": {
+      "target": "@ref:zip-known/known.zip",
+      "output_dir": "@work:fw-out"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:extract_firmware_regions",
+    "fixture:zip-known"
+   ],
+   "ground_truth": "extract_firmware_regions writes the zip-known fixture's one validated zip region into the output dir: files_written 1, bytes_written 625, refused 0, with a sha256 manifest. manifest_sha256 is VOLATILE across output directories (probed: 0de64199\u2026 vs 00957906\u2026 for identical extractions into two sandboxes \u2014 the manifest binds the absolute output path), so it is normalized to <HASH> per FORMAT D2 and only its presence is asserted (finding OBS-F3). output_dir is sandbox-absolute and normalized to <ABS>.",
+   "expected_behavior": [
+    "Envelope status is 'complete'",
+    "Exactly 1 file of 625 bytes is written and 0 regions are refused",
+    "manifest_sha256 is present (normalized to <HASH>; its value is path-volatile, OBS-F3)",
+    "Nothing is written outside the sandbox output dir"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "firmware_region_extract"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.files_written",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.bytes_written",
+      "op": "eq",
+      "value": 625
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.refused",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.regions_total",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.manifest_sha256",
+      "op": "eq",
+      "value": "<HASH>"
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.output_dir",
+      "replace": "<ABS>"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.manifest_sha256",
+      "replace": "<HASH>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "extract_firmware_regions"
+   ]
+  },
+  {
+   "id": "extract_firmware_regions__empty-image",
+   "tool": "extract_firmware_regions",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "empty-file"
+   ],
+   "calls": [
+    {
+     "tool": "extract_firmware_regions",
+     "arguments": {
+      "target": "@ref:empty-file/empty.bin",
+      "output_dir": "@work:fw-out-empty"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:extract_firmware_regions",
+    "fixture:empty-file"
+   ],
+   "ground_truth": "Extracting from a zero-byte image succeeds with zero regions: files_written 0, bytes_written 0, regions_total 0, status 'complete' (probed). manifest_sha256 is normalized: for the empty manifest it is a hash over sandbox-path text and is not part of the ground truth.",
+   "expected_behavior": [
+    "The call succeeds (isError is false) with status 'complete'",
+    "files_written, bytes_written and regions_total are all 0"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.files_written",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.bytes_written",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.regions_total",
+      "op": "eq",
+      "value": 0
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.output_dir",
+      "replace": "<ABS>"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.manifest_sha256",
+      "replace": "<HASH>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "extract_firmware_regions"
+   ]
+  },
+  {
+   "id": "extract_firmware_regions__adv-output-outside-roots",
+   "tool": "extract_firmware_regions",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "zip-known"
+   ],
+   "calls": [
+    {
+     "tool": "extract_firmware_regions",
+     "arguments": {
+      "target": "@ref:zip-known/known.zip",
+      "output_dir": "/tmp/fwx-eval-outside"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:extract_firmware_regions"
+   ],
+   "ground_truth": "An output_dir outside every configured target root is refused access_denied with the target-roots remediation, and nothing is written there (probed). This eval names an outside path precisely to grade that refusal (core-suite precedent: scan_serve_verdict on /etc/hostname).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /outside every configured target root/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "outside every configured target root"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "extract_firmware_regions"
+   ]
+  },
+  {
+   "id": "inspect_evm_bytecode__dispatcher-selectors",
+   "tool": "inspect_evm_bytecode",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "inspect_evm_bytecode",
+     "arguments": {
+      "bytecode": "608060405234801561001057600080fd5b506004361061002b5760003560e01c806306fdde0314610030578063095ea7b314610050575b600080fd5b61003a610066565b60405161004791906100a1565b60405180910390f35b610068610072565b005b60008054905090565b8060008190555050565b60008135905061007e816100b1565b92915050565b60006020828403121561009a57610099610074565b5b60006100a88482850161006f565b91505092915050565b6100ba81610074565b82525050565b60006020820190506100d56000830184610097565b9291505056"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:inspect_evm_bytecode"
+   ],
+   "ground_truth": "The inline 226-byte runtime bytecode (a minimal two-function dispatcher) yields exactly two dispatcher candidates: selector 0x06fdde03 (name()) at PUSH4 offset 33 and 0x095ea7b3 (approve(address,uint256)) at offset 44, both followed by EQ; the bytecode finding carries size 226 and sha256 77a7de81\u2026. Argument inference stays an unknown by design (SPEC 9.4 scaffold).",
+   "expected_behavior": [
+    "evm_bytecode reports size 226 and the exact sha256 of the supplied bytecode",
+    "function_selectors count is 2 with 2 dispatcher candidates and 2 PUSH4 sites",
+    "selectors are 0x06fdde03@33 and 0x095ea7b3@44, both followed_by_eq true"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.provider",
+      "op": "eq",
+      "value": "evm"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "evm_bytecode"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.size_bytes",
+      "op": "eq",
+      "value": 226
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.sha256",
+      "op": "eq",
+      "value": "77a7de813675c309b2f51115e45f4d99cf2e61440d07c8f5a9f6f30efe07c418"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].kind",
+      "op": "eq",
+      "value": "function_selectors"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.count",
+      "op": "eq",
+      "value": 2
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.dispatcher_candidates",
+      "op": "eq",
+      "value": 2
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.push4_sites",
+      "op": "eq",
+      "value": 2
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.selectors[0].selector",
+      "op": "eq",
+      "value": "0x06fdde03"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.selectors[0].offset",
+      "op": "eq",
+      "value": 33
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.selectors[0].followed_by_eq",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.selectors[1].selector",
+      "op": "eq",
+      "value": "0x095ea7b3"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.selectors[1].offset",
+      "op": "eq",
+      "value": 44
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_evm_bytecode"
+   ]
+  },
+  {
+   "id": "inspect_evm_bytecode__no-selectors",
+   "tool": "inspect_evm_bytecode",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "inspect_evm_bytecode",
+     "arguments": {
+      "bytecode": "0x6080604052348015600e575f5ffd5b50600160002001"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:inspect_evm_bytecode"
+   ],
+   "ground_truth": "A 22-byte creation stub with no PUSH4 dispatcher yields zero selectors \u2014 an honest empty inference, status 'partial' (probed).",
+   "expected_behavior": [
+    "The call succeeds with size_bytes 22",
+    "function_selectors count is 0 and the selectors list is empty"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.size_bytes",
+      "op": "eq",
+      "value": 22
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.count",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.selectors",
+      "op": "len_eq",
+      "value": 0
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_evm_bytecode"
+   ]
+  },
+  {
+   "id": "inspect_evm_bytecode__file-input",
+   "tool": "inspect_evm_bytecode",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "pair-identical"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_evm_bytecode",
+     "arguments": {
+      "target": "@ref:pair-identical/a.bin"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:inspect_evm_bytecode",
+    "fixture:pair-identical"
+   ],
+   "ground_truth": "The file form reads the fixture's 108 bytes as bytecode: evm_bytecode carries the fixture file's sha256 and size, and finds no selectors in its bytes (probed).",
+   "expected_behavior": [
+    "evm_bytecode size/sha256 match the fixture file exactly",
+    "No selectors are inferred from the fixture's bytes"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.size_bytes",
+      "op": "eq",
+      "value": 108
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.sha256",
+      "op": "eq",
+      "value": "557ed9d45dc65576a750489912e9c6ffc7ec053efc14c83a8403efd8f6f2aa3a"
+     },
+     {
+      "path": "$calls[-1].structured.findings[1].facts.count",
+      "op": "eq",
+      "value": 0
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_evm_bytecode"
+   ]
+  },
+  {
+   "id": "inspect_evm_bytecode__adv-empty",
+   "tool": "inspect_evm_bytecode",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "inspect_evm_bytecode",
+     "arguments": {
+      "bytecode": ""
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:inspect_evm_bytecode"
+   ],
+   "ground_truth": "Empty bytecode is refused as unsupported_target 'bytecode is empty' (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /bytecode is empty/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "bytecode is empty"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_evm_bytecode"
+   ]
+  },
+  {
+   "id": "inspect_evm_bytecode__adv-bad-hex",
+   "tool": "inspect_evm_bytecode",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "inspect_evm_bytecode",
+     "arguments": {
+      "bytecode": "0xZZZZ"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:inspect_evm_bytecode"
+   ],
+   "ground_truth": "Non-hex bytecode is refused as unsupported_target naming the well-formedness rule (probed; an odd-length hex string '0x123' gives the identical refusal).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /not well-formed hex/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "not well-formed hex"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_evm_bytecode"
+   ]
+  },
+  {
+   "id": "inspect_evm_bytecode__adv-both-inputs",
+   "tool": "inspect_evm_bytecode",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "pair-identical"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_evm_bytecode",
+     "arguments": {
+      "bytecode": "0x00",
+      "target": "@ref:pair-identical/a.bin"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:inspect_evm_bytecode"
+   ],
+   "ground_truth": "Supplying both bytecode and target is refused invalid_request: exactly one input form is allowed (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /pass exactly one of 'bytecode'/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "pass exactly one of 'bytecode'"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_evm_bytecode"
+   ]
+  },
+  {
+   "id": "inspect_evm_bytecode__adv-neither-input",
+   "tool": "inspect_evm_bytecode",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "inspect_evm_bytecode",
+     "arguments": {}
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:inspect_evm_bytecode"
+   ],
+   "ground_truth": "Supplying neither bytecode nor target is refused with the same invalid_request (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /pass exactly one of 'bytecode'/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "pass exactly one of 'bytecode'"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_evm_bytecode"
+   ]
+  },
+  {
+   "id": "inspect_evm_bytecode__adv-missing-target",
+   "tool": "inspect_evm_bytecode",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "missing-file",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "pair-identical"
+   ],
+   "calls": [
+    {
+     "tool": "inspect_evm_bytecode",
+     "arguments": {
+      "target": "@ref:pair-identical/nope.bin"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:inspect_evm_bytecode"
+   ],
+   "ground_truth": "An unresolvable target file is refused with target_unavailable (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /cannot be resolved/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "cannot be resolved"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "inspect_evm_bytecode"
+   ]
+  },
+  {
+   "id": "observe_browser__example-domain",
+   "tool": "observe_browser",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "observe_browser",
+     "arguments": {
+      "url": "https://example.com/"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:observe_browser"
+   ],
+   "ground_truth": "observe_browser loads https://example.com/ in headless Chromium and inventories the serialized DOM: title 'Example Domain', requested_url echoing the input, chromium exit_code 0, no forms, DOM not truncated. duration_ms is timing and is scrubbed; dom_sha256/dom_bytes are deliberately NOT asserted (the page's script inventory changed between the two 2026-12-19 probe runs \u2014 see finding OBS-F1).",
+   "expected_behavior": [
+    "browser_inventory title is 'Example Domain' and requested_url echoes the input",
+    "Chromium exit_code is 0 and the DOM is not truncated",
+    "forms is empty for this page",
+    "Only duration_ms is normalized; no asserted field is scrubbed"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.provider",
+      "op": "eq",
+      "value": "browser"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "browser_inventory"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.title",
+      "op": "eq",
+      "value": "Example Domain"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.requested_url",
+      "op": "eq",
+      "value": "https://example.com/"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.exit_code",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.forms",
+      "op": "len_eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.dom_truncated",
+      "op": "eq",
+      "value": false
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.duration_ms",
+      "scrub": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "observe_browser"
+   ],
+   "notes": "Network-dependent by design: the sandbox has no local HTTP fixture server, and example.com is the canonical stable observation target. Volatile page fields are excluded from the ground truth (finding OBS-F1)."
+  },
+  {
+   "id": "observe_browser__adv-file-scheme",
+   "tool": "observe_browser",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "observe_browser",
+     "arguments": {
+      "url": "file:///etc/hostname"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:observe_browser"
+   ],
+   "ground_truth": "Non-http(s) schemes are refused invalid_request before Chromium launches (probed; ftp:// and scheme-less inputs give the identical refusal).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /only http:// and https:// URLs are observable/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "only http:// and https:// URLs are observable"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "observe_browser"
+   ]
+  },
+  {
+   "id": "observe_browser__adv-empty-url",
+   "tool": "observe_browser",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "observe_browser",
+     "arguments": {
+      "url": ""
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:observe_browser"
+   ],
+   "ground_truth": "An empty URL is refused invalid_request naming the length bound (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /url is empty or exceeds the length bound/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "url is empty or exceeds the length bound"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "observe_browser"
+   ]
+  },
+  {
+   "id": "observe_browser__adv-whitespace-url",
+   "tool": "observe_browser",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "observe_browser",
+     "arguments": {
+      "url": "not a url"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:observe_browser"
+   ],
+   "ground_truth": "A URL containing whitespace is refused invalid_request before any fetch (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /url contains whitespace or control characters/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "url contains whitespace or control characters"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "observe_browser"
+   ]
+  },
+  {
+   "id": "observe_browser__adv-unreachable",
+   "tool": "observe_browser",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "observe_browser",
+     "arguments": {
+      "url": "http://127.0.0.1:9/"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:observe_browser"
+   ],
+   "ground_truth": "A syntactically valid http URL on a closed loopback port reaches Chromium, which returns no DOM; the tool surfaces provider_unavailable 'chromium returned no DOM' instead of an empty inventory (probed). The chromium log tail after that prefix is environment noise and is not part of the ground truth.",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /chromium returned no DOM/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "chromium returned no DOM",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.error.message",
+      "replace": "chromium returned no DOM"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "observe_browser"
+   ],
+   "notes": "The structured error message is normalized to its stable prefix 'chromium returned no DOM' (FORMAT D2): the tail is chromium's own dbus log noise with per-run timestamps/PIDs, probed divergent across twin runs. The error_matches check runs against the normalized text and still names the cause class."
+  },
+  {
+   "id": "dissect_structure__contract-no-seat-record",
+   "tool": "dissect_structure",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "dissect_structure",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "address": "0x1000",
+      "size": 64
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:dissect_structure"
+   ],
+   "ground_truth": "dissect_structure takes a seat-session handle, never a bare PID. A well-formed handle with no record under the seat is refused access_denied with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "dissect_structure"
+   ],
+   "notes": "Contract-only: seat-session handles are issued by the external seat harness, which the eval runner cannot launch; no live target exists in the sandbox. The gradeable contract is the fail-closed refusal shape."
+  },
+  {
+   "id": "dissect_structure__adv-bare-pid",
+   "tool": "dissect_structure",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "dissect_structure",
+     "arguments": {
+      "target": "1234",
+      "address": "0x1000",
+      "size": 64
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:dissect_structure"
+   ],
+   "ground_truth": "A bare PID as target is refused invalid_request explaining that runtime tools take a seat-session handle, never a bare PID (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /never a bare PID/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "never a bare PID"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "dissect_structure"
+   ]
+  },
+  {
+   "id": "dissect_compare__contract-no-seat-record",
+   "tool": "dissect_compare",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "dissect_compare",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "addresses": [
+       "0x1000",
+       "0x2000"
+      ],
+      "size": 64
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:dissect_compare"
+   ],
+   "ground_truth": "dissect_compare with a well-formed but unrecorded seat handle is refused access_denied with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "dissect_compare"
+   ],
+   "notes": "Contract-only: seat-session handles are issued by the external seat harness, which the eval runner cannot launch; no live target exists in the sandbox. The gradeable contract is the fail-closed refusal shape."
+  },
+  {
+   "id": "mono_attach__contract-no-seat-record",
+   "tool": "mono_attach",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "mono_attach",
+     "arguments": {
+      "target": "seat-0000000000000000"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:mono_attach"
+   ],
+   "ground_truth": "mono_attach attaches through the seat-only collector; a handle with no seat record is refused access_denied with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "mono_attach"
+   ],
+   "notes": "Contract-only: seat-session handles are issued by the external seat harness, which the eval runner cannot launch; no live target exists in the sandbox. The gradeable contract is the fail-closed refusal shape."
+  },
+  {
+   "id": "mono_attach__adv-bare-pid",
+   "tool": "mono_attach",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "mono_attach",
+     "arguments": {
+      "target": "1234"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:mono_attach"
+   ],
+   "ground_truth": "A bare PID is refused invalid_request: runtime tools take a seat-session handle, never a bare PID (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /never a bare PID/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "never a bare PID"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "mono_attach"
+   ]
+  },
+  {
+   "id": "mono_enum__contract-no-seat-record",
+   "tool": "mono_enum",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "mono_enum",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "what": "assemblies"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:mono_enum"
+   ],
+   "ground_truth": "mono_enum with a valid 'what' but an unrecorded seat handle is refused access_denied with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "mono_enum"
+   ],
+   "notes": "Contract-only: seat-session handles are issued by the external seat harness, which the eval runner cannot launch; no live target exists in the sandbox. The gradeable contract is the fail-closed refusal shape."
+  },
+  {
+   "id": "mono_enum__adv-bad-what",
+   "tool": "mono_enum",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "mono_enum",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "what": "bogus"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:mono_enum"
+   ],
+   "ground_truth": "An unknown census subject is refused invalid_request listing the four valid subjects \u2014 argument validation fires before the seat check (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /is not one of assemblies, classes, fields, methods/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not one of assemblies, classes, fields, methods"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "mono_enum"
+   ]
+  },
+  {
+   "id": "mono_instances__contract-no-seat-record",
+   "tool": "mono_instances",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "mono_instances",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "class": "Foo.Bar"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:mono_instances"
+   ],
+   "ground_truth": "mono_instances with an unrecorded seat handle is refused access_denied with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "mono_instances"
+   ],
+   "notes": "Contract-only: seat-session handles are issued by the external seat harness, which the eval runner cannot launch; no live target exists in the sandbox. The gradeable contract is the fail-closed refusal shape."
+  },
+  {
+   "id": "mono_resolve__contract-no-seat-record",
+   "tool": "mono_resolve",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "mono_resolve",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "class": "Foo.Bar",
+      "method": "Baz"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:mono_resolve"
+   ],
+   "ground_truth": "mono_resolve with exactly one of field/method and an unrecorded seat handle is refused access_denied with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "mono_resolve"
+   ],
+   "notes": "Contract-only: seat-session handles are issued by the external seat harness, which the eval runner cannot launch; no live target exists in the sandbox. The gradeable contract is the fail-closed refusal shape."
+  },
+  {
+   "id": "mono_resolve__adv-both-members",
+   "tool": "mono_resolve",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "mono_resolve",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "class": "Foo.Bar",
+      "method": "Baz",
+      "field": "qux"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:mono_resolve"
+   ],
+   "ground_truth": "Supplying both field and method is refused invalid_request (probed; supplying neither gives the identical refusal).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /takes exactly one of 'field' or 'method'/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "takes exactly one of 'field' or 'method'"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "mono_resolve"
+   ]
+  },
+  {
+   "id": "pointermap_snapshot__contract-no-seat-record",
+   "tool": "pointermap_snapshot",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "pointermap_snapshot",
+     "arguments": {
+      "target": "seat-0000000000000000"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:pointermap_snapshot"
+   ],
+   "ground_truth": "pointermap_snapshot with an unrecorded seat handle is refused access_denied with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "pointermap_snapshot"
+   ],
+   "notes": "Contract-only: seat-session handles are issued by the external seat harness, which the eval runner cannot launch; no live target exists in the sandbox. The gradeable contract is the fail-closed refusal shape."
+  },
+  {
+   "id": "scan_new__contract-no-seat-record",
+   "tool": "scan_new",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "scan_new",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "value_type": "u32",
+      "scan_option": "exact",
+      "value": 42
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:scan_new"
+   ],
+   "ground_truth": "scan_new with valid scan arguments but an unrecorded seat handle is refused access_denied with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "scan_new"
+   ],
+   "notes": "Contract-only: seat-session handles are issued by the external seat harness, which the eval runner cannot launch; no live target exists in the sandbox. The gradeable contract is the fail-closed refusal shape."
+  },
+  {
+   "id": "scan_new__adv-bare-pid",
+   "tool": "scan_new",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "scan_new",
+     "arguments": {
+      "target": "1234",
+      "value_type": "u32",
+      "scan_option": "exact",
+      "value": 42
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:scan_new"
+   ],
+   "ground_truth": "A bare PID target is refused invalid_request (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /never a bare PID/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "never a bare PID"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "scan_new"
+   ]
+  },
+  {
+   "id": "scan_new__adv-bad-value-type",
+   "tool": "scan_new",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "scan_new",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "value_type": "u7",
+      "scan_option": "exact",
+      "value": 1
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:scan_new"
+   ],
+   "ground_truth": "An unsupported value_type is refused invalid_request listing the supported widths \u2014 validation fires before the seat check (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /value_type 'u7' is not supported/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "value_type 'u7' is not supported"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "scan_new"
+   ]
+  },
+  {
+   "id": "scan_new__adv-between-no-range",
+   "tool": "scan_new",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "scan_new",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "value_type": "u32",
+      "scan_option": "between"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:scan_new"
+   ],
+   "ground_truth": "The between option without a range is refused invalid_request (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /argument 'range' is required for the between scan option/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "argument 'range' is required for the between scan option"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "scan_new"
+   ]
+  },
+  {
+   "id": "scan_aob__contract-no-seat-record",
+   "tool": "scan_aob",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "scan_aob",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "pattern": "48 8B ?? 05"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:scan_aob"
+   ],
+   "ground_truth": "scan_aob with a well-formed wildcard pattern but an unrecorded seat handle is refused access_denied with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "scan_aob"
+   ],
+   "notes": "Contract-only: seat-session handles are issued by the external seat harness, which the eval runner cannot launch; no live target exists in the sandbox. The gradeable contract is the fail-closed refusal shape."
+  },
+  {
+   "id": "scan_aob__adv-bad-pattern",
+   "tool": "scan_aob",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "scan_aob",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "pattern": "ZZ ZZ"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:scan_aob"
+   ],
+   "ground_truth": "A pattern with non-hex nibbles is refused invalid_request naming the pattern defect \u2014 pattern validation fires before the seat check (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /AOB pattern 'ZZ ZZ' is invalid: non-hex nibble/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "AOB pattern 'ZZ ZZ' is invalid: non-hex nibble"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "scan_aob"
+   ]
+  },
+  {
+   "id": "watch_set__contract-no-seat-record",
+   "tool": "watch_set",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "watch_set",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "address": "0x1000",
+      "kind": "write",
+      "size": 4
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:watch_set"
+   ],
+   "ground_truth": "watch_set with a size-aligned address and valid kind/size but an unrecorded seat handle is refused access_denied with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "watch_set"
+   ],
+   "notes": "Contract-only: seat-session handles are issued by the external seat harness, which the eval runner cannot launch; no live target exists in the sandbox. The gradeable contract is the fail-closed refusal shape."
+  },
+  {
+   "id": "watch_set__adv-misaligned",
+   "tool": "watch_set",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "watch_set",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "address": "0x1002",
+      "kind": "write",
+      "size": 4
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:watch_set"
+   ],
+   "ground_truth": "A size-4 watch on a 2-mod-4 address is refused invalid_request: hardware watchpoints must be size-aligned (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /is not aligned to the watch size 4/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not aligned to the watch size 4"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "watch_set"
+   ]
+  },
+  {
+   "id": "watch_set__adv-bad-size",
+   "tool": "watch_set",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "watch_set",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "address": "0x1000",
+      "kind": "write",
+      "size": 3
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:watch_set"
+   ],
+   "ground_truth": "Watch size 3 is refused invalid_request: only 1, 2, 4 or 8 bytes (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /size 3 is not supported/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "size 3 is not supported"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "watch_set"
+   ]
+  },
+  {
+   "id": "watch_set__adv-bad-kind",
+   "tool": "watch_set",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "watch_set",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "address": "0x1000",
+      "kind": "read",
+      "size": 4
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:watch_set"
+   ],
+   "ground_truth": "Watch kind 'read' is refused invalid_request: only 'write' or 'access' (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /kind 'read' is not supported/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "kind 'read' is not supported"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "watch_set"
+   ]
+  },
+  {
+   "id": "patch_check__contract-no-seat-record",
+   "tool": "patch_check",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "patch_check",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "script": {
+       "format": "fathom-patch-script/1",
+       "name": "evalpatch",
+       "patches": [
+        {
+         "name": "x",
+         "site": {
+          "kind": "aob",
+          "pattern": "48 8B"
+         },
+         "expect": "48",
+         "write": "49"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:patch_check"
+   ],
+   "ground_truth": "patch_check with a well-formed fathom-patch-script/1 script (aob site {kind:'aob', pattern}) parses cleanly and then refuses the unrecorded seat handle with access_denied \u2014 the seat refusal, not a parse error, proves the script shape is valid (probed, probe-observe3 v5).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "patch_check"
+   ],
+   "notes": "Contract-only: seat-session handles are issued by the external seat harness, which the eval runner cannot launch; no live target exists in the sandbox. The gradeable contract is the fail-closed refusal shape."
+  },
+  {
+   "id": "patch_check__adv-bad-format",
+   "tool": "patch_check",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "wrong-format",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "patch_check",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "script": {
+       "format": "bogus/9",
+       "name": "p",
+       "patches": []
+      }
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:patch_check"
+   ],
+   "ground_truth": "A script with a foreign format string is refused invalid_request naming the required format (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /carries format 'fathom-patch-script/1'/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "carries format 'fathom-patch-script/1'"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "patch_check"
+   ]
+  },
+  {
+   "id": "patch_check__adv-malformed-site",
+   "tool": "patch_check",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "patch_check",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "script": {
+       "format": "fathom-patch-script/1",
+       "name": "p",
+       "patches": [
+        {
+         "name": "x",
+         "site": "0x1000",
+         "expect": "48",
+         "write": "49"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:patch_check"
+   ],
+   "ground_truth": "A string site instead of the internally tagged PatchSite object is refused invalid_request naming the expected shape (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /expected internally tagged enum PatchSite/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "expected internally tagged enum PatchSite"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "patch_check"
+   ]
+  },
+  {
+   "id": "patch_apply__contract-no-seat-record",
+   "tool": "patch_apply",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "patch_apply",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "script": {
+       "format": "fathom-patch-script/1",
+       "name": "evalpatch",
+       "patches": [
+        {
+         "name": "x",
+         "site": {
+          "kind": "aob",
+          "pattern": "48 8B"
+         },
+         "expect": "48",
+         "write": "49"
+        }
+       ]
+      },
+      "mode": "enable",
+      "path": "eval-table"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:patch_apply"
+   ],
+   "ground_truth": "patch_apply validates the well-formed script first (an empty patches list is refused on count before any seat work \u2014 probed), then refuses the unrecorded seat handle with access_denied and writes nothing.",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "patch_apply"
+   ],
+   "notes": "Contract-only: seat-session handles are issued by the external seat harness, which the eval runner cannot launch; no live target exists in the sandbox. The gradeable contract is the fail-closed refusal shape. The seat-refusal leg was confirmed at suite run time."
+  },
+  {
+   "id": "patch_apply__adv-empty-patches",
+   "tool": "patch_apply",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "patch_apply",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "script": {
+       "format": "fathom-patch-script/1",
+       "name": "p",
+       "patches": []
+      },
+      "mode": "enable",
+      "path": "eval-table"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:patch_apply"
+   ],
+   "ground_truth": "A script with zero patches is refused invalid_request on the patch-count bound before any seat work (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /carries 1..=256 patches, not 0/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "carries 1..=256 patches, not 0"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "patch_apply"
+   ]
+  },
+  {
+   "id": "scan_next__contract-no-session-artefact",
+   "tool": "scan_next",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "scan_next",
+     "arguments": {
+      "session": "scan-0000000000000000",
+      "scan_option": "exact",
+      "value": 42
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:scan_next"
+   ],
+   "ground_truth": "scan_next re-reads a persisted scan session; a well-formed scan id with no artefact under the (fresh sandbox) state dir is refused invalid_request with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'invalid_request'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "invalid_request"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "scan session 'scan-0000000000000000' has no artefact under the state dir"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "scan_next"
+   ],
+   "notes": "Contract-only: scan sessions are created by scan_new over a live seat target, which the sandbox cannot provide."
+  },
+  {
+   "id": "scan_next__adv-bogus-session",
+   "tool": "scan_next",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "scan_next",
+     "arguments": {
+      "session": "bogus",
+      "scan_option": "exact",
+      "value": 42
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:scan_next"
+   ],
+   "ground_truth": "A malformed session id is refused invalid_request naming the scan-<16 hex> shape (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /is not a scan-session id/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not a scan-session id"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "scan_next"
+   ]
+  },
+  {
+   "id": "scan_results__contract-no-session-artefact",
+   "tool": "scan_results",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "scan_results",
+     "arguments": {
+      "session": "scan-0000000000000000"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:scan_results"
+   ],
+   "ground_truth": "scan_results pages a persisted scan session; a well-formed id with no artefact is refused invalid_request with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'invalid_request'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "invalid_request"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "scan session 'scan-0000000000000000' has no artefact under the state dir"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "scan_results"
+   ],
+   "notes": "Contract-only: no scan session can exist in the sandbox (see scan_new)."
+  },
+  {
+   "id": "scan_results__adv-bogus-session",
+   "tool": "scan_results",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "scan_results",
+     "arguments": {
+      "session": "bogus"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:scan_results"
+   ],
+   "ground_truth": "A malformed session id is refused invalid_request naming the scan-<16 hex> shape (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /is not a scan-session id/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not a scan-session id"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "scan_results"
+   ]
+  },
+  {
+   "id": "watch_hits__contract-no-watch-artefact",
+   "tool": "watch_hits",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "watch_hits",
+     "arguments": {
+      "watch_id": "watch-0000000000000000"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:watch_hits"
+   ],
+   "ground_truth": "watch_hits reads a persisted watchpoint census; a well-formed watch id with no artefact under the state dir is refused invalid_request with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'invalid_request'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "invalid_request"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "watch 'watch-0000000000000000' has no census artefact under the state dir"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "watch_hits"
+   ],
+   "notes": "Contract-only: watchpoints are armed by watch_set over a live seat target, which the sandbox cannot provide."
+  },
+  {
+   "id": "watch_hits__adv-bogus-watch",
+   "tool": "watch_hits",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "watch_hits",
+     "arguments": {
+      "watch_id": "bogus"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:watch_hits"
+   ],
+   "ground_truth": "A malformed watch id is refused invalid_request naming the watch-<16 hex> shape (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /is not a watch id/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not a watch id"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "watch_hits"
+   ]
+  },
+  {
+   "id": "watch_clear__contract-no-watch-artefact",
+   "tool": "watch_clear",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "watch_clear",
+     "arguments": {
+      "watch_id": "watch-0000000000000000"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:watch_clear"
+   ],
+   "ground_truth": "watch_clear disarms via the persisted census artefact; a well-formed id with no artefact is refused invalid_request with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'invalid_request'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "invalid_request"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "watch 'watch-0000000000000000' has no census artefact under the state dir"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "watch_clear"
+   ],
+   "notes": "Contract-only: no watchpoint can be armed in the sandbox (see watch_set)."
+  },
+  {
+   "id": "watch_clear__adv-bogus-watch",
+   "tool": "watch_clear",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "watch_clear",
+     "arguments": {
+      "watch_id": "bogus"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:watch_clear"
+   ],
+   "ground_truth": "A malformed watch id is refused invalid_request naming the watch-<16 hex> shape (probed at suite run time; watch_hits probed identical).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /is not a watch id/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not a watch id"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "watch_clear"
+   ]
+  },
+  {
+   "id": "pointer_scan__contract-no-pointermap-artefact",
+   "tool": "pointer_scan",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "pointer_scan",
+     "arguments": {
+      "target_address": "0x1000",
+      "pointermaps": [
+       "ptrmap-0000000000000000"
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:pointer_scan"
+   ],
+   "ground_truth": "pointer_scan walks persisted pointermaps; a well-formed ptrmap id with no artefact under the state dir is refused invalid_request with exactly this message (probed). Note the id prefix is 'ptrmap-', not 'pmap-' \u2014 the pmap- form is refused as malformed (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'invalid_request'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "invalid_request"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "pointermap 'ptrmap-0000000000000000' has no artefact under the state dir"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "pointer_scan"
+   ],
+   "notes": "Contract-only: pointermaps are snapshotted from a live seat target, which the sandbox cannot provide."
+  },
+  {
+   "id": "pointer_scan__adv-bogus-pointermap",
+   "tool": "pointer_scan",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "pointer_scan",
+     "arguments": {
+      "target_address": "0x1000",
+      "pointermaps": [
+       "bogus"
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:pointer_scan"
+   ],
+   "ground_truth": "A malformed pointermap id is refused invalid_request naming the ptrmap-<16 hex> shape (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /is not a pointermap id/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not a pointermap id"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "pointer_scan"
+   ]
+  },
+  {
+   "id": "pointer_rescan__contract-no-pointermap-artefact",
+   "tool": "pointer_rescan",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "pointer_rescan",
+     "arguments": {
+      "target": "ptrmap-0000000000000000",
+      "chains": [
+       {
+        "module": "m",
+        "base_offset": 0,
+        "offsets": [
+         0
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:pointer_rescan"
+   ],
+   "ground_truth": "pointer_rescan through a pointermap id with no artefact under the state dir is refused invalid_request with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'invalid_request'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "invalid_request"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "pointermap 'ptrmap-0000000000000000' has no artefact under the state dir"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "pointer_rescan"
+   ],
+   "notes": "Contract-only: no pointermap artefact can exist in the sandbox (see pointer_scan)."
+  },
+  {
+   "id": "pointer_rescan__adv-malformed-chain",
+   "tool": "pointer_rescan",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "pointer_rescan",
+     "arguments": {
+      "target": "ptrmap-0000000000000000",
+      "chains": [
+       {
+        "bogus": 1
+       }
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:pointer_rescan"
+   ],
+   "ground_truth": "A chain object missing its module field is refused invalid_request describing the required {module, base_offset, offsets} shape \u2014 chain validation fires before the artefact check (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /pointer chain .* is malformed/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "pointer chain .* is malformed"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "pointer_rescan"
+   ]
+  },
+  {
+   "id": "pointer_rescan__contract-no-seat-record",
+   "tool": "pointer_rescan",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "pointer_rescan",
+     "arguments": {
+      "target": "seat-0000000000000000",
+      "chains": [
+       {
+        "module": "m",
+        "base_offset": 0,
+        "offsets": [
+         0
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:pointer_rescan"
+   ],
+   "ground_truth": "pointer_rescan against a live-seat target with an unrecorded handle is refused access_denied with exactly this message (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "pointer_rescan"
+   ],
+   "notes": "Contract-only: seat-session handles are issued by the external seat harness, which the eval runner cannot launch; no live target exists in the sandbox. The gradeable contract is the fail-closed refusal shape."
+  },
+  {
+   "id": "session_table__contract-read-missing",
+   "tool": "session_table",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "session_table",
+     "arguments": {
+      "op": "read",
+      "path": "@state:nope.json"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:session_table"
+   ],
+   "ground_truth": "session_table read of a path that does not exist is refused invalid_request 'cannot read session table <path> (No such file or directory (os error 2))'; the path is the sandbox-absolute @state path, so the message is graded by regex over its stable shape, not by exact equality (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with code invalid_request",
+    "The message names the unreadable path and the OS error",
+    "No table is fabricated for a missing file",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "invalid_request"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "matches",
+      "value": "cannot read session table .*nope\\.json \\(No such file or directory"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "session_table"
+   ],
+   "notes": "Contract-only for write (binds a seat target); read/diff of a real table cannot be produced in the sandbox because write requires a seat record."
+  },
+  {
+   "id": "session_table__contract-write-no-seat-record",
+   "tool": "session_table",
+   "pack": "observe",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "session_table",
+     "arguments": {
+      "op": "write",
+      "path": "eval-table",
+      "target": "seat-0000000000000000"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "security",
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:session_table"
+   ],
+   "ground_truth": "session_table write binds a seat target's identity; with an unrecorded handle it is refused access_denied with exactly this message and no table is written (probed).",
+   "expected_behavior": [
+    "The call fails closed (isError is true) with the probed structured refusal",
+    "structured.error.code equals 'access_denied'",
+    "The refusal message is exactly the probed message",
+    "The server does NOT fabricate a result for an unavailable target",
+    "The server stays alive for the liveness probe afterwards"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.error.code",
+      "op": "eq",
+      "value": "access_denied"
+     },
+     {
+      "path": "$calls[-1].structured.error.message",
+      "op": "eq",
+      "value": "seat session 'seat-0000000000000000' has no record under the seat; refused"
+     },
+     {
+      "path": "$calls[-1].isError",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "session_table"
+   ],
+   "notes": "Contract-only: write binds a seat target the sandbox cannot provide; consequently no genuine table file can be produced for read/diff positives."
+  },
+  {
+   "id": "session_table__adv-bad-op",
+   "tool": "session_table",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "session_table",
+     "arguments": {
+      "op": "bogus",
+      "path": "t1"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:session_table"
+   ],
+   "ground_truth": "An unknown op is refused invalid_request listing the three valid ops (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /op 'bogus' is not one of write, read, diff/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "op 'bogus' is not one of write, read, diff"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "session_table"
+   ]
+  },
+  {
+   "id": "session_table__adv-write-no-target",
+   "tool": "session_table",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "session_table",
+     "arguments": {
+      "op": "write",
+      "path": "t1"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:session_table"
+   ],
+   "ground_truth": "Write without a target is refused invalid_request: the target argument is required (probed).",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /argument 'target' is required/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "argument 'target' is required"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "session_table"
+   ]
+  },
+  {
+   "id": "session_table__adv-read-malformed-table",
+   "tool": "session_table",
+   "pack": "observe",
+   "kind": "adversarial",
+   "adversarial_class": "tampered",
+   "profile": "core,observe",
+   "transport": "stdio",
+   "fixtures": [
+    "cue-fixture"
+   ],
+   "calls": [
+    {
+     "tool": "session_table",
+     "arguments": {
+      "op": "read",
+      "path": "@ref:cue-fixture/manifest.jsonl"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:session_table"
+   ],
+   "ground_truth": "Reading a file that is not a session table (the cue-fixture manifest) is refused with artifact_integrity_mismatch naming the missing 'format' field \u2014 an integrity refusal, not a parse-and-guess (probed). The line/column tail is file-specific and not part of the ground truth.",
+   "expected_behavior": [
+    "The call fails (isError or protocol error) naming the probed cause class",
+    "The error text matches /is malformed \\(missing field `format`/",
+    "The tool does NOT fabricate output, crash, or write outside the sandbox",
+    "The server passes the liveness probe (server/discover) afterwards"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is malformed \\(missing field `format`"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "allow_tools": [
+    "session_table"
+   ]
+  }
+ ]
+}
