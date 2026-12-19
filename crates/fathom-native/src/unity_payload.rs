@@ -46,7 +46,9 @@
 //! - Sprite (213) / SpriteRenderer (212) → per-object
 //!   JSON documents (sprite arm, 2026-12-08): pinned
 //!   serialized-layout parsers fitted byte-exact against
-//!   Unity 2020.3 / 2022.3 player files. The Sprite
+//!   Unity 2020.3 / 2022.3 player files, plus the Sprite
+//!   6000-era m_ScriptableObjects tail variant fitted on
+//!   the Maji_Iki seat (5,201 sprites, 2026-12-18). The Sprite
 //!   document carries the render-data vertex block
 //!   decoded to position / TexCoord0 rows plus the
 //!   blend weight / blend index channels, bind-pose
@@ -2654,15 +2656,26 @@ struct SpriteData {
     downscale_multiplier: f32,
     physics_shapes: Vec<Vec<[f32; 2]>>,
     bones: Vec<SpriteBone>,
+    scriptable_objects: Vec<PPtr>,
+    sprite_atlas: PPtr,
 }
 
 /// Parse a Sprite payload under the pinned layout,
 /// fitted byte-exact against Unity 2020.3.25 and
 /// 2022.3.22 player files (Colony City + NTRaholic
 /// seats: 1,784 + 3,211 sprites exact-consumed, values
-/// cross-checked against the reference reader). Any
-/// structural surprise or trailing byte refuses.
-fn parse_sprite(payload: &[u8], little: bool) -> Result<SpriteData, String> {
+/// cross-checked against the reference reader), plus
+/// the Unity 6000-era tail variant fitted on the
+/// Maji_Iki seat (6000.2.8f1: 5,201 sprites, each
+/// carrying the 4-byte empty m_ScriptableObjects count
+/// the classic layout refused on). `unity_version`
+/// only orders the tail race, as in the mesh arm.
+/// Any structural surprise or trailing byte refuses.
+fn parse_sprite(
+    payload: &[u8],
+    little: bool,
+    unity_version: Option<&str>,
+) -> Result<SpriteData, String> {
     let fail = |what: &str| format!("sprite parse ran out of payload at {what}");
     let mut cursor = MediaCursor::new(payload, little);
     let name = cursor.string().ok_or_else(|| fail("m_Name"))?;
@@ -2693,7 +2706,7 @@ fn parse_sprite(payload: &[u8], little: bool) -> Result<SpriteData, String> {
     for _ in 0..tag_count {
         cursor.string().ok_or_else(|| fail("m_AtlasTags"))?;
     }
-    read_pptr(&mut cursor).ok_or_else(|| fail("m_SpriteAtlas"))?;
+    let sprite_atlas = read_pptr(&mut cursor).ok_or_else(|| fail("m_SpriteAtlas"))?;
     // m_RD (SpriteRenderData)
     let texture = read_pptr(&mut cursor).ok_or_else(|| fail("m_RD.texture"))?;
     let alpha_texture = read_pptr(&mut cursor).ok_or_else(|| fail("m_RD.alphaTexture"))?;
@@ -2843,10 +2856,37 @@ fn parse_sprite(payload: &[u8], little: bool) -> Result<SpriteData, String> {
             color,
         });
     }
-    if !cursor.at_end() {
+    // Tail race: the classic layout closes at
+    // m_Bones; the Unity 6000-era layout appends
+    // m_ScriptableObjects (a counted PPtr array)
+    // after it. The version hint orders the race;
+    // a variant wins only by closing the payload
+    // exactly, and any other trailing bytes refuse.
+    let saved = cursor.position;
+    let (hint_major, _) = parse_unity_version_hint(unity_version);
+    let tail_first = hint_major >= 6000;
+    let mut scriptable_objects: Vec<PPtr> = Vec::new();
+    let mut tail_matched = false;
+    for use_tail in if tail_first {
+        [true, false]
+    } else {
+        [false, true]
+    } {
+        if use_tail {
+            if let Some(objects) = parse_sprite_scriptable_tail(payload, little, saved) {
+                scriptable_objects = objects;
+                tail_matched = true;
+                break;
+            }
+        } else if saved == payload.len() {
+            tail_matched = true;
+            break;
+        }
+    }
+    if !tail_matched {
         return Err(format!(
             "sprite payload carries {} trailing bytes under the pinned layout",
-            payload.len() - cursor.position
+            payload.len() - saved
         ));
     }
     Ok(SpriteData {
@@ -2875,7 +2915,60 @@ fn parse_sprite(payload: &[u8], little: bool) -> Result<SpriteData, String> {
         downscale_multiplier,
         physics_shapes,
         bones,
+        scriptable_objects,
+        sprite_atlas,
     })
+}
+
+/// The Unity 6000-era Sprite tail: m_ScriptableObjects,
+/// a counted array of PPtrs serialized after m_Bones.
+/// Returns the entries only when the tail closes the
+/// payload exactly.
+fn parse_sprite_scriptable_tail(payload: &[u8], little: bool, saved: usize) -> Option<Vec<PPtr>> {
+    let mut cursor = MediaCursor {
+        bytes: payload,
+        little,
+        position: saved,
+    };
+    let count = cursor.count(MESH_ELEMENTS_MAX)?;
+    let mut objects = Vec::with_capacity(count);
+    for _ in 0..count {
+        objects.push(read_pptr(&mut cursor)?);
+    }
+    if !cursor.at_end() {
+        return None;
+    }
+    Some(objects)
+}
+
+/// The media-census record for one Sprite payload:
+/// the identity and geometry facts the census surface
+/// carries (name, rect, pivot, pixels-to-units, the
+/// texture and atlas pointers, tessellation and
+/// skinning counts), without the payload route's full
+/// vertex decode. `None` when the payload does not
+/// parse under the pinned layout (either era variant).
+pub(crate) fn sprite_media_record(
+    payload: &[u8],
+    little: bool,
+    unity_version: Option<&str>,
+) -> Option<Value> {
+    let sprite = parse_sprite(payload, little, unity_version).ok()?;
+    Some(json!({
+        "bind_pose_count": sprite.bind_poses.len(),
+        "bone_count": sprite.bones.len(),
+        "is_polygon": sprite.is_polygon,
+        "name": sprite.name,
+        "physics_shape_count": sprite.physics_shapes.len(),
+        "pixels_to_units": sprite.pixels_to_units,
+        "pivot": sprite.pivot,
+        "rect": sprite.rect,
+        "scriptable_object_count": sprite.scriptable_objects.len(),
+        "sprite_atlas": pptr_json(sprite.sprite_atlas),
+        "submesh_count": sprite.submeshes.len(),
+        "texture": pptr_json(sprite.texture),
+        "vertex_count": sprite.vertex_count,
+    }))
 }
 
 /// Byte width of one vertex-channel component under
@@ -4622,7 +4715,10 @@ fn extract_payloads_from_source(
                     .insert(payload.path_id, parse_smr(slice, summary.little, &class_of));
             }
             CLASS_SPRITE => {
-                sprites.insert(payload.path_id, parse_sprite(slice, summary.little));
+                sprites.insert(
+                    payload.path_id,
+                    parse_sprite(slice, summary.little, summary.unity_version.as_deref()),
+                );
             }
             CLASS_SPRITE_RENDERER => {
                 sprite_renderers.insert(
@@ -5404,10 +5500,14 @@ fn extract_payloads_from_source(
                     "pixels_to_units": sprite.pixels_to_units,
                     "positions": vertices.positions,
                     "rect": sprite.rect,
+                    "scriptable_objects": sprite.scriptable_objects.iter().map(|pptr| {
+                        pptr_json(*pptr)
+                    }).collect::<Vec<_>>(),
                     "secondary_textures": sprite.secondary_textures.iter().map(|(pptr, sec_name)| {
                         json!({ "name": sec_name, "texture": pptr_json(*pptr) })
                     }).collect::<Vec<_>>(),
                     "settings_raw": sprite.settings_raw,
+                    "sprite_atlas": pptr_json(sprite.sprite_atlas),
                     "submeshes": sprite.submeshes.iter().map(|submesh| {
                         json!({
                             "aabb": { "center": submesh.aabb_center, "extent": submesh.aabb_extent },
@@ -5432,6 +5532,7 @@ fn extract_payloads_from_source(
                     "bone_count": sprite.bones.len(),
                     "index_count": indices.len(),
                     "name": sprite.name,
+                    "scriptable_object_count": sprite.scriptable_objects.len(),
                     "vertex_count": sprite.vertex_count,
                     "weight_sum_max_deviation": vertices.weight_sum_max_deviation,
                 });
@@ -6897,7 +6998,7 @@ mod tests {
 
     #[test]
     fn sprite_parse_matches_fitted_layout() {
-        let parsed = parse_sprite(&sprite_payload(), true).unwrap();
+        let parsed = parse_sprite(&sprite_payload(), true, None).unwrap();
         assert_eq!(parsed.name, "skinned_part");
         assert_eq!(parsed.vertex_count, 2);
         assert_eq!(parsed.bind_poses.len(), 1);
@@ -6919,7 +7020,34 @@ mod tests {
         assert_eq!(vertices.weight_sum_max_deviation, Some(0.0));
         // Truncation refuses in the parser.
         let payload = sprite_payload();
-        assert!(parse_sprite(&payload[..payload.len() - 8], true).is_err());
+        assert!(parse_sprite(&payload[..payload.len() - 8], true, None).is_err());
+    }
+
+    #[test]
+    fn sprite_parse_accepts_scriptable_objects_tail() {
+        // Unity 6000-era layout: m_ScriptableObjects
+        // (a counted PPtr array) serialized after
+        // m_Bones, closing the payload exactly.
+        let mut payload = sprite_payload();
+        w_i32(&mut payload, 1);
+        w_pptr(&mut payload, 0, 4242);
+        let parsed = parse_sprite(&payload, true, Some("6000.2.8f1")).unwrap();
+        assert_eq!(parsed.scriptable_objects, vec![(0, 4242)]);
+        // The empty tail (the Maji_Iki corpus shape:
+        // a bare zero count, 4 trailing bytes) closes.
+        let mut payload = sprite_payload();
+        w_i32(&mut payload, 0);
+        let parsed = parse_sprite(&payload, true, Some("6000.2.8f1")).unwrap();
+        assert!(parsed.scriptable_objects.is_empty());
+        assert_eq!(parsed.bones.len(), 1);
+        // A tail that does not close refuses: an
+        // out-of-bound count, and stray bytes.
+        let mut payload = sprite_payload();
+        w_i32(&mut payload, i32::MAX);
+        assert!(parse_sprite(&payload, true, Some("6000.2.8f1")).is_err());
+        let mut payload = sprite_payload();
+        payload.extend_from_slice(&[0, 0]);
+        assert!(parse_sprite(&payload, true, Some("6000.2.8f1")).is_err());
     }
 
     fn sprite_renderer_payload() -> Vec<u8> {

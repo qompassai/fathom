@@ -4002,6 +4002,7 @@ pub fn extract_unity_bundle(
 
 const CLASS_ANIMATION_CLIP: i64 = 74;
 const CLASS_AUDIO_CLIP: i64 = 83;
+const CLASS_SPRITE: i64 = 213;
 const CLASS_VIDEO_CLIP: i64 = 329;
 
 /// Per-array element bound inside one AnimationClip: a
@@ -5123,6 +5124,7 @@ fn media_class_name(class_id: i64) -> Option<&'static str> {
     match class_id {
         CLASS_ANIMATION_CLIP => Some("AnimationClip"),
         CLASS_AUDIO_CLIP => Some("AudioClip"),
+        CLASS_SPRITE => Some("Sprite"),
         CLASS_TEXTURE_2D => Some("Texture2D"),
         CLASS_VIDEO_CLIP => Some("VideoClip"),
         _ => None,
@@ -5637,7 +5639,7 @@ pub fn census_unityfs_clips(
 }
 
 /// Census the media objects (AudioClip / AnimationClip /
-/// Texture2D) of every SerializedFile under a Unity data
+/// Sprite / Texture2D) of every SerializedFile under a Unity data
 /// directory: per-object format facts and stream
 /// locators, per-file and total counts by class, parse
 /// failures named, and an FSB5 magic census of the
@@ -5702,6 +5704,11 @@ pub fn census_unity_media_objects(
                 .flatten()
                 .and_then(|slice| match payload.class_id {
                     CLASS_AUDIO_CLIP => parse_audio_clip(&slice, summary.little),
+                    CLASS_SPRITE => crate::unity_payload::sprite_media_record(
+                        &slice,
+                        summary.little,
+                        summary.unity_version.as_deref(),
+                    ),
                     CLASS_VIDEO_CLIP => parse_video_clip(&slice, summary.little),
                     CLASS_ANIMATION_CLIP => parse_animation_clip(&slice, summary.little, false)
                         .map(|(record, _, _)| record),
@@ -5797,6 +5804,7 @@ pub fn census_unity_media_objects(
         "totals": {
             "animation_clips": totals.get("AnimationClip").copied().unwrap_or(0),
             "audio_clips": totals.get("AudioClip").copied().unwrap_or(0),
+            "sprites": totals.get("Sprite").copied().unwrap_or(0),
             "video_clips": totals.get("VideoClip").copied().unwrap_or(0),
             "objects": objects.len(),
             "parsed": parsed_count,
@@ -6105,6 +6113,23 @@ pub fn extract_unity_media_objects(
                     entry["media"] = clip;
                     entry["reason"] = json!(
                         "VideoClip payloads are census-only in this rung; the streamed video bytes are not extracted"
+                    );
+                    state.entries.push(entry);
+                }
+                CLASS_SPRITE => {
+                    let Some(sprite) = crate::unity_payload::sprite_media_record(
+                        &slice,
+                        summary.little,
+                        summary.unity_version.as_deref(),
+                    ) else {
+                        entry["reason"] =
+                            json!("Sprite payload did not parse under the serialized layout");
+                        state.entries.push(entry);
+                        continue;
+                    };
+                    entry["media"] = sprite;
+                    entry["reason"] = json!(
+                        "Sprite payloads are census-only in this rung; the full sprite document is extract_unity_payloads' surface"
                     );
                     state.entries.push(entry);
                 }
