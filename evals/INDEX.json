@@ -3,11 +3,11 @@
  "format": "fathom-evals/1",
  "generated": "2026-12-19",
  "summary": {
-  "covered": 1,
-  "failing": 0,
-  "passing": 1,
+  "covered": 32,
+  "failing": 5,
+  "passing": 27,
   "total": 322,
-  "uncovered": 321
+  "uncovered": 290
  },
  "tools": {
   "add_function_tag": {
@@ -53,10 +53,14 @@
   "analyze_audio_file": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "analyze_audio_file__wav-measurements",
+    "analyze_audio_file__adv-truncated-wav",
+    "analyze_audio_file__adv-fsb5-container"
+   ],
    "pack": "games",
    "provider": "audio",
-   "status": "uncovered"
+   "status": "passing"
   },
   "analyze_function": {
    "availability": "available",
@@ -181,10 +185,18 @@
   "build_reconstruction_obligation_ledger": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "build_reconstruction_obligation_ledger__seeded-happy",
+    "build_reconstruction_obligation_ledger__cold-path",
+    "build_reconstruction_obligation_ledger__adv-truncated-ceiling",
+    "build_reconstruction_obligation_ledger__adv-export-notjson",
+    "build_reconstruction_obligation_ledger__adv-empty-claims",
+    "build_reconstruction_obligation_ledger__adv-caller-record-digest",
+    "build_reconstruction_obligation_ledger__adv-subject-cap-65th"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "failing"
   },
   "build_video_guide": {
    "availability": "available",
@@ -277,18 +289,23 @@
   "census_asset_tree": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_asset_tree__classes"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_audio_tree": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_audio_tree__tree",
+    "census_audio_tree__adv-nonaudio-tree"
+   ],
    "pack": "games",
    "provider": "audio",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_bink_audio": {
    "availability": "available",
@@ -309,10 +326,17 @@
   "census_combined_app": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_combined_app__full-app-seam",
+    "census_combined_app__python-only-no-frontend",
+    "census_combined_app__adv-f4-exhaustive-overclaim",
+    "census_combined_app__adv-f3-summary-locations",
+    "census_combined_app__adv-target-is-file",
+    "census_combined_app__adv-missing-target"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "failing"
   },
   "census_cri_acb": {
    "availability": "available",
@@ -357,18 +381,27 @@
   "census_fsb5_container": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_fsb5_container__pcm-bank",
+    "census_fsb5_container__two-banks",
+    "census_fsb5_container__adv-bad-magic"
+   ],
    "pack": "games",
    "provider": "fmod",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_game_tree": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_game_tree__renpy-tree",
+    "census_game_tree__unity-tree",
+    "census_game_tree__adv-missing-target",
+    "census_game_tree__adv-empty-tree"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_glb_rigpack": {
    "availability": "available",
@@ -501,10 +534,13 @@
   "census_unity_media_objects": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_unity_media_objects__data-dir",
+    "census_unity_media_objects__adv-target-is-file"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_unity_monobehaviours": {
    "availability": "available",
@@ -565,10 +601,17 @@
   "compare_artifacts": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "compare_artifacts__identical-pair",
+    "compare_artifacts__differing-pair",
+    "compare_artifacts__self-compare",
+    "compare_artifacts__adv-missing-file",
+    "compare_artifacts__adv-directory-arg",
+    "compare_artifacts__adv-outside-roots"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "passing"
   },
   "compare_motion_to_bar": {
    "availability": "available",
@@ -709,10 +752,13 @@
   "decode_fsb5": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "decode_fsb5__pcm-bank",
+    "decode_fsb5__adv-non-fsb5"
+   ],
    "pack": "games",
    "provider": "fmod",
-   "status": "uncovered"
+   "status": "passing"
   },
   "decode_godot_save": {
    "availability": "available",
@@ -765,10 +811,12 @@
   "decode_unity_textures": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "decode_unity_textures__contract-resource-unavailable"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "decompile_rpyc": {
    "availability": "available",
@@ -829,10 +877,15 @@
   "delete_reconstruction_proof": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "delete_reconstruction_proof__seeded-delete",
+    "delete_reconstruction_proof__adv-policy-default-deny",
+    "delete_reconstruction_proof__adv-malformed-proof-id",
+    "delete_reconstruction_proof__adv-absent-proof"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "passing"
   },
   "delete_video_ingest": {
    "availability": "available",
@@ -925,10 +978,15 @@
   "export_evidence_bundle": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "export_evidence_bundle__minimal-member",
+    "export_evidence_bundle__subject-member",
+    "export_evidence_bundle__adv-empty-results",
+    "export_evidence_bundle__adv-member-missing-findings"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_asar": {
    "availability": "available",
@@ -957,10 +1015,13 @@
   "extract_fsb5_audio": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_fsb5_audio__pcm-bank",
+    "extract_fsb5_audio__adv-bad-magic"
+   ],
    "pack": "games",
    "provider": "fmod",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_gamemaker_audio": {
    "availability": "available",
@@ -1061,18 +1122,23 @@
   "extract_unity_audio_clips": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_unity_audio_clips__contract-zero-clips"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_unity_bundle": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_unity_bundle__bundle",
+    "extract_unity_bundle__adv-output-outside-roots"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_unity_media_objects": {
    "availability": "available",
@@ -1085,10 +1151,12 @@
   "extract_unity_payloads": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_unity_payloads__bundle"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_unreal_cooked_values": {
    "availability": "available",
@@ -1117,10 +1185,16 @@
   "extract_zip_archive": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_zip_archive__known-entries",
+    "extract_zip_archive__adv-crc-corrupt",
+    "extract_zip_archive__adv-zip-slip",
+    "extract_zip_archive__adv-truncated-cd",
+    "extract_zip_archive__adv-unsupported-method"
+   ],
    "pack": "games",
    "provider": "archive",
-   "status": "uncovered"
+   "status": "passing"
   },
   "find_anti_analysis_techniques": {
    "availability": "available",
@@ -1629,10 +1703,15 @@
   "inspect_unity_bundle": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_unity_bundle__bundle",
+    "inspect_unity_bundle__adv-format5",
+    "inspect_unity_bundle__adv-nonbundle",
+    "inspect_unity_bundle__adv-size-lie-is-fact"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_unreal_pak": {
    "availability": "available",
@@ -1677,42 +1756,66 @@
   "intake_cue_translation": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "intake_cue_translation__emit-ok",
+    "intake_cue_translation__refused-bad-status",
+    "intake_cue_translation__refused-no-clearance",
+    "intake_cue_translation__adv-no-selector",
+    "intake_cue_translation__adv-slug-not-found"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "failing"
   },
   "intake_declare": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "intake_declare__corpus-small",
+    "intake_declare__corpus-empty",
+    "intake_declare__adv-bad-origin-class",
+    "intake_declare__adv-missing-target"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "passing"
   },
   "intake_preflight": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "intake_preflight__adv-policy-default-deny",
+    "intake_preflight__adv-unexpected-argument"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "passing"
   },
   "intake_screen": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "intake_screen__declaration-screen",
+    "intake_screen__tampered-hash-mismatch",
+    "intake_screen__adv-missing-declaration",
+    "intake_screen__adv-bad-detail"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "passing"
   },
   "intake_verify_declaration": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "intake_verify_declaration__declare-then-verify-ok",
+    "intake_verify_declaration__tampered-fixture",
+    "intake_verify_declaration__adv-missing-declaration",
+    "intake_verify_declaration__adv-wrong-format"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "passing"
   },
   "jadart_decompile": {
    "availability": "available",
@@ -1997,10 +2100,13 @@
   "normalize_asset_tree": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "normalize_asset_tree__asset-tree",
+    "normalize_asset_tree__adv-output-inside-source"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "observe_browser": {
    "availability": "available",
@@ -2245,10 +2351,18 @@
   "scan_gguf_artifact": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "scan_gguf_artifact__clean-control",
+    "scan_gguf_artifact__adv-template-malicious",
+    "scan_gguf_artifact__adv-tail-malicious",
+    "scan_gguf_artifact__adv-non-gguf",
+    "scan_gguf_artifact__adv-wrong-magic",
+    "scan_gguf_artifact__adv-garbage-header",
+    "scan_gguf_artifact__adv-missing-target"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "passing"
   },
   "scan_key_candidates": {
    "availability": "available",
@@ -2261,10 +2375,17 @@
   "scan_model_artifact": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "scan_model_artifact__safetensors-clean",
+    "scan_model_artifact__gguf-deferral",
+    "scan_model_artifact__adv-pickle-risk",
+    "scan_model_artifact__adv-truncated-safetensors",
+    "scan_model_artifact__adv-expected-sha-mismatch",
+    "scan_model_artifact__adv-missing-target"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "passing"
   },
   "scan_new": {
    "availability": "available",
@@ -2293,10 +2414,20 @@
   "scan_serve_verdict": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "scan_serve_verdict__valid-artifact",
+    "scan_serve_verdict__declared-invalid",
+    "scan_serve_verdict__adv-absent",
+    "scan_serve_verdict__adv-path-refused",
+    "scan_serve_verdict__adv-bad-schema",
+    "scan_serve_verdict__adv-missing-fields",
+    "scan_serve_verdict__adv-nonjson",
+    "scan_serve_verdict__adv-stale",
+    "scan_serve_verdict__adv-negative-max-age"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "passing"
   },
   "search_byte_patterns": {
    "availability": "available",
@@ -2342,7 +2473,10 @@
    "availability": "available",
    "class": "read",
    "evals": [
-    "session_info__smoke"
+    "session_info__identity-core",
+    "session_info__tools-roster",
+    "session_info__adv-default-deny-posture",
+    "session_info__games-roster-count"
    ],
    "pack": "core",
    "provider": "core",
@@ -2447,10 +2581,18 @@
   "spec_record": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "spec_record__write-validate-diff-lifecycle",
+    "spec_record__validate-broken-spec",
+    "spec_record__adv-write-bad-fingerprint",
+    "spec_record__adv-write-bad-content-label",
+    "spec_record__adv-unknown-operation",
+    "spec_record__adv-validate-missing-doc",
+    "spec_record__adv-policy-default-deny"
+   ],
    "pack": "core",
    "provider": "spec",
-   "status": "uncovered"
+   "status": "passing"
   },
   "transcode_godot_audio": {
    "availability": "available",
@@ -2495,10 +2637,16 @@
   "verify_evidence_bundle": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "verify_evidence_bundle__minimal-clean",
+    "verify_evidence_bundle__tampered-count",
+    "verify_evidence_bundle__empty-results",
+    "verify_evidence_bundle__adv-digest-mismatch",
+    "verify_evidence_bundle__adv-missing-digest"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "failing"
   },
   "verify_mv_desktop": {
    "availability": "available",
@@ -2511,10 +2659,15 @@
   "verify_reconstruction_proof": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "verify_reconstruction_proof__adv-both-selectors",
+    "verify_reconstruction_proof__adv-unknown-proof-id",
+    "verify_reconstruction_proof__adv-empty-claim-ids",
+    "verify_reconstruction_proof__adv-uppercase-hex-digest"
+   ],
    "pack": "core",
    "provider": "core",
-   "status": "uncovered"
+   "status": "failing"
   },
   "verify_vrm_humanoid": {
    "availability": "available",

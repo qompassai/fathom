@@ -1,0 +1,9 @@
+{
+  "channels": 1,
+  "duration_s": 1.0,
+  "freq_hz": 440,
+  "peak": 0.499969482421875,
+  "rms": 0.35352889663421805,
+  "sample_rate": 22050,
+  "samples": 22050
+}

@@ -198,11 +198,13 @@ class Sandbox:
         env["XDG_CACHE_HOME"] = self.cache
         return env
 
-    def write_config(self, port=None):
+    def write_config(self, port=None, allow_tools=None):
         cfgdir = os.path.join(self.config, "fathom")
         os.makedirs(cfgdir, exist_ok=True)
         lines = ['target_roots = [%s]' % json.dumps(self.root),
                  'state_dir = %s' % json.dumps(os.path.join(self.state, "fathom"))]
+        if allow_tools:
+            lines.append('allow_tools = [%s]' % ", ".join(json.dumps(t) for t in allow_tools))
         if port is not None:
             lines.append('http_bind = "127.0.0.1:%d"' % port)
         with open(os.path.join(cfgdir, "fathom.toml"), "w") as f:
@@ -393,7 +395,10 @@ def load_manifest():
     with open(path) as f:
         doc = json.load(f)
     if isinstance(doc, dict) and "fixtures" in doc:
-        return doc["fixtures"]
+        fx = doc["fixtures"]
+        if isinstance(fx, list):
+            return {e["id"]: e for e in fx if isinstance(e, dict) and "id" in e}
+        return fx
     return doc if isinstance(doc, dict) else {}
 
 
@@ -417,7 +422,10 @@ def run_eval_once(fathom, ev, transport, timeout):
     """One full eval execution in a fresh sandbox. Returns a result dict."""
     manifest = load_manifest()
     sb = Sandbox()
-    res = {"id": ev["id"], "tool": ev.get("tool"), "verdict": "ERROR", "details": [],
+    # R5: the standards results contract (ADDENDUM-standards-20261219.md)
+    # names the record key "eval_id"; emit it alongside the runner's "id"
+    # so gen_benchmark.py can match records to suite evals.
+    res = {"id": ev["id"], "eval_id": ev["id"], "tool": ev.get("tool"), "verdict": "ERROR", "details": [],
            "calls": [], "liveness": None}
     client = None
     try:
@@ -432,7 +440,7 @@ def run_eval_once(fathom, ev, transport, timeout):
                 shutil.copy2(src, dst)
         use_http = (transport or ev.get("transport", "stdio")) == "http"
         port = free_port() if use_http else None
-        sb.write_config(port=port)
+        sb.write_config(port=port, allow_tools=ev.get("allow_tools"))
         argv = [fathom, "serve", "--profile", ev.get("profile", "core")]
         if use_http:
             argv.append("--http")
@@ -593,9 +601,18 @@ def cmd_run(args):
                 runs.append(run_eval_once(args.fathom, ev, args.transport, args.timeout))
             first = runs[0]
             if len(runs) > 1 and first["verdict"] == "PASS":
-                canon = [json.dumps([{ "isError": c["isError"], "structured": c["structured"],
-                                       "error": c["error"]} for c in r["calls"]], sort_keys=True)
-                         for r in runs]
+                def _canon(r):
+                    # R4: scrub the per-run sandbox root (runner-generated
+                    # volatility) before twin comparison; without this every
+                    # eval whose payload embeds an absolute path or an error
+                    # message naming the target diverges spuriously.
+                    s = json.dumps([{ "isError": c["isError"], "structured": c["structured"],
+                                      "error": c["error"]} for c in r["calls"]], sort_keys=True)
+                    root = r.get("files_root")
+                    if root:
+                        s = s.replace(root, "<SB>")
+                    return s
+                canon = [_canon(r) for r in runs]
                 if len(set(canon)) != 1:
                     first = dict(first)
                     first["verdict"] = "UNSTABLE"
@@ -688,11 +705,14 @@ def cmd_census(args):
             eval_tool[ev["id"]] = ev.get("tool")
             if ev.get("tool") in tools:
                 tools[ev["tool"]]["evals"].append(ev["id"])
-    # merge newest results per suite
+    # merge results per eval, newest file (by name) wins. (R7: the old
+    # newest-FILE-per-suite rule let a 1-eval partial re-run whose report
+    # declared the same suite name shadow the full suite report, leaving
+    # most of the suite's tools verdictless in the index.)
     rdir = os.path.join(EVALS_DIR, "results")
-    newest = {}
+    verdict_by_eval = {}
     if os.path.isdir(rdir):
-        for fn in sorted(os.listdir(rdir), reverse=True):
+        for fn in sorted(os.listdir(rdir)):
             if not fn.endswith(".json"):
                 continue
             try:
@@ -700,13 +720,8 @@ def cmd_census(args):
                     rep = json.load(f)
             except Exception:
                 continue
-            sname = rep.get("suite")
-            if sname and sname not in newest:
-                newest[sname] = rep
-    verdict_by_eval = {}
-    for rep in newest.values():
-        for r in rep.get("results") or []:
-            verdict_by_eval[r["id"]] = r["verdict"]
+            for r in rep.get("results") or []:
+                verdict_by_eval[r["id"]] = r["verdict"]
     for name, info in tools.items():
         verdicts = [verdict_by_eval.get(eid) for eid in info["evals"]]
         if any(v and v.startswith("FAIL") for v in verdicts):
@@ -748,10 +763,23 @@ def hash_tree(root):
     return hashlib.sha256(listing.encode()).hexdigest(), files
 
 
+def manifest_digest(files):
+    """The MANIFEST rollup law (FIXTURES.md): a single-file fixture carries
+    the file's own hash; a multi-file fixture carries SHA-256 over the
+    sorted lines '<relpath> <per-file-sha256>\\n'; an empty fixture
+    carries the empty-string hash."""
+    if len(files) == 1:
+        return next(iter(files.values()))
+    listing = "".join("%s %s\n" % (rel, files[rel]) for rel in sorted(files))
+    return hashlib.sha256(listing.encode()).hexdigest()
+
+
 def fixture_hash(entry, base):
+    """Recompute a fixture's per-file map + manifest-law digest from disk."""
     path = os.path.join(base, entry["path"])
     if os.path.isdir(path):
-        return hash_tree(path)
+        _, files = hash_tree(path)
+        return manifest_digest(files), files
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(65536), b""):
@@ -765,27 +793,35 @@ def cmd_fixtures_verify(args):
         print("fixtures verify: MANIFEST.json has no fixtures yet; nothing to verify.")
         return 0
     gen_dir = os.path.join(EVALS_DIR, "references", "gen")
-    gens = [fn for fn in os.listdir(gen_dir) if fn.endswith(".py")] if os.path.isdir(gen_dir) else []
     failures = 0
+    # 1. pinned payloads: per-file hashes must match the manifest map, and
+    #    the manifest digest must be the manifest-law digest of that map.
+    for fid, entry in sorted(manifest.items()):
+        try:
+            digest, files = fixture_hash(entry, os.path.join(EVALS_DIR, "references"))
+        except FileNotFoundError:
+            print("FAIL %s: payload missing (%s)" % (fid, entry.get("path")))
+            failures += 1
+            continue
+        if files is not None and entry.get("files") is not None and files != entry["files"]:
+            print("FAIL %s: per-file hashes differ from manifest map" % fid)
+            failures += 1
+            continue
+        if digest != entry.get("sha256"):
+            print("FAIL %s: payload hash %s != manifest %s" % (fid, digest, entry.get("sha256")))
+            failures += 1
+    # 2. regeneration: every distinct generator runs ONCE into a shared
+    #    temp files-root (generators take the files root and write their
+    #    whole family under it), then each fixture it owns is re-hashed
+    #    from <root>/<fixture-id> and compared to the manifest digest.
     tmp = tempfile.mkdtemp(prefix="fathom-fixtures-")
     try:
+        by_gen = {}
         for fid, entry in sorted(manifest.items()):
             gen = entry.get("generator") or ""
-            # 1. pinned payload must hash to the manifest value
-            try:
-                digest, _ = fixture_hash(entry, os.path.join(EVALS_DIR, "references"))
-                if digest != entry.get("sha256"):
-                    print("FAIL %s: payload hash %s != manifest %s" % (fid, digest, entry.get("sha256")))
-                    failures += 1
-                    continue
-            except FileNotFoundError:
-                print("FAIL %s: payload missing (%s)" % (fid, entry.get("path")))
-                failures += 1
-                continue
-            # 2. regeneration comparison where a generator exists
-            if gen.startswith("harvested:"):
-                print("OK   %s (harvested; hash pinned)" % fid)
-                continue
+            if gen and not gen.startswith("harvested:"):
+                by_gen.setdefault(gen, []).append(fid)
+        for gen, fids in sorted(by_gen.items()):
             script = None
             for cand in (gen, os.path.join("gen", gen)):
                 p = os.path.join(EVALS_DIR, "references", cand)
@@ -793,26 +829,29 @@ def cmd_fixtures_verify(args):
                     script = p
                     break
             if script is None:
-                if not gens:
-                    print("OK   %s (hash pinned; no generators present yet)" % fid)
-                else:
+                for fid in fids:
                     print("FAIL %s: generator %r not found" % (fid, gen))
                     failures += 1
                 continue
-            outdir = os.path.join(tmp, fid)
-            os.makedirs(outdir, exist_ok=True)
-            r = subprocess.run([sys.executable, script, outdir], capture_output=True, text=True, timeout=300)
+            r = subprocess.run([sys.executable, script, tmp], capture_output=True, text=True, timeout=300)
             if r.returncode != 0:
-                print("FAIL %s: generator exited %d: %s" % (fid, r.returncode, r.stderr[:300]))
-                failures += 1
+                for fid in fids:
+                    print("FAIL %s: generator exited %d: %s" % (fid, r.returncode, r.stderr[:300]))
+                    failures += 1
                 continue
-            regen_entry = dict(entry, path=os.path.relpath(outdir, tmp))
-            digest2, _ = fixture_hash({"path": fid}, tmp)
-            if digest2 != entry.get("sha256"):
-                print("FAIL %s: regenerated hash %s != manifest %s" % (fid, digest2, entry.get("sha256")))
-                failures += 1
-            else:
-                print("OK   %s" % fid)
+            for fid in fids:
+                entry = manifest[fid]
+                try:
+                    digest2, _ = fixture_hash({"path": fid}, tmp)
+                except FileNotFoundError:
+                    print("FAIL %s: generator did not produce %s" % (fid, fid))
+                    failures += 1
+                    continue
+                if digest2 != entry.get("sha256"):
+                    print("FAIL %s: regenerated hash %s != manifest %s" % (fid, digest2, entry.get("sha256")))
+                    failures += 1
+                else:
+                    print("OK   %s" % fid)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("fixtures verify: %s" % ("FAIL (%d)" % failures if failures else "clean"))

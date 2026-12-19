@@ -1,0 +1,24 @@
+{
+  "data_strings": [],
+  "data_strings_total": 0,
+  "data_strings_truncated": false,
+  "functions": [
+    {
+      "address": "00401000",
+      "body_size": 42,
+      "classification": "defined",
+      "name": "fn-0"
+    }
+  ],
+  "functions_total": 1,
+  "functions_truncated": false,
+  "program": {
+    "name": "fixture"
+  },
+  "strings": [],
+  "strings_total": 0,
+  "strings_truncated": false,
+  "symbols": [],
+  "symbols_total": 0,
+  "symbols_truncated": false
+}

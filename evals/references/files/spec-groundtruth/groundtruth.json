@@ -1,0 +1,34 @@
+{
+  "models": [
+    {
+      "drawable_count": 0,
+      "groups": [
+        {
+          "ids": [
+            "ParamEyeLOpen"
+          ],
+          "name": "EyeBlink",
+          "target": "Parameter"
+        }
+      ],
+      "moc3": {
+        "bytes": 128,
+        "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "version_byte": 4
+      },
+      "name": "FixtureModel",
+      "parameter_count": 1,
+      "parameters": [
+        {
+          "default": 1.0,
+          "id": "ParamEyeLOpen",
+          "max": 1.0,
+          "min": 0.0
+        }
+      ],
+      "parts": [],
+      "standard_ids_present": [],
+      "textures": []
+    }
+  ]
+}

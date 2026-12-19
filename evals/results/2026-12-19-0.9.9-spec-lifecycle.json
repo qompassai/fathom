@@ -1,0 +1,261 @@
+{
+ "date": "2026-12-19",
+ "fathom": "0.9.9",
+ "format": "fathom-evals/1",
+ "results": [
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":true,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"bytes\":8360,\"census_sha256\":\"55de8e2a70333e8197b81e0035c664c8d8d518cf2bf0fb6d8dbd5218f7c83e48\",\"data_tables\":3,\"output\":\"/tmp/fathom-eval-o7flwqbe/work/specs/FixtureModel.spec.json\",\"sha256\":\"24ae8f2a24a85fea517ad87cfcdc6bcd9eeb304e17b218ed504f82609bd198f5\",\"spec_id\":\"FixtureModel/FixtureModel/cubism-rig\",\"statements\":12,\"unknowns\":2},\"kind\":\"spec_written\"}],\"provider\":\"spec\",\"status\":\"complete\",\"tool\":\"spec_record\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": true,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "bytes": 8360,
+         "census_sha256": "55de8e2a70333e8197b81e0035c664c8d8d518cf2bf0fb6d8dbd5218f7c83e48",
+         "data_tables": 3,
+         "output": "/tmp/fathom-eval-o7flwqbe/work/specs/FixtureModel.spec.json",
+         "sha256": "24ae8f2a24a85fea517ad87cfcdc6bcd9eeb304e17b218ed504f82609bd198f5",
+         "spec_id": "FixtureModel/FixtureModel/cubism-rig",
+         "statements": 12,
+         "unknowns": 2
+        },
+        "kind": "spec_written"
+       }
+      ],
+      "provider": "spec",
+      "status": "complete",
+      "tool": "spec_record",
+      "unknowns": []
+     }
+    },
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":true,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"evidence_resolved\":false,\"rules_checked\":13,\"valid\":true,\"violations\":[]},\"kind\":\"spec_validation\"}],\"provider\":\"spec\",\"status\":\"complete\",\"tool\":\"spec_record\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": true,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "evidence_resolved": false,
+         "rules_checked": 13,
+         "valid": true,
+         "violations": []
+        },
+        "kind": "spec_validation"
+       }
+      ],
+      "provider": "spec",
+      "status": "complete",
+      "tool": "spec_record",
+      "unknowns": []
+     }
+    },
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":true,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"checks\":[{\"check\":\"parameter_ranges\",\"counted\":true,\"gt\":\"<census ranges absent>\",\"match\":false,\"mine\":\"<spec rows absent>\"},{\"check\":\"ranges_consistent\",\"counted\":true,\"gt\":true,\"match\":false,\"mine\":null},{\"check\":\"moc3.sha256\",\"counted\":true,\"gt\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"match\":true,\"mine\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"},{\"check\":\"moc3.version\",\"counted\":true,\"gt\":4,\"match\":true,\"mine\":4},{\"check\":\"moc3.bytes\",\"counted\":true,\"gt\":128,\"match\":true,\"mine\":128},{\"check\":\"parameter_count\",\"counted\":true,\"gt\":1,\"match\":true,\"mine\":1},{\"check\":\"parameters_ordered\",\"counted\":true,\"gt\":[{\"default\":1.0,\"id\":\"ParamEyeLOpen\",\"max\":1.0,\"min\":0.0}],\"match\":false,\"mine\":[]},{\"check\":\"eye_parameters\",\"counted\":true,\"gt\":[],\"match\":true,\"mine\":[]},{\"check\":\"standard_ids_present\",\"counted\":true,\"gt\":[],\"match\":false,\"mine\":null,\"note\":\"SET DIFFERS\"},{\"check\":\"drawable_count\",\"counted\":true,\"gt\":0,\"match\":true,\"mine\":0},{\"check\":\"drawable_rows\",\"counted\":true,\"gt\":0,\"match\":true,\"mine\":0},{\"check\":\"textures_count\",\"counted\":true,\"gt\":0,\"match\":true,\"mine\":0},{\"check\":\"groups\",\"counted\":true,\"gt\":[{\"ids\":[\"ParamEyeLOpen\"],\"name\":\"EyeBlink\",\"target\":\"Parameter\"}],\"match\":true,\"mine\":[{\"ids\":[\"ParamEyeLOpen\"],\"name\":\"EyeBlink\",\"target\":\"Parameter\"}]}],\"model\":\"FixtureModel\",\"reference\":\"/tmp/fathom-eval-o7flwqbe/refs/spec-groundtruth/groundtruth.json\",\"totals\":{\"checks\":13,\"diff\":4,\"match\":9,\"models\":1}},\"kind\":\"spec_census_diff\"}],\"provider\":\"spec\",\"status\":\"complete\",\"tool\":\"spec_record\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": true,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "checks": [
+          {
+           "check": "parameter_ranges",
+           "counted": true,
+           "gt": "<census ranges absent>",
+           "match": false,
+           "mine": "<spec rows absent>"
+          },
+          {
+           "check": "ranges_consistent",
+           "counted": true,
+           "gt": true,
+           "match": false,
+           "mine": null
+          },
+          {
+           "check": "moc3.sha256",
+           "counted": true,
+           "gt": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+           "match": true,
+           "mine": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+          },
+          {
+           "check": "moc3.version",
+           "counted": true,
+           "gt": 4,
+           "match": true,
+           "mine": 4
+          },
+          {
+           "check": "moc3.bytes",
+           "counted": true,
+           "gt": 128,
+           "match": true,
+           "mine": 128
+          },
+          {
+           "check": "parameter_count",
+           "counted": true,
+           "gt": 1,
+           "match": true,
+           "mine": 1
+          },
+          {
+           "check": "parameters_ordered",
+           "counted": true,
+           "gt": [
+            {
+             "default": 1.0,
+             "id": "ParamEyeLOpen",
+             "max": 1.0,
+             "min": 0.0
+            }
+           ],
+           "match": false,
+           "mine": []
+          },
+          {
+           "check": "eye_parameters",
+           "counted": true,
+           "gt": [],
+           "match": true,
+           "mine": []
+          },
+          {
+           "check": "standard_ids_present",
+           "counted": true,
+           "gt": [],
+           "match": false,
+           "mine": null,
+           "note": "SET DIFFERS"
+          },
+          {
+           "check": "drawable_count",
+           "counted": true,
+           "gt": 0,
+           "match": true,
+           "mine": 0
+          },
+          {
+           "check": "drawable_rows",
+           "counted": true,
+           "gt": 0,
+           "match": true,
+           "mine": 0
+          },
+          {
+           "check": "textures_count",
+           "counted": true,
+           "gt": 0,
+           "match": true,
+           "mine": 0
+          },
+          {
+           "check": "groups",
+           "counted": true,
+           "gt": [
+            {
+             "ids": [
+              "ParamEyeLOpen"
+             ],
+             "name": "EyeBlink",
+             "target": "Parameter"
+            }
+           ],
+           "match": true,
+           "mine": [
+            {
+             "ids": [
+              "ParamEyeLOpen"
+             ],
+             "name": "EyeBlink",
+             "target": "Parameter"
+            }
+           ]
+          }
+         ],
+         "model": "FixtureModel",
+         "reference": "/tmp/fathom-eval-o7flwqbe/refs/spec-groundtruth/groundtruth.json",
+         "totals": {
+          "checks": 13,
+          "diff": 4,
+          "match": 9,
+          "models": 1
+         }
+        },
+        "kind": "spec_census_diff"
+       }
+      ],
+      "provider": "spec",
+      "status": "complete",
+      "tool": "spec_record",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "spec_record__write-validate-diff-lifecycle",
+   "liveness": true,
+   "tool": "spec_record",
+   "verdict": "PASS"
+  }
+ ],
+ "suite": "core",
+ "summary": {
+  "ERROR": 0,
+  "FAIL": 0,
+  "FAIL-CRASH": 0,
+  "PASS": 1,
+  "UNGRADED": 0,
+  "UNSTABLE": 0
+ },
+ "transport": "per-eval"
+}

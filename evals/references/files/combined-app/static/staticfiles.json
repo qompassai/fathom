@@ -1,0 +1,8 @@
+{
+  "hash": "abc123",
+  "paths": {
+    "assets/gone.js": "assets/gone.def456.js",
+    "assets/main.js": "assets/main.abc123.js"
+  },
+  "version": "1.1"
+}

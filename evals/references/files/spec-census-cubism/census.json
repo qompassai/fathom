@@ -1,0 +1,61 @@
+{
+  "coverage": {
+    "examined": 1,
+    "exhaustive": true,
+    "total": 1
+  },
+  "findings": [
+    {
+      "confidence": "observed",
+      "facts": {
+        "cdi3": null,
+        "drawables": [],
+        "expressions": [],
+        "moc3": {
+          "bytes": 128,
+          "counts": {
+            "drawables": 0,
+            "parameters": 1,
+            "parts": 0
+          },
+          "file": "FixtureModel.moc3",
+          "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "version": 4
+        },
+        "model": "FixtureModel",
+        "model3": {
+          "file": "FixtureModel.model3.json",
+          "groups": [
+            {
+              "ids": [
+                "ParamEyeLOpen"
+              ],
+              "name": "EyeBlink",
+              "target": "Parameter"
+            }
+          ],
+          "physics": {
+            "bytes": null,
+            "file": null,
+            "present": false
+          }
+        },
+        "parameters": [
+          {
+            "default": 1.0,
+            "id": "ParamEyeLOpen",
+            "max": 1.0,
+            "min": 0.0
+          }
+        ],
+        "parts": [],
+        "textures": []
+      },
+      "kind": "cubism_census"
+    }
+  ],
+  "provider": "cubism",
+  "status": "partial",
+  "tool": "census_cubism_model",
+  "unknowns": []
+}
