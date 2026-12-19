@@ -14,8 +14,11 @@
 //! Enumeration runs through the runtime's own public
 //! embedding surface — the Mono embedding API or IL2CPP's
 //! `il2cpp_*` exports, both documented public APIs of
-//! those runtimes — resolved with `dlsym` at first use, so
-//! one collector serves either runtime. Fathom's `mono_*`
+//! those runtimes — resolved with `dlsym` at first use
+//! (the global scope first, then the loaded object's
+//! own handle: a Unity player loads its GameAssembly
+//! RTLD_LOCAL, outside the global scope), so one
+//! collector serves either runtime. Fathom's `mono_*`
 //! tools are the only client.
 //!
 //! The library never writes to the target's memory and
@@ -32,9 +35,13 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -48,6 +55,35 @@ pub const PROTOCOL: &str = "fathom-mono-collector/1";
 
 /// Environment variable carrying the seat socket path.
 pub const SOCKET_ENV: &str = "FATHOM_MONO_COLLECTOR_SOCKET";
+
+/// Environment variable naming the collector's
+/// diagnostic log (appended lines: serve start, binds,
+/// accepts, connection outcomes, symbol-resolution
+/// routes). Off unless the seat sets it: the log exists
+/// so a defect inside a foreign process can be
+/// diagnosed from the collector's own state, where no
+/// debugger can follow (a seat target under Yama scope
+/// 1 refuses ptrace from anything but a parent).
+pub const LOG_ENV: &str = "FATHOM_MONO_COLLECTOR_LOG";
+
+/// Append one diagnostic line when [`LOG_ENV`] names a
+/// file; a no-op otherwise, and never fails the caller.
+fn diag(message: &str) {
+    static LOG_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
+    let path = LOG_PATH.get_or_init(|| std::env::var_os(LOG_ENV).map(PathBuf::from));
+    let Some(path) = path else { return };
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let line = format!(
+        "[collector pid={} t={stamp}] {message}\n",
+        std::process::id()
+    );
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = file.write_all(line.as_bytes());
+    }
+}
 
 /// Largest single frame either direction carries (64 MiB);
 /// a peer asking for more is refused, never allocated.
@@ -153,16 +189,33 @@ pub trait Backend {
 
 pub struct Symbols {
     resolved: BTreeMap<&'static str, usize>,
+    /// Handles of the objects the loader has mapped in
+    /// this process, collected lazily on the first
+    /// global-scope miss: (object name as the loader
+    /// reported it, `dlopen` handle). A Unity player
+    /// loads `GameAssembly.so` RTLD_LOCAL, so its
+    /// `il2cpp_*` exports never enter the global scope
+    /// `RTLD_DEFAULT` searches; they resolve only
+    /// through the object's own handle. An embedded
+    /// Mono library loaded RTLD_LOCAL has the same
+    /// property for its `mono_*` exports.
+    handles: Option<Vec<(String, usize)>>,
 }
 
 impl Symbols {
     pub fn new() -> Self {
         Symbols {
             resolved: BTreeMap::new(),
+            handles: None,
         }
     }
 
     /// Resolve one symbol by name or fail naming it.
+    /// Routes, in order: the global scope (where a host
+    /// exporting the runtime from its main program —
+    /// the fixtures — is found), then the handle of
+    /// every object the loader has mapped, the symbol's
+    /// own runtime family first.
     pub fn get(&mut self, name: &'static str) -> Result<usize, String> {
         if let Some(addr) = self.resolved.get(name) {
             return Ok(*addr);
@@ -171,7 +224,10 @@ impl Symbols {
         // SAFETY: dlsym over the global scope; the returned
         // address is only ever transmuted to the documented
         // signature of the named public API by the caller.
-        let addr = unsafe { libc::dlsym(libc::RTLD_DEFAULT, cname.as_ptr()) };
+        let mut addr = unsafe { libc::dlsym(libc::RTLD_DEFAULT, cname.as_ptr()) };
+        if addr.is_null() {
+            addr = self.get_from_handles(name, &cname);
+        }
         if addr.is_null() {
             return Err(format!(
                 "runtime export '{name}' is not present in this process"
@@ -180,6 +236,105 @@ impl Symbols {
         let addr = addr as usize;
         self.resolved.insert(name, addr);
         Ok(addr)
+    }
+
+    /// Resolve through per-object handles: the route a
+    /// real Unity player needs, whose GameAssembly the
+    /// loader mapped RTLD_LOCAL.
+    fn get_from_handles(
+        &mut self,
+        name: &'static str,
+        cname: &std::ffi::CString,
+    ) -> *mut std::ffi::c_void {
+        self.load_handles();
+        let handles = self.handles.as_ref().expect("loaded above");
+        // Family first, so the answer comes from the
+        // runtime's own object when more than one object
+        // carries the name; then every remaining handle.
+        let family = |object: &str| -> bool {
+            let base = object.rsplit('/').next().unwrap_or(object);
+            if name.starts_with("il2cpp_") {
+                base.contains("GameAssembly") || base.contains("il2cpp")
+            } else if name.starts_with("mono_") {
+                base.contains("mono") || base.contains("UnityPlayer")
+            } else {
+                false
+            }
+        };
+        for wanted in [true, false] {
+            for (object, handle) in handles {
+                if family(object) != wanted {
+                    continue;
+                }
+                // SAFETY: the handle came from
+                // dlopen(RTLD_NOLOAD) over an object the
+                // loader has mapped; dlsym on it searches
+                // that object's own scope — exactly the
+                // scope an RTLD_LOCAL load withholds from
+                // the global one.
+                let addr = unsafe { libc::dlsym(*handle as *mut std::ffi::c_void, cname.as_ptr()) };
+                if !addr.is_null() {
+                    diag(&format!("symbol {name} resolved via handle of {object}"));
+                    return addr;
+                }
+            }
+        }
+        std::ptr::null_mut()
+    }
+
+    /// Collect a handle for every object the loader has
+    /// mapped: `dl_iterate_phdr` names them, `dlopen`
+    /// with RTLD_NOLOAD turns a name into a handle for
+    /// what is already loaded (never a fresh load).
+    fn load_handles(&mut self) {
+        if self.handles.is_some() {
+            return;
+        }
+        let mut names: Vec<String> = Vec::new();
+        extern "C" fn collect(
+            info: *mut libc::dl_phdr_info,
+            _size: usize,
+            data: *mut std::ffi::c_void,
+        ) -> std::ffi::c_int {
+            // SAFETY: `data` is the Vec<String> below,
+            // alive for the whole synchronous walk;
+            // `info` is the loader's own record.
+            let names = unsafe { &mut *(data as *mut Vec<String>) };
+            if !info.is_null() && !unsafe { (*info).dlpi_name }.is_null() {
+                let name = unsafe { cstr((*info).dlpi_name) };
+                if !name.is_empty() {
+                    names.push(name);
+                }
+            }
+            0
+        }
+        // SAFETY: the callback only appends loader-owned
+        // names to the vector it is handed.
+        unsafe {
+            libc::dl_iterate_phdr(
+                Some(collect),
+                &mut names as *mut Vec<String> as *mut std::ffi::c_void,
+            );
+        }
+        let mut handles = Vec::new();
+        for name in names {
+            let Ok(cname) = std::ffi::CString::new(name.as_str()) else {
+                continue;
+            };
+            // SAFETY: RTLD_NOLOAD cannot load anything;
+            // it only names an object already mapped.
+            let handle = unsafe {
+                libc::dlopen(
+                    cname.as_ptr(),
+                    libc::RTLD_NOW | libc::RTLD_NOLOAD | libc::RTLD_LOCAL,
+                )
+            };
+            if !handle.is_null() {
+                handles.push((name, handle as usize));
+            }
+        }
+        diag(&format!("handle walk: {} loaded objects", handles.len()));
+        self.handles = Some(handles);
     }
 
     /// Whether a symbol resolves at all (backend probing).
@@ -255,24 +410,87 @@ static INIT: extern "C" fn() = {
 
 fn serve(socket: OsString) {
     let path = std::path::PathBuf::from(socket);
-    let _ = std::fs::remove_file(&path);
-    let listener = match UnixListener::bind(&path) {
-        Ok(listener) => listener,
-        Err(_) => return,
-    };
-    let mut session: Option<Session> = None;
-    for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
-        // One connection serves requests until the client
-        // closes it; a malformed frame closes the
-        // connection, never the server.
-        while let Ok(Some(request)) = read_frame(&mut stream) {
-            let response = handle(&mut session, &request);
-            if write_frame(&mut stream, &response).is_err() {
-                break;
+    diag(&format!("serve start: socket {}", path.display()));
+    // One binder per socket path. The seat launches the
+    // target with the collector preloaded and the socket
+    // variable set; any second process that inherits
+    // both (a child the target spawns with the same
+    // environment) starts its own collector, and an
+    // unconditional unlink + bind there would steal the
+    // path: later connects would name that process's
+    // listener — in a process hosting no runtime — while
+    // this listener kept serving an unlinked inode. So:
+    // a path whose socket already answers is owned and
+    // this instance stands down; a path that does not
+    // answer is stale and is taken over.
+    if path.exists() {
+        match UnixStream::connect(&path) {
+            Ok(_) => {
+                diag("socket already answers; another collector owns it — standing down");
+                return;
+            }
+            Err(e) => {
+                diag(&format!(
+                    "existing socket does not answer ({e}); taking over the path"
+                ));
             }
         }
     }
+    let _ = std::fs::remove_file(&path);
+    let listener = match UnixListener::bind(&path) {
+        Ok(listener) => listener,
+        Err(e) => {
+            diag(&format!("bind failed: {e}"));
+            return;
+        }
+    };
+    diag("listening");
+    let mut session: Option<Session> = None;
+    let mut accepted: u64 = 0;
+    loop {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                accepted += 1;
+                let n = accepted;
+                diag(&format!("accept #{n}"));
+                // A panic in one connection's handling
+                // ends that connection, never the server:
+                // the tools open a fresh connection per
+                // call for the target's whole life, so the
+                // accept loop must outlive every client.
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    serve_connection(&mut session, &mut stream)
+                }));
+                match outcome {
+                    Ok(frames) => {
+                        diag(&format!("connection #{n} closed after {frames} frame(s)"));
+                    }
+                    Err(_) => {
+                        diag(&format!("connection #{n} panicked; server continues"));
+                    }
+                }
+            }
+            Err(e) => {
+                diag(&format!("accept error: {e}"));
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+}
+
+/// Serve one connection until the client closes it; a
+/// malformed frame closes the connection, never the
+/// server. Returns the frames served.
+fn serve_connection(session: &mut Option<Session>, stream: &mut UnixStream) -> u64 {
+    let mut frames: u64 = 0;
+    while let Ok(Some(request)) = read_frame(stream) {
+        let response = handle(session, &request);
+        frames += 1;
+        if write_frame(stream, &response).is_err() {
+            break;
+        }
+    }
+    frames
 }
 
 fn read_frame(stream: &mut UnixStream) -> std::io::Result<Option<Value>> {
