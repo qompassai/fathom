@@ -599,6 +599,10 @@ mod tests {
         // (pointermap_snapshot, pointer_scan, pointer_rescan,
         // session_table; fathom-observe, provider `process`,
         // observe pack) over the same spine.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 305);
+        // 308 at the CE-programme L4 landing, 2026-12-18:
+        // +3 for the watchpoint family (watch_set, watch_hits,
+        // watch_clear; fathom-observe, provider `process`,
+        // observe pack) over the same spine.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 308);
     }
 }

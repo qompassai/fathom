@@ -485,6 +485,18 @@ pub const SESSION_TABLE_ENTRIES_MAX: usize = 10_000;
 
 /// Bytes one session-table artefact occupies at most.
 pub const SESSION_TABLE_BYTES_MAX: usize = 67_108_864;
+/// Snapshots one watchpoint census stores at most; past
+/// the cap the census keeps counting and reports the
+/// truncation, never silently.
+pub const WATCH_HITS_STORED_MAX: usize = 4_096;
+
+/// Stack bytes captured per watchpoint hit (from RSP).
+pub const WATCH_STACK_SNAPSHOT_BYTES: usize = 64;
+
+/// Threads one watch target may present at attach; a
+/// larger thread census refuses rather than attaching
+/// unbounded.
+pub const WATCH_THREADS_MAX: usize = 512;
 
 /// Rows read from one protected-bundle manifest.
 pub const MPAB_MANIFEST_ROWS_MAX: usize = 10_000;

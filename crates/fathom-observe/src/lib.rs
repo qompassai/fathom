@@ -21,6 +21,7 @@ pub mod memscan;
 mod pck;
 pub mod pointers;
 mod rgs;
+pub mod watchpoint;
 
 use std::sync::Arc;
 
@@ -30,11 +31,13 @@ use fathom_core::registry::{Registry, descriptor, target_schema};
 pub use memscan::register_memscan;
 pub use pointers::register_pointers;
 use serde_json::json;
+pub use watchpoint::register_watchpoint;
 
 /// Register this provider's tools with the registry.
 pub fn register(registry: &mut Registry) {
     memscan::register_memscan(registry);
     pointers::register_pointers(registry);
+    watchpoint::register_watchpoint(registry);
     registry.register(
         descriptor(
             "capture_process",
