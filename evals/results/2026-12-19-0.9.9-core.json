@@ -7132,14 +7132,14 @@
   {
    "calls": [
     {
-     "content_text": "{\"error\":{\"category\":\"execution_failure\",\"code\":\"execution_failure\",\"message\":\"Ghidra run produced no export (exit Some(0)); stderr tail: ERROR REPORT: Import failed for file: file:///tmp/fathom-eval-51yqr5kg/refs/proof-subject/subject.bin (HeadlessAnalyzer)   | ERROR The ProgramLoader could not successfully load file:///tmp/fathom-eval-51yqr5kg/refs/proof-subject/subject.bin with the provided import parameters. Please ensure that any specified processor/cspec arguments are compatible with the loader that is used during import and try again. (HeadlessAnalyzer)   | INFO  No load spec found for import file: subject.bin (ProgramLoader)  \"}}",
+     "content_text": "{\"error\":{\"category\":\"execution_failure\",\"code\":\"execution_failure\",\"message\":\"cannot read retained export: No such file or directory (os error 2)\"}}",
      "error": null,
      "isError": true,
      "structured": {
       "error": {
        "category": "execution_failure",
        "code": "execution_failure",
-       "message": "Ghidra run produced no export (exit Some(0)); stderr tail: ERROR REPORT: Import failed for file: file:///tmp/fathom-eval-51yqr5kg/refs/proof-subject/subject.bin (HeadlessAnalyzer)   | ERROR The ProgramLoader could not successfully load file:///tmp/fathom-eval-51yqr5kg/refs/proof-subject/subject.bin with the provided import parameters. Please ensure that any specified processor/cspec arguments are compatible with the loader that is used during import and try again. (HeadlessAnalyzer)   | INFO  No load spec found for import file: subject.bin (ProgramLoader)  "
+       "message": "cannot read retained export: No such file or directory (os error 2)"
       }
      }
     }

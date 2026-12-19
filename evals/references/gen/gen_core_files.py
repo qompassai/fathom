@@ -23,6 +23,29 @@ w("empty-file", "empty.bin", b"")
 w("proof-subject", "subject.bin", b"\x7fEL")
 w("proof-subject", "subject2.bin", bytes(range(64)))
 
+# proof subject for the Ghidra cold path: a hand-crafted minimal
+# ELF64 (x86-64, ET_EXEC) whose entry function sits at 0x401000, so a
+# real Ghidra import produces a functions record at key "00401000".
+# Layout: 64-byte ELF header, one 56-byte PT_LOAD program header
+# (image base 0x400000, file offset == vaddr - base), zero padding to
+# offset 0x1000, then an 11-byte entry function
+# (push rbp; mov rbp,rsp; mov eax,42; pop rbp; ret).
+def elf64_subject():
+    code = bytes([0x55, 0x48, 0x89, 0xE5, 0xB8, 0x2A, 0x00, 0x00,
+                  0x00, 0x5D, 0xC3])
+    total = 0x1000 + len(code)
+    ident = b"\x7fELF" + bytes([2, 1, 1, 0]) + bytes(8)
+    ehdr = struct.pack(
+        "<16sHHIQQQIHHHHHH", ident, 2, 0x3E, 1, 0x401000, 64, 0, 0,
+        64, 56, 1, 0, 0, 0)
+    phdr = struct.pack(
+        "<IIQQQQQQ", 1, 5, 0, 0x400000, 0x400000, total, total, 0x1000)
+    blob = ehdr + phdr
+    blob += bytes(0x1000 - len(blob))
+    return blob + code
+
+w("proof-subject-binary", "subject.elf", elf64_subject())
+
 # non-GGUF bytes in a .gguf-named file (scan_gguf_artifact adversarial)
 w("non-gguf", "not-a-model.gguf", b"this is plain text, not a GGUF artifact\n")
 # corrupt-magic GGUF: GGUF magic present but header truncated/garbage

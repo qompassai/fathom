@@ -293,6 +293,14 @@
    "sha256": "6e61f6bde9b1f735e2b6765b1aab9442cb60820fc6354a4059b469945461c603"
   },
   {
+   "bytes": 4107,
+   "description": "build_reconstruction_obligation_ledger cold path: hand-crafted minimal ELF64 (x86-64 ET_EXEC, image base 0x400000) whose 11-byte entry function sits at 0x401000, so a real Ghidra import yields a functions record at key 00401000. Replaces the 3-byte stub as the cold-path target (the stub dies at Ghidra import, before the handler's read step).",
+   "generator": "gen/gen_core_files.py",
+   "id": "proof-subject-binary",
+   "path": "files/proof-subject-binary",
+   "sha256": "3c49379a2283f6009eb33bd57b8c13f0c23037e0030363de5f08ee907eeba4a5"
+  },
+  {
    "bytes": 105,
    "description": "census_game_tree: synthetic Ren'Py-shaped tree (game/*.rpy/.rpyc stand-ins, audio/, images/).",
    "files": {

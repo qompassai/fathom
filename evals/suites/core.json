@@ -5393,7 +5393,7 @@
         }
        }
       ],
-      "target": "@ref:proof-subject/subject.bin"
+      "target": "@ref:proof-subject-binary/subject.elf"
      },
      "tool": "build_reconstruction_obligation_ledger"
     }
@@ -5409,7 +5409,7 @@
     "The server passes the post-call liveness probe"
    ],
    "fixtures": [
-    "proof-subject"
+    "proof-subject-binary"
    ],
    "grading": {
     "assertions": [
@@ -5432,15 +5432,15 @@
      }
     ]
    },
-   "ground_truth": "CONTRACT: with no retained export in the store, the handler's documented behaviour is to run the Ghidra export provider first and then bind the claim against the export it produced (spec sheet sec.1). Finding F1: the provider caches its result under a script-suffixed name (export-overview-s<digest12>.json) while the handler reads the unsuffixed export-overview.json, so on 0.9.9 the cold path fails with execution_failure 'cannot read retained export' and this eval FAILs - the executable form of CORE-F1.",
+   "ground_truth": "CONTRACT: with no retained export in the store, the handler's documented behaviour is to run the Ghidra export provider first and then bind the claim against the export it produced (spec sheet sec.1). Finding F1: the provider caches its result under a script-suffixed name (export-overview-s<digest12>.json) while the handler reads the unsuffixed export-overview.json, so on 0.9.9 the cold path fails with execution_failure 'cannot read retained export' and this eval FAILs - the executable form of CORE-F1. The target is the proof-subject-binary fixture (hand-crafted minimal ELF64, entry function at 0x401000 so the claim's functions/00401000 evidence ref can resolve in the produced export): with the old 3-byte stub target the run died at Ghidra import and never reached the handler's read step.",
    "id": "build_reconstruction_obligation_ledger__cold-path",
    "kind": "positive",
-   "notes": "exposes CORE-F1 - deliberate contract FAIL on 0.9.9 (cold-export name mismatch). No pre-seed, by design. Do not delete or weaken.",
+   "notes": "exposes CORE-F1 - deliberate contract FAIL on 0.9.9 (cold-export name mismatch). No pre-seed, by design. Do not delete or weaken. Repointed 2026-12-19 from the 3-byte stub to the ELF64 proof-subject-binary fixture so the run reaches the read step: a FAIL naming 'cannot read retained export' live-confirms F1; a PASS strikes it.",
    "pack": "core",
    "profile": "core",
    "references": [
     "schema:build_reconstruction_obligation_ledger",
-    "fixture:proof-subject",
+    "fixture:proof-subject-binary",
     "code:crates/fathom-core/src/proof.rs",
     "code:crates/fathom-native/src/engine.rs"
    ],
