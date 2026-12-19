@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Mono instances/enum cure (defects D1/D2, 2026-12-18): `mono_instances` on IL2CPP now drives the runtime's liveness calculation from a collector-censused static-root set (every image, corlib included, value-type statics walked for the references they hold) plus the runtime's own from-statics calculation — the from-statics-only search returned 0 for every class on a real player whose game classes had not yet run their class initializers, because that calculation skips corlib classes by design and every other class's statics were still zero (mechanism renamed `liveness_from_statics` -> `liveness_static_roots`). `mono_enum` fields/methods no longer hard-fail on the first unresolvable flat class name ("class 'StackElem' is not loaded"): the census carries the class handles themselves, and any class whose own enumeration fails is skipped and reported by name in the reply's new `skipped` field, never silently dropped. No tool-surface change; full catalog unchanged at 318; version 0.9.3 -> 0.9.4.
+
 - Memory-scan family + seat-session spine (CE programme lane L1, 2026-12-18): four observe-class tools in the `process` provider — `scan_new` / `scan_next` / `scan_results` / `scan_aob` — over seat-session handles (`fathom_core::seat`; `fathom seat issue` CLI verb). Sessions persist as deterministic artefacts (`fathom-scan-session/1`) under the state dir. Full catalog 297 → 301; version 0.2.0 → 0.3.0.
 
 

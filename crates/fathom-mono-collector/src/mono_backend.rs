@@ -25,8 +25,8 @@ use std::sync::Mutex;
 use serde_json::{Value, json};
 
 use super::{
-    AssemblyEntry, ClassEntry, FieldEntry, Handshake, INSTANCES_MAX, InstancesResult, MethodEntry,
-    Symbols, WALK_DEPTH_MAX, WALK_NODES_MAX, cstr, full_name,
+    AssemblyEntry, ClassEntry, EnumOutcome, FieldEntry, Handshake, INSTANCES_MAX, InstancesResult,
+    MethodEntry, Symbols, WALK_DEPTH_MAX, WALK_NODES_MAX, cstr, full_name,
 };
 
 type Ptr = *mut c_void;
@@ -228,6 +228,24 @@ impl Mono {
     /// The class's fields, its own and inherited, each with
     /// the declaring class resolved (offsets are absolute
     /// from the object base, so inheritance needs no math).
+    /// The full name of one census class, for skip
+    /// reporting; falls back to the handle when the
+    /// name exports themselves are the failure.
+    fn class_full_name(&mut self, class: usize) -> String {
+        let get_cname: MonoClassGetName = match self.sym("mono_class_get_name") {
+            Ok(s) => s,
+            Err(_) => return format!("{class:#x}"),
+        };
+        let get_cns: MonoClassGetName = match self.sym("mono_class_get_namespace") {
+            Ok(s) => s,
+            Err(_) => return format!("{class:#x}"),
+        };
+        // SAFETY: class handles from the census.
+        let n = unsafe { cstr(get_cname(class as Ptr)) };
+        let ns = unsafe { cstr(get_cns(class as Ptr)) };
+        full_name(&ns, &n)
+    }
+
     fn fields_of(&mut self, class: usize) -> Result<Vec<(usize, FieldEntry)>, String> {
         let get_fields: MonoClassGetFields = self.sym("mono_class_get_fields")?;
         let get_parent: MonoClassGetParent = self.sym("mono_class_get_parent")?;
@@ -500,36 +518,58 @@ impl super::Backend for Mono {
         Ok(self.class_entries.clone())
     }
 
-    fn fields(&mut self) -> Result<Vec<FieldEntry>, String> {
+    fn fields(&mut self) -> Result<EnumOutcome<FieldEntry>, String> {
         self.build_classes()?;
         // fields_of walks the parent chain and labels each
         // field by its declaring class, so collecting it
         // per class and deduping by (declaring class, name)
-        // yields the census exactly once per field.
+        // yields the census exactly once per field. A
+        // class whose own walk fails is skipped and
+        // reported by name (defect D2), never fatal to
+        // the census and never silently dropped.
         let mut out = Vec::new();
+        let mut skipped = Vec::new();
         let mut seen: HashSet<(String, String)> = HashSet::new();
         for &(_, class) in &self.classes.clone() {
-            for (_, entry) in self.fields_of(class)? {
-                if seen.insert((entry.class.clone(), entry.name.clone())) {
-                    out.push(entry);
+            match self.fields_of(class) {
+                Ok(fields) => {
+                    for (_, entry) in fields {
+                        if seen.insert((entry.class.clone(), entry.name.clone())) {
+                            out.push(entry);
+                        }
+                    }
                 }
+                Err(_) => skipped.push(self.class_full_name(class)),
             }
         }
-        Ok(out)
+        Ok(EnumOutcome {
+            entries: out,
+            skipped,
+        })
     }
 
-    fn methods(&mut self) -> Result<Vec<MethodEntry>, String> {
+    fn methods(&mut self) -> Result<EnumOutcome<MethodEntry>, String> {
         self.build_classes()?;
         let mut out = Vec::new();
+        let mut skipped = Vec::new();
         let mut seen: HashSet<(String, String, u32)> = HashSet::new();
         for &(_, class) in &self.classes.clone() {
-            for (_, entry) in self.methods_of(class)? {
-                if seen.insert((entry.class.clone(), entry.name.clone(), entry.param_count)) {
-                    out.push(entry);
+            match self.methods_of(class) {
+                Ok(methods) => {
+                    for (_, entry) in methods {
+                        if seen.insert((entry.class.clone(), entry.name.clone(), entry.param_count))
+                        {
+                            out.push(entry);
+                        }
+                    }
                 }
+                Err(_) => skipped.push(self.class_full_name(class)),
             }
         }
-        Ok(out)
+        Ok(EnumOutcome {
+            entries: out,
+            skipped,
+        })
     }
 
     fn instances(&mut self, class_full_name: &str) -> Result<InstancesResult, String> {

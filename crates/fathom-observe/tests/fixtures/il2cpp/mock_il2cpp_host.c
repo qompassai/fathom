@@ -301,6 +301,30 @@ void *il2cpp_class_from_name(const void *image, const char *ns, const char *name
     return NULL;
 }
 void *il2cpp_class_from_type(const void *type) { return ((const MockType *)type)->klass; }
+static char mock_statics_block[64];
+void *il2cpp_class_get_static_field_data(const void *klass) {
+    // Every planted class has materialized statics
+    // (values are synthesized by
+    // il2cpp_field_static_get_value); the pointer is
+    // only ever null-checked by the collector.
+    (void)klass;
+    return mock_statics_block;
+}
+int il2cpp_class_is_valuetype(const void *klass) {
+    return klass == &class_i32 || klass == &class_i64 || klass == &class_f32 || klass == &class_f64;
+}
+static MockClass class_array = { "Array", "System", NULL, 0, NULL, 0, &class_object };
+void *il2cpp_array_class_get(void *element_class, uint32_t rank) {
+    (void)element_class;
+    (void)rank;
+    return &class_array;
+}
+int il2cpp_class_is_assignable_from(void *klass, void *oklass) {
+    for (MockClass *k = (MockClass *)oklass; k; k = k->parent) {
+        if (k == (MockClass *)klass) return 1;
+    }
+    return 0;
+}
 int32_t il2cpp_class_value_size(void *klass, uint32_t *align) {
     if (align) *align = 8;
     if (klass == &class_i32) return 4;
@@ -368,8 +392,42 @@ void il2cpp_unity_liveness_calculation_from_statics(void *state_ptr) {
 }
 void il2cpp_unity_liveness_calculation_from_root(void *root, void *state_ptr) {
     LivenessState *state = (LivenessState *)state_ptr;
-    void *one[1] = { root };
-    state->callback(one, 1, state->userdata);
+    // Model the real contract: the root itself is not
+    // reported; the objects reachable from it are,
+    // filtered to the state's class. The fixture's
+    // graph is planted, so reachability is planted
+    // too: registry -> items array -> entities;
+    // entity -> name string and stats.
+    void *reached[8];
+    int n = 0;
+    if (root == &registry_all) {
+        reached[n++] = &registry_items;
+        reached[n++] = &ent_a;
+        reached[n++] = &ent_b;
+        reached[n++] = &ent_c;
+    } else if (root == &registry_items) {
+        reached[n++] = &ent_a;
+        reached[n++] = &ent_b;
+        reached[n++] = &ent_c;
+    } else if (root == &ent_a) {
+        reached[n++] = &str_alpha;
+        reached[n++] = &stats_a;
+    } else if (root == &ent_b) {
+        reached[n++] = &str_bravo;
+        reached[n++] = &stats_b;
+    } else if (root == &ent_c) {
+        reached[n++] = &str_charlie;
+        reached[n++] = &stats_c;
+    }
+    void *matched[8];
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        MockClass *klass = *(MockClass **)reached[i];
+        if (state->filter == NULL || klass == (MockClass *)state->filter) {
+            matched[m++] = reached[i];
+        }
+    }
+    if (m > 0) state->callback(matched, m, state->userdata);
 }
 void il2cpp_unity_liveness_finalize(void *state) { (void)state; }
 void il2cpp_unity_liveness_free_struct(void *state) { free(state); }

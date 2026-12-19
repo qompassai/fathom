@@ -295,6 +295,11 @@ fn mono_enum(_: &Registry, config: &Config, args: &Value) -> Result<Value, Fatho
     let entries = reply.get("entries").cloned().unwrap_or(Value::Null);
     let total = reply.get("total").and_then(Value::as_u64).unwrap_or(0);
     let returned = reply.get("returned").and_then(Value::as_u64).unwrap_or(0);
+    let skipped = reply
+        .get("skipped")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     // The census id covers exactly what was returned, so
     // a filtered census and the full census never share
     // an id by accident, and identical runtime state
@@ -307,7 +312,7 @@ fn mono_enum(_: &Registry, config: &Config, args: &Value) -> Result<Value, Fatho
     let mut evidence = evidence_for("mono_enum", &target);
     evidence.coverage.examined = returned;
     evidence.coverage.total = total;
-    evidence.coverage.exhaustive = returned == total;
+    evidence.coverage.exhaustive = returned == total && skipped.is_empty();
     evidence.add_finding(Finding::new(
         "mono_enum",
         Confidence::Observed,
@@ -319,6 +324,7 @@ fn mono_enum(_: &Registry, config: &Config, args: &Value) -> Result<Value, Fatho
             "total": total,
             "returned": returned,
             "truncated": reply.get("truncated"),
+            "skipped": skipped,
             "entries": entries,
         }),
     ));
@@ -425,7 +431,7 @@ pub fn register_mono_runtime(registry: &mut Registry) {
             "mono_instances",
             ToolClass::Observe,
             "process",
-            "Find the live instances of one class on a seat target's managed heap; the answer names its search mechanism and bound (IL2CPP liveness calculation from statics, or the Mono static-root walk rooted in the class's own image)",
+            "Find the live instances of one class on a seat target's managed heap; the answer names its search mechanism and bound (IL2CPP liveness calculation driven from the live static roots of every image, or the Mono static-root walk rooted in the class's own image)",
             json!({
                 "type": "object",
                 "properties": {

@@ -145,6 +145,17 @@ pub struct MethodEntry {
     pub return_type: String,
 }
 
+/// One enum subject's outcome: the entries, plus the
+/// names of any classes whose own enumeration failed
+/// and were skipped to keep the census alive. The
+/// skipped names ride in the reply — reported, never
+/// silently dropped (defect D2: one unresolvable class
+/// name used to fail the whole fields/methods census).
+pub struct EnumOutcome<T> {
+    pub entries: Vec<T>,
+    pub skipped: Vec<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct InstancesResult {
     /// How the instances were found: `liveness_from_statics`
@@ -156,8 +167,9 @@ pub struct InstancesResult {
     pub bound: &'static str,
     pub instances: Vec<u64>,
     pub truncated: bool,
-    /// Objects visited on the way (Mono walk only; the
-    /// liveness walk is the runtime's own count-free mark).
+    /// Objects visited on the way (Mono: nodes the
+    /// walk visited; IL2CPP: static roots the census
+    /// examined).
     pub visited: usize,
 }
 
@@ -176,8 +188,8 @@ pub trait Backend {
     fn attach(&mut self) -> Result<Handshake, String>;
     fn assemblies(&mut self) -> Result<Vec<AssemblyEntry>, String>;
     fn classes(&mut self) -> Result<Vec<ClassEntry>, String>;
-    fn fields(&mut self) -> Result<Vec<FieldEntry>, String>;
-    fn methods(&mut self) -> Result<Vec<MethodEntry>, String>;
+    fn fields(&mut self) -> Result<EnumOutcome<FieldEntry>, String>;
+    fn methods(&mut self) -> Result<EnumOutcome<MethodEntry>, String>;
     fn instances(&mut self, class_full_name: &str) -> Result<InstancesResult, String>;
     fn resolve_field(&mut self, class: &str, field: &str) -> Result<Value, String>;
     fn resolve_method(&mut self, class: &str, method: &str) -> Result<Value, String>;
@@ -648,7 +660,7 @@ fn handle(session: &mut Option<Session>, request: &Value) -> Value {
 /// cap, and report totals honestly.
 fn enum_op(backend: &mut dyn Backend, what: &str, filter: Option<&str>) -> Result<Value, String> {
     let matches = |text: &str| filter.is_none_or(|needle| text.contains(needle));
-    let (entries, total): (Vec<Value>, usize) = match what {
+    let (entries, total, skipped): (Vec<Value>, usize, Vec<String>) = match what {
         "assemblies" => {
             let all = backend.assemblies()?;
             let total = all.len();
@@ -658,6 +670,7 @@ fn enum_op(backend: &mut dyn Backend, what: &str, filter: Option<&str>) -> Resul
                     .map(|e| serde_json::to_value(e).expect("entry serializes"))
                     .collect(),
                 total,
+                Vec::new(),
             )
         }
         "classes" => {
@@ -669,28 +682,35 @@ fn enum_op(backend: &mut dyn Backend, what: &str, filter: Option<&str>) -> Resul
                     .map(|e| serde_json::to_value(e).expect("entry serializes"))
                     .collect(),
                 total,
+                Vec::new(),
             )
         }
         "fields" => {
-            let all = backend.fields()?;
-            let total = all.len();
+            let outcome = backend.fields()?;
+            let total = outcome.entries.len();
             (
-                all.into_iter()
+                outcome
+                    .entries
+                    .into_iter()
                     .filter(|e| matches(&format!("{}.{}", e.class, e.name)))
                     .map(|e| serde_json::to_value(e).expect("entry serializes"))
                     .collect(),
                 total,
+                outcome.skipped,
             )
         }
         "methods" => {
-            let all = backend.methods()?;
-            let total = all.len();
+            let outcome = backend.methods()?;
+            let total = outcome.entries.len();
             (
-                all.into_iter()
+                outcome
+                    .entries
+                    .into_iter()
                     .filter(|e| matches(&format!("{}.{}", e.class, e.name)))
                     .map(|e| serde_json::to_value(e).expect("entry serializes"))
                     .collect(),
                 total,
+                outcome.skipped,
             )
         }
         other => return Err(format!("unknown enum subject '{other}'")),
@@ -703,5 +723,6 @@ fn enum_op(backend: &mut dyn Backend, what: &str, filter: Option<&str>) -> Resul
         "total": total,
         "returned": entries.len(),
         "truncated": truncated,
+        "skipped": skipped,
     }))
 }
