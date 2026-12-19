@@ -13,6 +13,7 @@ pub mod aes;
 pub mod akpk;
 pub mod akpk_graph;
 pub mod animator;
+pub mod animator_state_census;
 pub mod aotopsy;
 pub mod apple;
 pub mod archive;
@@ -46,6 +47,7 @@ pub mod godot_project;
 pub mod godot_save;
 pub mod gpu;
 pub mod il2cpp;
+pub mod il2cpp_metadata;
 pub mod il2cpp_crypto;
 pub mod il2cpp_layout;
 pub mod iostore;
@@ -907,6 +909,30 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(animator::census_animator_graph),
+    );
+    registry.register(
+        descriptor(
+            "census_animator_states",
+            ToolClass::Observe,
+            "game",
+            "Unity AnimatorController state-grain census over a \
+             target of bundles / SerializedFiles: per controller, \
+             parameters with defaults, layers, state machines with \
+             their states, every transition with its conditions, \
+             and clip bindings resolved through the controller's \
+             clip table to named AnimationClips; override \
+             controllers report their base controller and clip \
+             override pairs. A controller whose packed form does \
+             not decode is refused by name, and every clip pointer \
+             that resolves to nothing (or to a non-clip) is named \
+             in the reconciliation — never silently emptied",
+            target_and(
+                json!({"output_dir": {"type": "string",
+                    "description": "Directory the census document is written to as animator-state-census.json; omit to receive the document inline"}}),
+                &[],
+            ),
+        ),
+        Arc::new(animator_state_census::census_animator_states),
     );
     registry.register(
         descriptor(
@@ -2992,6 +3018,25 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(archive::inspect_zip_archive),
+    );
+    registry.register(
+        descriptor(
+            "census_il2cpp_metadata",
+            ToolClass::Observe,
+            "unity",
+            "Single-file census of one IL2CPP global-metadata.dat: \
+             header magic and version, the 31-section table with \
+             offsets and sizes, the string-pool count, and the \
+             image / assembly / type-definition counts — the last \
+             two proven in-document by cross-checks (image type \
+             counts sum to the type-definition count; assembly \
+             reference counts sum to the referenced-assemblies \
+             table). Header data only, no method-body claims. A \
+             transformed metadata or a version outside the proven \
+             layouts (29, 30, 31) refuses by name",
+            target_schema(),
+        ),
+        Arc::new(il2cpp_metadata::census_il2cpp_metadata),
     );
     registry.register(
         descriptor(
