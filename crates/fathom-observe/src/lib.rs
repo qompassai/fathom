@@ -12,6 +12,7 @@ mod browser;
 mod capture;
 mod device;
 mod dex;
+pub mod dissect;
 mod evm;
 mod fingerprint;
 mod firmware;
@@ -28,6 +29,7 @@ use std::sync::Arc;
 use fathom_core::policy::ToolClass;
 use fathom_core::registry::{Registry, descriptor, target_schema};
 
+pub use dissect::register_dissect;
 pub use memscan::register_memscan;
 pub use pointers::register_pointers;
 use serde_json::json;
@@ -38,6 +40,7 @@ pub fn register(registry: &mut Registry) {
     memscan::register_memscan(registry);
     pointers::register_pointers(registry);
     watchpoint::register_watchpoint(registry);
+    dissect::register_dissect(registry);
     registry.register(
         descriptor(
             "capture_process",

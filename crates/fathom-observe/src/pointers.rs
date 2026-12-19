@@ -47,8 +47,8 @@ use fathom_core::policy::ToolClass;
 use fathom_core::registry::{Registry, descriptor, optional_str, require_str};
 use fathom_core::seat::{SeatTarget, validate_seat_target};
 use fathom_core::session_table::{
-    PointerChain, SessionTable, TableTarget, diff_tables, elf_build_id, elf_pointer_size,
-    load_table, save_table,
+    DissectedStructure, PointerChain, SessionTable, TableTarget, diff_tables, elf_build_id,
+    elf_pointer_size, load_table, save_table,
 };
 
 use super::memscan::{MemoryRegion, ProcMemory, ProtectionFilter, load_session, read_maps};
@@ -559,7 +559,7 @@ pub fn resolve_chain_live(
 
 /// Parse an address argument: a JSON number, or a string
 /// in `0x…` hex or decimal (the by-hand form).
-fn parse_address(raw: &Value) -> Result<u64, FathomError> {
+pub(crate) fn parse_address(raw: &Value) -> Result<u64, FathomError> {
     if let Some(n) = raw.as_u64() {
         return Ok(n);
     }
@@ -600,7 +600,7 @@ fn parse_chain(raw: &Value) -> Result<PointerChain, FathomError> {
     Ok(chain)
 }
 
-fn evidence_for(tool: &str, target: &SeatTarget) -> Evidence {
+pub(crate) fn evidence_for(tool: &str, target: &SeatTarget) -> Evidence {
     let mut evidence = Evidence::new(tool, "process");
     if let Ok(subject) = subject_for_file(&target.exe_path) {
         evidence.subject = Some(subject);
@@ -610,7 +610,7 @@ fn evidence_for(tool: &str, target: &SeatTarget) -> Evidence {
 
 /// Pointer width of a seat target from its binary's ELF
 /// class; a non-ELF target is refused by name.
-fn target_pointer_size(target: &SeatTarget) -> Result<u8, FathomError> {
+pub(crate) fn target_pointer_size(target: &SeatTarget) -> Result<u8, FathomError> {
     let bytes = fs::read(&target.exe_path).map_err(|e| {
         FathomError::new(
             ErrorCode::ArtifactOperationFailed,
@@ -929,6 +929,21 @@ fn session_table(_: &Registry, config: &Config, args: &Value) -> Result<Value, F
     }
 }
 
+/// Parse one `structures` entry of a session-table
+/// write into the typed shape (lane L3 owns it): a
+/// malformed or invalid layout refuses by name.
+fn parse_structure(raw: &Value, pointer_size: u8) -> Result<DissectedStructure, FathomError> {
+    let structure: DissectedStructure = serde_json::from_value(raw.clone()).map_err(|e| {
+        invalid(format!(
+            "structure entry {raw} is malformed ({e}); the shape is \
+             {{\"name\": ..., \"size\": n, \"fields\": [{{\"offset\": n, \"size\": n, \"field_type\": \"u32\"}}]}} \
+             as returned by dissect_structure / dissect_compare"
+        ))
+    })?;
+    structure.validate(pointer_size)?;
+    Ok(structure)
+}
+
 fn session_table_write(config: &Config, args: &Value) -> Result<Value, FathomError> {
     let path = require_str(args, "path")?;
     let seat_session = require_str(args, "target")?;
@@ -980,6 +995,15 @@ fn session_table_write(config: &Config, args: &Value) -> Result<Value, FathomErr
             pointer_chains.push(parse_chain(entry)?);
         }
     }
+    let mut structures = Vec::new();
+    if let Some(raw) = args.get("structures") {
+        let raw = raw.as_array().ok_or_else(|| {
+            invalid("argument 'structures' must be an array of dissected structures")
+        })?;
+        for entry in raw {
+            structures.push(parse_structure(entry, pointer_size)?);
+        }
+    }
     let opaque = |field: &str| -> Result<Vec<Value>, FathomError> {
         match args.get(field) {
             None => Ok(Vec::new()),
@@ -993,7 +1017,7 @@ fn session_table_write(config: &Config, args: &Value) -> Result<Value, FathomErr
         table_target,
         scan_sessions,
         pointer_chains,
-        opaque("structures")?,
+        structures,
         opaque("watchpoints")?,
         opaque("patch_records")?,
     )?;
@@ -1106,7 +1130,7 @@ pub fn register_pointers(registry: &mut Registry) {
                     "target": {"type": "string", "description": "Seat-session handle whose target identity the table binds (write only)"},
                     "scan_sessions": {"type": "array", "items": {"type": "string"}, "description": "Scan-session ids to embed in full (write only); each must bind the same target binary"},
                     "pointer_chains": {"type": "array", "items": {"type": "object"}, "description": "Pointer chains to record (write only)"},
-                    "structures": {"type": "array", "items": {}, "description": "Dissected-structure entries to record (write only)"},
+                    "structures": {"type": "array", "items": {"type": "object"}, "description": "Dissected-structure entries to record (write only); each a typed structure {name, size, fields} as returned by dissect_structure / dissect_compare"},
                     "watchpoints": {"type": "array", "items": {}, "description": "Watchpoint-census entries to record (write only)"},
                     "patch_records": {"type": "array", "items": {}, "description": "Patch records to record (write only)"},
                 },
