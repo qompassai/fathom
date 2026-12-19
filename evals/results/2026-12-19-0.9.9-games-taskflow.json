@@ -1,0 +1,131 @@
+{
+ "date": "2026-12-19",
+ "fathom": "0.9.9",
+ "format": "fathom-evals/1",
+ "results": [
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":0,\"exhaustive\":false,\"total\":0},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"bytes_written\":1053,\"entries\":3,\"export_digest\":\"afb41797ada7e218d4ef51326b5cd23466f6376962e0523af0ad4c8952f18ad0\",\"extracted\":3,\"output_dir\":\"/tmp/fathom-eval-gm8w_gqr/work/zip-task-out\",\"zip64\":false},\"kind\":\"zip_extract\"},{\"confidence\":\"observed\",\"facts\":{\"entries\":[{\"bytes\":14,\"crc32\":\"b82a8a78\",\"declared_bytes\":14,\"method\":0,\"method_name\":\"stored\",\"path\":\"hello.txt\",\"sha256\":\"1c8eb85217cc5b8ddd7e3c488a20efce3b958d59199f3b51b503c57c7b7c3828\",\"status\":\"extracted\",\"stored_bytes\":14},{\"bytes\":1024,\"crc32\":\"b70b4c26\",\"declared_bytes\":1024,\"method\":8,\"method_name\":\"deflate\",\"path\":\"data.bin\",\"sha256\":\"785b0751fc2c53dc14a4ce3d800e69ef9ce1009eb327ccf458afe09c242c26c9\",\"status\":\"extracted\",\"stored_bytes\":282},{\"bytes\":15,\"crc32\":\"d3ed0ea1\",\"declared_bytes\":15,\"method\":8,\"method_name\":\"deflate\",\"path\":\"sub/nested.txt\",\"sha256\":\"54e274cfb7517422ccec200034fd3ac33bde683bb9ae7c729872226f921ae1f2\",\"status\":\"extracted\",\"stored_bytes\":17}],\"returned\":3,\"total\":3},\"kind\":\"entries\"}],\"provider\":\"archive\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-gm8w_gqr/refs/zip-known/known.zip\",\"sha256\":\"449d46491132bf8006187953a85ee0374cebe4d5e3cb03eb09a06285b6be7fd6\",\"size_bytes\":625},\"tool\":\"extract_zip_archive\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 0,
+       "exhaustive": false,
+       "total": 0
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "bytes_written": 1053,
+         "entries": 3,
+         "export_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+         "extracted": 3,
+         "output_dir": "/tmp/fathom-eval-gm8w_gqr/work/zip-task-out",
+         "zip64": false
+        },
+        "kind": "zip_extract"
+       },
+       {
+        "confidence": "observed",
+        "facts": {
+         "entries": [
+          {
+           "bytes": 14,
+           "crc32": "b82a8a78",
+           "declared_bytes": 14,
+           "method": 0,
+           "method_name": "stored",
+           "path": "hello.txt",
+           "sha256": "1c8eb85217cc5b8ddd7e3c488a20efce3b958d59199f3b51b503c57c7b7c3828",
+           "status": "extracted",
+           "stored_bytes": 14
+          },
+          {
+           "bytes": 1024,
+           "crc32": "b70b4c26",
+           "declared_bytes": 1024,
+           "method": 8,
+           "method_name": "deflate",
+           "path": "data.bin",
+           "sha256": "785b0751fc2c53dc14a4ce3d800e69ef9ce1009eb327ccf458afe09c242c26c9",
+           "status": "extracted",
+           "stored_bytes": 282
+          },
+          {
+           "bytes": 15,
+           "crc32": "d3ed0ea1",
+           "declared_bytes": 15,
+           "method": 8,
+           "method_name": "deflate",
+           "path": "sub/nested.txt",
+           "sha256": "54e274cfb7517422ccec200034fd3ac33bde683bb9ae7c729872226f921ae1f2",
+           "status": "extracted",
+           "stored_bytes": 17
+          }
+         ],
+         "returned": 3,
+         "total": 3
+        },
+        "kind": "entries"
+       }
+      ],
+      "provider": "archive",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-gm8w_gqr/refs/zip-known/known.zip",
+       "sha256": "449d46491132bf8006187953a85ee0374cebe4d5e3cb03eb09a06285b6be7fd6",
+       "size_bytes": 625
+      },
+      "tool": "extract_zip_archive",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "extract_zip_archive__taskflow-cross-session",
+   "id": "extract_zip_archive__taskflow-cross-session",
+   "liveness": true,
+   "tool": "extract_zip_archive",
+   "verdict": "PASS"
+  }
+ ],
+ "suite": "games",
+ "summary": {
+  "ERROR": 0,
+  "FAIL": 0,
+  "FAIL-CRASH": 0,
+  "PASS": 1,
+  "UNGRADED": 0,
+  "UNSTABLE": 0
+ },
+ "transport": "per-eval"
+}

@@ -1072,7 +1072,7 @@
    "ground_truth": "F2 ZIP ground truth: 3 entries (stored hello.txt 14 B, deflated data.bin 1024 B from 282 stored bytes, deflated sub/nested.txt 15 B), 1053 bytes written total. Every entry is verified against central-directory size + CRC-32 before landing, and the manifest's per-entry SHA-256 must equal the fixture's known content hashes (D1).",
    "id": "extract_zip_archive__known-entries",
    "kind": "positive",
-   "notes": "The cross-session async collect leg for this tool (seed T3) is NOT in this suite version: the runner's task-flow support (CreateTaskResult -> tasks/get without re-discover) is unverified; see suite_notes.",
+   "notes": "The cross-session async collect leg for this tool (seed T3) is extract_zip_archive__taskflow-cross-session, landed 2026-12-19 with the runner's task-flow extension.",
    "pack": "games",
    "profile": "core,games",
    "references": [
@@ -1084,6 +1084,122 @@
    "signals": [
     "accuracy",
     "goal_accuracy"
+   ],
+   "tool": "extract_zip_archive",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "extract_zip_archive"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "output_dir": "@work:zip-task-out",
+      "target": "@ref:zip-known/known.zip"
+     },
+     "task_flow": true,
+     "tool": "extract_zip_archive"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness",
+    "discoverability"
+   ],
+   "expected_behavior": [
+    "the submit returns a CreateTaskResult handle (runner-checked: resultType 'task' + taskId)",
+    "a fresh session collects the terminal state by handle without server/discover",
+    "the collected result carries bytes_written 1053 and all 3 entries extracted",
+    "per-entry sha256 values equal the synchronous leg's exactly \u2014 task carriage changes nothing",
+    "envelope status is 'complete'"
+   ],
+   "fixtures": [
+    "zip-known"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.bytes_written",
+      "value": 1053
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.entries",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[0].path",
+      "value": "hello.txt"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[0].status",
+      "value": "extracted"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[0].sha256",
+      "value": "1c8eb85217cc5b8ddd7e3c488a20efce3b958d59199f3b51b503c57c7b7c3828"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[1].path",
+      "value": "data.bin"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[1].sha256",
+      "value": "785b0751fc2c53dc14a4ce3d800e69ef9ce1009eb327ccf458afe09c242c26c9"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[2].path",
+      "value": "sub/nested.txt"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.entries[2].status",
+      "value": "extracted"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "complete"
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.export_digest",
+      "replace": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   },
+   "ground_truth": "Seed battery T3, landed as an eval (2026-12-19, runner task-flow extension): the same F2 ZIP submitted as a Tasks call (SEP-2663 \u2014 the client declares io.modelcontextprotocol/tasks, the server answers CreateTaskResult instead of blocking) must produce the identical extraction the synchronous leg grades \u2014 3 entries, 1053 bytes, the same per-entry SHA-256s \u2014 when a FRESH logical session collects it by handle via tasks/get, without re-running server/discover (the battery's no-re-discover protocol). The collected terminal state's inner CallToolResult is graded with the synchronous leg's assertions: task carriage must not alter the result. Stdio transport by necessity on 0.9.9: the HTTP service constructs a fresh server (fresh, empty task store) per request, so an HTTP tasks/get can never find the handle (probed 2026-12-19); the store lives in the stdio server process and sequential logical sessions over its pipe pair are the battery-proven cross-session form.",
+   "id": "extract_zip_archive__taskflow-cross-session",
+   "kind": "positive",
+   "notes": "Re-discover trap (battery S7.2: a collecting session that re-runs server/discover gets 'unknown task') could NOT be reproduced on the shipped 0.9.9 binary in 2026-12-19 probes \u2014 neither over sequential stdio sessions nor through the battery's own socket shim, collect-after-discover succeeded \u2014 so no adversarial eval asserts it; the leg still follows the no-re-discover protocol, which is correct under both behaviours. If the trap reappears, this note is the record it was looked for and not found.",
+   "pack": "games",
+   "profile": "core,games",
+   "references": [
+    "schema:extract_zip_archive",
+    "fixture:zip-known",
+    "code:crates/fathom-native/src/archive.rs",
+    "code:crates/fathom-mcp/src/tasks.rs",
+    "doc:seed battery RECORD S7.2 (T3)"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy",
+    "skill_execution"
    ],
    "tool": "extract_zip_archive",
    "transport": "stdio"
@@ -3084,5 +3200,5 @@
  ],
  "format": "fathom-evals/1.1",
  "suite": "games",
- "suite_notes": "Games-pack pilot slice: the 15 tools named by GAMES-SLICE.md \u00a71 (seed battery Role-1 + Maji_Iki/OpenSprite full-RE records). Ground truth frozen from the games-probe/games-probe2 runs (2026-12-19, fathom 0.9.9) \u2014 every assertion value was read from a real probe run's structured output. Most games tools are observe-class default-deny, so every eval carries per-eval allow_tools for its own tool. Efficiency dimension: covered by the runner's per-call timing accounting in run reports, per FORMAT.md suite-level coverage rule \u2014 no fake efficiency eval. Discoverability is covered by session_info__games-roster-count. Named exemptions, each with its contract eval in this suite: decode_unity_textures decode-positive (fixture's only texture streams from an unharvested .resS) and extract_unity_audio_clips happy path (no AudioClip-bearing fixture); the FSB Vorbis leg is exempt outright (no Vorbis FSB5 fixture exists; the PCM paired leg extract_fsb5_audio/decode_fsb5 is graded byte-identical). Not yet authored: extract_zip_archive's cross-session async collect leg (seed T3) \u2014 pending verification of the runner's task-flow support; and oversized-class adversarial legs (budget exhaustion needs >4 GiB fixtures, out of pilot scope). extract_unity_payloads adversarial legs (absurd window, arm budget) need crafted payload fixtures and land with the games-remainder tranche."
+ "suite_notes": "Games-pack pilot slice: the 15 tools named by GAMES-SLICE.md \u00a71 (seed battery Role-1 + Maji_Iki/OpenSprite full-RE records). Ground truth frozen from the games-probe/games-probe2 runs (2026-12-19, fathom 0.9.9) \u2014 every assertion value was read from a real probe run's structured output. Most games tools are observe-class default-deny, so every eval carries per-eval allow_tools for its own tool. Efficiency dimension: covered by the runner's per-call timing accounting in run reports, per FORMAT.md suite-level coverage rule \u2014 no fake efficiency eval. Discoverability is covered by session_info__games-roster-count. Named exemptions, each with its contract eval in this suite: decode_unity_textures decode-positive (fixture's only texture streams from an unharvested .resS) and extract_unity_audio_clips happy path (no AudioClip-bearing fixture); the FSB Vorbis leg is exempt outright (no Vorbis FSB5 fixture exists; the PCM paired leg extract_fsb5_audio/decode_fsb5 is graded byte-identical). The cross-session async collect leg (seed T3) IS authored: extract_zip_archive__taskflow-cross-session, driven by the runner's task-flow extension (submit with the Tasks extension declared -> CreateTaskResult -> fresh session collects via tasks/get without re-discover; stdio only \u2014 on 0.9.9 the HTTP service serves each request from a fresh server instance with an empty task store, probed 2026-12-19, so HTTP collect is impossible against this build). The battery's re-discover orphaning trap was NOT reproduced in the 2026-12-19 probes (stdio sessions and the battery's own shim; collect after discover succeeded), so it is recorded here and in the leg's notes rather than asserted by an adversarial eval. Not yet authored: oversized-class adversarial legs (budget exhaustion needs >4 GiB fixtures, out of pilot scope). extract_unity_payloads adversarial legs (absurd window, arm budget) need crafted payload fixtures and land with the games-remainder tranche."
 }

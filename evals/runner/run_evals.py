@@ -25,10 +25,30 @@ EVALS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = ["core", "games", "media", "managed", "ghidra", "observe", "web", "js", "apple", "art"]
 
 
-def make_request(rid, method, params=None):
+TASKS_CAPS = {"extensions": {"io.modelcontextprotocol/tasks": {}}}
+
+
+def make_meta(tasks=False, client_name=None):
+    """The request _meta. tasks=True declares the SEP-2663 Tasks
+    extension in clientCapabilities (the only route to a
+    CreateTaskResult: clients that do not declare it get the
+    synchronous result, byte for byte). client_name distinguishes
+    logical sessions in clientInfo."""
+    if not tasks and client_name is None:
+        return META
+    m = dict(META)
+    if tasks:
+        m["io.modelcontextprotocol/clientCapabilities"] = TASKS_CAPS
+    if client_name is not None:
+        m["io.modelcontextprotocol/clientInfo"] = {"name": client_name, "version": "1.0"}
+    return m
+
+
+def make_request(rid, method, params=None, tasks=False, client_name=None):
+    meta = make_meta(tasks, client_name)
     p = dict(params or {})
-    p["_meta"] = META
-    return {"jsonrpc": "2.0", "id": rid, "method": method, "params": p, "_meta": META}
+    p["_meta"] = meta
+    return {"jsonrpc": "2.0", "id": rid, "method": method, "params": p, "_meta": meta}
 
 
 class CallTimeout(Exception):
@@ -46,8 +66,21 @@ class StdioClient:
                                      stderr=subprocess.PIPE, env=env, cwd=cwd)
         self.buf = b""
         self.rid = 0
+        self.session = 1
         import select
         self._select = select
+
+    def client_name(self):
+        return "fathom-eval-runner/s%d" % self.session
+
+    def new_session(self):
+        """Begin a fresh logical session on the same server process:
+        new client identity, request ids restart. The collecting
+        session of a task-flow leg starts here and must NOT re-run
+        server/discover before tasks/get (the seed battery's
+        no-re-discover protocol, RECORD S7.2)."""
+        self.session += 1
+        self.rid = 0
 
     def _readline(self, deadline):
         while b"\n" not in self.buf:
@@ -65,11 +98,11 @@ class StdioClient:
         line, self.buf = self.buf.split(b"\n", 1)
         return line.decode("utf-8", "replace")
 
-    def request(self, method, params=None, timeout=60):
+    def request(self, method, params=None, timeout=60, tasks=False):
         self.rid += 1
         rid = self.rid
         try:
-            self.proc.stdin.write((json.dumps(make_request(rid, method, params)) + "\n").encode())
+            self.proc.stdin.write((json.dumps(make_request(rid, method, params, tasks, self.client_name())) + "\n").encode())
             self.proc.stdin.flush()
         except (BrokenPipeError, OSError) as e:
             raise ServerDied("write failed: %s" % e)
@@ -108,6 +141,7 @@ class HttpClient:
                                      stderr=subprocess.PIPE, env=env, cwd=cwd)
         self.base = "http://127.0.0.1:%d" % port
         self.rid = 0
+        self.session = 1
         deadline = time.time() + 30
         while time.time() < deadline:
             if self.proc.poll() is not None:
@@ -120,15 +154,24 @@ class HttpClient:
                 time.sleep(0.2)
         raise ServerDied("http server did not become healthy on %s" % self.base)
 
-    def request(self, method, params=None, timeout=60):
+    def client_name(self):
+        return "fathom-eval-runner/s%d" % self.session
+
+    def new_session(self):
+        self.session += 1
+        self.rid = 0
+
+    def request(self, method, params=None, timeout=60, tasks=False):
         self.rid += 1
-        body = json.dumps(make_request(self.rid, method, params)).encode()
+        body = json.dumps(make_request(self.rid, method, params, tasks, self.client_name())).encode()
         headers = {"Content-Type": "application/json",
                    "MCP-Protocol-Version": PROTOCOL,
                    "Mcp-Method": method,
                    "Accept": "application/json, text/event-stream"}
         if method == "tools/call" and params and params.get("name"):
             headers["Mcp-Name"] = params["name"]
+        if method in ("tasks/get", "tasks/update", "tasks/cancel") and params and params.get("taskId"):
+            headers["Mcp-Name"] = params["taskId"]
         req = urllib.request.Request(self.base + "/mcp", data=body, method="POST",
                                      headers=headers)
         try:
@@ -387,6 +430,68 @@ def check_assertion(root, a):
     return ok, "%s %s %r (got %r)" % (path, op, want, val if not isinstance(val, (dict, list)) else "<%s len=%d>" % (type(val).__name__, len(val)))
 
 
+class TaskFlowError(Exception):
+    """A task-flow call did not produce/collect a task as the eval
+    declared. A FAIL of the eval, not a runner ERROR: the runner
+    worked, the wire did not do what the eval's contract says."""
+    pass
+
+
+def run_task_flow(client, cc, args, timeout):
+    """Drive one task-augmented call end to end (SEP-2663):
+    submit with the Tasks extension declared -> CreateTaskResult
+    handle -> fresh logical session (new client identity, NO
+    server/discover) -> poll tasks/get -> terminal state's inner
+    CallToolResult, captured with the ordinary capture() envelope
+    so assertions address it exactly like a synchronous result.
+
+    Stdio only, probed on fathom 0.9.9 (2026-12-19): the HTTP
+    service constructs a fresh server (hence a fresh, empty task
+    store) per request, so a tasks/get over HTTP can never find
+    the submitted handle ('unknown task' on every poll, with the
+    SEP-2243 Mcp-Name header correctly set to the taskId). The
+    task store lives in the stdio server process; sequential
+    logical sessions over its one pipe pair are the battery-proven
+    cross-session form (seed battery S7.2)."""
+    if not isinstance(client, StdioClient):
+        raise TaskFlowError("task_flow requires stdio transport on fathom 0.9.9: "
+                            "the HTTP service serves each request from a fresh server "
+                            "instance with an empty task store (probed 2026-12-19)")
+    resp = client.request("tools/call", {"name": cc["tool"], "arguments": args},
+                          timeout=timeout, tasks=True)
+    if "error" in resp and resp.get("error") is not None:
+        raise TaskFlowError("task submit refused at protocol level: %s" % (resp["error"],))
+    result = resp.get("result") or {}
+    task_id = result.get("taskId")
+    if result.get("resultType") != "task" or not task_id:
+        raise TaskFlowError("expected CreateTaskResult (resultType 'task' + taskId), got "
+                            "resultType=%r taskId=%r" % (result.get("resultType"), task_id))
+    interval = (result.get("pollIntervalMs") or 250) / 1000.0
+    client.new_session()
+    deadline = time.time() + timeout
+    while True:
+        g = client.request("tasks/get", {"taskId": task_id}, timeout=timeout, tasks=True)
+        if "error" in g and g.get("error") is not None:
+            err = g["error"]
+            msg = err.get("message", "") if isinstance(err, dict) else str(err)
+            raise TaskFlowError("tasks/get for %s refused: %s" % (task_id, msg))
+        gres = g.get("result") or {}
+        status = gres.get("status")
+        if status == "completed":
+            inner = gres.get("result")
+            if not isinstance(inner, dict):
+                raise TaskFlowError("task %s completed without an inner result" % task_id)
+            return capture({"result": inner})
+        if status in ("failed", "cancelled"):
+            err = gres.get("error") or {}
+            msg = err.get("message", status) if isinstance(err, dict) else str(err)
+            return {"isError": True, "structured": None, "content_text": msg,
+                    "error": msg, "task_status": status}
+        if time.time() >= deadline:
+            raise CallTimeout("task %s never reached a terminal state" % task_id)
+        time.sleep(interval)
+
+
 # ------------------------------------------------------------------ eval exec
 def load_manifest():
     path = os.path.join(EVALS_DIR, "references", "MANIFEST.json")
@@ -467,8 +572,17 @@ def run_eval_once(fathom, ev, transport, timeout):
         raw_calls = []
         for cc in ev.get("calls") or []:
             args = substitute(cc.get("arguments") or {}, sb, manifest)
-            resp = client.request("tools/call", {"name": cc["tool"], "arguments": args}, timeout=timeout)
-            raw_calls.append(capture(resp))
+            if cc.get("task_flow"):
+                try:
+                    raw_calls.append(run_task_flow(client, cc, args, timeout))
+                except TaskFlowError as e:
+                    res["verdict"] = "FAIL"
+                    res["details"].append("task-flow: %s" % e)
+                    res["calls"] = raw_calls
+                    return res
+            else:
+                resp = client.request("tools/call", {"name": cc["tool"], "arguments": args}, timeout=timeout)
+                raw_calls.append(capture(resp))
         # liveness probe on the same connection
         try:
             live = client.request("server/discover", timeout=min(timeout, 15))
