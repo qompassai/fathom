@@ -1,0 +1,1130 @@
+{
+ "baseline": {
+  "fathom": "0.9.9",
+  "recorded": "2026-12-19"
+ },
+ "fixtures": [
+  {
+   "bytes": 50,
+   "description": "census_apple_target: binary plist (bplist00) dict {a: 1}, hand-built with pinned offsets/trailer (50 B).",
+   "files": {
+    "fixture.plist": "df0740640c34488b4dd037b885029705092a4607afee7f8f8a1fb3508c42b964"
+   },
+   "generator": "gen/gen_apple.py",
+   "id": "apple-bplist",
+   "path": "files/apple-bplist",
+   "sha256": "df0740640c34488b4dd037b885029705092a4607afee7f8f8a1fb3508c42b964"
+  },
+  {
+   "bytes": 24,
+   "description": "census_apple_target adversarial wrong-format: plain text bytes in a .plist-named file (24 B).",
+   "files": {
+    "thing.plist": "50b9926a466a608f2335600857064f5aca2686267ad963d09e65caea2601a378"
+   },
+   "generator": "gen/gen_apple.py",
+   "id": "apple-garbage",
+   "path": "files/apple-garbage",
+   "sha256": "50b9926a466a608f2335600857064f5aca2686267ad963d09e65caea2601a378"
+  },
+  {
+   "bytes": 569,
+   "description": "census_apple_target: NSKeyedArchiver archive in XML plist form; $objects [$null, Planted{name->widget}, class-def Planted, widget] (569 B).",
+   "files": {
+    "archive.plist": "ac7c155b2cfb2edaa6a4a82dd6acf4aa39b833f4b5529348ee9d801886d927d1"
+   },
+   "generator": "gen/gen_apple.py",
+   "id": "apple-keyed-archive",
+   "path": "files/apple-keyed-archive",
+   "sha256": "ac7c155b2cfb2edaa6a4a82dd6acf4aa39b833f4b5529348ee9d801886d927d1"
+  },
+  {
+   "bytes": 128,
+   "description": "census_apple_target: hand-crafted minimal Mach-O 64 LE arm64 MH_EXECUTE: LC_UUID 00112233-4455-6677-8899-aabbccddeeff + LC_SEGMENT_64 __TEXT, no sections (128 B).",
+   "files": {
+    "fixture.macho": "7d486f89127ef0758ac7419ddccb75115955d8595084a0bf173f7c3eb1ce22ed"
+   },
+   "generator": "gen/gen_apple.py",
+   "id": "apple-macho-min",
+   "path": "files/apple-macho-min",
+   "sha256": "7d486f89127ef0758ac7419ddccb75115955d8595084a0bf173f7c3eb1ce22ed"
+  },
+  {
+   "bytes": 14,
+   "description": "census_apple_target adversarial wrong-format: Mach-O 64 magic with header truncated at 14 bytes.",
+   "files": {
+    "truncated.macho": "d1766f56ac1c0f0d4f0bf18bee3a46042893b883a9032758e94356a24165e9e1"
+   },
+   "generator": "gen/gen_apple.py",
+   "id": "apple-macho-truncated",
+   "path": "files/apple-macho-truncated",
+   "sha256": "d1766f56ac1c0f0d4f0bf18bee3a46042893b883a9032758e94356a24165e9e1"
+  },
+  {
+   "bytes": 197,
+   "description": "census_apple_target: XML plist dict {Name: FixtureWidget, Count: 7, Enabled: true} (197 B).",
+   "files": {
+    "Info.plist": "1368ddede479d77f0c7c63fb519edc7429a7fc8ec4b69859ad760cc45f62661a"
+   },
+   "generator": "gen/gen_apple.py",
+   "id": "apple-plist-xml",
+   "path": "files/apple-plist-xml",
+   "sha256": "1368ddede479d77f0c7c63fb519edc7429a7fc8ec4b69859ad760cc45f62661a"
+  },
+  {
+   "bytes": 78,
+   "description": "analyze_art_style/census_media_file: 4x1 PNG grayscale gradient 0/85/170/255.",
+   "files": {
+    "gradient.png": "4f9e0e6bac6966f8f2085f166d8b2bb4885a35d1244b01dc0c61e1ee93629c75"
+   },
+   "generator": "gen/gen_art.py",
+   "id": "art-gradient",
+   "path": "files/art-gradient",
+   "sha256": "4f9e0e6bac6966f8f2085f166d8b2bb4885a35d1244b01dc0c61e1ee93629c75"
+  },
+  {
+   "bytes": 73,
+   "description": "census_media_file: genuine PNG bytes (2x2 solid red) in a .jpg-named file; real format is PNG, not the declared extension.",
+   "files": {
+    "photo.jpg": "68c41bb798155f8ad4c0280b6540e49f18457b263986fa6edbf58dc0821f3cb1"
+   },
+   "generator": "gen/gen_art.py",
+   "id": "art-misnamed",
+   "path": "files/art-misnamed",
+   "sha256": "68c41bb798155f8ad4c0280b6540e49f18457b263986fa6edbf58dc0821f3cb1"
+  },
+  {
+   "bytes": 33,
+   "description": "adversarial wrong-format: plain text bytes in a .png-named file (33 B).",
+   "files": {
+    "fake.png": "6cb8e080ee180b62081e4b36c48175ea4322fb0141f60d9de80880ff3b741af4"
+   },
+   "generator": "gen/gen_art.py",
+   "id": "art-nonimage",
+   "path": "files/art-nonimage",
+   "sha256": "6cb8e080ee180b62081e4b36c48175ea4322fb0141f60d9de80880ff3b741af4"
+  },
+  {
+   "bytes": 81,
+   "description": "analyze_art_style/census_media_file/remap_palette/discern: 4x4 PNG, four colours (red,green,blue,white) 4px each, known palette.",
+   "files": {
+    "palette.png": "f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd"
+   },
+   "generator": "gen/gen_art.py",
+   "id": "art-palette-4x4",
+   "path": "files/art-palette-4x4",
+   "sha256": "f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd"
+  },
+  {
+   "bytes": 73,
+   "description": "analyze_art_style/census_media_file: 2x2 PNG solid #804020 (128,64,32).",
+   "files": {
+    "solid.png": "c3753b9de6d873cbddd402b1070e6867543fd496b9f28c91d57d03c7aded2770"
+   },
+   "generator": "gen/gen_art.py",
+   "id": "art-solid",
+   "path": "files/art-solid",
+   "sha256": "c3753b9de6d873cbddd402b1070e6867543fd496b9f28c91d57d03c7aded2770"
+  },
+  {
+   "bytes": 9736,
+   "description": "census_asset_tree / normalize_asset_tree: plain bundle, prefixed bundle (16 junk bytes, size reconciles), prefixed size-lie bundle, high-entropy non-bundle, plain text. VERIFIED LIVE: classes plain_unityfs/prefixed_unityfs/encrypted_looking/unknown all produced.",
+   "files": {
+    "notes.txt": "52388bf166c1b5b6f3ea4731ecb87725b8dba8541c2f20a676b0808438387fa5",
+    "plain.bundle": "f7a272581556ef0da4470351c3b1b61637eaf4fe084ba37aa4d86feacc9f2f93",
+    "prefixed-lie.bundle": "d3183f7264d05a87eb0837975563596a5c4fd024dedbf063130b7e506b653e37",
+    "prefixed.bundle": "cb0e4a4938a4a800d6502a1eb6962427344b93b36015f34c3fef4e60dee190ff",
+    "random.bin": "b648f2051c08ed37c04251acf4f941f572ddf8392170b1a24b8c979aa25d8c6b"
+   },
+   "generator": "gen/gen_unity.py",
+   "id": "asset-tree",
+   "path": "files/asset-tree",
+   "sha256": "45a579bfd731db979d617a7809e0222030d3c8b8f4190668d01b0d5284fe2616"
+  },
+  {
+   "bytes": 93222,
+   "description": "census_audio_tree: WAV/Ogg/MP3 under voice/ se/ bgm/ path vocabulary + one non-audio file.",
+   "files": {
+    "bgm/theme.mp3": "d481143af2d5081394191497363a6e44a0286aa8d2fac5ffc208fe71833c8e99",
+    "bgm/theme.wav": "b221e3a7901764dc6508ab5c765a98153250660ce4488c18995b7711bb37f2ee",
+    "notes.txt": "e80b14c724dbf0561ba47f6d015bc37bb8da57feb67456e21e2fd3312982d43a",
+    "se/click.wav": "2f4b7a0b446177717feb770dfc3e5bdac286bc124683b90a9699143c59591cc9",
+    "voice/line01.wav": "b221e3a7901764dc6508ab5c765a98153250660ce4488c18995b7711bb37f2ee",
+    "voice/line02.ogg": "2121b1962fb30b5d09f072919bdc50ad4aa219c39514744fd9a01c162c4f3fd1"
+   },
+   "generator": "gen/gen_audio.py",
+   "id": "audio-tree",
+   "path": "files/audio-tree",
+   "sha256": "f89fe79dd5bbfaaa9021c666bcfec88e00ce4781776fd4572bd17f7916901c2c"
+  },
+  {
+   "bytes": 415,
+   "description": "export/verify_evidence_bundle: minimal shaped member + a subject-carrying compare_artifacts-shaped member.",
+   "files": {
+    "minimal-member.json": "6901c2eee888db94333dc8fb20b21a604c2723530e9100c5439654504e175ee6",
+    "subject-member.json": "be56317d4ee6736e0bd6cf552f28f5e116246fc34d24d69ad13b488913ed6cf9"
+   },
+   "generator": "gen/gen_json_docs.py",
+   "id": "bundle-inputs",
+   "path": "files/bundle-inputs",
+   "sha256": "23f05e592a51fd8bee3a522f9f7fa193423efe266ae376e3777a225c495231c8"
+  },
+  {
+   "bytes": 199,
+   "description": "verify_evidence_bundle adversarial: bundle_digest does not match its members.",
+   "generator": "gen/gen_json_docs.py",
+   "id": "bundle-tampered",
+   "path": "files/bundle-tampered",
+   "sha256": "f6b84f93e4d37eaf58562f534e70a40fd1ed94f4b1b889268f09c20069fcf052"
+  },
+  {
+   "bytes": 795,
+   "description": "census_combined_app: minimal Flask + JS bundle app mirroring the handler unit fixture (resolvable/unresolvable/{% static %} refs, staticfiles.json with one present + one missing entry, digit-id route join).",
+   "files": {
+    "server.py": "fa9d0fba3b3b547a2493e6a4b888814ee23452410373ba39399d60a8b73e1f04",
+    "static/assets/main.js": "8de3a51280066360b075e089d5a2df5836a6c4bc450981bc746037716897d539",
+    "static/assets/main.js.map": "eca121601dadb15767d02600404935725a36fd46b3881a2eaaaded360f6303a1",
+    "static/staticfiles.json": "35484e92d9cb16924afdd44b41100712b555157abe4c5e81f77abc2ab1d0bb69",
+    "templates/index.html": "f4b195b485da0593e4ec6a66602e84ac952dfd8b4a3cb03bbec7c2173e1c7e72"
+   },
+   "generator": "gen/gen_combined_app.py",
+   "id": "combined-app",
+   "path": "files/combined-app",
+   "sha256": "9148f4d10767925663ad0f75edf816dfae54519a6e421ba4602fedbecc030f74"
+  },
+  {
+   "bytes": 254,
+   "description": "census_combined_app: python-only tree, no frontend (no-bundle-root unknown case).",
+   "generator": "gen/gen_combined_app.py",
+   "id": "combined-app-python-only",
+   "path": "files/combined-app-python-only",
+   "sha256": "fa9d0fba3b3b547a2493e6a4b888814ee23452410373ba39399d60a8b73e1f04"
+  },
+  {
+   "bytes": 0,
+   "description": "intake_declare: empty directory (zero-item declaration).",
+   "files": {},
+   "generator": "gen/gen_declarations.py",
+   "id": "corpus-empty",
+   "path": "files/corpus-empty",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "bytes": 117,
+   "description": "intake_declare: small corpus dir (text, binary, GGUF-magic file, subdir layout, empty file).",
+   "files": {
+    "empty-note.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "model.gguf": "c7c075888b4eab44984e6a6f310646f381de9c3b03ce0817519910dd057088d1",
+    "notes.txt": "1e045d5bd2f86f08ef48be3ccdf5f8f1a216493705ab712b22cdc7b9549850b3",
+    "sub/blob.bin": "630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd"
+   },
+   "generator": "gen/gen_declarations.py",
+   "id": "corpus-small",
+   "path": "files/corpus-small",
+   "sha256": "e666b74fe532a468c03eb5a3a1c1e61c329d6a966cd5033628758fedd1a1c202"
+  },
+  {
+   "bytes": 1187,
+   "description": "intake_cue_translation: manifest JSONL (OK / bad-status / no-CLEARED lines) + placed game tree + empty spool dir. NOTE: manifest game_dir carries the @ref:cue-fixture/game placeholder for the runner to substitute.",
+   "files": {
+    "game/data.txt": "d8e22e84a0e8f31ab6c663ef66293ac2d37b3a6f9ac95883fd833f0286e78fc0",
+    "game/game.exe": "1752305172e5cfa2f7473175d45fa350b5a7f704f096a31928a2f493c14cff58",
+    "manifest.jsonl": "f579fc01c58ecb61d1ee1b6e287c4df4b29a826679352528e9e2d0e885185db2"
+   },
+   "generator": "gen/gen_json_docs.py",
+   "id": "cue-fixture",
+   "path": "files/cue-fixture",
+   "sha256": "d7a8731416ec4ab7f322067f2f5338b1366b8129bab65300e085df25d2c1a795"
+  },
+  {
+   "bytes": 386,
+   "description": "intake_verify_declaration / intake_screen: hand-written corpus-declaration/1 (relative paths, fixed created) + matching items.",
+   "files": {
+    "a.txt": "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060",
+    "b.bin": "be45cb2605bf36bebde684841a28f0fd43c69850a3dce5fedba69928ee3a8991",
+    "declaration.txt": "642263c0cd5fe0e5c4c12e422ff02f0d499481696c6356a0b80a98089039cfa7"
+   },
+   "generator": "gen/gen_declarations.py",
+   "id": "declaration-ok",
+   "path": "files/declaration-ok",
+   "sha256": "3cec945e135b934f29de5cf8800aef32719e749769f73def68da5181804d3e3a"
+  },
+  {
+   "bytes": 458,
+   "description": "intake_screen: declaration + plain unknown-type item (HELD leg) + minimal GGUF-magic item (gate leg).",
+   "files": {
+    "declaration.txt": "d1ab7b4ed2d32613dfe8174efeb30071a38cb497ccf28146b889e603bbfb42fe",
+    "plain.txt": "4b0a06bb889b05f533ec3306f822da6010ed7fd6abd043d1957282913feeabcb",
+    "tiny.gguf": "c7c075888b4eab44984e6a6f310646f381de9c3b03ce0817519910dd057088d1"
+   },
+   "generator": "gen/gen_declarations.py",
+   "id": "declaration-screen",
+   "path": "files/declaration-screen",
+   "sha256": "ba85d47b682cf1c2f486ff5e850e51e102d55c3eef0d4ffcdd2280b6d2057232"
+  },
+  {
+   "bytes": 378,
+   "description": "intake_verify_declaration / intake_screen adversarial: one item modified after declaring (mismatch), one missing.",
+   "files": {
+    "declaration.txt": "75714086212b659b7d4681b7f54d9de8a2b251e97348e4903d66b90f326214bf",
+    "kept.txt": "a0dbd69de250d06518c4f3615dbb2c7f2bc75330e52842498d8efbac887d6b06"
+   },
+   "generator": "gen/gen_declarations.py",
+   "id": "declaration-tampered",
+   "path": "files/declaration-tampered",
+   "sha256": "5f1e7d39a80438efa83fc75b37f83886144715d97651dfe586abf42686771492"
+  },
+  {
+   "bytes": 0,
+   "description": "compare_artifacts: zero-byte file.",
+   "generator": "gen/gen_core_files.py",
+   "id": "empty-file",
+   "path": "files/empty-file",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "bytes": 4494,
+   "description": "FSB5 adversarial: FSB4 magic (whole-call refusal).",
+   "generator": "gen/gen_fsb5.py",
+   "id": "fsb5-bad-magic",
+   "path": "files/fsb5-bad-magic",
+   "sha256": "664b7e63ad3f75102d9d89fd775e418ebe7657717491d5a6f902f6ef4de03082"
+  },
+  {
+   "bytes": 4494,
+   "description": "FSB5 family: hand-built FSB5 v1 bank, one PCM16 subsound (2205 samples, 22050 Hz mono, name fixture_pcm). Verified live against census_fsb5_container: clean parse, no limitations.",
+   "generator": "gen/gen_fsb5.py",
+   "id": "fsb5-pcm-bank",
+   "path": "files/fsb5-pcm-bank",
+   "sha256": "ebb7a1a05f2d0efd32b3c86c6f04f174b0473dfceb42bdaa609d7b42eefae7fc"
+  },
+  {
+   "bytes": 6784,
+   "description": "FSB5 family: two concatenated PCM banks (multi-bank / Unity .resource path).",
+   "generator": "gen/gen_fsb5.py",
+   "id": "fsb5-two-banks",
+   "path": "files/fsb5-two-banks",
+   "sha256": "a94d1c16ad4f7571f9e4de3f545adba3cec22a0806448974572420899b76a493"
+  },
+  {
+   "bytes": 32,
+   "description": "scan_gguf/scan_model adversarial: GGUF magic with garbage header bytes.",
+   "generator": "gen/gen_core_files.py",
+   "id": "gguf-bad-magic",
+   "path": "files/gguf-bad-magic",
+   "sha256": "38a7718dce12c21361d082545fdc8969639c430ba640f6394b70f8ece237a05e"
+  },
+  {
+   "bytes": 736,
+   "description": "scan_gguf_artifact / scan_model_artifact: estate gguf-radar CLEAN control, 736 bytes.",
+   "generator": "harvested: /opt/gguf-radar/specs/controls/control-clean.gguf (estate gguf-radar controls, primo)",
+   "id": "gguf-clean",
+   "path": "files/gguf-clean",
+   "sha256": "488477d838f6f8ede09e6b9ba5bb5d76f92089569f0ff6b3815f9c53f03b38ea"
+  },
+  {
+   "bytes": 1049312,
+   "description": "scan_gguf_artifact: estate control with executable-prefixed payload appended after the last tensor. SIZE EXCEPTION: 1049312 bytes > 256 KiB target \u2014 harvested estate control, byte-exactness is the fixture; cannot be regenerated smaller.",
+   "generator": "harvested: /opt/gguf-radar/specs/controls/control-tail.gguf (estate gguf-radar controls, primo)",
+   "id": "gguf-tail",
+   "path": "files/gguf-tail",
+   "sha256": "7d472827f85e5fa14d9d5eafb6f73b26aac6dae29077070ad349380b1d7e5d0e"
+  },
+  {
+   "bytes": 1024,
+   "description": "scan_gguf_artifact: estate control with poisoned chat template (MALICIOUS class).",
+   "generator": "harvested: /opt/gguf-radar/specs/controls/control-template.gguf (estate gguf-radar controls, primo)",
+   "id": "gguf-template",
+   "path": "files/gguf-template",
+   "sha256": "b9861d69f661cf7d1f691d2d9abfc529caf690bbf0085d8224f71c14266d0f60"
+  },
+  {
+   "bytes": 64,
+   "description": "Adversarial: GGUX wrong magic in a .gguf-named file.",
+   "generator": "gen/gen_core_files.py",
+   "id": "gguf-wrong-magic",
+   "path": "files/gguf-wrong-magic",
+   "sha256": "0b0e88fea0ba972178b5a5253512f4210c342f87b20b488b2495feed9b7742dc"
+  },
+  {
+   "bytes": 680,
+   "description": "games-remainder: binary glTF (glb) twin of gltf-minimal (JSON+BIN chunks, no VRM extension).",
+   "files": {
+    "model.glb": "c423b151e1b9d0568375f7be2d4f2b9b8d9566fd746cf2b8c99cc9784d1b3d3a"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "glb-minimal",
+   "path": "files/glb-minimal",
+   "sha256": "c423b151e1b9d0568375f7be2d4f2b9b8d9566fd746cf2b8c99cc9784d1b3d3a"
+  },
+  {
+   "bytes": 949,
+   "description": "games-remainder: minimal glTF 2.0 JSON with embedded base64 buffer, one triangle mesh (POSITION accessor, 3 indices); geometry ground truth computable by hand.",
+   "files": {
+    "model.gltf": "fac67276d86246c901d8dd2b2bdeb1fe32fe5f9ff65747f32e5938af3c2a6016"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "gltf-minimal",
+   "path": "files/gltf-minimal",
+   "sha256": "fac67276d86246c901d8dd2b2bdeb1fe32fe5f9ff65747f32e5938af3c2a6016"
+  },
+  {
+   "bytes": 520,
+   "description": "games-remainder: minimal Godot 4 project (project.godot, main.tscn, script.gd) + a .ctex-named texture file.",
+   "files": {
+    "main.tscn": "881ec7107cd8a09d2f9fcca2a04eb160d6ac97473a96415437e2f8f6d438dcfe",
+    "project.godot": "d10f4ae6c16c3f283f56bd7a7d0c1369ad688767cc8665e1692d0edc3ef88ce8",
+    "script.gd": "dfb9ae84a6c0260ca6194713cb46d9700984dcc0dbc618cdd9668e9f24d91b36",
+    "texture.ctex": "c56e31ee35436fd5e4982472534e8cc95f0ecaf47769de724d8e36a764b3913b"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "godot-project",
+   "path": "files/godot-project",
+   "sha256": "c37da5ffa8843552b13a2b77b0234515ca1148a7fb3dcea85efb73639ca8c248"
+  },
+  {
+   "bytes": 605,
+   "description": "inspect_web_capture: 2-entry HAR 1.2 - GET https 200 text/html with response body, POST http 404 with token query param, request body; fires all four payload_exposure flags.",
+   "files": {
+    "capture.har": "4f7e1698b02b61026402d6327b03ce4cdad22a48d45ba0252941e6af8054fb05"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "har-basic",
+   "path": "files/har-basic",
+   "sha256": "4f7e1698b02b61026402d6327b03ce4cdad22a48d45ba0252941e6af8054fb05"
+  },
+  {
+   "bytes": 53,
+   "description": "inspect_web_capture: HAR 1.2 with zero entries (empty inventory, no exposure flags).",
+   "files": {
+    "capture.har": "f2427541b3eccc3122fc704e4181cac7198b6ab8f967db7a43c6b1155dfe8af9"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "har-empty",
+   "path": "files/har-empty",
+   "sha256": "f2427541b3eccc3122fc704e4181cac7198b6ab8f967db7a43c6b1155dfe8af9"
+  },
+  {
+   "bytes": 19,
+   "description": "inspect_web_capture adversarial: valid JSON that is not a HAR document (no log.entries).",
+   "files": {
+    "capture.har": "6ba5f0aa6f278113142dc659a924f64d9d737c2bf84884419ebc763cdf2f3eef"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "har-nonhar",
+   "path": "files/har-nonhar",
+   "sha256": "6ba5f0aa6f278113142dc659a924f64d9d737c2bf84884419ebc763cdf2f3eef"
+  },
+  {
+   "bytes": 508,
+   "description": "games-remainder: minimal HTML5 game shell (index.html + game.js + style.css).",
+   "files": {
+    "game.js": "837b730bf5ccf45f7ef80d63f632fba621a51ae90c6aa44a1f8c15185d21fa69",
+    "index.html": "3ec43f4bee4006ab22904570010646329b5b1f611ed1a0a40488762409d49ec1",
+    "style.css": "9d302c524ef23d82e3beb8fa70537f317637ae396a981339a5374626cb3631d7"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "html5-shell",
+   "path": "files/html5-shell",
+   "sha256": "ce48b1dd43854a27158ffe54151434e1d26c68ad778d424c204f79da15b94b00"
+  },
+  {
+   "bytes": 446,
+   "description": "analyze_javascript_application: Electron app (package.json, main/preload with paired IPC channels fixture:greet/fixture:ping, lib/util.js required relatively).",
+   "files": {
+    "lib/util.js": "581e8c85015980a556291e55339bd93e854f6ec12224d7627262236dcfb39a41",
+    "main.js": "16a3b2c7e167bbb0a89d54d016e792da74a3ed9a0bfba7211a7d330d1c096f42",
+    "package.json": "f0b8326f62f3e33818ec404bfeeea244b2a0e600644af1da49ee14db42e76035",
+    "preload.js": "ff473d6e1e2296e531132e546d679d33dde86831e530daa57f5da6d8c4864836"
+   },
+   "generator": "gen/gen_js.py",
+   "id": "js-app",
+   "path": "files/js-app",
+   "sha256": "8b93e218808d502228b4bb174f9bb1022678c007c9b7268bcbc6538a566e9054"
+  },
+  {
+   "bytes": 262,
+   "description": "inspect_asar/extract_asar: valid ASAR, entries lib/util.js, main.js, package.json with known bytes/offsets (mirrors fathom-js asar.rs builder).",
+   "generator": "gen/gen_js.py",
+   "id": "js-asar",
+   "path": "files/js-asar",
+   "sha256": "d98526ae7ea0e4ddfdd5d509849bc4398c99c9a6dc020d11f90b9daa25c2713a"
+  },
+  {
+   "bytes": 122,
+   "description": "extract_asar adversarial: ASAR entry path ../evil.txt plus ok.txt; traversal entry must be skipped, never written.",
+   "generator": "gen/gen_js.py",
+   "id": "js-asar-slip",
+   "path": "files/js-asar-slip",
+   "sha256": "9d60654e02b8bdeec6f785a8bd9e6193e06ce1381e3b23d5e5a9e4514184a95b"
+  },
+  {
+   "bytes": 12,
+   "description": "inspect_asar adversarial: valid ASAR truncated to 12 bytes (<16, too small to be an ASAR archive).",
+   "generator": "gen/gen_js.py",
+   "id": "js-asar-truncated",
+   "path": "files/js-asar-truncated",
+   "sha256": "9cd27fe7e48af32a34977c3e8d453e2eab6e3301922e1a92da0dc732a5bb86fc"
+  },
+  {
+   "bytes": 117,
+   "description": "inspect_asar/extract_asar: ASAR with one packed entry and one unpacked entry (bytes outside archive).",
+   "generator": "gen/gen_js.py",
+   "id": "js-asar-unpacked",
+   "path": "files/js-asar-unpacked",
+   "sha256": "c4187a03b13e0e54a03930fa87915c874a6ab1d9686fe1a827621fe3d57c196a"
+  },
+  {
+   "bytes": 459,
+   "description": "census_js_bundle: built web app (index.html module script -> assets/app.js with sourceMappingURL to app.js.map, assets/chunk.js without a map).",
+   "files": {
+    "assets/app.js": "e139c28ce34ea9f512a1aec5468adee59c179798053431ba3ef465b0786d0379",
+    "assets/app.js.map": "20811cab8232e981727abd7637596901968d68d79b57c0fd28a1c053aa9a5182",
+    "assets/chunk.js": "278d6f6c4e378ff39358278844a44f4b28feab009d501f7a53653bc4ebbb3799",
+    "index.html": "569bde7df3f6fd835e4740f252ce87b93c8349137b66bb4ebf2de61c9b6052b0"
+   },
+   "generator": "gen/gen_js.py",
+   "id": "js-bundle",
+   "path": "files/js-bundle",
+   "sha256": "7a486116dfb7ccf1e0bf3ee9f9af75995fc6815916109bbfbc891ae738208727"
+  },
+  {
+   "bytes": 761,
+   "description": "match_js_runtime_code: static app.js (4 lines) + V8 coverage (top-level/add count 1, neverUsed count 0); executed lines 1,3,4, not-executed line 2.",
+   "files": {
+    "app.js": "133a91325a692dbdc78fb0b96ee78a0ce8a9ad185356f18515726aebb7615142",
+    "coverage.json": "6598fc5a27382f7b67a4fd7ac7969068e98055771824881266e87eba510059f2"
+   },
+   "generator": "gen/gen_js.py",
+   "id": "js-runtime",
+   "path": "files/js-runtime",
+   "sha256": "a9e5551aaf149be6a6c5bdf2868c285a3723ce4f9c6735ff6900cdcfc8cd24d1"
+  },
+  {
+   "bytes": 103,
+   "description": "match_js_runtime_code adversarial: V8 coverage whose only script entry names a different file.",
+   "generator": "gen/gen_js.py",
+   "id": "js-runtime-nomatch",
+   "path": "files/js-runtime-nomatch",
+   "sha256": "37046c2b45e96404e0facdc0d933224e9a91e151f1dfd8fac75727827cc7f6b0"
+  },
+  {
+   "bytes": 223,
+   "description": "inspect_source_map/recover_source_map_sources: source-map v3, sources src/orig.ts (no content) + src/other.ts (content 'export const x = 1;'), names [greet], mappings AAAAA,UAEI;AAGH (3 segments).",
+   "generator": "gen/gen_js.py",
+   "id": "js-source-map",
+   "path": "files/js-source-map",
+   "sha256": "20811cab8232e981727abd7637596901968d68d79b57c0fd28a1c053aa9a5182"
+  },
+  {
+   "bytes": 55,
+   "description": "inspect_source_map adversarial: mappings 'A!A' contains an invalid base64 VLQ digit.",
+   "generator": "gen/gen_js.py",
+   "id": "js-source-map-bad-vlq",
+   "path": "files/js-source-map-bad-vlq",
+   "sha256": "c16d87f24e6f67bba1d9a0c5d8066821cc8c0141bebd53bdb159d8d77f1242cc"
+  },
+  {
+   "bytes": 46,
+   "description": "inspect_source_map adversarial: source-map version 2 document, must be refused as unsupported.",
+   "generator": "gen/gen_js.py",
+   "id": "js-source-map-wrong-version",
+   "path": "files/js-source-map-wrong-version",
+   "sha256": "224938f2c60028768306820de24aabab699e897d60d0d42b5a72f7f90e826c45"
+  },
+  {
+   "bytes": 33,
+   "description": "wrong-format adversarial: plain text file, not an ASAR archive and not a .map file.",
+   "generator": "gen/gen_js.py",
+   "id": "js-text",
+   "path": "files/js-text",
+   "sha256": "87ebb7cdfc1b9e8ff006e2d54fd1fc565ce5111b90981d64224f046acf1f6862"
+  },
+  {
+   "bytes": 2793,
+   "description": "inspect_managed_assembly: hand-crafted minimal ECMA-335 PE (Mini.dll: Module/Assembly/AssemblyRef, 2 TypeDefs, 2 Fields, 3 MethodDefs, 2 Params, 1 ImplMap, #US literals), its 200-byte truncation, a no-CLI-header native PE, and a plain-text file.",
+   "files": {
+    "Mini-truncated.dll": "cd4fd3691c8c91daa2ff6e81d3a290d6f4d4efb16e39e571c8fc33f99b0ea8f9",
+    "Mini.dll": "f31744e23433df2b5bcb17b7c6cb3926674a8891f256503362f38e73ba89004c",
+    "Native.dll": "a369173e192e088b440f2206ea3eac94bb1e6601440fe47ef1a428b5dc8dd529",
+    "notes.txt": "96d80925f4ed0f5e1d530ed2861bcdaf3c61bb8c1b29ac454425434810f9ab81"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "managed-pes",
+   "path": "files/managed-pes",
+   "sha256": "6e34363e97aa234327b182ecbfa360369d7f958a1d3f866cfffa1d66786f8479"
+  },
+  {
+   "bytes": 1444,
+   "description": "Seeded retained fathom-anim-census/1 artefact (digest-bound, sample-census shape: sparse_authored/physics_like/authored_present, groove 152 BPM), plus ids.json.",
+   "files": {
+    "ac_7259f236ceafa50e.json": "fef075f15483379c610cbbb9600366700b6ce5cb0af2650195114c321634927a",
+    "ids.json": "b27767ce3811015ff3b2caf89018b51bd629f57f52ade4a808f2a4f5de05ae51"
+   },
+   "generator": "gen/gen_media.py",
+   "id": "media-anim-census",
+   "path": "files/media-anim-census",
+   "sha256": "7b9d9dcb5a0760cc1b1d6bc934d37fc78173975ff57350b6b214af7b53b32ff1"
+  },
+  {
+   "bytes": 1445,
+   "description": "Adversarial tampered variant of media-anim-census: the data_kind verdict was changed after digesting, so load_census must refuse evidence_integrity_mismatch.",
+   "files": {
+    "ac_7259f236ceafa50e.json": "ac6bd1db4508358a8e7341fa7bf52c78ef7442ddbda3c2163ffe6714556fc4ba",
+    "ids.json": "b27767ce3811015ff3b2caf89018b51bd629f57f52ade4a808f2a4f5de05ae51"
+   },
+   "generator": "gen/gen_media.py",
+   "id": "media-anim-census-tampered",
+   "path": "files/media-anim-census-tampered",
+   "sha256": "0e6a1c347d73d05dfeca8da3b2159b39338e70a518900a22a604ba8c3589710c"
+  },
+  {
+   "bytes": 4022,
+   "description": "Seeded Danbooru quarantine danbooru-re/: media/clip.mp4 (media-motion-mp4 bytes), records/<capture>.json (digest-bound danbooru-capture/1 record), screen records (CLEARED 12345 / EXCLUDED 12346 / malformed 12347), ids.json.",
+   "files": {
+    "danbooru-re/media/clip.mp4": "a2913d7c5820e05655e4fb5abd42aa2a1b2103ef819158f2c9f794189d10e5bc",
+    "danbooru-re/records/dc_7920c37cb6e5a0fa.json": "9d4dbccceb2548c13691f76d3447774c8c97e310c63e607b2a187155dfa3cf69",
+    "danbooru-re/screen/excluded.json": "4d3812faed958cab5eb691cef3f3f808eea4c83f9bba378a8dd9a36115332a27",
+    "danbooru-re/screen/malformed.json": "d53a7bb61ed323030959a0a7f2b561b2041ebd0059eb5aec1ad5da2ab3393328",
+    "danbooru-re/screen/screen.json": "ee633f438117a3d6af077d0635a052c3289987cde7175c10530f0e20ac0b42f0",
+    "ids.json": "2d417949eed1e7fcb27de648b91928da17207d2d8fc7505c0ae3a6c2b5242c3e"
+   },
+   "generator": "gen/gen_media.py",
+   "id": "media-capture",
+   "path": "files/media-capture",
+   "sha256": "e46bfa99bc06bf58b408d0182ecc36443906d10ce189223b9a4485bdce376254"
+  },
+  {
+   "bytes": 1395,
+   "description": "Adversarial tampered variant of media-capture: the quarantine media file was swapped (PNG frame bytes) while the capture record still binds the MP4 subject hash, so load_capture must refuse evidence_integrity_mismatch.",
+   "files": {
+    "danbooru-re/media/clip.mp4": "f78324a3d1694c16d07b199eeae7738382a488185cebfd4633a5929aba9da24f",
+    "danbooru-re/records/dc_7920c37cb6e5a0fa.json": "9d4dbccceb2548c13691f76d3447774c8c97e310c63e607b2a187155dfa3cf69",
+    "danbooru-re/screen/screen.json": "ee633f438117a3d6af077d0635a052c3289987cde7175c10530f0e20ac0b42f0",
+    "ids.json": "2d417949eed1e7fcb27de648b91928da17207d2d8fc7505c0ae3a6c2b5242c3e"
+   },
+   "generator": "gen/gen_media.py",
+   "id": "media-capture-tampered",
+   "path": "files/media-capture-tampered",
+   "sha256": "3e71f056ac6b3ebe692ce1ee951725bad4ef563e79f3984c8c40a1ecfaef0cc8"
+  },
+  {
+   "bytes": 2663,
+   "description": "measure_reference_motion/census_animation_techniques: deterministic synthetic MP4 (128x96, 10 fps, 3 s, white 24x24 box moving +60 px/s, no audio), generated by host ffmpeg lavfi geq.",
+   "files": {
+    "clip.mp4": "a2913d7c5820e05655e4fb5abd42aa2a1b2103ef819158f2c9f794189d10e5bc"
+   },
+   "generator": "gen/gen_media.py",
+   "id": "media-motion-mp4",
+   "path": "files/media-motion-mp4",
+   "sha256": "a2913d7c5820e05655e4fb5abd42aa2a1b2103ef819158f2c9f794189d10e5bc"
+  },
+  {
+   "bytes": 5586,
+   "description": "Seeded retained video-ingest store: clip.mp4 (the media-motion-mp4 bytes), frame.png (2x2 PNG frame payload), ingest.json (digest-bound fathom ingest document, subject.path relative 'media-clip.mp4'), ids.json.",
+   "files": {
+    "clip.mp4": "a2913d7c5820e05655e4fb5abd42aa2a1b2103ef819158f2c9f794189d10e5bc",
+    "frame.png": "f78324a3d1694c16d07b199eeae7738382a488185cebfd4633a5929aba9da24f",
+    "ids.json": "c52deae43101b041d40b5637f8563b7ff465c51afd226960da9aec110f100663",
+    "ingest.json": "687b9446dcc3ab897ae507a9d8d2251cc82ff2f4b19690ed4ac0013bfdc7061b"
+   },
+   "generator": "gen/gen_media.py",
+   "id": "media-video-ingest",
+   "path": "files/media-video-ingest",
+   "sha256": "99aac0e0b737fe3a706376a1315b91f2cfb68d89fd9f52ef39b875cc360dd82b"
+  },
+  {
+   "bytes": 5581,
+   "description": "Adversarial tampered variant of media-video-ingest: the ingest document's metadata title was changed after its document_digest was computed, so load_ingest must refuse evidence_integrity_mismatch.",
+   "files": {
+    "clip.mp4": "a2913d7c5820e05655e4fb5abd42aa2a1b2103ef819158f2c9f794189d10e5bc",
+    "frame.png": "f78324a3d1694c16d07b199eeae7738382a488185cebfd4633a5929aba9da24f",
+    "ids.json": "c52deae43101b041d40b5637f8563b7ff465c51afd226960da9aec110f100663",
+    "ingest.json": "9b440f15ba32cf71e88d69245e5f6cd927d2ee27f5085f23cd3ed4674acff0a4"
+   },
+   "generator": "gen/gen_media.py",
+   "id": "media-video-ingest-tampered",
+   "path": "files/media-video-ingest-tampered",
+   "sha256": "6570864a5d4aba59b90d9b03ffb3b08e1f4dd533af22ba13ee26615ee936a028"
+  },
+  {
+   "bytes": 417,
+   "description": "census_audio_tree: header-valid MPEG1 Layer III frame (128 kbps, 44100 Hz) + zero payload.",
+   "generator": "gen/gen_audio.py",
+   "id": "mp3-tiny",
+   "path": "files/mp3-tiny",
+   "sha256": "d481143af2d5081394191497363a6e44a0286aa8d2fac5ffc208fe71833c8e99"
+  },
+  {
+   "bytes": 40,
+   "description": "scan_gguf_artifact adversarial: plain text bytes in a .gguf-named file.",
+   "generator": "gen/gen_core_files.py",
+   "id": "non-gguf",
+   "path": "files/non-gguf",
+   "sha256": "51a44ecf81189e815080cec9e791674de6a47c0d26dc573decf01a43287b8d76"
+  },
+  {
+   "bytes": 53,
+   "description": "census_audio_tree: tiny Ogg page carrying a Vorbis id header (header-valid for sniffing; CRC zero, not a decodable stream).",
+   "generator": "gen/gen_audio.py",
+   "id": "ogg-tiny",
+   "path": "files/ogg-tiny",
+   "sha256": "2121b1962fb30b5d09f072919bdc50ad4aa219c39514744fd9a01c162c4f3fd1"
+  },
+  {
+   "bytes": 15,
+   "description": "web_standin_record loopback origin content: hello.txt 'hello stand-in\\n' (15 B) served on 127.0.0.1:18741 during record evals.",
+   "files": {
+    "hello.txt": "c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "origin-site",
+   "path": "files/origin-site",
+   "sha256": "c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a"
+  },
+  {
+   "bytes": 10710,
+   "description": "decode_packed_il2cpp_metadata: complete synthetic MHY packed instance (2 images, 2 assemblies, 3 methods, 2 pairs), forward-encoded as the fathom module's own synthetic-fixture unit test builds it.",
+   "files": {
+    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
+    "global-metadata.dat": "5641430d27bec54a75fa6d2d955a2710020dc64a8fc696fbd97e87d1c3ec8ccb",
+    "startup-metadata.dat": "49d69b1a4d1c471a469247bb92c64f1e498754a0e49a906d8eba536ca0cdf219"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "packed-il2cpp",
+   "path": "files/packed-il2cpp",
+   "sha256": "26b56c6712c2c708e9e39643327927710513e082743b80e17bd038935bf3b007"
+  },
+  {
+   "bytes": 10710,
+   "description": "decode_packed_il2cpp_metadata: the synthetic instance with global byte 0 = 'X' -> MHY-magic refusal.",
+   "files": {
+    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
+    "global-metadata.dat": "74444cf655777bd5c0df881c1462676fb417f5501af270acf8a29d2cc4173157",
+    "startup-metadata.dat": "49d69b1a4d1c471a469247bb92c64f1e498754a0e49a906d8eba536ca0cdf219"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "packed-il2cpp-bad-magic",
+   "path": "files/packed-il2cpp-bad-magic",
+   "sha256": "290e1457961eeaf8e5de815174be8e7ef863f9118d3fc400ecb9e31ccfeba512"
+  },
+  {
+   "bytes": 10710,
+   "description": "decode_packed_il2cpp_metadata corrupted-input control: the synthetic instance with one byte flipped in image record 0's assembly-index dword (startup offset 12) -> image_assembly_identity refusal.",
+   "files": {
+    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
+    "global-metadata.dat": "5641430d27bec54a75fa6d2d955a2710020dc64a8fc696fbd97e87d1c3ec8ccb",
+    "startup-metadata.dat": "3decdbcb7feabc6874dd2c83856de41281297d7ac0e337a67bdb175232d4664e"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "packed-il2cpp-corrupt",
+   "path": "files/packed-il2cpp-corrupt",
+   "sha256": "f7f674029eb3aeaf2a3cbc51475e133589af54be938de0042cb500dee29dafa1"
+  },
+  {
+   "bytes": 2980,
+   "description": "decode_packed_il2cpp_metadata: the synthetic instance with the global blob cut to 1024 B -> descriptor self-validation refusal.",
+   "files": {
+    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
+    "global-metadata.dat": "273965679b1edf1dcc924a0f5ead811143e7833fa1d3104fbb01b7b466bce6f7",
+    "startup-metadata.dat": "49d69b1a4d1c471a469247bb92c64f1e498754a0e49a906d8eba536ca0cdf219"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "packed-il2cpp-truncated",
+   "path": "files/packed-il2cpp-truncated",
+   "sha256": "bc20566b7a6b1b418b389fb786fd1641d9ce17ac07663eb5a27e01c69ab398ba"
+  },
+  {
+   "bytes": 230,
+   "description": "compare_artifacts: pair differing in content and size (+30 bytes signed delta).",
+   "files": {
+    "a.bin": "d82c6aa133a0fc25b087f46ad7ed2a3042772e612e015571e61753ff55ba6da8",
+    "b.bin": "0492ab8168f5d4bda5eb1c47e59cbdeb5fc5ba784cc701a2570f3680cc6cd5e3"
+   },
+   "generator": "gen/gen_core_files.py",
+   "id": "pair-differing",
+   "path": "files/pair-differing",
+   "sha256": "21d8c44471f19b1358ee55cc3305584bc22a3846a6019b0cdc044e7a3362578c"
+  },
+  {
+   "bytes": 216,
+   "description": "compare_artifacts: two byte-identical files under different names.",
+   "files": {
+    "a.bin": "557ed9d45dc65576a750489912e9c6ffc7ec053efc14c83a8403efd8f6f2aa3a",
+    "b.bin": "557ed9d45dc65576a750489912e9c6ffc7ec053efc14c83a8403efd8f6f2aa3a"
+   },
+   "generator": "gen/gen_core_files.py",
+   "id": "pair-identical",
+   "path": "files/pair-identical",
+   "sha256": "963002bed4ef37bf196629da58ce59476caeedc8b9c49b48fcc9e72d54ba7f99"
+  },
+  {
+   "bytes": 162,
+   "description": "games-remainder: minimal Pixel Game Maker MV project JSON (sceneList/objectList identity lists, empty).",
+   "files": {
+    "project.json": "3f6dfb43eb399c490c520ab707ad75b7a762ef2142fb3c19093125ba4fd79f49"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "pgmmv-project",
+   "path": "files/pgmmv-project",
+   "sha256": "3f6dfb43eb399c490c520ab707ad75b7a762ef2142fb3c19093125ba4fd79f49"
+  },
+  {
+   "bytes": 30,
+   "description": "scan_model_artifact: protocol-2 pickle carrying a posix.system global reference.",
+   "generator": "gen/gen_core_files.py",
+   "id": "pickle-risk",
+   "path": "files/pickle-risk",
+   "sha256": "348c75bd3ec66471ddeb1455bd4a2e63a7de35dda5de1890ff275d4e90cfdeb7"
+  },
+  {
+   "bytes": 67,
+   "description": "build/verify/delete proof family: tiny subject files hashed by the proof tools.",
+   "files": {
+    "subject.bin": "e289f842e95327039769162f61c1190344aee90c3fd3f3986e878f7ae3e78836",
+    "subject2.bin": "fdeab9acf3710362bd2658cdc9a29e8f9c757fcf9811603a8c447cd1d9151108"
+   },
+   "generator": "gen/gen_core_files.py",
+   "id": "proof-subject",
+   "path": "files/proof-subject",
+   "sha256": "6e61f6bde9b1f735e2b6765b1aab9442cb60820fc6354a4059b469945461c603"
+  },
+  {
+   "bytes": 4107,
+   "description": "build_reconstruction_obligation_ledger cold path: hand-crafted minimal ELF64 (x86-64 ET_EXEC, image base 0x400000) whose 11-byte entry function sits at 0x401000, so a real Ghidra import yields a functions record at key 00401000. Replaces the 3-byte stub as the cold-path target (the stub dies at Ghidra import, before the handler's read step).",
+   "generator": "gen/gen_core_files.py",
+   "id": "proof-subject-binary",
+   "path": "files/proof-subject-binary",
+   "sha256": "3c49379a2283f6009eb33bd57b8c13f0c23037e0030363de5f08ee907eeba4a5"
+  },
+  {
+   "bytes": 309,
+   "description": "games-remainder: hash-based (PEP 552) Python .pyc of a two-statement module + its source.",
+   "files": {
+    "module.py": "3b32fdcba82afb0bcc4e9036039ae7dcac3426691e3a87b2ea2e78aaa82069c3",
+    "module.pyc": "1648c8ba804513fdf3948668f84a4cfefdc3492a11ee74876b985d409a0ece46"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "python-pyc",
+   "path": "files/python-pyc",
+   "sha256": "d9c97137b6ac8085f95638686a9e9d33239dc98627a7186508db49ed81e68aca"
+  },
+  {
+   "bytes": 105,
+   "description": "census_game_tree: synthetic Ren'Py-shaped tree (game/*.rpy/.rpyc stand-ins, audio/, images/).",
+   "files": {
+    "README.txt": "d55303b6b464b08b6f60e55f1ea61b0d6dbdebbdb87ea74e1c03fe104aff1648",
+    "game/script.rpy": "4b54d822f27a2c5649e04388bfcc0b1e5173b395de020a8f04a0b71b71af1627",
+    "game/script.rpyc": "4c566614585d6ec53f14f2c343814032ac4f56dd189c6ade2da1f76c285e253d"
+   },
+   "generator": "gen/gen_unity.py",
+   "id": "renpy-tree",
+   "path": "files/renpy-tree",
+   "sha256": "3d567d0614fa240eb8d84dc2e4ca424d2127c6e7b11a2f797771e523970f63f5"
+  },
+  {
+   "bytes": 9,
+   "description": "Proof family adversarial: retained export that is not JSON.",
+   "generator": "gen/gen_json_docs.py",
+   "id": "retained-export-notjson",
+   "path": "files/retained-export-notjson",
+   "sha256": "92072df399cb74703f8e86f450d552bc0bb01eeeb98a90985a1b7772c8fd0016"
+  },
+  {
+   "bytes": 465,
+   "description": "Proof family: pre-seeded retained Ghidra overview export (CORE sec.1 minimal shape).",
+   "generator": "gen/gen_json_docs.py",
+   "id": "retained-export-overview",
+   "path": "files/retained-export-overview",
+   "sha256": "90c512fa72737bd298be9f05f8a361870552a11c0ca2b989291060c4c4f94ef6"
+  },
+  {
+   "bytes": 341,
+   "description": "Proof family: overview export with functions_truncated=true and the cited row absent (beyond-ceiling case).",
+   "generator": "gen/gen_json_docs.py",
+   "id": "retained-export-truncated",
+   "path": "files/retained-export-truncated",
+   "sha256": "6bfee49508198235b0f6377543298af21c77a6e5e833ff164ecf557c48efaa9c"
+  },
+  {
+   "bytes": 3125,
+   "description": "games-remainder: minimal RPG Maker MV tree (package.json, Game.rpgproject, www/data System with encryptionKey/Actors/Map001 with one dialogue event, 1x1 PNG face + .png_/.ogg_ encrypted twins, js/rpg_core.js key literal).",
+   "files": {
+    "Game.rpgproject": "6a29f0912404972bb0e48f0b3fc29f23543f23895ca9256b68acf374c407c791",
+    "package.json": "49a26371b43d0c0f9288ce972414e22addecfd92008b0da20e3fb411417ff486",
+    "www/audio/bgm/Town.ogg": "a9a1c0150126837d71703c15efdb5ce77e028d011b783e6ea45d5740024155d1",
+    "www/audio/bgm/Town.ogg_": "6b7c58d76bed240c2f42e71c3eb274305f3c81912421a1a84adc2dc300841d2f",
+    "www/data/Actors.json": "01fd3c9f4e15fd927b7419d2444806fb9a65e6f0b3fc138ef28f5d7911e49bff",
+    "www/data/CommonEvents.json": "161a1bfffa621be8ff92c3a770b613a877f77c8a2d865342c10988ae7f72aa6b",
+    "www/data/Map001.json": "7c42a038b175e1f614a74364ffff00094a551f75eeb886da486b1000d6374780",
+    "www/data/MapInfos.json": "86a8c76657cf510cb347bbfcf920508cfbe5b35ee68c8253c8da8367e752a4eb",
+    "www/data/System.json": "f63fc53b34cf8276f25e78b36b10e706aa7344351f2e7c56cc3b9c725c49eb89",
+    "www/img/faces/Actor1.png": "ebf4f635a17d10d6eb46ba680b70142419aa3220f228001a036d311a22ee9d2a",
+    "www/img/faces/Actor1.png_": "2a651e3b687251860c2f3669e45988c1cbeb0ed02d31a23af405bc29c17bd9e4",
+    "www/index.html": "b8d6028cf1b95cbf17fb11ff8e128b8f23fdac7d653862afd8fe0ce2cd7d2eec",
+    "www/js/rpg_core.js": "579ee6aae7da8a03348b08ec12dcb74cc85a97159f2f5f4d9a217b6a808c9c64"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "rpgmaker-mv",
+   "path": "files/rpgmaker-mv",
+   "sha256": "c6437b45ba78b37cffd4634a0aadae1723c278f2f314d80f0c15f9b448aebe74"
+  },
+  {
+   "bytes": 70,
+   "description": "scan_model_artifact: minimal valid safetensors, exact header accounting (F32[2] + 8 bytes).",
+   "generator": "gen/gen_core_files.py",
+   "id": "safetensors-clean",
+   "path": "files/safetensors-clean",
+   "sha256": "4aea6fa9cab68aca2b8ee74da72c08fa038115199c4ef0171ebd4f223f1d5d97"
+  },
+  {
+   "bytes": 18,
+   "description": "scan_model_artifact adversarial: safetensors header length lies / header truncated.",
+   "generator": "gen/gen_core_files.py",
+   "id": "safetensors-truncated",
+   "path": "files/safetensors-truncated",
+   "sha256": "a6a64bd60046be896b42ed5f8ae7bdedd5b6ac541722f48ff6d69d281574a074"
+  },
+  {
+   "bytes": 138,
+   "description": "scan_serve_verdict: schema != serve-gate/1.",
+   "generator": "gen/gen_json_docs.py",
+   "id": "serve-bad-schema",
+   "path": "files/serve-bad-schema",
+   "sha256": "95a246d59690bc68f3a894cdbf533728898a9f0a10726491b378974f2f3d816b"
+  },
+  {
+   "bytes": 441,
+   "description": "scan_serve_verdict: declared-INVALID variant.",
+   "generator": "gen/gen_json_docs.py",
+   "id": "serve-invalid-declared",
+   "path": "files/serve-invalid-declared",
+   "sha256": "f32437aa603cf221edbd152b5dcd8d97b2a0da4f5d32032c75da17c402fb0dce"
+  },
+  {
+   "bytes": 133,
+   "description": "scan_serve_verdict: VALID but empty run_id (missing-fields class).",
+   "generator": "gen/gen_json_docs.py",
+   "id": "serve-missing-fields",
+   "path": "files/serve-missing-fields",
+   "sha256": "660572337d3d073fbe44db9876147a60ddebeee7c6e95c56cd265cf8d80a6ae2"
+  },
+  {
+   "bytes": 34,
+   "description": "scan_serve_verdict: non-JSON file (malformed class).",
+   "generator": "gen/gen_json_docs.py",
+   "id": "serve-nonjson",
+   "path": "files/serve-nonjson",
+   "sha256": "4eb679857161a49c813a73a96778052f757342a9db74f9f0bea7d29d2b632c34"
+  },
+  {
+   "bytes": 432,
+   "description": "scan_serve_verdict: valid serve-gate/1 artifact, fixed finished_at_unix=1766232000.",
+   "generator": "gen/gen_json_docs.py",
+   "id": "serve-valid",
+   "path": "files/serve-valid",
+   "sha256": "88d38ebfd09336c71b42fc9c1a636fd75a4af78ce0aa608e9e6b481b9d32bc33"
+  },
+  {
+   "bytes": 311,
+   "description": "spec_record validate adversarial: bad spec_version, non-hex fingerprint, dialogue unit with dialogue_text key (D-591).",
+   "generator": "gen/gen_json_docs.py",
+   "id": "spec-broken",
+   "path": "files/spec-broken",
+   "sha256": "c95d2b74850dbb5db06d3bee69befe176ef68b762afbb41a03b1b4aa148b9423"
+  },
+  {
+   "bytes": 1338,
+   "description": "spec_record write: retained-shape census_cubism_model envelope for FixtureModel.",
+   "files": {
+    "census.json": "55de8e2a70333e8197b81e0035c664c8d8d518cf2bf0fb6d8dbd5218f7c83e48"
+   },
+   "generator": "gen/gen_json_docs.py",
+   "id": "spec-census-cubism",
+   "path": "files/spec-census-cubism",
+   "sha256": "55de8e2a70333e8197b81e0035c664c8d8d518cf2bf0fb6d8dbd5218f7c83e48"
+  },
+  {
+   "bytes": 674,
+   "description": "spec_record diff: ground-truth census matching spec-census-cubism facts.",
+   "generator": "gen/gen_json_docs.py",
+   "id": "spec-groundtruth",
+   "path": "files/spec-groundtruth",
+   "sha256": "58c794c7b0e9ff174febbd1b690edf42feb4c99a0f5f97080b54266424a540cb"
+  },
+  {
+   "bytes": 918,
+   "description": "games-remainder: minimal Spine 4.1 skeleton JSON (2 bones, 1 slot, idle animation) named *_ske.json (DragonBones suffix) + atlas page.",
+   "files": {
+    "hero.atlas": "3f15f45621318ac87f6082b18d77c8aa32c173dd1c6a81e3b1614133b128ee6f",
+    "hero_ske.json": "bb7cb811ca56c3275f996394a3c3c976e3cdf82ab0dca90dff9d867678f0e048"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "spine-skeleton",
+   "path": "files/spine-skeleton",
+   "sha256": "60d511e10009fe630112150ae37f8b2ecae67b3eead78ef28087aafa5aafb025"
+  },
+  {
+   "bytes": 779,
+   "description": "web_standin adversarial (tampered): standin-valid with entry 0 body_base64 replaced; body digest and file digest both break.",
+   "files": {
+    "standin.json": "36c18674c1996e1f6b165f045984e65ce55c0ebfecc29556875645526aa38816"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "standin-tampered",
+   "path": "files/standin-tampered",
+   "sha256": "36c18674c1996e1f6b165f045984e65ce55c0ebfecc29556875645526aa38816"
+  },
+  {
+   "bytes": 787,
+   "description": "web_standin family: valid fathom-standin/1 recording, 2 entries (GET /hello 200 text/plain 'hello stand-in', GET /bin 201, 16 binary bytes), base_url http://127.0.0.1:18741, digest per standin.rs compute_digest.",
+   "files": {
+    "standin.json": "2de0d21db35c25a1502aa719a9d6d85b3a86f03ab2464b9c6540a527aebb0754"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "standin-valid",
+   "path": "files/standin-valid",
+   "sha256": "2de0d21db35c25a1502aa719a9d6d85b3a86f03ab2464b9c6540a527aebb0754"
+  },
+  {
+   "bytes": 81,
+   "description": "delete_reconstruction_proof: seeded stored proof file (contents never read by the handler).",
+   "generator": "gen/gen_json_docs.py",
+   "id": "stored-proof",
+   "path": "files/stored-proof",
+   "sha256": "f06491430f8074be1ec7566ff798f5cb26b01fd8f7d282726c47231ab98e7c5a"
+  },
+  {
+   "bytes": 459,
+   "description": "games-remainder: minimal Tauri app shell (tauri.conf.json + dist/index.html).",
+   "files": {
+    "dist/index.html": "46636c264a92374c960977a586c34cca03ab31eae7ab037cc301fb2daff550b2",
+    "tauri.conf.json": "b4dab7beddae26c47143158d49a39c379c26796c71fdf06e5330174cf4d56efd"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "tauri-app",
+   "path": "files/tauri-app",
+   "sha256": "ece1a6682cfd529fcec1d4819d45db6937378ba8f887ddbce8b961e562e7ef81"
+  },
+  {
+   "bytes": 306740,
+   "description": "Unity *_Data fixture: harvested Maji_Iki globalgamemanagers.assets (6000.2.8f1, 1768 objects) as Fixture_Data/. SIZE EXCEPTION: 306740 bytes > 256 KiB target \u2014 smallest genuine SerializedFile in the Maji_Iki originals. VERIFIED LIVE: census_unity_media_objects censuses it (Texture2D + Sprite rows). Covers census_unity_media_objects and the SerializedFile legs of extract_unity_payloads / decode_unity_textures / extract_unity_audio_clips census parts; it contains no AudioClip streams and no BC7 texture payload guarantee.",
+   "generator": "harvested: /mnt/bulk2/originals/Maji_Iki/data-0551/Magi-Iki_Data/globalgamemanagers.assets (primo)",
+   "id": "unity-data-dir",
+   "path": "files/unity-data-dir",
+   "sha256": "14f905d515b2d04b287ca1a9bddd0c2dc4078502e704d775bfe2bbd843f7eb33"
+  },
+  {
+   "bytes": 39,
+   "description": "inspect_unity_bundle adversarial: file with no UnityFS signature.",
+   "generator": "gen/gen_unity.py",
+   "id": "unity-nonbundle",
+   "path": "files/unity-nonbundle",
+   "sha256": "e99d5bb12ac99e5c6214c58bd4bad2e1413820120fb88d29943abd26a9151a2a"
+  },
+  {
+   "bytes": 695,
+   "description": "census_game_tree: fake Unity *_Data layout tree carrying the synthetic SerializedFile v22 as level0/sharedassets0.assets.",
+   "files": {
+    "FixtureGame.exe": "2cfec1e8b13f3326a3b37a1296f4ae4f9e3ff5543f3623a9044df39bb22843e1",
+    "FixtureGame_Data/app.info": "699fed8f1cbeeba84e124f47246944517a593536f2cb6b3b091463ef63a0f34b",
+    "FixtureGame_Data/boot.config": "621b54a2cc61115f7583489bc7d513c7738d003b0b5a24ba3350c32439bbc5fe",
+    "FixtureGame_Data/level0": "ef1b7a069fe738a4a6113c1ad4c187964ee26b51f9ce555916562f4e00703e1e",
+    "FixtureGame_Data/sharedassets0.assets": "ef1b7a069fe738a4a6113c1ad4c187964ee26b51f9ce555916562f4e00703e1e"
+   },
+   "generator": "gen/gen_unity.py",
+   "id": "unity-tree",
+   "path": "files/unity-tree",
+   "sha256": "f7bc80e8ccef2d83571a7e95846ad51cac71ad8b403f3229d2e626711b1fc52d"
+  },
+  {
+   "bytes": 814,
+   "description": "Unity bundle family: structurally complete UnityFS format-8 bundle (uncompressed blocks-info + data) carrying a real SerializedFile v22 (3 types, 5 objects) + a plain readme node; construction replicates fathom-native unity.rs unit-test builders build_sf22/build_bundle. VERIFIED LIVE 2026-12-19: inspect_unity_bundle parses it (format 8, 2 nodes, 1 serialized file) and extract_unity_bundle extracts both nodes.",
+   "files": {
+    "game.bundle": "f7a272581556ef0da4470351c3b1b61637eaf4fe084ba37aa4d86feacc9f2f93",
+    "level0": "ef1b7a069fe738a4a6113c1ad4c187964ee26b51f9ce555916562f4e00703e1e"
+   },
+   "generator": "gen/gen_unity.py",
+   "id": "unityfs-bundle",
+   "path": "files/unityfs-bundle",
+   "sha256": "bf855e9f2e84c5c059a987ef1adcfb26b22d86b8f36bff28f786791ac07a9827"
+  },
+  {
+   "bytes": 483,
+   "description": "inspect_unity_bundle adversarial: same bundle at format 5 (refused by name).",
+   "generator": "gen/gen_unity.py",
+   "id": "unityfs-bundle-format5",
+   "path": "files/unityfs-bundle-format5",
+   "sha256": "3f6e758d096e13dd753d632ddf23ffad724f17ab764f233d47676b1384dde5b2"
+  },
+  {
+   "bytes": 498,
+   "description": "inspect_unity_bundle adversarial: declared bundle size = actual + 4096 (discrepancy recorded as a fact, not a refusal).",
+   "generator": "gen/gen_unity.py",
+   "id": "unityfs-bundle-size-lie",
+   "path": "files/unityfs-bundle-size-lie",
+   "sha256": "03bb10df16b4d59ebdc0e26f571858ce603ccf1dcf587d86c359bdef7aca16d3"
+  },
+  {
+   "bytes": 44306,
+   "description": "analyze_audio_file / census_audio_tree: 1.000 s 440 Hz mono 22050 Hz 16-bit WAV + independently computed ground-truth.json (peak/RMS).",
+   "files": {
+    "ground-truth.json": "17c9011f05ab3c733ef9e9b003e4e442f8f98dcbb415b28aec0e89d1c8e2403f",
+    "sine440.wav": "b221e3a7901764dc6508ab5c765a98153250660ce4488c18995b7711bb37f2ee"
+   },
+   "generator": "gen/gen_audio.py",
+   "id": "wav-sine-440",
+   "path": "files/wav-sine-440",
+   "sha256": "636aa8b4245624917015a5854ec2e3b63f6776dab59eb2ed3af364e5ae6e281c"
+  },
+  {
+   "bytes": 1000,
+   "description": "analyze_audio_file adversarial: WAV header promises the full data chunk, file cut at 1000 bytes (partial facts, not refusal).",
+   "generator": "gen/gen_audio.py",
+   "id": "wav-truncated",
+   "path": "files/wav-truncated",
+   "sha256": "e7fc6b81e76e138046ac784517ad48b7ff9ff1d9d658fcbb4623ce457467799c"
+  },
+  {
+   "bytes": 182,
+   "description": "extract_zip_archive adversarial: stored entry with a flipped data byte (CRC mismatch, refused by name).",
+   "generator": "gen/gen_zip.py",
+   "id": "zip-crc-corrupt",
+   "path": "files/zip-crc-corrupt",
+   "sha256": "e34dd72e29cdc8ce4875bdb13e30bbdf229d1d0c21cdd14af4e8b42d01619fdb"
+  },
+  {
+   "bytes": 625,
+   "description": "extract_zip_archive: 3 known files (stored, deflated, subdir) with known SHA-256.",
+   "generator": "gen/gen_zip.py",
+   "id": "zip-known",
+   "path": "files/zip-known",
+   "sha256": "449d46491132bf8006187953a85ee0374cebe4d5e3cb03eb09a06285b6be7fd6"
+  },
+  {
+   "bytes": 222,
+   "description": "extract_zip_archive adversarial: ../ zip-slip entry + one benign entry.",
+   "generator": "gen/gen_zip.py",
+   "id": "zip-slip",
+   "path": "files/zip-slip",
+   "sha256": "82c28929364a43904e5cc3d1e1383aae0caa58d3b751353cfc297d48adcb5e23"
+  },
+  {
+   "bytes": 312,
+   "description": "extract_zip_archive adversarial: central directory truncated (whole-call refusal).",
+   "generator": "gen/gen_zip.py",
+   "id": "zip-truncated-cd",
+   "path": "files/zip-truncated-cd",
+   "sha256": "a0a906bc4f035017080e6040093b39471018db633c3539e56df65c5307148cd1"
+  },
+  {
+   "bytes": 218,
+   "description": "extract_zip_archive adversarial: first entry relabelled to compression method 99 (refused by name, other entry lands).",
+   "generator": "gen/gen_zip.py",
+   "id": "zip-unsupported-method",
+   "path": "files/zip-unsupported-method",
+   "sha256": "203864a1c0a4c3bdbf4bc077d976296ee92de48e907b155dabd73cc10c0deef2"
+  }
+ ],
+ "format": "fathom-evals/1",
+ "rollup": "directory fixtures: sha256 over the sorted lines '<relpath> <per-file-sha256>\\n'; single-file fixtures: the file hash"
+}

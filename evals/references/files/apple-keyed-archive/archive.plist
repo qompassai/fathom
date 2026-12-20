@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+<key>$archiver</key>
+<string>NSKeyedArchiver</string>
+<key>$version</key>
+<integer>100000</integer>
+<key>$top</key>
+<dict><key>root</key><dict><key>CF$UID</key><integer>1</integer></dict></dict>
+<key>$objects</key>
+<array>
+<string>$null</string>
+<dict><key>$class</key><dict><key>CF$UID</key><integer>2</integer></dict><key>name</key><dict><key>CF$UID</key><integer>3</integer></dict></dict>
+<dict><key>$classname</key><string>Planted</string></dict>
+<string>widget</string>
+</array>
+</dict>
+</plist>

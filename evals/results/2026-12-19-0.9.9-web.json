@@ -1,0 +1,2389 @@
+{
+ "date": "2026-12-19",
+ "fathom": "0.9.9",
+ "format": "fathom-evals/1",
+ "results": [
+  {
+   "calls": [
+    {
+     "content_text": "{\"allow_tools\":[],\"catalog_digest\":\"2ef123842e5d0ff83d80b5adbf3945ac936194e330a5664afcda47a7f0d364a2\",\"product\":\"fathom\",\"source_revision\":\"f54526a7429caf600414f085dc324b11b105890b-dirty\",\"state_dir\":\"/tmp/fathom-eval-pd37yu5m/state/fathom\",\"target_roots\":1,\"tool_profile\":\"core+web\",\"tools\":[{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Bind caller-authored reconstruction claims to the subject's retained export: server-computed record digests, subject/export/producer bindings, stored as a verifiable proof\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"claims\":{\"description\":\"Claims to bind: {claim_id, class, statement, evidence: [{inventory, key}]}; record digests are computed by the server, never supplied\",\"items\":{\"type\":\"object\"},\"type\":\"array\"},\"detail\":{\"description\":\"Summary is the default; complete adds the stored proof body\",\"enum\":[\"complete\",\"summary\"],\"type\":\"string\"},\"export_mode\":{\"description\":\"Bind the subject's retained video ingest document (YouTube-RE lane) instead of a Ghidra export; 'function' does not apply\",\"enum\":[\"video-ingest\"],\"type\":\"string\"},\"function\":{\"description\":\"Bind the per-function dossier export for this function instead of the overview export\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"claims\",\"target\"],\"type\":\"object\"},\"name\":\"build_reconstruction_obligation_ledger\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Combined census of a Python application with a built JavaScript frontend: the Python tree census, the JS bundle census of each detected frontend root, and the seam between them \u2014 template-to-bundle references, shared static-asset manifests, and API routes joined across both sides\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"detail\":{\"description\":\"Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, location, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.\",\"enum\":[\"summary\",\"complete\"],\"type\":\"string\"},\"page\":{\"description\":\"Zero-based page of the findings array to return, with 'page_size'.\",\"minimum\":0,\"type\":\"integer\"},\"page_size\":{\"description\":\"Findings per page when 'page' or 'page_size' is given (default 50).\",\"maximum\":500,\"minimum\":1,\"type\":\"integer\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"census_combined_app\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Compare two artifacts: identity, sizes, and byte equality\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"a\":{\"type\":\"string\"},\"b\":{\"type\":\"string\"}},\"required\":[\"a\",\"b\"],\"type\":\"object\"},\"name\":\"compare_artifacts\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Delete one stored reconstruction proof for a subject (operator verb)\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"proof_id\":{\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"proof_id\",\"target\"],\"type\":\"object\"},\"name\":\"delete_reconstruction_proof\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Package evidence envelopes into a digest-sealed bundle\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"results\":{\"items\":{\"type\":\"object\"},\"type\":\"array\"}},\"required\":[\"results\"],\"type\":\"object\"},\"name\":\"export_evidence_bundle\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"HAR capture reading: request/response inventory and payload exposure\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"inspect_web_capture\",\"provider\":\"web\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Emit the fathom -> ardor translation cue (fathom-translation-cue/1) for a completed extraction: re-reads the extraction manifest, gates the named line (status OK + extract_rc 0, the \u00a73 sentence CLEARED of record, the placed tree present), fingerprints the placed tree, and writes the cue into the ardor cue spool; idempotent, and a differing cue at the same spool name is a CUE_CONFLICT refusal, never an overwrite\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"manifest\":{\"description\":\"Manifest file override, under a configured target root; absent uses the intake config's cue_manifest_path\",\"type\":\"string\"},\"manifest_line\":{\"description\":\"1-based manifest line number\",\"minimum\":1,\"type\":\"integer\"},\"slug\":{\"description\":\"The extracted game's slug; with manifest_line, both must agree\",\"type\":\"string\"},\"spool_dir\":{\"description\":\"Cue spool directory override, under a configured target root; absent uses the intake config's cue_spool_dir\",\"type\":\"string\"}},\"type\":\"object\"},\"name\":\"intake_cue_translation\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Build a corpus declaration (corpus-declaration/1: path + sha256 per item, provenance, named consumer) over a directory under a target root; the declaration is the scope every intake run answers to, and is written to `out` or to the server state's content-addressed declaration store\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"consumer\":{\"description\":\"The named consumer the declaration is authored for\",\"type\":\"string\"},\"declared_by\":{\"type\":\"string\"},\"origin_class\":{\"type\":\"string\"},\"origin_name\":{\"type\":\"string\"},\"out\":{\"description\":\"Declaration file to write, under a configured target root; absent writes the content-addressed store under the server state dir\",\"type\":\"string\"},\"target\":{\"description\":\"Directory under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"intake_declare\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Provision and verify the intake sandbox: host primitives, user namespaces, and the locked tool closure realised offline with sandbox-fallback pinned false; any failure is a named refusal and nothing runs\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"},\"name\":\"intake_preflight\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Run the screening pipeline over a declaration: hash-verified intake, the model gates of record, and sandboxed listing plus budgeted extraction into quarantine; per-item SCREEN_* verdicts, fail-closed, with the run record retained under the server state dir\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"declaration\":{\"description\":\"Declaration file under a configured target root\",\"type\":\"string\"},\"detail\":{\"description\":\"Summary is the default; complete adds the full run record\",\"enum\":[\"complete\",\"summary\"],\"type\":\"string\"}},\"required\":[\"declaration\"],\"type\":\"object\"},\"name\":\"intake_screen\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Verify a declaration against the filesystem without screening: per item present / hash-ok / mismatch / missing\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"declaration\":{\"description\":\"Declaration file under a configured target root\",\"type\":\"string\"}},\"required\":[\"declaration\"],\"type\":\"object\"},\"name\":\"intake_verify_declaration\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Run the GGUF intake gate (the pinned gguf-radar) over one artefact: a fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict with the gate's per-file report; static analysis only, the artefact is never loaded\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"scan_gguf_artifact\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Run the model-artefact intake gate (model_gate.py, the standing gate of record) over one artefact: static analysis only, GGUF inputs deferred to gguf-radar; a fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict with the gate's findings\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"expected_sha256\":{\"description\":\"Expected SHA-256 of the artefact; the gate refuses a mismatch\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"scan_model_artifact\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Census one serve-verdict artefact (serve-gate/1, PREVENTION P-11):              classify the run VALID or INVALID under P-5 (absent, stale, malformed,              or declared-INVALID artefacts all classify INVALID, each with its              reason class), returning the artefact by reference plus its sha256.              The same census core serves the A2A verdict exchange.\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"max_age_s\":{\"description\":\"Freshness bound in seconds: a verdict older than this classifies INVALID (stale)\",\"minimum\":0,\"type\":\"integer\"},\"path\":{\"description\":\"Path to the verdict artefact, under a configured target root\",\"type\":\"string\"}},\"required\":[\"path\"],\"type\":\"object\"},\"name\":\"scan_serve_verdict\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Server identity, catalog digest, and tool availability\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"},\"name\":\"session_info\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Write, validate, or diff a fathom-spec/1 spec record (rebuild lane R11). operation \\\"write\\\" turns a census_cubism_model evidence envelope into a spec document under output_dir (requires title, fingerprint, author, origin_lane, content_label); \\\"validate\\\" checks a spec against the fathom-spec/1 contract and resolves evidence pointers when census is given; \\\"diff\\\" compares a spec against one model of a ground-truth census (requires reference, census, model). Specs carry statements and evidence pointers only \u2014 no copied code, text, or assets\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"author\":{\"description\":\"write: RE-side author for the separation record\",\"type\":\"string\"},\"both_sides\":{\"description\":\"write: honesty note when one agent worked both sides of the title\",\"type\":\"string\"},\"census\":{\"description\":\"validate/diff: census envelope path under a configured target root\",\"type\":\"string\"},\"content_label\":{\"description\":\"write: Bloch content label\",\"enum\":[\"restricted\",\"general\"],\"type\":\"string\"},\"fingerprint\":{\"description\":\"write: title build fingerprint (SHA-256 hex)\",\"type\":\"string\"},\"model\":{\"description\":\"diff: model name inside the reference census\",\"type\":\"string\"},\"operation\":{\"enum\":[\"diff\",\"validate\",\"write\"],\"type\":\"string\"},\"origin_lane\":{\"description\":\"write: Bloch origin lane\",\"type\":\"string\"},\"output_dir\":{\"description\":\"write: output directory under a configured target root\",\"type\":\"string\"},\"reference\":{\"description\":\"diff: ground-truth census path under a configured target root\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root (census envelope for write; spec for validate/diff)\",\"type\":\"string\"},\"title\":{\"description\":\"write: title id\",\"type\":\"string\"}},\"required\":[\"operation\",\"target\"],\"type\":\"object\"},\"name\":\"spec_record\",\"provider\":\"spec\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Verify a bundle's digest and re-hash its subjects\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"bundle\":{\"type\":\"object\"}},\"required\":[\"bundle\"],\"type\":\"object\"},\"name\":\"verify_evidence_bundle\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Re-check a stored or inline reconstruction proof against the subject and the retained export: per-claim outcomes and an aggregate verdict, computed fresh on every call\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"claim_ids\":{\"description\":\"Verify only these claims of the proof\",\"items\":{\"type\":\"string\"},\"type\":\"array\"},\"detail\":{\"description\":\"Summary is the default; complete adds the proof body\",\"enum\":[\"complete\",\"summary\"],\"type\":\"string\"},\"proof\":{\"description\":\"An inline proof object (supply this or proof_id)\",\"type\":\"object\"},\"proof_id\":{\"description\":\"A stored proof's id (supply this or proof)\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"verify_reconstruction_proof\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"observe\",\"description\":\"Extract one public Notion page's complete block tree: the root page and every child page recursively, returned as deterministic markdown plus a per-page block census with a SHA-256 digest. Public pages on Notion hosts only; bounded by named caps, with truncation reported, never silent\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"include_raw\":{\"description\":\"Also return the merged block map under `blocks` (default false)\",\"type\":\"boolean\"},\"max_depth\":{\"description\":\"Child-page depth to walk (default and hard cap: WEB_DEPTH_MAX)\",\"minimum\":0,\"type\":\"integer\"},\"max_pages\":{\"description\":\"Pages to fetch at most (default and hard cap: WEB_PAGES_MAX)\",\"minimum\":1,\"type\":\"integer\"},\"url\":{\"description\":\"A public Notion page URL (notion.so, notion.site, or a *.notion.site workspace)\",\"type\":\"string\"}},\"required\":[\"url\"],\"type\":\"object\"},\"name\":\"web_notion_tree\",\"provider\":\"web\"},{\"availability\":{\"status\":\"available\"},\"class\":\"observe\",\"description\":\"Record a site's network answers into a versioned standin.json under the web state dir: fetch a bounded list of requests from one base URL (HTTPS, or HTTP on loopback only) with an owned curl child, store status, kept headers and exact body bytes with SHA-256 digests, and drop credential-shaped response headers at record time\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"base_url\":{\"description\":\"Base URL the requests are made against (https, or http on a loopback host)\",\"type\":\"string\"},\"name\":{\"description\":\"Recording file name inside the stand-in dir (plain *.json name; default standin.json)\",\"type\":\"string\"},\"requests\":{\"description\":\"Requests to record, in order: {method, path (path-and-query starting with '/'), body (optional text)}\",\"items\":{\"additionalProperties\":false,\"properties\":{\"body\":{\"type\":\"string\"},\"method\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"method\",\"path\"],\"type\":\"object\"},\"minItems\":1,\"type\":\"array\"}},\"required\":[\"base_url\",\"requests\"],\"type\":\"object\"},\"name\":\"web_standin_record\",\"provider\":\"web\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Start replaying one verified standin.json as a local mock server bound to 127.0.0.1 on an ephemeral port; recorded answers are served byte-for-byte, unknown paths get a 404 naming the nearest recorded paths. Refuses a mutated recording and refuses if a replay server is already running\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"Recording file name inside the stand-in dir (plain *.json name)\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"name\":\"web_standin_start\",\"provider\":\"web\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Stop the running stand-in replay server and report how many answers it served and how many requests it refused\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"},\"name\":\"web_standin_stop\",\"provider\":\"web\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Verify one recorded standin.json in the stand-in dir: format and version, every body digest, and the file digest. A mutated recording fails with a typed refusal and is never replayed\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"Recording file name inside the stand-in dir (plain *.json name)\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"name\":\"web_standin_verify\",\"provider\":\"web\"}],\"tools_available\":23,\"tools_total\":23,\"version\":\"0.9.9\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "allow_tools": [],
+      "catalog_digest": "2ef123842e5d0ff83d80b5adbf3945ac936194e330a5664afcda47a7f0d364a2",
+      "product": "fathom",
+      "source_revision": "f54526a7429caf600414f085dc324b11b105890b-dirty",
+      "state_dir": "<ABS>",
+      "target_roots": 1,
+      "tool_profile": "core+web",
+      "tools": [
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Bind caller-authored reconstruction claims to the subject's retained export: server-computed record digests, subject/export/producer bindings, stored as a verifiable proof",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "claims": {
+           "description": "Claims to bind: {claim_id, class, statement, evidence: [{inventory, key}]}; record digests are computed by the server, never supplied",
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "detail": {
+           "description": "Summary is the default; complete adds the stored proof body",
+           "enum": [
+            "complete",
+            "summary"
+           ],
+           "type": "string"
+          },
+          "export_mode": {
+           "description": "Bind the subject's retained video ingest document (YouTube-RE lane) instead of a Ghidra export; 'function' does not apply",
+           "enum": [
+            "video-ingest"
+           ],
+           "type": "string"
+          },
+          "function": {
+           "description": "Bind the per-function dossier export for this function instead of the overview export",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "claims",
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "build_reconstruction_obligation_ledger",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Combined census of a Python application with a built JavaScript frontend: the Python tree census, the JS bundle census of each detected frontend root, and the seam between them \u2014 template-to-bundle references, shared static-asset manifests, and API routes joined across both sides",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "detail": {
+           "description": "Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, location, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.",
+           "enum": [
+            "summary",
+            "complete"
+           ],
+           "type": "string"
+          },
+          "page": {
+           "description": "Zero-based page of the findings array to return, with 'page_size'.",
+           "minimum": 0,
+           "type": "integer"
+          },
+          "page_size": {
+           "description": "Findings per page when 'page' or 'page_size' is given (default 50).",
+           "maximum": 500,
+           "minimum": 1,
+           "type": "integer"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "census_combined_app",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Compare two artifacts: identity, sizes, and byte equality",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "a": {
+           "type": "string"
+          },
+          "b": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "a",
+          "b"
+         ],
+         "type": "object"
+        },
+        "name": "compare_artifacts",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Delete one stored reconstruction proof for a subject (operator verb)",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "proof_id": {
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "proof_id",
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "delete_reconstruction_proof",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Package evidence envelopes into a digest-sealed bundle",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "results": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "results"
+         ],
+         "type": "object"
+        },
+        "name": "export_evidence_bundle",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "HAR capture reading: request/response inventory and payload exposure",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "inspect_web_capture",
+        "provider": "web"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Emit the fathom -> ardor translation cue (fathom-translation-cue/1) for a completed extraction: re-reads the extraction manifest, gates the named line (status OK + extract_rc 0, the \u00a73 sentence CLEARED of record, the placed tree present), fingerprints the placed tree, and writes the cue into the ardor cue spool; idempotent, and a differing cue at the same spool name is a CUE_CONFLICT refusal, never an overwrite",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "manifest": {
+           "description": "Manifest file override, under a configured target root; absent uses the intake config's cue_manifest_path",
+           "type": "string"
+          },
+          "manifest_line": {
+           "description": "1-based manifest line number",
+           "minimum": 1,
+           "type": "integer"
+          },
+          "slug": {
+           "description": "The extracted game's slug; with manifest_line, both must agree",
+           "type": "string"
+          },
+          "spool_dir": {
+           "description": "Cue spool directory override, under a configured target root; absent uses the intake config's cue_spool_dir",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "name": "intake_cue_translation",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Build a corpus declaration (corpus-declaration/1: path + sha256 per item, provenance, named consumer) over a directory under a target root; the declaration is the scope every intake run answers to, and is written to `out` or to the server state's content-addressed declaration store",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "consumer": {
+           "description": "The named consumer the declaration is authored for",
+           "type": "string"
+          },
+          "declared_by": {
+           "type": "string"
+          },
+          "origin_class": {
+           "type": "string"
+          },
+          "origin_name": {
+           "type": "string"
+          },
+          "out": {
+           "description": "Declaration file to write, under a configured target root; absent writes the content-addressed store under the server state dir",
+           "type": "string"
+          },
+          "target": {
+           "description": "Directory under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "intake_declare",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Provision and verify the intake sandbox: host primitives, user namespaces, and the locked tool closure realised offline with sandbox-fallback pinned false; any failure is a named refusal and nothing runs",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {},
+         "type": "object"
+        },
+        "name": "intake_preflight",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Run the screening pipeline over a declaration: hash-verified intake, the model gates of record, and sandboxed listing plus budgeted extraction into quarantine; per-item SCREEN_* verdicts, fail-closed, with the run record retained under the server state dir",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "declaration": {
+           "description": "Declaration file under a configured target root",
+           "type": "string"
+          },
+          "detail": {
+           "description": "Summary is the default; complete adds the full run record",
+           "enum": [
+            "complete",
+            "summary"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "declaration"
+         ],
+         "type": "object"
+        },
+        "name": "intake_screen",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Verify a declaration against the filesystem without screening: per item present / hash-ok / mismatch / missing",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "declaration": {
+           "description": "Declaration file under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "declaration"
+         ],
+         "type": "object"
+        },
+        "name": "intake_verify_declaration",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Run the GGUF intake gate (the pinned gguf-radar) over one artefact: a fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict with the gate's per-file report; static analysis only, the artefact is never loaded",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "scan_gguf_artifact",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Run the model-artefact intake gate (model_gate.py, the standing gate of record) over one artefact: static analysis only, GGUF inputs deferred to gguf-radar; a fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict with the gate's findings",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "expected_sha256": {
+           "description": "Expected SHA-256 of the artefact; the gate refuses a mismatch",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "scan_model_artifact",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Census one serve-verdict artefact (serve-gate/1, PREVENTION P-11):              classify the run VALID or INVALID under P-5 (absent, stale, malformed,              or declared-INVALID artefacts all classify INVALID, each with its              reason class), returning the artefact by reference plus its sha256.              The same census core serves the A2A verdict exchange.",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "max_age_s": {
+           "description": "Freshness bound in seconds: a verdict older than this classifies INVALID (stale)",
+           "minimum": 0,
+           "type": "integer"
+          },
+          "path": {
+           "description": "Path to the verdict artefact, under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "path"
+         ],
+         "type": "object"
+        },
+        "name": "scan_serve_verdict",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Server identity, catalog digest, and tool availability",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {},
+         "type": "object"
+        },
+        "name": "session_info",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Write, validate, or diff a fathom-spec/1 spec record (rebuild lane R11). operation \"write\" turns a census_cubism_model evidence envelope into a spec document under output_dir (requires title, fingerprint, author, origin_lane, content_label); \"validate\" checks a spec against the fathom-spec/1 contract and resolves evidence pointers when census is given; \"diff\" compares a spec against one model of a ground-truth census (requires reference, census, model). Specs carry statements and evidence pointers only \u2014 no copied code, text, or assets",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "author": {
+           "description": "write: RE-side author for the separation record",
+           "type": "string"
+          },
+          "both_sides": {
+           "description": "write: honesty note when one agent worked both sides of the title",
+           "type": "string"
+          },
+          "census": {
+           "description": "validate/diff: census envelope path under a configured target root",
+           "type": "string"
+          },
+          "content_label": {
+           "description": "write: Bloch content label",
+           "enum": [
+            "restricted",
+            "general"
+           ],
+           "type": "string"
+          },
+          "fingerprint": {
+           "description": "write: title build fingerprint (SHA-256 hex)",
+           "type": "string"
+          },
+          "model": {
+           "description": "diff: model name inside the reference census",
+           "type": "string"
+          },
+          "operation": {
+           "enum": [
+            "diff",
+            "validate",
+            "write"
+           ],
+           "type": "string"
+          },
+          "origin_lane": {
+           "description": "write: Bloch origin lane",
+           "type": "string"
+          },
+          "output_dir": {
+           "description": "write: output directory under a configured target root",
+           "type": "string"
+          },
+          "reference": {
+           "description": "diff: ground-truth census path under a configured target root",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root (census envelope for write; spec for validate/diff)",
+           "type": "string"
+          },
+          "title": {
+           "description": "write: title id",
+           "type": "string"
+          }
+         },
+         "required": [
+          "operation",
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "spec_record",
+        "provider": "spec"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Verify a bundle's digest and re-hash its subjects",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "bundle": {
+           "type": "object"
+          }
+         },
+         "required": [
+          "bundle"
+         ],
+         "type": "object"
+        },
+        "name": "verify_evidence_bundle",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Re-check a stored or inline reconstruction proof against the subject and the retained export: per-claim outcomes and an aggregate verdict, computed fresh on every call",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "claim_ids": {
+           "description": "Verify only these claims of the proof",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "detail": {
+           "description": "Summary is the default; complete adds the proof body",
+           "enum": [
+            "complete",
+            "summary"
+           ],
+           "type": "string"
+          },
+          "proof": {
+           "description": "An inline proof object (supply this or proof_id)",
+           "type": "object"
+          },
+          "proof_id": {
+           "description": "A stored proof's id (supply this or proof)",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "verify_reconstruction_proof",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "observe",
+        "description": "Extract one public Notion page's complete block tree: the root page and every child page recursively, returned as deterministic markdown plus a per-page block census with a SHA-256 digest. Public pages on Notion hosts only; bounded by named caps, with truncation reported, never silent",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "include_raw": {
+           "description": "Also return the merged block map under `blocks` (default false)",
+           "type": "boolean"
+          },
+          "max_depth": {
+           "description": "Child-page depth to walk (default and hard cap: WEB_DEPTH_MAX)",
+           "minimum": 0,
+           "type": "integer"
+          },
+          "max_pages": {
+           "description": "Pages to fetch at most (default and hard cap: WEB_PAGES_MAX)",
+           "minimum": 1,
+           "type": "integer"
+          },
+          "url": {
+           "description": "A public Notion page URL (notion.so, notion.site, or a *.notion.site workspace)",
+           "type": "string"
+          }
+         },
+         "required": [
+          "url"
+         ],
+         "type": "object"
+        },
+        "name": "web_notion_tree",
+        "provider": "web"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "observe",
+        "description": "Record a site's network answers into a versioned standin.json under the web state dir: fetch a bounded list of requests from one base URL (HTTPS, or HTTP on loopback only) with an owned curl child, store status, kept headers and exact body bytes with SHA-256 digests, and drop credential-shaped response headers at record time",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "base_url": {
+           "description": "Base URL the requests are made against (https, or http on a loopback host)",
+           "type": "string"
+          },
+          "name": {
+           "description": "Recording file name inside the stand-in dir (plain *.json name; default standin.json)",
+           "type": "string"
+          },
+          "requests": {
+           "description": "Requests to record, in order: {method, path (path-and-query starting with '/'), body (optional text)}",
+           "items": {
+            "additionalProperties": false,
+            "properties": {
+             "body": {
+              "type": "string"
+             },
+             "method": {
+              "type": "string"
+             },
+             "path": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "method",
+             "path"
+            ],
+            "type": "object"
+           },
+           "minItems": 1,
+           "type": "array"
+          }
+         },
+         "required": [
+          "base_url",
+          "requests"
+         ],
+         "type": "object"
+        },
+        "name": "web_standin_record",
+        "provider": "web"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Start replaying one verified standin.json as a local mock server bound to 127.0.0.1 on an ephemeral port; recorded answers are served byte-for-byte, unknown paths get a 404 naming the nearest recorded paths. Refuses a mutated recording and refuses if a replay server is already running",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "name": {
+           "description": "Recording file name inside the stand-in dir (plain *.json name)",
+           "type": "string"
+          }
+         },
+         "required": [
+          "name"
+         ],
+         "type": "object"
+        },
+        "name": "web_standin_start",
+        "provider": "web"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Stop the running stand-in replay server and report how many answers it served and how many requests it refused",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {},
+         "type": "object"
+        },
+        "name": "web_standin_stop",
+        "provider": "web"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Verify one recorded standin.json in the stand-in dir: format and version, every body digest, and the file digest. A mutated recording fails with a typed refusal and is never replayed",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "name": {
+           "description": "Recording file name inside the stand-in dir (plain *.json name)",
+           "type": "string"
+          }
+         },
+         "required": [
+          "name"
+         ],
+         "type": "object"
+        },
+        "name": "web_standin_verify",
+        "provider": "web"
+       }
+      ],
+      "tools_available": 23,
+      "tools_total": 23,
+      "version": "0.9.9"
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "session_info__web-roster",
+   "id": "session_info__web-roster",
+   "liveness": true,
+   "tool": "session_info",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":2,\"exhaustive\":false,\"total\":2},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"entries_examined\":2,\"entries_total\":2,\"methods\":{\"GET\":1,\"POST\":1},\"mime_types\":{\"application/json\":1,\"text/html\":1},\"status_classes\":{\"2xx\":1,\"4xx\":1}},\"kind\":\"har_inventory\"},{\"confidence\":\"derived\",\"facts\":{\"entries\":[1],\"flag\":\"cleartext_http\"},\"kind\":\"payload_exposure\"},{\"confidence\":\"derived\",\"facts\":{\"entries\":[1],\"flag\":\"credentials_in_url\"},\"kind\":\"payload_exposure\"},{\"confidence\":\"derived\",\"facts\":{\"entries\":[1],\"flag\":\"request_body_captured\"},\"kind\":\"payload_exposure\"},{\"confidence\":\"derived\",\"facts\":{\"entries\":[0],\"flag\":\"response_body_captured\"},\"kind\":\"payload_exposure\"}],\"provider\":\"web\",\"status\":\"partial\",\"subject\":{\"path\":\"/tmp/fathom-eval-fed95_5i/refs/har-basic/capture.har\",\"sha256\":\"4f7e1698b02b61026402d6327b03ce4cdad22a48d45ba0252941e6af8054fb05\",\"size_bytes\":605},\"tool\":\"inspect_web_capture\",\"unknowns\":[{\"aspect\":\"mitmproxy_captures\",\"reason\":\"mitmproxy native captures are scaffolded (SPEC 9.4); only HAR 1.2 documents are read in this stage\"}]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 2,
+       "exhaustive": false,
+       "total": 2
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "entries_examined": 2,
+         "entries_total": 2,
+         "methods": {
+          "GET": 1,
+          "POST": 1
+         },
+         "mime_types": {
+          "application/json": 1,
+          "text/html": 1
+         },
+         "status_classes": {
+          "2xx": 1,
+          "4xx": 1
+         }
+        },
+        "kind": "har_inventory"
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "entries": [
+          1
+         ],
+         "flag": "cleartext_http"
+        },
+        "kind": "payload_exposure"
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "entries": [
+          1
+         ],
+         "flag": "credentials_in_url"
+        },
+        "kind": "payload_exposure"
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "entries": [
+          1
+         ],
+         "flag": "request_body_captured"
+        },
+        "kind": "payload_exposure"
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "entries": [
+          0
+         ],
+         "flag": "response_body_captured"
+        },
+        "kind": "payload_exposure"
+       }
+      ],
+      "provider": "web",
+      "status": "partial",
+      "subject": {
+       "path": "<ABS>",
+       "sha256": "4f7e1698b02b61026402d6327b03ce4cdad22a48d45ba0252941e6af8054fb05",
+       "size_bytes": 605
+      },
+      "tool": "inspect_web_capture",
+      "unknowns": [
+       {
+        "aspect": "mitmproxy_captures",
+        "reason": "mitmproxy native captures are scaffolded (SPEC 9.4); only HAR 1.2 documents are read in this stage"
+       }
+      ]
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_web_capture__har-basic",
+   "id": "inspect_web_capture__har-basic",
+   "liveness": true,
+   "tool": "inspect_web_capture",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":0,\"exhaustive\":false,\"total\":0},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"entries_examined\":0,\"entries_total\":0,\"methods\":{},\"mime_types\":{},\"status_classes\":{}},\"kind\":\"har_inventory\"}],\"provider\":\"web\",\"status\":\"partial\",\"subject\":{\"path\":\"/tmp/fathom-eval-yrk5hj7v/refs/har-empty/capture.har\",\"sha256\":\"f2427541b3eccc3122fc704e4181cac7198b6ab8f967db7a43c6b1155dfe8af9\",\"size_bytes\":53},\"tool\":\"inspect_web_capture\",\"unknowns\":[{\"aspect\":\"mitmproxy_captures\",\"reason\":\"mitmproxy native captures are scaffolded (SPEC 9.4); only HAR 1.2 documents are read in this stage\"}]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 0,
+       "exhaustive": false,
+       "total": 0
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "entries_examined": 0,
+         "entries_total": 0,
+         "methods": {},
+         "mime_types": {},
+         "status_classes": {}
+        },
+        "kind": "har_inventory"
+       }
+      ],
+      "provider": "web",
+      "status": "partial",
+      "subject": {
+       "path": "<ABS>",
+       "sha256": "f2427541b3eccc3122fc704e4181cac7198b6ab8f967db7a43c6b1155dfe8af9",
+       "size_bytes": 53
+      },
+      "tool": "inspect_web_capture",
+      "unknowns": [
+       {
+        "aspect": "mitmproxy_captures",
+        "reason": "mitmproxy native captures are scaffolded (SPEC 9.4); only HAR 1.2 documents are read in this stage"
+       }
+      ]
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_web_capture__har-empty",
+   "id": "inspect_web_capture__har-empty",
+   "liveness": true,
+   "tool": "inspect_web_capture",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unsupported_target\",\"code\":\"unsupported_target\",\"message\":\"not a HAR 1.2 document: log.entries is missing or not an array\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unsupported_target",
+       "code": "unsupported_target",
+       "message": "not a HAR 1.2 document: log.entries is missing or not an array"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_web_capture__adv-nonhar-json",
+   "id": "inspect_web_capture__adv-nonhar-json",
+   "liveness": true,
+   "tool": "inspect_web_capture",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unavailable\",\"code\":\"target_unavailable\",\"message\":\"target /tmp/fathom-eval-b5t286te/refs/har-basic/nope.har cannot be resolved: No such file or directory (os error 2)\",\"target\":\"/tmp/fathom-eval-b5t286te/refs/har-basic/nope.har\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unavailable",
+       "code": "target_unavailable",
+       "message": "target /tmp/fathom-eval-b5t286te/refs/har-basic/nope.har cannot be resolved: No such file or directory (os error 2)",
+       "target": "/tmp/fathom-eval-b5t286te/refs/har-basic/nope.har"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "inspect_web_capture__adv-missing-file",
+   "id": "inspect_web_capture__adv-missing-file",
+   "liveness": true,
+   "tool": "inspect_web_capture",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"access_denied\",\"message\":\"tool 'web_notion_tree' is observe-class and default-deny; the operator must name it in allow_tools\",\"target\":\"web_notion_tree\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "access_denied",
+       "message": "tool 'web_notion_tree' is observe-class and default-deny; the operator must name it in allow_tools",
+       "target": "web_notion_tree"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_notion_tree__adv-default-deny",
+   "id": "web_notion_tree__adv-default-deny",
+   "liveness": true,
+   "tool": "web_notion_tree",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"page host \\\"example.com\\\" is not a Notion host (notion.so, notion.site, or a *.notion.site workspace)\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "page host \"example.com\" is not a Notion host (notion.so, notion.site, or a *.notion.site workspace)"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_notion_tree__adv-non-notion-host",
+   "id": "web_notion_tree__adv-non-notion-host",
+   "liveness": true,
+   "tool": "web_notion_tree",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"web_notion_tree reads public pages over HTTPS only; \\\"http://noggi3d.notion.site/x\\\" is not an HTTPS URL\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "web_notion_tree reads public pages over HTTPS only; \"http://noggi3d.notion.site/x\" is not an HTTPS URL"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_notion_tree__adv-http-scheme",
+   "id": "web_notion_tree__adv-http-scheme",
+   "liveness": true,
+   "tool": "web_notion_tree",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"page host \\\"notion.site.evil.com\\\" is not a Notion host (notion.so, notion.site, or a *.notion.site workspace)\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "page host \"notion.site.evil.com\" is not a Notion host (notion.so, notion.site, or a *.notion.site workspace)"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_notion_tree__adv-lookalike-host",
+   "id": "web_notion_tree__adv-lookalike-host",
+   "liveness": true,
+   "tool": "web_notion_tree",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"page URL \\\"https://user@noggi3d.notion.site/p\\\" carries a userinfo or port component; refused\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "page URL \"https://user@noggi3d.notion.site/p\" carries a userinfo or port component; refused"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_notion_tree__adv-userinfo-url",
+   "id": "web_notion_tree__adv-userinfo-url",
+   "liveness": true,
+   "tool": "web_notion_tree",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"argument 'max_pages' must be within 1..=64 (got 100000)\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "argument 'max_pages' must be within 1..=64 (got 100000)"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_notion_tree__adv-cap-above-max",
+   "id": "web_notion_tree__adv-cap-above-max",
+   "liveness": true,
+   "tool": "web_notion_tree",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"base_url\":\"http://127.0.0.1:18741\",\"digest\":\"17589950e5efa21403e9ae0c9b139f6fac37015020ec2df534ba3db7c05936ab\",\"dropped_headers\":0,\"entries\":2,\"file\":\"standin.json\",\"format\":\"fathom-standin\",\"valid\":true,\"version\":1}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "base_url": "http://127.0.0.1:18741",
+      "digest": "17589950e5efa21403e9ae0c9b139f6fac37015020ec2df534ba3db7c05936ab",
+      "dropped_headers": 0,
+      "entries": 2,
+      "file": "standin.json",
+      "format": "fathom-standin",
+      "valid": true,
+      "version": 1
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_verify__valid-recording",
+   "id": "web_standin_verify__valid-recording",
+   "liveness": true,
+   "tool": "web_standin_verify",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"execution_failure\",\"code\":\"execution_failure\",\"message\":\"cannot read the stand-in file /tmp/fathom-eval-9bucehzi/state/fathom/web/standins/standin.json: No such file or directory (os error 2)\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "execution_failure",
+       "code": "execution_failure",
+       "message": "cannot read the stand-in file /tmp/fathom-eval-9bucehzi/state/fathom/web/standins/standin.json: No such file or directory (os error 2)"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_verify__adv-missing-recording",
+   "id": "web_standin_verify__adv-missing-recording",
+   "liveness": true,
+   "tool": "web_standin_verify",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"recorded body for GET /hello does not match its body_sha256 (recorded 234543660e7dec0a2dd8b7b2b3657dd75cc093e66e2f784930acdcc73798a554, recomputed d121be3103007b41edf96f8262925f8c7d61894afe9a041843b631f69445bc57): the recording has been mutated\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "recorded body for GET /hello does not match its body_sha256 (recorded 234543660e7dec0a2dd8b7b2b3657dd75cc093e66e2f784930acdcc73798a554, recomputed d121be3103007b41edf96f8262925f8c7d61894afe9a041843b631f69445bc57): the recording has been mutated"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_verify__adv-tampered-recording",
+   "id": "web_standin_verify__adv-tampered-recording",
+   "liveness": true,
+   "tool": "web_standin_verify",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"stand-in file name \\\"../evil.json\\\" must be a plain *.json file name with no path separators\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "stand-in file name \"../evil.json\" must be a plain *.json file name with no path separators"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_verify__adv-traversal-name",
+   "id": "web_standin_verify__adv-traversal-name",
+   "liveness": true,
+   "tool": "web_standin_verify",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"base_url\":\"http://127.0.0.1:18741\",\"digest\":\"47a9c157ed842226c5607931dfa5a8d8c4d11c943f7ada32b5b71d1c767be1b0\",\"dropped_headers\":0,\"entries\":1,\"file\":\"standin.json\",\"format\":\"fathom-standin\",\"path\":\"/tmp/fathom-eval-1wcpdruw/state/fathom/web/standins/standin.json\",\"routes\":[{\"body_bytes\":15,\"body_sha256\":\"c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a\",\"method\":\"GET\",\"path\":\"/hello.txt\",\"status\":200}],\"version\":1}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "base_url": "http://127.0.0.1:18741",
+      "digest": "<DIGEST>",
+      "dropped_headers": 0,
+      "entries": 1,
+      "file": "standin.json",
+      "format": "fathom-standin",
+      "path": "<ABS>",
+      "routes": [
+       {
+        "body_bytes": 15,
+        "body_sha256": "c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a",
+        "method": "GET",
+        "path": "/hello.txt",
+        "status": 200
+       }
+      ],
+      "version": 1
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_record__loopback-origin",
+   "id": "web_standin_record__loopback-origin",
+   "liveness": true,
+   "tool": "web_standin_record",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"stand-in recording over plain HTTP is loopback-only (fixtures); \\\"http://example.com\\\" is not a loopback URL \u2014 use HTTPS\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "stand-in recording over plain HTTP is loopback-only (fixtures); \"http://example.com\" is not a loopback URL \u2014 use HTTPS"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_record__adv-nonloopback-http",
+   "id": "web_standin_record__adv-nonloopback-http",
+   "liveness": true,
+   "tool": "web_standin_record",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"stand-in request path \\\"hello\\\" must be an absolute path-and-query beginning with a single '/' and contain no whitespace\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "stand-in request path \"hello\" must be an absolute path-and-query beginning with a single '/' and contain no whitespace"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_record__adv-relative-path",
+   "id": "web_standin_record__adv-relative-path",
+   "liveness": true,
+   "tool": "web_standin_record",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"stand-in request method \\\"get\\\" must be upper-case ASCII\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "stand-in request method \"get\" must be upper-case ASCII"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_record__adv-lowercase-method",
+   "id": "web_standin_record__adv-lowercase-method",
+   "liveness": true,
+   "tool": "web_standin_record",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"a stand-in recording takes 1..=64 requests (got 0)\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "a stand-in recording takes 1..=64 requests (got 0)"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_record__adv-empty-requests",
+   "id": "web_standin_record__adv-empty-requests",
+   "liveness": true,
+   "tool": "web_standin_record",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"stand-in file name \\\"../evil.json\\\" must be a plain *.json file name with no path separators\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "stand-in file name \"../evil.json\" must be a plain *.json file name with no path separators"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_record__adv-traversal-name",
+   "id": "web_standin_record__adv-traversal-name",
+   "liveness": true,
+   "tool": "web_standin_record",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"access_denied\",\"message\":\"tool 'web_standin_record' is observe-class and default-deny; the operator must name it in allow_tools\",\"target\":\"web_standin_record\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "access_denied",
+       "message": "tool 'web_standin_record' is observe-class and default-deny; the operator must name it in allow_tools",
+       "target": "web_standin_record"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_record__adv-default-deny",
+   "id": "web_standin_record__adv-default-deny",
+   "liveness": true,
+   "tool": "web_standin_record",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"base_url\":\"http://127.0.0.1:18741\",\"digest\":\"47a9c157ed842226c5607931dfa5a8d8c4d11c943f7ada32b5b71d1c767be1b0\",\"dropped_headers\":0,\"entries\":1,\"file\":\"standin.json\",\"format\":\"fathom-standin\",\"path\":\"/tmp/fathom-eval-kxuz62kt/state/fathom/web/standins/standin.json\",\"routes\":[{\"body_bytes\":15,\"body_sha256\":\"c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a\",\"method\":\"GET\",\"path\":\"/hello.txt\",\"status\":200}],\"version\":1}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "base_url": "http://127.0.0.1:18741",
+      "digest": "<DIGEST>",
+      "dropped_headers": 0,
+      "entries": 1,
+      "file": "standin.json",
+      "format": "fathom-standin",
+      "path": "<ABS>",
+      "routes": [
+       {
+        "body_bytes": 15,
+        "body_sha256": "c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a",
+        "method": "GET",
+        "path": "/hello.txt",
+        "status": 200
+       }
+      ],
+      "version": 1
+     }
+    },
+    {
+     "content_text": "{\"base_url\":\"http://127.0.0.1:18741\",\"digest\":\"47a9c157ed842226c5607931dfa5a8d8c4d11c943f7ada32b5b71d1c767be1b0\",\"dropped_headers\":0,\"entries\":1,\"file\":\"standin.json\",\"format\":\"fathom-standin\",\"valid\":true,\"version\":1}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "base_url": "http://127.0.0.1:18741",
+      "digest": "<DIGEST>",
+      "dropped_headers": 0,
+      "entries": 1,
+      "file": "standin.json",
+      "format": "fathom-standin",
+      "valid": true,
+      "version": 1
+     }
+    },
+    {
+     "content_text": "{\"entries\":1,\"file\":\"standin.json\",\"port\":31171,\"url\":\"http://127.0.0.1:31171\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "entries": 1,
+      "file": "standin.json",
+      "port": "<PORT>",
+      "url": "<URL>"
+     }
+    },
+    {
+     "content_text": "{\"refused\":0,\"served\":0,\"stopped\":true}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "refused": 0,
+      "served": 0,
+      "stopped": true
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_record__lifecycle-chain",
+   "id": "web_standin_record__lifecycle-chain",
+   "liveness": true,
+   "tool": "web_standin_record",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"entries\":2,\"file\":\"standin.json\",\"port\":27303,\"url\":\"http://127.0.0.1:27303\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "entries": 2,
+      "file": "standin.json",
+      "port": "<PORT>",
+      "url": "<URL>"
+     }
+    },
+    {
+     "content_text": "{\"refused\":0,\"served\":0,\"stopped\":true}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "refused": 0,
+      "served": 0,
+      "stopped": true
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_start__replay-start-stop",
+   "id": "web_standin_start__replay-start-stop",
+   "liveness": true,
+   "tool": "web_standin_start",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"a stand-in replay server is already running; call web_standin_stop first\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "a stand-in replay server is already running; call web_standin_stop first"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_start__adv-double-start",
+   "id": "web_standin_start__adv-double-start",
+   "liveness": true,
+   "tool": "web_standin_start",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"recorded body for GET /hello does not match its body_sha256 (recorded 234543660e7dec0a2dd8b7b2b3657dd75cc093e66e2f784930acdcc73798a554, recomputed d121be3103007b41edf96f8262925f8c7d61894afe9a041843b631f69445bc57): the recording has been mutated\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "recorded body for GET /hello does not match its body_sha256 (recorded 234543660e7dec0a2dd8b7b2b3657dd75cc093e66e2f784930acdcc73798a554, recomputed d121be3103007b41edf96f8262925f8c7d61894afe9a041843b631f69445bc57): the recording has been mutated"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_start__adv-tampered-recording",
+   "id": "web_standin_start__adv-tampered-recording",
+   "liveness": true,
+   "tool": "web_standin_start",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"execution_failure\",\"code\":\"execution_failure\",\"message\":\"cannot read the stand-in file /tmp/fathom-eval-tzhof9jl/state/fathom/web/standins/standin.json: No such file or directory (os error 2)\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "execution_failure",
+       "code": "execution_failure",
+       "message": "cannot read the stand-in file /tmp/fathom-eval-tzhof9jl/state/fathom/web/standins/standin.json: No such file or directory (os error 2)"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_start__adv-missing-recording",
+   "id": "web_standin_start__adv-missing-recording",
+   "liveness": true,
+   "tool": "web_standin_start",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"access_denied\",\"message\":\"tool 'web_standin_start' is execute-class and default-deny; the operator must name it in allow_tools\",\"target\":\"web_standin_start\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "access_denied",
+       "message": "tool 'web_standin_start' is execute-class and default-deny; the operator must name it in allow_tools",
+       "target": "web_standin_start"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_start__adv-default-deny",
+   "id": "web_standin_start__adv-default-deny",
+   "liveness": true,
+   "tool": "web_standin_start",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"refused\":0,\"served\":0,\"stopped\":true}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "refused": 0,
+      "served": 0,
+      "stopped": true
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_stop__stop-after-start",
+   "id": "web_standin_stop__stop-after-start",
+   "liveness": true,
+   "tool": "web_standin_stop",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"no stand-in replay server is running\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "no stand-in replay server is running"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_stop__adv-stop-before-start",
+   "id": "web_standin_stop__adv-stop-before-start",
+   "liveness": true,
+   "tool": "web_standin_stop",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"access_denied\",\"message\":\"tool 'web_standin_stop' is execute-class and default-deny; the operator must name it in allow_tools\",\"target\":\"web_standin_stop\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "access_denied",
+       "message": "tool 'web_standin_stop' is execute-class and default-deny; the operator must name it in allow_tools",
+       "target": "web_standin_stop"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "web_standin_stop__adv-default-deny",
+   "id": "web_standin_stop__adv-default-deny",
+   "liveness": true,
+   "tool": "web_standin_stop",
+   "verdict": "PASS"
+  }
+ ],
+ "suite": "web",
+ "summary": {
+  "ERROR": 0,
+  "FAIL": 0,
+  "FAIL-CRASH": 0,
+  "PASS": 31,
+  "UNGRADED": 0,
+  "UNSTABLE": 0
+ },
+ "transport": "per-eval"
+}

@@ -1,0 +1,17 @@
+{
+  "coverage": {
+    "examined": 2,
+    "exhaustive": true,
+    "total": 2
+  },
+  "findings": [],
+  "provider": "core",
+  "status": "complete",
+  "subject": {
+    "path": "@ref:pair-identical/a.bin",
+    "sha256": "557ed9d45dc65576a750489912e9c6ffc7ec053efc14c83a8403efd8f6f2aa3a",
+    "size_bytes": 108
+  },
+  "tool": "compare_artifacts",
+  "unknowns": []
+}

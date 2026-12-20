@@ -1,0 +1,2298 @@
+{
+ "date": "2026-12-19",
+ "fathom": "0.9.9",
+ "format": "fathom-evals/1",
+ "results": [
+  {
+   "calls": [
+    {
+     "content_text": "{\"declaration\":\"/tmp/fathom-eval-y57cq1c8/state/fathom/intake/declarations/dd35dad81a902062c048c04a9f4b7c1b172a96e0d4abaaea97affb64aa6cfa75.txt\",\"items\":4,\"sha256\":\"dd35dad81a902062c048c04a9f4b7c1b172a96e0d4abaaea97affb64aa6cfa75\",\"target\":\"/tmp/fathom-eval-y57cq1c8/refs/corpus-small\",\"tool\":\"intake_declare\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "declaration": "<ABS>",
+      "items": 4,
+      "sha256": "dd35dad81a902062c048c04a9f4b7c1b172a96e0d4abaaea97affb64aa6cfa75",
+      "target": "<ABS>",
+      "tool": "intake_declare"
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_declare__corpus-small",
+   "liveness": true,
+   "tool": "intake_declare",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"declaration\":\"/tmp/fathom-eval-v23tnty0/state/fathom/intake/declarations/ef813a979ae3f91ff982a14639a7ff5a12cae1262b754fc8ecb2cc7794d9fd35.txt\",\"items\":0,\"sha256\":\"ef813a979ae3f91ff982a14639a7ff5a12cae1262b754fc8ecb2cc7794d9fd35\",\"target\":\"/tmp/fathom-eval-v23tnty0/refs/corpus-empty\",\"tool\":\"intake_declare\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "declaration": "<ABS>",
+      "items": 0,
+      "sha256": "<VOL>",
+      "target": "<ABS>",
+      "tool": "intake_declare"
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_declare__corpus-empty",
+   "liveness": true,
+   "tool": "intake_declare",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"execution_failure\",\"code\":\"artifact_operation_failed\",\"message\":\"declaration over /tmp/fathom-eval-dq4oje43/refs/corpus-small refused: origin class \\\"bogus-class\\\" is not one of [\\\"owner\\\", \\\"estate-generated\\\", \\\"estate-machine\\\", \\\"external\\\", \\\"corpus\\\"]\",\"target\":\"/tmp/fathom-eval-dq4oje43/refs/corpus-small\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "execution_failure",
+       "code": "artifact_operation_failed",
+       "message": "declaration over /tmp/fathom-eval-dq4oje43/refs/corpus-small refused: origin class \"bogus-class\" is not one of [\"owner\", \"estate-generated\", \"estate-machine\", \"external\", \"corpus\"]",
+       "target": "/tmp/fathom-eval-dq4oje43/refs/corpus-small"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_declare__adv-bad-origin-class",
+   "liveness": true,
+   "tool": "intake_declare",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unavailable\",\"code\":\"target_unavailable\",\"message\":\"target /tmp/fathom-eval-46un0l9c/state/no-such-corpus-dir cannot be resolved: No such file or directory (os error 2)\",\"target\":\"/tmp/fathom-eval-46un0l9c/state/no-such-corpus-dir\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unavailable",
+       "code": "target_unavailable",
+       "message": "target /tmp/fathom-eval-46un0l9c/state/no-such-corpus-dir cannot be resolved: No such file or directory (os error 2)",
+       "target": "/tmp/fathom-eval-46un0l9c/state/no-such-corpus-dir"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_declare__adv-missing-target",
+   "liveness": true,
+   "tool": "intake_declare",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"declaration\":\"/tmp/fathom-eval-ry82r63t/state/decl-chain.txt\",\"record\":{\"declaration_sha256\":\"1de0ead8d6decedd69a1a6c2805a7181fa40a5882f670788bb84ec6eafee5e95\",\"items\":[{\"actual_bytes\":0,\"actual_sha256\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"path\":\"/tmp/fathom-eval-ry82r63t/refs/corpus-small/empty-note.txt\",\"status\":\"ok\"},{\"actual_bytes\":64,\"actual_sha256\":\"c7c075888b4eab44984e6a6f310646f381de9c3b03ce0817519910dd057088d1\",\"path\":\"/tmp/fathom-eval-ry82r63t/refs/corpus-small/model.gguf\",\"status\":\"ok\"},{\"actual_bytes\":21,\"actual_sha256\":\"1e045d5bd2f86f08ef48be3ccdf5f8f1a216493705ab712b22cdc7b9549850b3\",\"path\":\"/tmp/fathom-eval-ry82r63t/refs/corpus-small/notes.txt\",\"status\":\"ok\"},{\"actual_bytes\":32,\"actual_sha256\":\"630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd\",\"path\":\"/tmp/fathom-eval-ry82r63t/refs/corpus-small/sub/blob.bin\",\"status\":\"ok\"}],\"items_bad\":0,\"items_ok\":4,\"record\":\"corpus-screen-declaration-verification/1\"},\"tool\":\"intake_verify_declaration\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "declaration": "<ABS>",
+      "record": {
+       "declaration_sha256": "1de0ead8d6decedd69a1a6c2805a7181fa40a5882f670788bb84ec6eafee5e95",
+       "items": [
+        {
+         "actual_bytes": 0,
+         "actual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+         "path": "/tmp/fathom-eval-ry82r63t/refs/corpus-small/empty-note.txt",
+         "status": "ok"
+        },
+        {
+         "actual_bytes": 64,
+         "actual_sha256": "c7c075888b4eab44984e6a6f310646f381de9c3b03ce0817519910dd057088d1",
+         "path": "/tmp/fathom-eval-ry82r63t/refs/corpus-small/model.gguf",
+         "status": "ok"
+        },
+        {
+         "actual_bytes": 21,
+         "actual_sha256": "1e045d5bd2f86f08ef48be3ccdf5f8f1a216493705ab712b22cdc7b9549850b3",
+         "path": "/tmp/fathom-eval-ry82r63t/refs/corpus-small/notes.txt",
+         "status": "ok"
+        },
+        {
+         "actual_bytes": 32,
+         "actual_sha256": "630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd",
+         "path": "/tmp/fathom-eval-ry82r63t/refs/corpus-small/sub/blob.bin",
+         "status": "ok"
+        }
+       ],
+       "items_bad": 0,
+       "items_ok": 4,
+       "record": "corpus-screen-declaration-verification/1"
+      },
+      "tool": "intake_verify_declaration"
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_verify_declaration__declare-then-verify-ok",
+   "liveness": true,
+   "tool": "intake_verify_declaration",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"declaration\":\"/tmp/fathom-eval-7vn6xfgg/refs/declaration-tampered/declaration.txt\",\"record\":{\"declaration_sha256\":\"75714086212b659b7d4681b7f54d9de8a2b251e97348e4903d66b90f326214bf\",\"items\":[{\"actual_bytes\":9,\"actual_sha256\":\"a0dbd69de250d06518c4f3615dbb2c7f2bc75330e52842498d8efbac887d6b06\",\"path\":\"kept.txt\",\"status\":\"mismatch\"},{\"error\":\"open /tmp/fathom-eval-7vn6xfgg/refs/declaration-tampered/gone.txt: No such file or directory (os error 2)\",\"path\":\"gone.txt\",\"status\":\"missing-or-unreadable\"}],\"items_bad\":2,\"items_ok\":0,\"record\":\"corpus-screen-declaration-verification/1\"},\"tool\":\"intake_verify_declaration\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "declaration": "<ABS>",
+      "record": {
+       "declaration_sha256": "75714086212b659b7d4681b7f54d9de8a2b251e97348e4903d66b90f326214bf",
+       "items": [
+        {
+         "actual_bytes": 9,
+         "actual_sha256": "a0dbd69de250d06518c4f3615dbb2c7f2bc75330e52842498d8efbac887d6b06",
+         "path": "kept.txt",
+         "status": "mismatch"
+        },
+        {
+         "error": "open /tmp/fathom-eval-7vn6xfgg/refs/declaration-tampered/gone.txt: No such file or directory (os error 2)",
+         "path": "gone.txt",
+         "status": "missing-or-unreadable"
+        }
+       ],
+       "items_bad": 2,
+       "items_ok": 0,
+       "record": "corpus-screen-declaration-verification/1"
+      },
+      "tool": "intake_verify_declaration"
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_verify_declaration__tampered-fixture",
+   "liveness": true,
+   "tool": "intake_verify_declaration",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unavailable\",\"code\":\"target_unavailable\",\"message\":\"target /tmp/fathom-eval-pd5modp7/state/no-such-declaration.txt cannot be resolved: No such file or directory (os error 2)\",\"target\":\"/tmp/fathom-eval-pd5modp7/state/no-such-declaration.txt\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unavailable",
+       "code": "target_unavailable",
+       "message": "target /tmp/fathom-eval-pd5modp7/state/no-such-declaration.txt cannot be resolved: No such file or directory (os error 2)",
+       "target": "/tmp/fathom-eval-pd5modp7/state/no-such-declaration.txt"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_verify_declaration__adv-missing-declaration",
+   "liveness": true,
+   "tool": "intake_verify_declaration",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"declaration /tmp/fathom-eval-f00jeelv/refs/non-gguf/not-a-model.gguf does not parse: declaration header mismatch: expected corpus-declaration/1, found \\\"this is plain text, not a GGUF artifact\\\"\",\"target\":\"/tmp/fathom-eval-f00jeelv/refs/non-gguf/not-a-model.gguf\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "declaration /tmp/fathom-eval-f00jeelv/refs/non-gguf/not-a-model.gguf does not parse: declaration header mismatch: expected corpus-declaration/1, found \"this is plain text, not a GGUF artifact\"",
+       "target": "/tmp/fathom-eval-f00jeelv/refs/non-gguf/not-a-model.gguf"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_verify_declaration__adv-wrong-format",
+   "liveness": true,
+   "tool": "intake_verify_declaration",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"outcome\":\"refused\",\"refusal\":{\"category\":\"cue.refusal\",\"code\":\"CUE_GAME_DIR_MISSING\",\"details\":{\"game_dir\":\"@ref:cue-fixture/game\",\"manifest_line\":1},\"message\":\"manifest line 1 names game_dir \\\"@ref:cue-fixture/game\\\", which does not exist on disk as a directory\",\"remediation\":\"The placed tree must exist at the manifest's game_dir before a cue can name it.\"},\"tool\":\"intake_cue_translation\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "outcome": "refused",
+      "path": "<ABS>",
+      "refusal": {
+       "category": "cue.refusal",
+       "code": "CUE_GAME_DIR_MISSING",
+       "details": {
+        "game_dir": "@ref:cue-fixture/game",
+        "manifest_line": 1
+       },
+       "message": "manifest line 1 names game_dir \"@ref:cue-fixture/game\", which does not exist on disk as a directory",
+       "remediation": "The placed tree must exist at the manifest's game_dir before a cue can name it."
+      },
+      "tool": "intake_cue_translation"
+     }
+    }
+   ],
+   "details": [
+    "assertion failed: $calls[-1].structured.outcome eq 'emitted' (got 'refused')",
+    "assertion failed: $calls[-1].structured.cue.format eq: path not found",
+    "assertion failed: $calls[-1].structured.cue.s3_status eq: path not found",
+    "assertion failed: $calls[-1].structured.cue_id matches: path not found"
+   ],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_cue_translation__emit-ok",
+   "liveness": true,
+   "tool": "intake_cue_translation",
+   "verdict": "FAIL"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"outcome\":\"refused\",\"refusal\":{\"category\":\"cue.refusal\",\"code\":\"CUE_STATUS_NOT_OK\",\"details\":{\"extract_rc\":0,\"manifest_line\":2,\"status\":\"HELD\"},\"message\":\"manifest line 2 does not record a completed extraction (status \\\"HELD\\\", extract_rc 0)\",\"remediation\":\"Cue only a placed, manifest-recorded extraction (status OK, extract_rc 0).\"},\"tool\":\"intake_cue_translation\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "outcome": "refused",
+      "refusal": {
+       "category": "cue.refusal",
+       "code": "CUE_STATUS_NOT_OK",
+       "details": {
+        "extract_rc": 0,
+        "manifest_line": 2,
+        "status": "HELD"
+       },
+       "message": "manifest line 2 does not record a completed extraction (status \"HELD\", extract_rc 0)",
+       "remediation": "Cue only a placed, manifest-recorded extraction (status OK, extract_rc 0)."
+      },
+      "tool": "intake_cue_translation"
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_cue_translation__refused-bad-status",
+   "liveness": true,
+   "tool": "intake_cue_translation",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"outcome\":\"refused\",\"refusal\":{\"category\":\"cue.refusal\",\"code\":\"CUE_S3_NOT_CLEARED\",\"details\":{\"manifest_line\":3},\"message\":\"manifest line 3 carries no S3 CLEARED sentence in its screen_verdict; the \u00a73 status is not CLEARED of record\",\"remediation\":\"A title whose \u00a73 status is not CLEARED of record never cues; resolve the \u00a73 determination first.\"},\"tool\":\"intake_cue_translation\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "outcome": "refused",
+      "refusal": {
+       "category": "cue.refusal",
+       "code": "CUE_S3_NOT_CLEARED",
+       "details": {
+        "manifest_line": 3
+       },
+       "message": "manifest line 3 carries no S3 CLEARED sentence in its screen_verdict; the \u00a73 status is not CLEARED of record",
+       "remediation": "A title whose \u00a73 status is not CLEARED of record never cues; resolve the \u00a73 determination first."
+      },
+      "tool": "intake_cue_translation"
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_cue_translation__refused-no-clearance",
+   "liveness": true,
+   "tool": "intake_cue_translation",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"one of slug / manifest_line is required\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "one of slug / manifest_line is required"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_cue_translation__adv-no-selector",
+   "liveness": true,
+   "tool": "intake_cue_translation",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"outcome\":\"refused\",\"refusal\":{\"category\":\"cue.refusal\",\"code\":\"CUE_LINE_NOT_FOUND\",\"details\":{},\"message\":\"manifest /tmp/fathom-eval-uh6iqgqa/refs/cue-fixture/manifest.jsonl carries no line with slug \\\"no-such-slug\\\"\",\"remediation\":\"Name a slug the manifest records, or select by line number.\"},\"tool\":\"intake_cue_translation\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "outcome": "refused",
+      "refusal": {
+       "category": "cue.refusal",
+       "code": "CUE_LINE_NOT_FOUND",
+       "details": {},
+       "message": "manifest /tmp/fathom-eval-uh6iqgqa/refs/cue-fixture/manifest.jsonl carries no line with slug \"no-such-slug\"",
+       "remediation": "Name a slug the manifest records, or select by line number."
+      },
+      "tool": "intake_cue_translation"
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_cue_translation__adv-slug-not-found",
+   "liveness": true,
+   "tool": "intake_cue_translation",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"declaration\":\"/tmp/fathom-eval-qnz5guwb/refs/declaration-screen/declaration.txt\",\"exit_code\":2,\"items\":[{\"outcome\":\"verdict\",\"path\":\"plain.txt\",\"verdict\":\"SCREEN_HELD\"},{\"outcome\":\"verdict\",\"path\":\"tiny.gguf\",\"verdict\":\"SCREEN_BLOCKED\"}],\"run_dir\":\"/tmp/fathom-eval-qnz5guwb/state/fathom/intake/runs/r1797722360-3779895\",\"stat_card\":{\"archives_extracted\":0,\"archives_listed\":0,\"bytes_extracted\":0,\"bytes_hashed\":85,\"items_blocked\":1,\"items_cleared\":0,\"items_held\":1,\"items_in\":2,\"items_refused\":0,\"members_seen\":0,\"model_scans\":1,\"sandbox_invocations\":0,\"sandbox_wall_ms\":0},\"tool\":\"intake_screen\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "declaration": "<ABS>",
+      "exit_code": 2,
+      "items": [
+       {
+        "outcome": "verdict",
+        "path": "plain.txt",
+        "verdict": "SCREEN_HELD"
+       },
+       {
+        "outcome": "verdict",
+        "path": "tiny.gguf",
+        "verdict": "SCREEN_BLOCKED"
+       }
+      ],
+      "run_dir": "<ABS>",
+      "stat_card": {
+       "archives_extracted": 0,
+       "archives_listed": 0,
+       "bytes_extracted": 0,
+       "bytes_hashed": 85,
+       "items_blocked": 1,
+       "items_cleared": 0,
+       "items_held": 1,
+       "items_in": 2,
+       "items_refused": 0,
+       "members_seen": 0,
+       "model_scans": 1,
+       "sandbox_invocations": 0,
+       "sandbox_wall_ms": 0
+      },
+      "tool": "intake_screen"
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_screen__declaration-screen",
+   "liveness": true,
+   "tool": "intake_screen",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"declaration\":\"/tmp/fathom-eval-xjgb1qen/refs/declaration-tampered/declaration.txt\",\"exit_code\":2,\"items\":[{\"outcome\":\"refused\",\"path\":\"kept.txt\",\"refusal\":{\"category\":\"screening.refusal\",\"code\":\"SCREEN_REFUSED\",\"details\":{\"reason_code\":\"hash_mismatch\"},\"message\":\"item does not match the declaration (declared sha256 25718360e05d3c2d0963d1381e9dd4dae5fca789244ee4b9f861adcc0cc96218 / 9 bytes; actual a0dbd69de250d06518c4f3615dbb2c7f2bc75330e52842498d8efbac887d6b06 / 9 bytes) \u2014 a changed file is a different item and does not enter\",\"remediation\":\"Resolve the named condition and re-run; refusals are whole-item by design.\"}},{\"outcome\":\"refused\",\"path\":\"gone.txt\",\"refusal\":{\"category\":\"screening.refusal\",\"code\":\"SCREEN_REFUSED\",\"details\":{\"reason_code\":\"item_unreadable\"},\"message\":\"item cannot be hashed: open /tmp/fathom-eval-xjgb1qen/refs/declaration-tampered/gone.txt: No such file or directory (os error 2)\",\"remediation\":\"Resolve the named condition and re-run; refusals are whole-item by design.\"}}],\"run_dir\":\"/tmp/fathom-eval-xjgb1qen/state/fathom/intake/runs/r1797722360-3779918\",\"stat_card\":{\"archives_extracted\":0,\"archives_listed\":0,\"bytes_extracted\":0,\"bytes_hashed\":9,\"items_blocked\":0,\"items_cleared\":0,\"items_held\":0,\"items_in\":2,\"items_refused\":2,\"members_seen\":0,\"model_scans\":0,\"sandbox_invocations\":0,\"sandbox_wall_ms\":0},\"tool\":\"intake_screen\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "declaration": "<ABS>",
+      "exit_code": 2,
+      "items": [
+       {
+        "outcome": "refused",
+        "path": "kept.txt",
+        "refusal": {
+         "category": "screening.refusal",
+         "code": "SCREEN_REFUSED",
+         "details": {
+          "reason_code": "hash_mismatch"
+         },
+         "message": "item does not match the declaration (declared sha256 25718360e05d3c2d0963d1381e9dd4dae5fca789244ee4b9f861adcc0cc96218 / 9 bytes; actual a0dbd69de250d06518c4f3615dbb2c7f2bc75330e52842498d8efbac887d6b06 / 9 bytes) \u2014 a changed file is a different item and does not enter",
+         "remediation": "Resolve the named condition and re-run; refusals are whole-item by design."
+        }
+       },
+       {
+        "outcome": "refused",
+        "path": "gone.txt",
+        "refusal": {
+         "category": "screening.refusal",
+         "code": "SCREEN_REFUSED",
+         "details": {
+          "reason_code": "item_unreadable"
+         },
+         "message": "item cannot be hashed: open /tmp/fathom-eval-xjgb1qen/refs/declaration-tampered/gone.txt: No such file or directory (os error 2)",
+         "remediation": "Resolve the named condition and re-run; refusals are whole-item by design."
+        }
+       }
+      ],
+      "run_dir": "<ABS>",
+      "stat_card": {
+       "archives_extracted": 0,
+       "archives_listed": 0,
+       "bytes_extracted": 0,
+       "bytes_hashed": 9,
+       "items_blocked": 0,
+       "items_cleared": 0,
+       "items_held": 0,
+       "items_in": 2,
+       "items_refused": 2,
+       "members_seen": 0,
+       "model_scans": 0,
+       "sandbox_invocations": 0,
+       "sandbox_wall_ms": 0
+      },
+      "tool": "intake_screen"
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_screen__tampered-hash-mismatch",
+   "liveness": true,
+   "tool": "intake_screen",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unavailable\",\"code\":\"target_unavailable\",\"message\":\"target /tmp/fathom-eval-tsi7j8g1/state/no-such-declaration.txt cannot be resolved: No such file or directory (os error 2)\",\"target\":\"/tmp/fathom-eval-tsi7j8g1/state/no-such-declaration.txt\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unavailable",
+       "code": "target_unavailable",
+       "message": "target /tmp/fathom-eval-tsi7j8g1/state/no-such-declaration.txt cannot be resolved: No such file or directory (os error 2)",
+       "target": "/tmp/fathom-eval-tsi7j8g1/state/no-such-declaration.txt"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_screen__adv-missing-declaration",
+   "liveness": true,
+   "tool": "intake_screen",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"detail must be 'summary' or 'complete'\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "detail must be 'summary' or 'complete'"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_screen__adv-bad-detail",
+   "liveness": true,
+   "tool": "intake_screen",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"access_denied\",\"message\":\"tool 'intake_preflight' is execute-class and default-deny; the operator must name it in allow_tools\",\"target\":\"intake_preflight\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "access_denied",
+       "message": "tool 'intake_preflight' is execute-class and default-deny; the operator must name it in allow_tools",
+       "target": "intake_preflight"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_preflight__adv-policy-default-deny",
+   "liveness": true,
+   "tool": "intake_preflight",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"access_denied\",\"message\":\"tool 'intake_preflight' is execute-class and default-deny; the operator must name it in allow_tools\",\"target\":\"intake_preflight\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "access_denied",
+       "message": "tool 'intake_preflight' is execute-class and default-deny; the operator must name it in allow_tools",
+       "target": "intake_preflight"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "intake_preflight__adv-unexpected-argument",
+   "liveness": true,
+   "tool": "intake_preflight",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"bundle_digest\":\"ba7fa90fcee7e391d43e242f793ea005764e92d525f557f7b88d1dbe7950c1cc\",\"count\":1,\"results\":[{\"findings\":[],\"provider\":\"y\",\"tool\":\"x\"}]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "bundle_digest": "ba7fa90fcee7e391d43e242f793ea005764e92d525f557f7b88d1dbe7950c1cc",
+      "count": 1,
+      "results": [
+       {
+        "findings": [],
+        "provider": "y",
+        "tool": "x"
+       }
+      ]
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "export_evidence_bundle__minimal-member",
+   "liveness": true,
+   "tool": "export_evidence_bundle",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"bundle_digest\":\"5b529ac40c57beda00d9291716972c866500006cc0bc1f8e4c5744313391f7d4\",\"count\":1,\"results\":[{\"coverage\":{\"examined\":2,\"exhaustive\":true,\"total\":2},\"findings\":[],\"provider\":\"core\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-qllcy4fm/refs/pair-identical/a.bin\",\"sha256\":\"557ed9d45dc65576a750489912e9c6ffc7ec053efc14c83a8403efd8f6f2aa3a\",\"size_bytes\":108},\"tool\":\"compare_artifacts\",\"unknowns\":[]}]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "bundle_digest": "5b529ac40c57beda00d9291716972c866500006cc0bc1f8e4c5744313391f7d4",
+      "count": 1,
+      "results": [
+       {
+        "coverage": {
+         "examined": 2,
+         "exhaustive": true,
+         "total": 2
+        },
+        "findings": [],
+        "provider": "core",
+        "status": "complete",
+        "subject": {
+         "path": "/tmp/fathom-eval-qllcy4fm/refs/pair-identical/a.bin",
+         "sha256": "557ed9d45dc65576a750489912e9c6ffc7ec053efc14c83a8403efd8f6f2aa3a",
+         "size_bytes": 108
+        },
+        "tool": "compare_artifacts",
+        "unknowns": []
+       }
+      ]
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "export_evidence_bundle__subject-member",
+   "liveness": true,
+   "tool": "export_evidence_bundle",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"a bundle needs at least one evidence result\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "a bundle needs at least one evidence result"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "export_evidence_bundle__adv-empty-results",
+   "liveness": true,
+   "tool": "export_evidence_bundle",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"every bundle member must be an evidence envelope (tool, provider, findings)\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "every bundle member must be an evidence envelope (tool, provider, findings)"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "export_evidence_bundle__adv-member-missing-findings",
+   "liveness": true,
+   "tool": "export_evidence_bundle",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":0,\"exhaustive\":false,\"total\":1},\"findings\":[],\"provider\":\"core\",\"status\":\"partial\",\"tool\":\"verify_evidence_bundle\",\"unknowns\":[{\"aspect\":\"subject re-hash\",\"reason\":\"bundle member carries no subject identity to cross-check\"}]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 0,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [],
+      "provider": "core",
+      "status": "partial",
+      "tool": "verify_evidence_bundle",
+      "unknowns": [
+       {
+        "aspect": "subject re-hash",
+        "reason": "bundle member carries no subject identity to cross-check"
+       }
+      ]
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "verify_evidence_bundle__minimal-clean",
+   "liveness": true,
+   "tool": "verify_evidence_bundle",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":0,\"exhaustive\":false,\"total\":1},\"findings\":[],\"provider\":\"core\",\"status\":\"partial\",\"tool\":\"verify_evidence_bundle\",\"unknowns\":[{\"aspect\":\"subject re-hash\",\"reason\":\"bundle member carries no subject identity to cross-check\"}]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 0,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [],
+      "provider": "core",
+      "status": "partial",
+      "tool": "verify_evidence_bundle",
+      "unknowns": [
+       {
+        "aspect": "subject re-hash",
+        "reason": "bundle member carries no subject identity to cross-check"
+       }
+      ]
+     }
+    }
+   ],
+   "details": [
+    "assertion failed: $calls[-1].isError eq True (got False)"
+   ],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "verify_evidence_bundle__tampered-count",
+   "liveness": true,
+   "tool": "verify_evidence_bundle",
+   "verdict": "FAIL"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":0,\"exhaustive\":true,\"total\":0},\"findings\":[],\"provider\":\"core\",\"status\":\"complete\",\"tool\":\"verify_evidence_bundle\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 0,
+       "exhaustive": true,
+       "total": 0
+      },
+      "findings": [],
+      "provider": "core",
+      "status": "complete",
+      "tool": "verify_evidence_bundle",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "verify_evidence_bundle__empty-results",
+   "liveness": true,
+   "tool": "verify_evidence_bundle",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"integrity_mismatch\",\"code\":\"evidence_integrity_mismatch\",\"message\":\"bundle digest does not match its contents\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "integrity_mismatch",
+       "code": "evidence_integrity_mismatch",
+       "message": "bundle digest does not match its contents"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "verify_evidence_bundle__adv-digest-mismatch",
+   "liveness": true,
+   "tool": "verify_evidence_bundle",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"bundle has no bundle_digest\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "bundle has no bundle_digest"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "verify_evidence_bundle__adv-missing-digest",
+   "liveness": true,
+   "tool": "verify_evidence_bundle",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":true,\"total\":1},\"findings\":[{\"confidence\":\"derived\",\"facts\":{\"claim_count\":1,\"claims_by_class\":{\"function_identity\":1},\"export_digest\":\"f0c3f69360adb326c61b95199316e39831266aa7195a08b5e5fccf1c2a53dcd2\",\"export_mode\":\"overview\",\"proof_digest\":\"0f602350f51966b8a0e63e2a1f326b5adabf2c000769602f648b946ab19c64c1\",\"proof_id\":\"0f602350f51966b8a0e63e2a1f326b5a\"},\"kind\":\"ledger\"},{\"confidence\":\"observed\",\"facts\":{\"claim_id\":\"c-fn0\",\"class\":\"function_identity\",\"confidence\":\"observed\",\"evidence_count\":1,\"status\":\"bound\"},\"kind\":\"claim_binding\"}],\"provider\":\"core\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-og03jovr/refs/proof-subject/subject.bin\",\"sha256\":\"e289f842e95327039769162f61c1190344aee90c3fd3f3986e878f7ae3e78836\",\"size_bytes\":3},\"tool\":\"build_reconstruction_obligation_ledger\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": true,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "derived",
+        "facts": {
+         "claim_count": 1,
+         "claims_by_class": {
+          "function_identity": 1
+         },
+         "export_digest": "f0c3f69360adb326c61b95199316e39831266aa7195a08b5e5fccf1c2a53dcd2",
+         "export_mode": "overview",
+         "proof_digest": "0f602350f51966b8a0e63e2a1f326b5adabf2c000769602f648b946ab19c64c1",
+         "proof_id": "0f602350f51966b8a0e63e2a1f326b5a"
+        },
+        "kind": "ledger"
+       },
+       {
+        "confidence": "observed",
+        "facts": {
+         "claim_id": "c-fn0",
+         "class": "function_identity",
+         "confidence": "observed",
+         "evidence_count": 1,
+         "status": "bound"
+        },
+        "kind": "claim_binding"
+       }
+      ],
+      "provider": "core",
+      "status": "complete",
+      "subject": {
+       "path": "<ABS>",
+       "sha256": "e289f842e95327039769162f61c1190344aee90c3fd3f3986e878f7ae3e78836",
+       "size_bytes": 3
+      },
+      "tool": "build_reconstruction_obligation_ledger",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "build_reconstruction_obligation_ledger__seeded-happy",
+   "liveness": true,
+   "tool": "build_reconstruction_obligation_ledger",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"execution_failure\",\"code\":\"execution_failure\",\"message\":\"Ghidra run produced no export (exit Some(0)); stderr tail: ERROR REPORT: Import failed for file: file:///tmp/fathom-eval-nma6ey2_/refs/proof-subject/subject.bin (HeadlessAnalyzer)   | ERROR The ProgramLoader could not successfully load file:///tmp/fathom-eval-nma6ey2_/refs/proof-subject/subject.bin with the provided import parameters. Please ensure that any specified processor/cspec arguments are compatible with the loader that is used during import and try again. (HeadlessAnalyzer)   | INFO  No load spec found for import file: subject.bin (ProgramLoader)  \"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "execution_failure",
+       "code": "execution_failure",
+       "message": "Ghidra run produced no export (exit Some(0)); stderr tail: ERROR REPORT: Import failed for file: file:///tmp/fathom-eval-nma6ey2_/refs/proof-subject/subject.bin (HeadlessAnalyzer)   | ERROR The ProgramLoader could not successfully load file:///tmp/fathom-eval-nma6ey2_/refs/proof-subject/subject.bin with the provided import parameters. Please ensure that any specified processor/cspec arguments are compatible with the loader that is used during import and try again. (HeadlessAnalyzer)   | INFO  No load spec found for import file: subject.bin (ProgramLoader)  "
+      }
+     }
+    }
+   ],
+   "details": [
+    "assertion failed: $calls[-1].isError eq False (got True)",
+    "assertion failed: $calls[-1].structured.findings[0].kind eq: path not found"
+   ],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "build_reconstruction_obligation_ledger__cold-path",
+   "liveness": true,
+   "tool": "build_reconstruction_obligation_ledger",
+   "verdict": "FAIL"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"claim 'c-fn0' refused: functions/00401000 is beyond the retained ceiling of a truncated inventory\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "claim 'c-fn0' refused: functions/00401000 is beyond the retained ceiling of a truncated inventory"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "build_reconstruction_obligation_ledger__adv-truncated-ceiling",
+   "liveness": true,
+   "tool": "build_reconstruction_obligation_ledger",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"integrity_mismatch\",\"code\":\"evidence_integrity_mismatch\",\"message\":\"retained export is not the expected JSON document: key must be a string at line 1 column 2\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "integrity_mismatch",
+       "code": "evidence_integrity_mismatch",
+       "message": "retained export is not the expected JSON document: key must be a string at line 1 column 2"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "build_reconstruction_obligation_ledger__adv-export-notjson",
+   "liveness": true,
+   "tool": "build_reconstruction_obligation_ledger",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"a ledger needs at least one claim\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "a ledger needs at least one claim"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "build_reconstruction_obligation_ledger__adv-empty-claims",
+   "liveness": true,
+   "tool": "build_reconstruction_obligation_ledger",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"claim 'c-fn0' refused: supplies a record_digest; digests are computed by the server, never the caller\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "claim 'c-fn0' refused: supplies a record_digest; digests are computed by the server, never the caller"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "build_reconstruction_obligation_ledger__adv-caller-record-digest",
+   "liveness": true,
+   "tool": "build_reconstruction_obligation_ledger",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"resource_constraint\",\"code\":\"resource_constraint\",\"message\":\"the subject already retains PROOF_PER_SUBJECT_MAX (64) proofs; delete one before building another\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "resource_constraint",
+       "code": "resource_constraint",
+       "message": "the subject already retains PROOF_PER_SUBJECT_MAX (64) proofs; delete one before building another"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "build_reconstruction_obligation_ledger__adv-subject-cap-65th",
+   "liveness": true,
+   "tool": "build_reconstruction_obligation_ledger",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"supply either 'proof' or 'proof_id', not both\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "supply either 'proof' or 'proof_id', not both"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "verify_reconstruction_proof__adv-both-selectors",
+   "liveness": true,
+   "tool": "verify_reconstruction_proof",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"no stored proof '00000000000000000000000000000000' for this subject\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "no stored proof '00000000000000000000000000000000' for this subject"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "verify_reconstruction_proof__adv-unknown-proof-id",
+   "liveness": true,
+   "tool": "verify_reconstruction_proof",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"argument 'claim_ids' must not be empty when supplied\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "argument 'claim_ids' must not be empty when supplied"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "verify_reconstruction_proof__adv-empty-claim-ids",
+   "liveness": true,
+   "tool": "verify_reconstruction_proof",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"integrity_mismatch\",\"code\":\"evidence_integrity_mismatch\",\"message\":\"proof_digest does not match the proof's contents\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "integrity_mismatch",
+       "code": "evidence_integrity_mismatch",
+       "message": "proof_digest does not match the proof's contents"
+      }
+     }
+    }
+   ],
+   "details": [
+    "error class: error text did not match 'invalid_request' (got {\"error\":{\"category\":\"integrity_mismatch\",\"code\":\"evidence_integrity_mismatch\",\"message\":\"proof_digest does not match the proof's contents\"}} {\"error\": {\"category\": \"integrity_mismatch\", \"code\": \"evidence_integrity_mismatch\", \"message\": \"proof_digest does not match the proof's contents\"}})"
+   ],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "verify_reconstruction_proof__adv-uppercase-hex-digest",
+   "liveness": true,
+   "tool": "verify_reconstruction_proof",
+   "verdict": "FAIL"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":true,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"deleted\":true,\"proof_id\":\"deadbeefdeadbeefdeadbeefdeadbeef\",\"subject_sha256\":\"e289f842e95327039769162f61c1190344aee90c3fd3f3986e878f7ae3e78836\"},\"kind\":\"proof_deletion\"}],\"provider\":\"core\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-peql2_tu/refs/proof-subject/subject.bin\",\"sha256\":\"e289f842e95327039769162f61c1190344aee90c3fd3f3986e878f7ae3e78836\",\"size_bytes\":3},\"tool\":\"delete_reconstruction_proof\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": true,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "deleted": true,
+         "proof_id": "deadbeefdeadbeefdeadbeefdeadbeef",
+         "subject_sha256": "e289f842e95327039769162f61c1190344aee90c3fd3f3986e878f7ae3e78836"
+        },
+        "kind": "proof_deletion"
+       }
+      ],
+      "provider": "core",
+      "status": "complete",
+      "subject": {
+       "path": "<ABS>",
+       "sha256": "e289f842e95327039769162f61c1190344aee90c3fd3f3986e878f7ae3e78836",
+       "size_bytes": 3
+      },
+      "tool": "delete_reconstruction_proof",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "delete_reconstruction_proof__seeded-delete",
+   "liveness": true,
+   "tool": "delete_reconstruction_proof",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"access_denied\",\"message\":\"tool 'delete_reconstruction_proof' is execute-class and default-deny; the operator must name it in allow_tools\",\"target\":\"delete_reconstruction_proof\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "access_denied",
+       "message": "tool 'delete_reconstruction_proof' is execute-class and default-deny; the operator must name it in allow_tools",
+       "target": "delete_reconstruction_proof"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "delete_reconstruction_proof__adv-policy-default-deny",
+   "liveness": true,
+   "tool": "delete_reconstruction_proof",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"proof_id must be 1\u201364 characters of [A-Za-z0-9-]\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "proof_id must be 1\u201364 characters of [A-Za-z0-9-]"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "delete_reconstruction_proof__adv-malformed-proof-id",
+   "liveness": true,
+   "tool": "delete_reconstruction_proof",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"no stored proof '11111111111111111111111111111111' for this subject\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "no stored proof '11111111111111111111111111111111' for this subject"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "id": "delete_reconstruction_proof__adv-absent-proof",
+   "liveness": true,
+   "tool": "delete_reconstruction_proof",
+   "verdict": "PASS"
+  }
+ ],
+ "suite": "core-stateful",
+ "summary": {
+  "ERROR": 0,
+  "FAIL": 4,
+  "FAIL-CRASH": 0,
+  "PASS": 39,
+  "UNGRADED": 0,
+  "UNSTABLE": 0
+ },
+ "transport": "per-eval"
+}

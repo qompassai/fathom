@@ -1,0 +1,22 @@
+{
+ "app": {
+  "windows": [
+   {
+    "height": 600,
+    "title": "FixtureApp",
+    "width": 800
+   }
+  ]
+ },
+ "build": {
+  "devPath": "http://localhost:1420",
+  "distDir": "../dist"
+ },
+ "bundle": {
+  "active": true,
+  "targets": "all"
+ },
+ "identifier": "ai.qompass.fixture",
+ "productName": "FixtureApp",
+ "version": "0.1.0"
+}

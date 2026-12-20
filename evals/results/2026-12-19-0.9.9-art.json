@@ -1,0 +1,3523 @@
+{
+ "date": "2026-12-19",
+ "fathom": "0.9.9",
+ "format": "fathom-evals/1",
+ "results": [
+  {
+   "calls": [
+    {
+     "content_text": "{\"allow_tools\":[],\"catalog_digest\":\"b311dafa1fc3babb1fe8bc3838edd4a74aa36867d7a0fca1c081885673970db5\",\"product\":\"fathom\",\"source_revision\":\"f54526a7429caf600414f085dc324b11b105890b-dirty\",\"state_dir\":\"/tmp/fathom-eval-phdoi23u/state/fathom\",\"target_roots\":1,\"tool_profile\":\"core+art\",\"tools\":[{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Measured style spec of an image or GIF: palette, grade statistics, shading model, animation timing grammar, sheet geometry\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"palette_colors\":{\"description\":\"Palette clusters to extract (default 8)\",\"maximum\":16,\"minimum\":1,\"type\":\"integer\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"analyze_art_style\",\"provider\":\"art\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Grade an image with lumen's style engine (stdio MCP style_apply) and verify the output against an optional reference style spec\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"lumen_program\":{\"description\":\"Lumen binary name; must be in allow_programs\",\"type\":\"string\"},\"output\":{\"description\":\"Output file name (.png), written under the state dir\",\"type\":\"string\"},\"preset\":{\"description\":\"Lumen style preset name (see lumen style_list)\",\"type\":\"string\"},\"reference\":{\"description\":\"Optional art target whose style spec the output is verified against\",\"type\":\"string\"},\"strength\":{\"description\":\"Grade strength (default 1.0)\",\"maximum\":1.0,\"minimum\":0.0,\"type\":\"number\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"lumen_program\",\"output\",\"preset\",\"target\"],\"type\":\"object\"},\"name\":\"apply_style_via_lumen\",\"provider\":\"art\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Bind caller-authored reconstruction claims to the subject's retained export: server-computed record digests, subject/export/producer bindings, stored as a verifiable proof\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"claims\":{\"description\":\"Claims to bind: {claim_id, class, statement, evidence: [{inventory, key}]}; record digests are computed by the server, never supplied\",\"items\":{\"type\":\"object\"},\"type\":\"array\"},\"detail\":{\"description\":\"Summary is the default; complete adds the stored proof body\",\"enum\":[\"complete\",\"summary\"],\"type\":\"string\"},\"export_mode\":{\"description\":\"Bind the subject's retained video ingest document (YouTube-RE lane) instead of a Ghidra export; 'function' does not apply\",\"enum\":[\"video-ingest\"],\"type\":\"string\"},\"function\":{\"description\":\"Bind the per-function dossier export for this function instead of the overview export\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"claims\",\"target\"],\"type\":\"object\"},\"name\":\"build_reconstruction_obligation_ledger\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Combined census of a Python application with a built JavaScript frontend: the Python tree census, the JS bundle census of each detected frontend root, and the seam between them \u2014 template-to-bundle references, shared static-asset manifests, and API routes joined across both sides\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"detail\":{\"description\":\"Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, location, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.\",\"enum\":[\"summary\",\"complete\"],\"type\":\"string\"},\"page\":{\"description\":\"Zero-based page of the findings array to return, with 'page_size'.\",\"minimum\":0,\"type\":\"integer\"},\"page_size\":{\"description\":\"Findings per page when 'page' or 'page_size' is given (default 50).\",\"maximum\":500,\"minimum\":1,\"type\":\"integer\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"census_combined_app\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Census one image file (PNG, JPEG, or GIF, identified by its bytes, never its name): real format against the declared extension, dimensions, SHA-256, and the still-media census \u2014 unique colours and mean gradient at the standard 256 px downscale, tonal distribution and band steps, palette anchors, shading model, and the colour-zone evidence (blush, specular, hair mass) a hand-animation reading is built from. Deterministic: the same bytes always produce the same census\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"detail\":{\"description\":\"Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, location, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.\",\"enum\":[\"summary\",\"complete\"],\"type\":\"string\"},\"page\":{\"description\":\"Zero-based page of the findings array to return, with 'page_size'.\",\"minimum\":0,\"type\":\"integer\"},\"page_size\":{\"description\":\"Findings per page when 'page' or 'page_size' is given (default 50).\",\"maximum\":500,\"minimum\":1,\"type\":\"integer\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"census_media_file\",\"provider\":\"art\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Compare two artifacts: identity, sizes, and byte equality\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"a\":{\"type\":\"string\"},\"b\":{\"type\":\"string\"}},\"required\":[\"a\",\"b\"],\"type\":\"object\"},\"name\":\"compare_artifacts\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Delete one stored reconstruction proof for a subject (operator verb)\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"proof_id\":{\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"proof_id\",\"target\"],\"type\":\"object\"},\"name\":\"delete_reconstruction_proof\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Discern how to hand-animate one still: the expression-register state it sits in (neutral_warm / flustered / overwhelmed, or undetermined) read from colour-zone evidence under a stated rule, the accent tracks it implies (blink, breath, expression travel, hair strands, specular/tear), the shading depth a drawn reproduction must hold against the family floor, and the named gaps a still cannot determine (timing, phases, travel path). Accepts a target file or the census envelope of census_media_file. Discerns and reports; generates nothing\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"census\":{\"description\":\"The census_media_file evidence envelope, or a flat object carrying the census fields; mutually exclusive with target\",\"type\":\"object\"},\"target\":{\"description\":\"Path under a configured target root; mutually exclusive with census\",\"type\":\"string\"}},\"type\":\"object\"},\"name\":\"discern_hand_animation\",\"provider\":\"art\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Package evidence envelopes into a digest-sealed bundle\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"results\":{\"items\":{\"type\":\"object\"},\"type\":\"array\"}},\"required\":[\"results\"],\"type\":\"object\"},\"name\":\"export_evidence_bundle\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Emit the fathom -> ardor translation cue (fathom-translation-cue/1) for a completed extraction: re-reads the extraction manifest, gates the named line (status OK + extract_rc 0, the \u00a73 sentence CLEARED of record, the placed tree present), fingerprints the placed tree, and writes the cue into the ardor cue spool; idempotent, and a differing cue at the same spool name is a CUE_CONFLICT refusal, never an overwrite\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"manifest\":{\"description\":\"Manifest file override, under a configured target root; absent uses the intake config's cue_manifest_path\",\"type\":\"string\"},\"manifest_line\":{\"description\":\"1-based manifest line number\",\"minimum\":1,\"type\":\"integer\"},\"slug\":{\"description\":\"The extracted game's slug; with manifest_line, both must agree\",\"type\":\"string\"},\"spool_dir\":{\"description\":\"Cue spool directory override, under a configured target root; absent uses the intake config's cue_spool_dir\",\"type\":\"string\"}},\"type\":\"object\"},\"name\":\"intake_cue_translation\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Build a corpus declaration (corpus-declaration/1: path + sha256 per item, provenance, named consumer) over a directory under a target root; the declaration is the scope every intake run answers to, and is written to `out` or to the server state's content-addressed declaration store\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"consumer\":{\"description\":\"The named consumer the declaration is authored for\",\"type\":\"string\"},\"declared_by\":{\"type\":\"string\"},\"origin_class\":{\"type\":\"string\"},\"origin_name\":{\"type\":\"string\"},\"out\":{\"description\":\"Declaration file to write, under a configured target root; absent writes the content-addressed store under the server state dir\",\"type\":\"string\"},\"target\":{\"description\":\"Directory under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"intake_declare\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Provision and verify the intake sandbox: host primitives, user namespaces, and the locked tool closure realised offline with sandbox-fallback pinned false; any failure is a named refusal and nothing runs\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"},\"name\":\"intake_preflight\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Run the screening pipeline over a declaration: hash-verified intake, the model gates of record, and sandboxed listing plus budgeted extraction into quarantine; per-item SCREEN_* verdicts, fail-closed, with the run record retained under the server state dir\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"declaration\":{\"description\":\"Declaration file under a configured target root\",\"type\":\"string\"},\"detail\":{\"description\":\"Summary is the default; complete adds the full run record\",\"enum\":[\"complete\",\"summary\"],\"type\":\"string\"}},\"required\":[\"declaration\"],\"type\":\"object\"},\"name\":\"intake_screen\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Verify a declaration against the filesystem without screening: per item present / hash-ok / mismatch / missing\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"declaration\":{\"description\":\"Declaration file under a configured target root\",\"type\":\"string\"}},\"required\":[\"declaration\"],\"type\":\"object\"},\"name\":\"intake_verify_declaration\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Native deterministic palette remap of an image (nearest or exact) to a supplied palette or another asset's measured palette\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"mode\":{\"description\":\"Default nearest\",\"enum\":[\"exact\",\"nearest\"],\"type\":\"string\"},\"output\":{\"description\":\"Output file name (.png), written under the state dir\",\"type\":\"string\"},\"palette\":{\"description\":\"#RRGGBB entries (1..=256); mutually exclusive with palette_from\",\"items\":{\"type\":\"string\"},\"type\":\"array\"},\"palette_from\":{\"description\":\"Art target whose measured palette to use\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"output\",\"target\"],\"type\":\"object\"},\"name\":\"remap_palette\",\"provider\":\"art\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Run the GGUF intake gate (the pinned gguf-radar) over one artefact: a fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict with the gate's per-file report; static analysis only, the artefact is never loaded\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"scan_gguf_artifact\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Run the model-artefact intake gate (model_gate.py, the standing gate of record) over one artefact: static analysis only, GGUF inputs deferred to gguf-radar; a fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict with the gate's findings\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"expected_sha256\":{\"description\":\"Expected SHA-256 of the artefact; the gate refuses a mismatch\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"scan_model_artifact\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Census one serve-verdict artefact (serve-gate/1, PREVENTION P-11):              classify the run VALID or INVALID under P-5 (absent, stale, malformed,              or declared-INVALID artefacts all classify INVALID, each with its              reason class), returning the artefact by reference plus its sha256.              The same census core serves the A2A verdict exchange.\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"max_age_s\":{\"description\":\"Freshness bound in seconds: a verdict older than this classifies INVALID (stale)\",\"minimum\":0,\"type\":\"integer\"},\"path\":{\"description\":\"Path to the verdict artefact, under a configured target root\",\"type\":\"string\"}},\"required\":[\"path\"],\"type\":\"object\"},\"name\":\"scan_serve_verdict\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Server identity, catalog digest, and tool availability\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"},\"name\":\"session_info\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"execute\",\"description\":\"Write, validate, or diff a fathom-spec/1 spec record (rebuild lane R11). operation \\\"write\\\" turns a census_cubism_model evidence envelope into a spec document under output_dir (requires title, fingerprint, author, origin_lane, content_label); \\\"validate\\\" checks a spec against the fathom-spec/1 contract and resolves evidence pointers when census is given; \\\"diff\\\" compares a spec against one model of a ground-truth census (requires reference, census, model). Specs carry statements and evidence pointers only \u2014 no copied code, text, or assets\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"author\":{\"description\":\"write: RE-side author for the separation record\",\"type\":\"string\"},\"both_sides\":{\"description\":\"write: honesty note when one agent worked both sides of the title\",\"type\":\"string\"},\"census\":{\"description\":\"validate/diff: census envelope path under a configured target root\",\"type\":\"string\"},\"content_label\":{\"description\":\"write: Bloch content label\",\"enum\":[\"restricted\",\"general\"],\"type\":\"string\"},\"fingerprint\":{\"description\":\"write: title build fingerprint (SHA-256 hex)\",\"type\":\"string\"},\"model\":{\"description\":\"diff: model name inside the reference census\",\"type\":\"string\"},\"operation\":{\"enum\":[\"diff\",\"validate\",\"write\"],\"type\":\"string\"},\"origin_lane\":{\"description\":\"write: Bloch origin lane\",\"type\":\"string\"},\"output_dir\":{\"description\":\"write: output directory under a configured target root\",\"type\":\"string\"},\"reference\":{\"description\":\"diff: ground-truth census path under a configured target root\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root (census envelope for write; spec for validate/diff)\",\"type\":\"string\"},\"title\":{\"description\":\"write: title id\",\"type\":\"string\"}},\"required\":[\"operation\",\"target\"],\"type\":\"object\"},\"name\":\"spec_record\",\"provider\":\"spec\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Verify a bundle's digest and re-hash its subjects\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"bundle\":{\"type\":\"object\"}},\"required\":[\"bundle\"],\"type\":\"object\"},\"name\":\"verify_evidence_bundle\",\"provider\":\"core\"},{\"availability\":{\"status\":\"available\"},\"class\":\"read\",\"description\":\"Re-check a stored or inline reconstruction proof against the subject and the retained export: per-claim outcomes and an aggregate verdict, computed fresh on every call\",\"input_schema\":{\"additionalProperties\":false,\"properties\":{\"claim_ids\":{\"description\":\"Verify only these claims of the proof\",\"items\":{\"type\":\"string\"},\"type\":\"array\"},\"detail\":{\"description\":\"Summary is the default; complete adds the proof body\",\"enum\":[\"complete\",\"summary\"],\"type\":\"string\"},\"proof\":{\"description\":\"An inline proof object (supply this or proof_id)\",\"type\":\"object\"},\"proof_id\":{\"description\":\"A stored proof's id (supply this or proof)\",\"type\":\"string\"},\"target\":{\"description\":\"Path under a configured target root\",\"type\":\"string\"}},\"required\":[\"target\"],\"type\":\"object\"},\"name\":\"verify_reconstruction_proof\",\"provider\":\"core\"}],\"tools_available\":22,\"tools_total\":22,\"version\":\"0.9.9\"}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "allow_tools": [],
+      "catalog_digest": "b311dafa1fc3babb1fe8bc3838edd4a74aa36867d7a0fca1c081885673970db5",
+      "product": "fathom",
+      "source_revision": "f54526a7429caf600414f085dc324b11b105890b-dirty",
+      "state_dir": "<ABS>",
+      "target_roots": 1,
+      "tool_profile": "core+art",
+      "tools": [
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Measured style spec of an image or GIF: palette, grade statistics, shading model, animation timing grammar, sheet geometry",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "palette_colors": {
+           "description": "Palette clusters to extract (default 8)",
+           "maximum": 16,
+           "minimum": 1,
+           "type": "integer"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "analyze_art_style",
+        "provider": "art"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Grade an image with lumen's style engine (stdio MCP style_apply) and verify the output against an optional reference style spec",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "lumen_program": {
+           "description": "Lumen binary name; must be in allow_programs",
+           "type": "string"
+          },
+          "output": {
+           "description": "Output file name (.png), written under the state dir",
+           "type": "string"
+          },
+          "preset": {
+           "description": "Lumen style preset name (see lumen style_list)",
+           "type": "string"
+          },
+          "reference": {
+           "description": "Optional art target whose style spec the output is verified against",
+           "type": "string"
+          },
+          "strength": {
+           "description": "Grade strength (default 1.0)",
+           "maximum": 1.0,
+           "minimum": 0.0,
+           "type": "number"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "lumen_program",
+          "output",
+          "preset",
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "apply_style_via_lumen",
+        "provider": "art"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Bind caller-authored reconstruction claims to the subject's retained export: server-computed record digests, subject/export/producer bindings, stored as a verifiable proof",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "claims": {
+           "description": "Claims to bind: {claim_id, class, statement, evidence: [{inventory, key}]}; record digests are computed by the server, never supplied",
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "detail": {
+           "description": "Summary is the default; complete adds the stored proof body",
+           "enum": [
+            "complete",
+            "summary"
+           ],
+           "type": "string"
+          },
+          "export_mode": {
+           "description": "Bind the subject's retained video ingest document (YouTube-RE lane) instead of a Ghidra export; 'function' does not apply",
+           "enum": [
+            "video-ingest"
+           ],
+           "type": "string"
+          },
+          "function": {
+           "description": "Bind the per-function dossier export for this function instead of the overview export",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "claims",
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "build_reconstruction_obligation_ledger",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Combined census of a Python application with a built JavaScript frontend: the Python tree census, the JS bundle census of each detected frontend root, and the seam between them \u2014 template-to-bundle references, shared static-asset manifests, and API routes joined across both sides",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "detail": {
+           "description": "Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, location, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.",
+           "enum": [
+            "summary",
+            "complete"
+           ],
+           "type": "string"
+          },
+          "page": {
+           "description": "Zero-based page of the findings array to return, with 'page_size'.",
+           "minimum": 0,
+           "type": "integer"
+          },
+          "page_size": {
+           "description": "Findings per page when 'page' or 'page_size' is given (default 50).",
+           "maximum": 500,
+           "minimum": 1,
+           "type": "integer"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "census_combined_app",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Census one image file (PNG, JPEG, or GIF, identified by its bytes, never its name): real format against the declared extension, dimensions, SHA-256, and the still-media census \u2014 unique colours and mean gradient at the standard 256 px downscale, tonal distribution and band steps, palette anchors, shading model, and the colour-zone evidence (blush, specular, hair mass) a hand-animation reading is built from. Deterministic: the same bytes always produce the same census",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "detail": {
+           "description": "Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, location, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.",
+           "enum": [
+            "summary",
+            "complete"
+           ],
+           "type": "string"
+          },
+          "page": {
+           "description": "Zero-based page of the findings array to return, with 'page_size'.",
+           "minimum": 0,
+           "type": "integer"
+          },
+          "page_size": {
+           "description": "Findings per page when 'page' or 'page_size' is given (default 50).",
+           "maximum": 500,
+           "minimum": 1,
+           "type": "integer"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "census_media_file",
+        "provider": "art"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Compare two artifacts: identity, sizes, and byte equality",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "a": {
+           "type": "string"
+          },
+          "b": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "a",
+          "b"
+         ],
+         "type": "object"
+        },
+        "name": "compare_artifacts",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Delete one stored reconstruction proof for a subject (operator verb)",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "proof_id": {
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "proof_id",
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "delete_reconstruction_proof",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Discern how to hand-animate one still: the expression-register state it sits in (neutral_warm / flustered / overwhelmed, or undetermined) read from colour-zone evidence under a stated rule, the accent tracks it implies (blink, breath, expression travel, hair strands, specular/tear), the shading depth a drawn reproduction must hold against the family floor, and the named gaps a still cannot determine (timing, phases, travel path). Accepts a target file or the census envelope of census_media_file. Discerns and reports; generates nothing",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "census": {
+           "description": "The census_media_file evidence envelope, or a flat object carrying the census fields; mutually exclusive with target",
+           "type": "object"
+          },
+          "target": {
+           "description": "Path under a configured target root; mutually exclusive with census",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "name": "discern_hand_animation",
+        "provider": "art"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Package evidence envelopes into a digest-sealed bundle",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "results": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "results"
+         ],
+         "type": "object"
+        },
+        "name": "export_evidence_bundle",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Emit the fathom -> ardor translation cue (fathom-translation-cue/1) for a completed extraction: re-reads the extraction manifest, gates the named line (status OK + extract_rc 0, the \u00a73 sentence CLEARED of record, the placed tree present), fingerprints the placed tree, and writes the cue into the ardor cue spool; idempotent, and a differing cue at the same spool name is a CUE_CONFLICT refusal, never an overwrite",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "manifest": {
+           "description": "Manifest file override, under a configured target root; absent uses the intake config's cue_manifest_path",
+           "type": "string"
+          },
+          "manifest_line": {
+           "description": "1-based manifest line number",
+           "minimum": 1,
+           "type": "integer"
+          },
+          "slug": {
+           "description": "The extracted game's slug; with manifest_line, both must agree",
+           "type": "string"
+          },
+          "spool_dir": {
+           "description": "Cue spool directory override, under a configured target root; absent uses the intake config's cue_spool_dir",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "name": "intake_cue_translation",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Build a corpus declaration (corpus-declaration/1: path + sha256 per item, provenance, named consumer) over a directory under a target root; the declaration is the scope every intake run answers to, and is written to `out` or to the server state's content-addressed declaration store",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "consumer": {
+           "description": "The named consumer the declaration is authored for",
+           "type": "string"
+          },
+          "declared_by": {
+           "type": "string"
+          },
+          "origin_class": {
+           "type": "string"
+          },
+          "origin_name": {
+           "type": "string"
+          },
+          "out": {
+           "description": "Declaration file to write, under a configured target root; absent writes the content-addressed store under the server state dir",
+           "type": "string"
+          },
+          "target": {
+           "description": "Directory under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "intake_declare",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Provision and verify the intake sandbox: host primitives, user namespaces, and the locked tool closure realised offline with sandbox-fallback pinned false; any failure is a named refusal and nothing runs",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {},
+         "type": "object"
+        },
+        "name": "intake_preflight",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Run the screening pipeline over a declaration: hash-verified intake, the model gates of record, and sandboxed listing plus budgeted extraction into quarantine; per-item SCREEN_* verdicts, fail-closed, with the run record retained under the server state dir",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "declaration": {
+           "description": "Declaration file under a configured target root",
+           "type": "string"
+          },
+          "detail": {
+           "description": "Summary is the default; complete adds the full run record",
+           "enum": [
+            "complete",
+            "summary"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "declaration"
+         ],
+         "type": "object"
+        },
+        "name": "intake_screen",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Verify a declaration against the filesystem without screening: per item present / hash-ok / mismatch / missing",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "declaration": {
+           "description": "Declaration file under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "declaration"
+         ],
+         "type": "object"
+        },
+        "name": "intake_verify_declaration",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Native deterministic palette remap of an image (nearest or exact) to a supplied palette or another asset's measured palette",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "mode": {
+           "description": "Default nearest",
+           "enum": [
+            "exact",
+            "nearest"
+           ],
+           "type": "string"
+          },
+          "output": {
+           "description": "Output file name (.png), written under the state dir",
+           "type": "string"
+          },
+          "palette": {
+           "description": "#RRGGBB entries (1..=256); mutually exclusive with palette_from",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "palette_from": {
+           "description": "Art target whose measured palette to use",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "output",
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "remap_palette",
+        "provider": "art"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Run the GGUF intake gate (the pinned gguf-radar) over one artefact: a fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict with the gate's per-file report; static analysis only, the artefact is never loaded",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "scan_gguf_artifact",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Run the model-artefact intake gate (model_gate.py, the standing gate of record) over one artefact: static analysis only, GGUF inputs deferred to gguf-radar; a fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict with the gate's findings",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "expected_sha256": {
+           "description": "Expected SHA-256 of the artefact; the gate refuses a mismatch",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "scan_model_artifact",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Census one serve-verdict artefact (serve-gate/1, PREVENTION P-11):              classify the run VALID or INVALID under P-5 (absent, stale, malformed,              or declared-INVALID artefacts all classify INVALID, each with its              reason class), returning the artefact by reference plus its sha256.              The same census core serves the A2A verdict exchange.",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "max_age_s": {
+           "description": "Freshness bound in seconds: a verdict older than this classifies INVALID (stale)",
+           "minimum": 0,
+           "type": "integer"
+          },
+          "path": {
+           "description": "Path to the verdict artefact, under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "path"
+         ],
+         "type": "object"
+        },
+        "name": "scan_serve_verdict",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Server identity, catalog digest, and tool availability",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {},
+         "type": "object"
+        },
+        "name": "session_info",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "execute",
+        "description": "Write, validate, or diff a fathom-spec/1 spec record (rebuild lane R11). operation \"write\" turns a census_cubism_model evidence envelope into a spec document under output_dir (requires title, fingerprint, author, origin_lane, content_label); \"validate\" checks a spec against the fathom-spec/1 contract and resolves evidence pointers when census is given; \"diff\" compares a spec against one model of a ground-truth census (requires reference, census, model). Specs carry statements and evidence pointers only \u2014 no copied code, text, or assets",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "author": {
+           "description": "write: RE-side author for the separation record",
+           "type": "string"
+          },
+          "both_sides": {
+           "description": "write: honesty note when one agent worked both sides of the title",
+           "type": "string"
+          },
+          "census": {
+           "description": "validate/diff: census envelope path under a configured target root",
+           "type": "string"
+          },
+          "content_label": {
+           "description": "write: Bloch content label",
+           "enum": [
+            "restricted",
+            "general"
+           ],
+           "type": "string"
+          },
+          "fingerprint": {
+           "description": "write: title build fingerprint (SHA-256 hex)",
+           "type": "string"
+          },
+          "model": {
+           "description": "diff: model name inside the reference census",
+           "type": "string"
+          },
+          "operation": {
+           "enum": [
+            "diff",
+            "validate",
+            "write"
+           ],
+           "type": "string"
+          },
+          "origin_lane": {
+           "description": "write: Bloch origin lane",
+           "type": "string"
+          },
+          "output_dir": {
+           "description": "write: output directory under a configured target root",
+           "type": "string"
+          },
+          "reference": {
+           "description": "diff: ground-truth census path under a configured target root",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root (census envelope for write; spec for validate/diff)",
+           "type": "string"
+          },
+          "title": {
+           "description": "write: title id",
+           "type": "string"
+          }
+         },
+         "required": [
+          "operation",
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "spec_record",
+        "provider": "spec"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Verify a bundle's digest and re-hash its subjects",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "bundle": {
+           "type": "object"
+          }
+         },
+         "required": [
+          "bundle"
+         ],
+         "type": "object"
+        },
+        "name": "verify_evidence_bundle",
+        "provider": "core"
+       },
+       {
+        "availability": {
+         "status": "available"
+        },
+        "class": "read",
+        "description": "Re-check a stored or inline reconstruction proof against the subject and the retained export: per-claim outcomes and an aggregate verdict, computed fresh on every call",
+        "input_schema": {
+         "additionalProperties": false,
+         "properties": {
+          "claim_ids": {
+           "description": "Verify only these claims of the proof",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "detail": {
+           "description": "Summary is the default; complete adds the proof body",
+           "enum": [
+            "complete",
+            "summary"
+           ],
+           "type": "string"
+          },
+          "proof": {
+           "description": "An inline proof object (supply this or proof_id)",
+           "type": "object"
+          },
+          "proof_id": {
+           "description": "A stored proof's id (supply this or proof)",
+           "type": "string"
+          },
+          "target": {
+           "description": "Path under a configured target root",
+           "type": "string"
+          }
+         },
+         "required": [
+          "target"
+         ],
+         "type": "object"
+        },
+        "name": "verify_reconstruction_proof",
+        "provider": "core"
+       }
+      ],
+      "tools_available": 22,
+      "tools_total": 22,
+      "version": "0.9.9"
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "session_info__art-roster",
+   "id": "session_info__art-roster",
+   "liveness": true,
+   "tool": "session_info",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"format\":\"png\",\"frames\":1,\"height\":4,\"width\":4},\"kind\":\"artwork\"},{\"confidence\":\"observed\",\"facts\":{\"colors\":[{\"coverage\":0.25,\"hex\":\"#0000FF\",\"rgb\":[0,0,255]},{\"coverage\":0.25,\"hex\":\"#00FF00\",\"rgb\":[0,255,0]},{\"coverage\":0.25,\"hex\":\"#FF0000\",\"rgb\":[255,0,0]},{\"coverage\":0.25,\"hex\":\"#FFFFFF\",\"rgb\":[255,255,255]}],\"sampled_pixels\":16,\"unique_colors\":4,\"unique_colors_capped\":false},\"kind\":\"palette\",\"limitations\":[\"median-cut clusters over opaque pixels (alpha >= 128), sampled on a deterministic stride when the frame exceeds the sample bound; transparent pixels are not part of the palette\"]},{\"confidence\":\"derived\",\"facts\":{\"contrast\":0.498,\"lightness_levels_present\":2,\"lightness_p05\":0.502,\"lightness_p50\":0.502,\"lightness_p95\":1.0,\"mean_hue_deg\":123.69,\"mean_lightness\":0.625,\"mean_saturation\":0.75},\"kind\":\"grade\",\"limitations\":[\"HSL statistics over sampled opaque pixels; hue is the saturation-weighted circular mean and is null when the frame has no chromatic pixels\"]},{\"confidence\":\"derived\",\"facts\":{\"alpha_fraction\":0.0,\"edge_density\":0.1667,\"gradient_fraction\":0.0,\"model\":\"flat\"},\"kind\":\"shading\",\"limitations\":[\"classification rule: flat when <= 16 distinct opaque colors; cel when lightness occupies <= 8 populated levels and smooth-gradient neighbour pairs are < 25%; soft when such pairs are >= 25%; mixed otherwise\"]}],\"provider\":\"art\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-267ifxv7/refs/art-palette-4x4/palette.png\",\"sha256\":\"f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd\",\"size_bytes\":81},\"tool\":\"analyze_art_style\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "format": "png",
+         "frames": 1,
+         "height": 4,
+         "width": 4
+        },
+        "kind": "artwork"
+       },
+       {
+        "confidence": "observed",
+        "facts": {
+         "colors": [
+          {
+           "coverage": 0.25,
+           "hex": "#0000FF",
+           "rgb": [
+            0,
+            0,
+            255
+           ]
+          },
+          {
+           "coverage": 0.25,
+           "hex": "#00FF00",
+           "rgb": [
+            0,
+            255,
+            0
+           ]
+          },
+          {
+           "coverage": 0.25,
+           "hex": "#FF0000",
+           "rgb": [
+            255,
+            0,
+            0
+           ]
+          },
+          {
+           "coverage": 0.25,
+           "hex": "#FFFFFF",
+           "rgb": [
+            255,
+            255,
+            255
+           ]
+          }
+         ],
+         "sampled_pixels": 16,
+         "unique_colors": 4,
+         "unique_colors_capped": false
+        },
+        "kind": "palette",
+        "limitations": [
+         "median-cut clusters over opaque pixels (alpha >= 128), sampled on a deterministic stride when the frame exceeds the sample bound; transparent pixels are not part of the palette"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "contrast": 0.498,
+         "lightness_levels_present": 2,
+         "lightness_p05": 0.502,
+         "lightness_p50": 0.502,
+         "lightness_p95": 1.0,
+         "mean_hue_deg": 123.69,
+         "mean_lightness": 0.625,
+         "mean_saturation": 0.75
+        },
+        "kind": "grade",
+        "limitations": [
+         "HSL statistics over sampled opaque pixels; hue is the saturation-weighted circular mean and is null when the frame has no chromatic pixels"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "alpha_fraction": 0.0,
+         "edge_density": 0.1667,
+         "gradient_fraction": 0.0,
+         "model": "flat"
+        },
+        "kind": "shading",
+        "limitations": [
+         "classification rule: flat when <= 16 distinct opaque colors; cel when lightness occupies <= 8 populated levels and smooth-gradient neighbour pairs are < 25%; soft when such pairs are >= 25%; mixed otherwise"
+        ]
+       }
+      ],
+      "provider": "art",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-267ifxv7/refs/art-palette-4x4/palette.png",
+       "sha256": "f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd",
+       "size_bytes": 81
+      },
+      "tool": "analyze_art_style",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "analyze_art_style__palette-4x4",
+   "id": "analyze_art_style__palette-4x4",
+   "liveness": true,
+   "tool": "analyze_art_style",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"format\":\"png\",\"frames\":1,\"height\":2,\"width\":2},\"kind\":\"artwork\"},{\"confidence\":\"observed\",\"facts\":{\"colors\":[{\"coverage\":1.0,\"hex\":\"#804020\",\"rgb\":[128,64,32]}],\"sampled_pixels\":4,\"unique_colors\":1,\"unique_colors_capped\":false},\"kind\":\"palette\",\"limitations\":[\"median-cut clusters over opaque pixels (alpha >= 128), sampled on a deterministic stride when the frame exceeds the sample bound; transparent pixels are not part of the palette\"]},{\"confidence\":\"derived\",\"facts\":{\"contrast\":0.0,\"lightness_levels_present\":1,\"lightness_p05\":0.3137,\"lightness_p50\":0.3137,\"lightness_p95\":0.3137,\"mean_hue_deg\":20.0,\"mean_lightness\":0.3137,\"mean_saturation\":0.6},\"kind\":\"grade\",\"limitations\":[\"HSL statistics over sampled opaque pixels; hue is the saturation-weighted circular mean and is null when the frame has no chromatic pixels\"]},{\"confidence\":\"derived\",\"facts\":{\"alpha_fraction\":0.0,\"edge_density\":0.0,\"gradient_fraction\":0.0,\"model\":\"flat\"},\"kind\":\"shading\",\"limitations\":[\"classification rule: flat when <= 16 distinct opaque colors; cel when lightness occupies <= 8 populated levels and smooth-gradient neighbour pairs are < 25%; soft when such pairs are >= 25%; mixed otherwise\"]}],\"provider\":\"art\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-x61h_6wx/refs/art-solid/solid.png\",\"sha256\":\"c3753b9de6d873cbddd402b1070e6867543fd496b9f28c91d57d03c7aded2770\",\"size_bytes\":73},\"tool\":\"analyze_art_style\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "format": "png",
+         "frames": 1,
+         "height": 2,
+         "width": 2
+        },
+        "kind": "artwork"
+       },
+       {
+        "confidence": "observed",
+        "facts": {
+         "colors": [
+          {
+           "coverage": 1.0,
+           "hex": "#804020",
+           "rgb": [
+            128,
+            64,
+            32
+           ]
+          }
+         ],
+         "sampled_pixels": 4,
+         "unique_colors": 1,
+         "unique_colors_capped": false
+        },
+        "kind": "palette",
+        "limitations": [
+         "median-cut clusters over opaque pixels (alpha >= 128), sampled on a deterministic stride when the frame exceeds the sample bound; transparent pixels are not part of the palette"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "contrast": 0.0,
+         "lightness_levels_present": 1,
+         "lightness_p05": 0.3137,
+         "lightness_p50": 0.3137,
+         "lightness_p95": 0.3137,
+         "mean_hue_deg": 20.0,
+         "mean_lightness": 0.3137,
+         "mean_saturation": 0.6
+        },
+        "kind": "grade",
+        "limitations": [
+         "HSL statistics over sampled opaque pixels; hue is the saturation-weighted circular mean and is null when the frame has no chromatic pixels"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "alpha_fraction": 0.0,
+         "edge_density": 0.0,
+         "gradient_fraction": 0.0,
+         "model": "flat"
+        },
+        "kind": "shading",
+        "limitations": [
+         "classification rule: flat when <= 16 distinct opaque colors; cel when lightness occupies <= 8 populated levels and smooth-gradient neighbour pairs are < 25%; soft when such pairs are >= 25%; mixed otherwise"
+        ]
+       }
+      ],
+      "provider": "art",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-x61h_6wx/refs/art-solid/solid.png",
+       "sha256": "c3753b9de6d873cbddd402b1070e6867543fd496b9f28c91d57d03c7aded2770",
+       "size_bytes": 73
+      },
+      "tool": "analyze_art_style",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "analyze_art_style__solid",
+   "id": "analyze_art_style__solid",
+   "liveness": true,
+   "tool": "analyze_art_style",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"format\":\"png\",\"frames\":1,\"height\":1,\"width\":4},\"kind\":\"artwork\"},{\"confidence\":\"observed\",\"facts\":{\"colors\":[{\"coverage\":0.25,\"hex\":\"#000000\",\"rgb\":[0,0,0]},{\"coverage\":0.25,\"hex\":\"#555555\",\"rgb\":[85,85,85]},{\"coverage\":0.25,\"hex\":\"#AAAAAA\",\"rgb\":[170,170,170]},{\"coverage\":0.25,\"hex\":\"#FFFFFF\",\"rgb\":[255,255,255]}],\"sampled_pixels\":4,\"unique_colors\":4,\"unique_colors_capped\":false},\"kind\":\"palette\",\"limitations\":[\"median-cut clusters over opaque pixels (alpha >= 128), sampled on a deterministic stride when the frame exceeds the sample bound; transparent pixels are not part of the palette\"]},{\"confidence\":\"derived\",\"facts\":{\"contrast\":1.0,\"lightness_levels_present\":4,\"lightness_p05\":0.0,\"lightness_p50\":0.3333,\"lightness_p95\":1.0,\"mean_hue_deg\":null,\"mean_lightness\":0.5,\"mean_saturation\":0.0},\"kind\":\"grade\",\"limitations\":[\"HSL statistics over sampled opaque pixels; hue is the saturation-weighted circular mean and is null when the frame has no chromatic pixels\"]},{\"confidence\":\"derived\",\"facts\":{\"alpha_fraction\":0.0,\"edge_density\":1.0,\"gradient_fraction\":0.0,\"model\":\"flat\"},\"kind\":\"shading\",\"limitations\":[\"classification rule: flat when <= 16 distinct opaque colors; cel when lightness occupies <= 8 populated levels and smooth-gradient neighbour pairs are < 25%; soft when such pairs are >= 25%; mixed otherwise\"]}],\"provider\":\"art\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-k6m1ar_1/refs/art-gradient/gradient.png\",\"sha256\":\"4f9e0e6bac6966f8f2085f166d8b2bb4885a35d1244b01dc0c61e1ee93629c75\",\"size_bytes\":78},\"tool\":\"analyze_art_style\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "format": "png",
+         "frames": 1,
+         "height": 1,
+         "width": 4
+        },
+        "kind": "artwork"
+       },
+       {
+        "confidence": "observed",
+        "facts": {
+         "colors": [
+          {
+           "coverage": 0.25,
+           "hex": "#000000",
+           "rgb": [
+            0,
+            0,
+            0
+           ]
+          },
+          {
+           "coverage": 0.25,
+           "hex": "#555555",
+           "rgb": [
+            85,
+            85,
+            85
+           ]
+          },
+          {
+           "coverage": 0.25,
+           "hex": "#AAAAAA",
+           "rgb": [
+            170,
+            170,
+            170
+           ]
+          },
+          {
+           "coverage": 0.25,
+           "hex": "#FFFFFF",
+           "rgb": [
+            255,
+            255,
+            255
+           ]
+          }
+         ],
+         "sampled_pixels": 4,
+         "unique_colors": 4,
+         "unique_colors_capped": false
+        },
+        "kind": "palette",
+        "limitations": [
+         "median-cut clusters over opaque pixels (alpha >= 128), sampled on a deterministic stride when the frame exceeds the sample bound; transparent pixels are not part of the palette"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "contrast": 1.0,
+         "lightness_levels_present": 4,
+         "lightness_p05": 0.0,
+         "lightness_p50": 0.3333,
+         "lightness_p95": 1.0,
+         "mean_hue_deg": null,
+         "mean_lightness": 0.5,
+         "mean_saturation": 0.0
+        },
+        "kind": "grade",
+        "limitations": [
+         "HSL statistics over sampled opaque pixels; hue is the saturation-weighted circular mean and is null when the frame has no chromatic pixels"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "alpha_fraction": 0.0,
+         "edge_density": 1.0,
+         "gradient_fraction": 0.0,
+         "model": "flat"
+        },
+        "kind": "shading",
+        "limitations": [
+         "classification rule: flat when <= 16 distinct opaque colors; cel when lightness occupies <= 8 populated levels and smooth-gradient neighbour pairs are < 25%; soft when such pairs are >= 25%; mixed otherwise"
+        ]
+       }
+      ],
+      "provider": "art",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-k6m1ar_1/refs/art-gradient/gradient.png",
+       "sha256": "4f9e0e6bac6966f8f2085f166d8b2bb4885a35d1244b01dc0c61e1ee93629c75",
+       "size_bytes": 78
+      },
+      "tool": "analyze_art_style",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "analyze_art_style__gradient",
+   "id": "analyze_art_style__gradient",
+   "liveness": true,
+   "tool": "analyze_art_style",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unavailable\",\"code\":\"target_unavailable\",\"message\":\"target /tmp/fathom-eval-n6xwqkad/state/nope.png cannot be resolved: No such file or directory (os error 2)\",\"target\":\"/tmp/fathom-eval-n6xwqkad/state/nope.png\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unavailable",
+       "code": "target_unavailable",
+       "message": "target /tmp/fathom-eval-n6xwqkad/state/nope.png cannot be resolved: No such file or directory (os error 2)",
+       "target": "/tmp/fathom-eval-n6xwqkad/state/nope.png"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "analyze_art_style__adv-missing-target",
+   "id": "analyze_art_style__adv-missing-target",
+   "liveness": true,
+   "tool": "analyze_art_style",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"execution_failure\",\"code\":\"execution_failure\",\"message\":\"cannot identify image format: The image format could not be determined\",\"target\":\"/tmp/fathom-eval-p_68qmr_/refs/art-nonimage/fake.png\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "execution_failure",
+       "code": "execution_failure",
+       "message": "cannot identify image format: The image format could not be determined",
+       "target": "/tmp/fathom-eval-p_68qmr_/refs/art-nonimage/fake.png"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "analyze_art_style__adv-nonimage",
+   "id": "analyze_art_style__adv-nonimage",
+   "liveness": true,
+   "tool": "analyze_art_style",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"argument 'palette_colors' must be 1..=16\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "argument 'palette_colors' must be 1..=16"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "analyze_art_style__adv-palette-colors-range",
+   "id": "analyze_art_style__adv-palette-colors-range",
+   "liveness": true,
+   "tool": "analyze_art_style",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"declared_extension\":\"png\",\"downscale_height\":4,\"downscale_width\":4,\"format\":\"png\",\"format_matches_extension\":true,\"height\":4,\"mean_gradient_256w\":56.67,\"sha256\":\"f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd\",\"size_bytes\":81,\"unique_colours_256w\":4,\"width\":4},\"kind\":\"media_census\",\"limitations\":[\"format is sniffed from the file's bytes, never its name; the downscale census composites alpha over black and counts exact RGB triples and the mean absolute per-channel horizontal gradient on an area-weighted box downscale to 256 px wide (height capped at 4096) \u2014 the Sloane determination's standard\"]},{\"confidence\":\"observed\",\"facts\":{\"colors\":[{\"coverage\":0.25,\"hex\":\"#0000FF\",\"rgb\":[0,0,255]},{\"coverage\":0.25,\"hex\":\"#00FF00\",\"rgb\":[0,255,0]},{\"coverage\":0.25,\"hex\":\"#FF0000\",\"rgb\":[255,0,0]},{\"coverage\":0.25,\"hex\":\"#FFFFFF\",\"rgb\":[255,255,255]}],\"sampled_pixels\":16},\"kind\":\"palette\",\"limitations\":[\"median-cut clusters (8 anchors) over opaque pixels (alpha >= 128), sampled on a deterministic stride when the frame exceeds the sample bound; transparent pixels are not part of the palette\"]},{\"confidence\":\"derived\",\"facts\":{\"highlight_steps\":2,\"lightness_p05\":0.502,\"lightness_p50\":0.502,\"lightness_p95\":1.0,\"mean_hue_deg\":123.69,\"mean_lightness\":0.625,\"mean_saturation\":0.75,\"shading_model\":\"flat\",\"shadow_steps\":0,\"tonal_steps\":2},\"kind\":\"tonal\",\"limitations\":[\"tonal steps are populated bands of a 16-band lightness partition (a band is populated at >= 0.5% of sampled opaque pixels), split at the median band into shadow and highlight steps; the shading model follows the analyze_art_style classification rule (flat / cel / soft / mixed)\"]},{\"confidence\":\"derived\",\"facts\":{\"alpha_fraction\":0.0,\"blush_load\":0.25,\"hair_mass_share\":0.0,\"specular_share\":0.25},\"kind\":\"register_evidence\",\"limitations\":[\"colour-zone shares over sampled opaque pixels: blush is hue 345..=360 or 0..=25 degrees at saturation >= 0.25 and lightness 0.30..=0.80; specular is lightness >= 0.93; hair mass is hue 12..=48 degrees at saturation >= 0.18 and lightness 0.08..=0.55. These are pixel shares, not face detections\"]}],\"provider\":\"art\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-fl62u_qq/refs/art-palette-4x4/palette.png\",\"sha256\":\"f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd\",\"size_bytes\":81},\"tool\":\"census_media_file\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "declared_extension": "png",
+         "downscale_height": 4,
+         "downscale_width": 4,
+         "format": "png",
+         "format_matches_extension": true,
+         "height": 4,
+         "mean_gradient_256w": 56.67,
+         "sha256": "f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd",
+         "size_bytes": 81,
+         "unique_colours_256w": 4,
+         "width": 4
+        },
+        "kind": "media_census",
+        "limitations": [
+         "format is sniffed from the file's bytes, never its name; the downscale census composites alpha over black and counts exact RGB triples and the mean absolute per-channel horizontal gradient on an area-weighted box downscale to 256 px wide (height capped at 4096) \u2014 the Sloane determination's standard"
+        ]
+       },
+       {
+        "confidence": "observed",
+        "facts": {
+         "colors": [
+          {
+           "coverage": 0.25,
+           "hex": "#0000FF",
+           "rgb": [
+            0,
+            0,
+            255
+           ]
+          },
+          {
+           "coverage": 0.25,
+           "hex": "#00FF00",
+           "rgb": [
+            0,
+            255,
+            0
+           ]
+          },
+          {
+           "coverage": 0.25,
+           "hex": "#FF0000",
+           "rgb": [
+            255,
+            0,
+            0
+           ]
+          },
+          {
+           "coverage": 0.25,
+           "hex": "#FFFFFF",
+           "rgb": [
+            255,
+            255,
+            255
+           ]
+          }
+         ],
+         "sampled_pixels": 16
+        },
+        "kind": "palette",
+        "limitations": [
+         "median-cut clusters (8 anchors) over opaque pixels (alpha >= 128), sampled on a deterministic stride when the frame exceeds the sample bound; transparent pixels are not part of the palette"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "highlight_steps": 2,
+         "lightness_p05": 0.502,
+         "lightness_p50": 0.502,
+         "lightness_p95": 1.0,
+         "mean_hue_deg": 123.69,
+         "mean_lightness": 0.625,
+         "mean_saturation": 0.75,
+         "shading_model": "flat",
+         "shadow_steps": 0,
+         "tonal_steps": 2
+        },
+        "kind": "tonal",
+        "limitations": [
+         "tonal steps are populated bands of a 16-band lightness partition (a band is populated at >= 0.5% of sampled opaque pixels), split at the median band into shadow and highlight steps; the shading model follows the analyze_art_style classification rule (flat / cel / soft / mixed)"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "alpha_fraction": 0.0,
+         "blush_load": 0.25,
+         "hair_mass_share": 0.0,
+         "specular_share": 0.25
+        },
+        "kind": "register_evidence",
+        "limitations": [
+         "colour-zone shares over sampled opaque pixels: blush is hue 345..=360 or 0..=25 degrees at saturation >= 0.25 and lightness 0.30..=0.80; specular is lightness >= 0.93; hair mass is hue 12..=48 degrees at saturation >= 0.18 and lightness 0.08..=0.55. These are pixel shares, not face detections"
+        ]
+       }
+      ],
+      "provider": "art",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-fl62u_qq/refs/art-palette-4x4/palette.png",
+       "sha256": "f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd",
+       "size_bytes": 81
+      },
+      "tool": "census_media_file",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "census_media_file__palette-4x4",
+   "id": "census_media_file__palette-4x4",
+   "liveness": true,
+   "tool": "census_media_file",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"declared_extension\":\"jpg\",\"downscale_height\":2,\"downscale_width\":2,\"format\":\"png\",\"format_matches_extension\":false,\"height\":2,\"mean_gradient_256w\":0.0,\"sha256\":\"68c41bb798155f8ad4c0280b6540e49f18457b263986fa6edbf58dc0821f3cb1\",\"size_bytes\":73,\"unique_colours_256w\":1,\"width\":2},\"kind\":\"media_census\",\"limitations\":[\"format is sniffed from the file's bytes, never its name; the downscale census composites alpha over black and counts exact RGB triples and the mean absolute per-channel horizontal gradient on an area-weighted box downscale to 256 px wide (height capped at 4096) \u2014 the Sloane determination's standard\"]},{\"confidence\":\"observed\",\"facts\":{\"colors\":[{\"coverage\":1.0,\"hex\":\"#FF0000\",\"rgb\":[255,0,0]}],\"sampled_pixels\":4},\"kind\":\"palette\",\"limitations\":[\"median-cut clusters (8 anchors) over opaque pixels (alpha >= 128), sampled on a deterministic stride when the frame exceeds the sample bound; transparent pixels are not part of the palette\"]},{\"confidence\":\"derived\",\"facts\":{\"highlight_steps\":1,\"lightness_p05\":0.502,\"lightness_p50\":0.502,\"lightness_p95\":0.502,\"mean_hue_deg\":0.0,\"mean_lightness\":0.5,\"mean_saturation\":1.0,\"shading_model\":\"flat\",\"shadow_steps\":0,\"tonal_steps\":1},\"kind\":\"tonal\",\"limitations\":[\"tonal steps are populated bands of a 16-band lightness partition (a band is populated at >= 0.5% of sampled opaque pixels), split at the median band into shadow and highlight steps; the shading model follows the analyze_art_style classification rule (flat / cel / soft / mixed)\"]},{\"confidence\":\"derived\",\"facts\":{\"alpha_fraction\":0.0,\"blush_load\":1.0,\"hair_mass_share\":0.0,\"specular_share\":0.0},\"kind\":\"register_evidence\",\"limitations\":[\"colour-zone shares over sampled opaque pixels: blush is hue 345..=360 or 0..=25 degrees at saturation >= 0.25 and lightness 0.30..=0.80; specular is lightness >= 0.93; hair mass is hue 12..=48 degrees at saturation >= 0.18 and lightness 0.08..=0.55. These are pixel shares, not face detections\"]}],\"provider\":\"art\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-1dgr9nvv/refs/art-misnamed/photo.jpg\",\"sha256\":\"68c41bb798155f8ad4c0280b6540e49f18457b263986fa6edbf58dc0821f3cb1\",\"size_bytes\":73},\"tool\":\"census_media_file\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "declared_extension": "jpg",
+         "downscale_height": 2,
+         "downscale_width": 2,
+         "format": "png",
+         "format_matches_extension": false,
+         "height": 2,
+         "mean_gradient_256w": 0.0,
+         "sha256": "68c41bb798155f8ad4c0280b6540e49f18457b263986fa6edbf58dc0821f3cb1",
+         "size_bytes": 73,
+         "unique_colours_256w": 1,
+         "width": 2
+        },
+        "kind": "media_census",
+        "limitations": [
+         "format is sniffed from the file's bytes, never its name; the downscale census composites alpha over black and counts exact RGB triples and the mean absolute per-channel horizontal gradient on an area-weighted box downscale to 256 px wide (height capped at 4096) \u2014 the Sloane determination's standard"
+        ]
+       },
+       {
+        "confidence": "observed",
+        "facts": {
+         "colors": [
+          {
+           "coverage": 1.0,
+           "hex": "#FF0000",
+           "rgb": [
+            255,
+            0,
+            0
+           ]
+          }
+         ],
+         "sampled_pixels": 4
+        },
+        "kind": "palette",
+        "limitations": [
+         "median-cut clusters (8 anchors) over opaque pixels (alpha >= 128), sampled on a deterministic stride when the frame exceeds the sample bound; transparent pixels are not part of the palette"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "highlight_steps": 1,
+         "lightness_p05": 0.502,
+         "lightness_p50": 0.502,
+         "lightness_p95": 0.502,
+         "mean_hue_deg": 0.0,
+         "mean_lightness": 0.5,
+         "mean_saturation": 1.0,
+         "shading_model": "flat",
+         "shadow_steps": 0,
+         "tonal_steps": 1
+        },
+        "kind": "tonal",
+        "limitations": [
+         "tonal steps are populated bands of a 16-band lightness partition (a band is populated at >= 0.5% of sampled opaque pixels), split at the median band into shadow and highlight steps; the shading model follows the analyze_art_style classification rule (flat / cel / soft / mixed)"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "alpha_fraction": 0.0,
+         "blush_load": 1.0,
+         "hair_mass_share": 0.0,
+         "specular_share": 0.0
+        },
+        "kind": "register_evidence",
+        "limitations": [
+         "colour-zone shares over sampled opaque pixels: blush is hue 345..=360 or 0..=25 degrees at saturation >= 0.25 and lightness 0.30..=0.80; specular is lightness >= 0.93; hair mass is hue 12..=48 degrees at saturation >= 0.18 and lightness 0.08..=0.55. These are pixel shares, not face detections"
+        ]
+       }
+      ],
+      "provider": "art",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-1dgr9nvv/refs/art-misnamed/photo.jpg",
+       "sha256": "68c41bb798155f8ad4c0280b6540e49f18457b263986fa6edbf58dc0821f3cb1",
+       "size_bytes": 73
+      },
+      "tool": "census_media_file",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "census_media_file__misnamed-extension",
+   "id": "census_media_file__misnamed-extension",
+   "liveness": true,
+   "tool": "census_media_file",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"declared_extension\":\"png\",\"downscale_height\":1,\"downscale_width\":4,\"format\":\"png\",\"format_matches_extension\":true,\"height\":1,\"mean_gradient_256w\":85.0,\"sha256\":\"4f9e0e6bac6966f8f2085f166d8b2bb4885a35d1244b01dc0c61e1ee93629c75\",\"size_bytes\":78,\"unique_colours_256w\":4,\"width\":4},\"kind\":\"media_census\",\"limitations\":[\"format is sniffed from the file's bytes, never its name; the downscale census composites alpha over black and counts exact RGB triples and the mean absolute per-channel horizontal gradient on an area-weighted box downscale to 256 px wide (height capped at 4096) \u2014 the Sloane determination's standard\"]},{\"confidence\":\"observed\",\"facts\":{\"colors\":[{\"coverage\":0.25,\"hex\":\"#000000\",\"rgb\":[0,0,0]},{\"coverage\":0.25,\"hex\":\"#555555\",\"rgb\":[85,85,85]},{\"coverage\":0.25,\"hex\":\"#AAAAAA\",\"rgb\":[170,170,170]},{\"coverage\":0.25,\"hex\":\"#FFFFFF\",\"rgb\":[255,255,255]}],\"sampled_pixels\":4},\"kind\":\"palette\",\"limitations\":[\"median-cut clusters (8 anchors) over opaque pixels (alpha >= 128), sampled on a deterministic stride when the frame exceeds the sample bound; transparent pixels are not part of the palette\"]},{\"confidence\":\"derived\",\"facts\":{\"highlight_steps\":3,\"lightness_p05\":0.0,\"lightness_p50\":0.3333,\"lightness_p95\":1.0,\"mean_hue_deg\":null,\"mean_lightness\":0.5,\"mean_saturation\":0.0,\"shading_model\":\"flat\",\"shadow_steps\":1,\"tonal_steps\":4},\"kind\":\"tonal\",\"limitations\":[\"tonal steps are populated bands of a 16-band lightness partition (a band is populated at >= 0.5% of sampled opaque pixels), split at the median band into shadow and highlight steps; the shading model follows the analyze_art_style classification rule (flat / cel / soft / mixed)\"]},{\"confidence\":\"derived\",\"facts\":{\"alpha_fraction\":0.0,\"blush_load\":0.0,\"hair_mass_share\":0.0,\"specular_share\":0.25},\"kind\":\"register_evidence\",\"limitations\":[\"colour-zone shares over sampled opaque pixels: blush is hue 345..=360 or 0..=25 degrees at saturation >= 0.25 and lightness 0.30..=0.80; specular is lightness >= 0.93; hair mass is hue 12..=48 degrees at saturation >= 0.18 and lightness 0.08..=0.55. These are pixel shares, not face detections\"]}],\"provider\":\"art\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-5mbi1yne/refs/art-gradient/gradient.png\",\"sha256\":\"4f9e0e6bac6966f8f2085f166d8b2bb4885a35d1244b01dc0c61e1ee93629c75\",\"size_bytes\":78},\"tool\":\"census_media_file\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "declared_extension": "png",
+         "downscale_height": 1,
+         "downscale_width": 4,
+         "format": "png",
+         "format_matches_extension": true,
+         "height": 1,
+         "mean_gradient_256w": 85.0,
+         "sha256": "4f9e0e6bac6966f8f2085f166d8b2bb4885a35d1244b01dc0c61e1ee93629c75",
+         "size_bytes": 78,
+         "unique_colours_256w": 4,
+         "width": 4
+        },
+        "kind": "media_census",
+        "limitations": [
+         "format is sniffed from the file's bytes, never its name; the downscale census composites alpha over black and counts exact RGB triples and the mean absolute per-channel horizontal gradient on an area-weighted box downscale to 256 px wide (height capped at 4096) \u2014 the Sloane determination's standard"
+        ]
+       },
+       {
+        "confidence": "observed",
+        "facts": {
+         "colors": [
+          {
+           "coverage": 0.25,
+           "hex": "#000000",
+           "rgb": [
+            0,
+            0,
+            0
+           ]
+          },
+          {
+           "coverage": 0.25,
+           "hex": "#555555",
+           "rgb": [
+            85,
+            85,
+            85
+           ]
+          },
+          {
+           "coverage": 0.25,
+           "hex": "#AAAAAA",
+           "rgb": [
+            170,
+            170,
+            170
+           ]
+          },
+          {
+           "coverage": 0.25,
+           "hex": "#FFFFFF",
+           "rgb": [
+            255,
+            255,
+            255
+           ]
+          }
+         ],
+         "sampled_pixels": 4
+        },
+        "kind": "palette",
+        "limitations": [
+         "median-cut clusters (8 anchors) over opaque pixels (alpha >= 128), sampled on a deterministic stride when the frame exceeds the sample bound; transparent pixels are not part of the palette"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "highlight_steps": 3,
+         "lightness_p05": 0.0,
+         "lightness_p50": 0.3333,
+         "lightness_p95": 1.0,
+         "mean_hue_deg": null,
+         "mean_lightness": 0.5,
+         "mean_saturation": 0.0,
+         "shading_model": "flat",
+         "shadow_steps": 1,
+         "tonal_steps": 4
+        },
+        "kind": "tonal",
+        "limitations": [
+         "tonal steps are populated bands of a 16-band lightness partition (a band is populated at >= 0.5% of sampled opaque pixels), split at the median band into shadow and highlight steps; the shading model follows the analyze_art_style classification rule (flat / cel / soft / mixed)"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "alpha_fraction": 0.0,
+         "blush_load": 0.0,
+         "hair_mass_share": 0.0,
+         "specular_share": 0.25
+        },
+        "kind": "register_evidence",
+        "limitations": [
+         "colour-zone shares over sampled opaque pixels: blush is hue 345..=360 or 0..=25 degrees at saturation >= 0.25 and lightness 0.30..=0.80; specular is lightness >= 0.93; hair mass is hue 12..=48 degrees at saturation >= 0.18 and lightness 0.08..=0.55. These are pixel shares, not face detections"
+        ]
+       }
+      ],
+      "provider": "art",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-5mbi1yne/refs/art-gradient/gradient.png",
+       "sha256": "4f9e0e6bac6966f8f2085f166d8b2bb4885a35d1244b01dc0c61e1ee93629c75",
+       "size_bytes": 78
+      },
+      "tool": "census_media_file",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "census_media_file__gradient",
+   "id": "census_media_file__gradient",
+   "liveness": true,
+   "tool": "census_media_file",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts_digest\":\"00e8324ec74c248f7a06c79d608d9b40ed38aab8d47568a2296f44234e6db2a8\",\"kind\":\"media_census\"},{\"confidence\":\"observed\",\"facts_digest\":\"2e36adf5a976a2c09c0b53816cbe8abcabc0d6118c4e5f2a6daced5a1fefbdcb\",\"kind\":\"palette\"},{\"confidence\":\"derived\",\"facts_digest\":\"028ce7024e31d5a15b69ba5a13e12a6658db186d00946f6f29068c6f2de975dc\",\"kind\":\"tonal\"},{\"confidence\":\"derived\",\"facts_digest\":\"35d36efde8b30f9ef995d762f5edf7b8ccbc7e9b0318ecb97ef5afa829ed1cd3\",\"kind\":\"register_evidence\"}],\"provider\":\"art\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-w5jttzwb/refs/art-palette-4x4/palette.png\",\"sha256\":\"f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd\",\"size_bytes\":81},\"tool\":\"census_media_file\",\"unknowns\":[],\"view\":{\"detail\":\"summary\",\"findings_returned\":4,\"findings_total\":4,\"page\":0,\"page_size\":50}}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts_digest": "00e8324ec74c248f7a06c79d608d9b40ed38aab8d47568a2296f44234e6db2a8",
+        "kind": "media_census"
+       },
+       {
+        "confidence": "observed",
+        "facts_digest": "2e36adf5a976a2c09c0b53816cbe8abcabc0d6118c4e5f2a6daced5a1fefbdcb",
+        "kind": "palette"
+       },
+       {
+        "confidence": "derived",
+        "facts_digest": "028ce7024e31d5a15b69ba5a13e12a6658db186d00946f6f29068c6f2de975dc",
+        "kind": "tonal"
+       },
+       {
+        "confidence": "derived",
+        "facts_digest": "35d36efde8b30f9ef995d762f5edf7b8ccbc7e9b0318ecb97ef5afa829ed1cd3",
+        "kind": "register_evidence"
+       }
+      ],
+      "provider": "art",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-w5jttzwb/refs/art-palette-4x4/palette.png",
+       "sha256": "f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd",
+       "size_bytes": 81
+      },
+      "tool": "census_media_file",
+      "unknowns": [],
+      "view": {
+       "detail": "summary",
+       "findings_returned": 4,
+       "findings_total": 4,
+       "page": 0,
+       "page_size": 50
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "census_media_file__summary-view",
+   "id": "census_media_file__summary-view",
+   "liveness": true,
+   "tool": "census_media_file",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unavailable\",\"code\":\"target_unavailable\",\"message\":\"target /tmp/fathom-eval-gvy39ngb/state/nope.png cannot be resolved: No such file or directory (os error 2)\",\"target\":\"/tmp/fathom-eval-gvy39ngb/state/nope.png\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unavailable",
+       "code": "target_unavailable",
+       "message": "target /tmp/fathom-eval-gvy39ngb/state/nope.png cannot be resolved: No such file or directory (os error 2)",
+       "target": "/tmp/fathom-eval-gvy39ngb/state/nope.png"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "census_media_file__adv-missing-target",
+   "id": "census_media_file__adv-missing-target",
+   "liveness": true,
+   "tool": "census_media_file",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"execution_failure\",\"code\":\"execution_failure\",\"message\":\"cannot identify image format: The image format could not be determined\",\"target\":\"/tmp/fathom-eval-jqsiswp4/refs/art-nonimage/fake.png\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "execution_failure",
+       "code": "execution_failure",
+       "message": "cannot identify image format: The image format could not be determined",
+       "target": "/tmp/fathom-eval-jqsiswp4/refs/art-nonimage/fake.png"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "census_media_file__adv-nonimage",
+   "id": "census_media_file__adv-nonimage",
+   "liveness": true,
+   "tool": "census_media_file",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"derived\",\"facts\":{\"blush_load\":0.25,\"mean_saturation\":0.75,\"specular_share\":0.25,\"state\":\"overwhelmed\"},\"kind\":\"register\",\"limitations\":[\"register rule: blush load >= 0.05 reads overwhelmed; >= 0.015 reads flustered; negligible blush (< 0.002) and specular (< 0.001) with a warm cast reads neutral_warm; anything else is undetermined. The state is read from colour-zone evidence only \u2014 it is not a face or expression detection\"]},{\"confidence\":\"derived\",\"facts\":{\"tracks\":[{\"basis\":\"doctrine\",\"implied\":true,\"track\":\"blink\"},{\"basis\":\"doctrine\",\"implied\":true,\"track\":\"breath\"},{\"basis\":\"measured\",\"implied\":true,\"track\":\"expression_travel\"},{\"basis\":\"measured\",\"implied\":false,\"track\":\"hair_strands\"},{\"basis\":\"measured\",\"implied\":true,\"track\":\"specular_tear\"}]},\"kind\":\"accent_tracks\",\"limitations\":[\"blink and breath are doctrine (the determination's held-cel minimum for any portrait base); hair strands are measured (hair-mass share >= 0.10) and specular/tear is measured (specular share >= 0.001); expression travel is measured when the register is non-neutral and doctrine when it is neutral_warm\"]},{\"confidence\":\"derived\",\"facts\":{\"family_floor\":{\"min_mean_gradient_256w\":6.0,\"min_unique_colours_256w\":12000},\"meets_family_floor\":false,\"required_highlight_steps\":2,\"required_shadow_steps\":0,\"requirement\":\"flat\",\"still_mean_gradient_256w\":56.67,\"still_unique_colours_256w\":4},\"kind\":\"shading_depth\",\"limitations\":[\"the family floor is the Sloane determination's gate G3 (>= 12,000 unique colours and mean gradient >= 6.0 at the standard downscale); the required steps are the still's own measured tonal steps, which a drawn reproduction must hold to sit in the same family\"]}],\"provider\":\"art\",\"status\":\"partial\",\"subject\":{\"path\":\"/tmp/fathom-eval-vkbq18qp/refs/art-palette-4x4/palette.png\",\"sha256\":\"f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd\",\"size_bytes\":81},\"tool\":\"discern_hand_animation\",\"unknowns\":[{\"aspect\":\"cadence_and_timing\",\"reason\":\"a still carries no timing: frame durations, holds, and exposure choices cannot be discerned from one image\"},{\"aspect\":\"blink_phase_behaviour\",\"reason\":\"blink timing and phase are motion properties; the still implies the track, never its exposures\"},{\"aspect\":\"expression_travel_path\",\"reason\":\"which chart states a loop visits, in what order, and with what holds is a drawing decision; the still fixes at most the state it sits in\"},{\"aspect\":\"face_geometry_and_expression_semantics\",\"reason\":\"register is read from colour-zone and tonal evidence only; face geometry and expression semantics are not measured here and remain with the drawing-side Step-0 lock and per-state gates\"},{\"aspect\":\"register_spent_distinction\",\"reason\":\"the spent state is not separable from overwhelmed in a single still; both share the colour-zone evidence this reading uses\"}]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "derived",
+        "facts": {
+         "blush_load": 0.25,
+         "mean_saturation": 0.75,
+         "specular_share": 0.25,
+         "state": "overwhelmed"
+        },
+        "kind": "register",
+        "limitations": [
+         "register rule: blush load >= 0.05 reads overwhelmed; >= 0.015 reads flustered; negligible blush (< 0.002) and specular (< 0.001) with a warm cast reads neutral_warm; anything else is undetermined. The state is read from colour-zone evidence only \u2014 it is not a face or expression detection"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "tracks": [
+          {
+           "basis": "doctrine",
+           "implied": true,
+           "track": "blink"
+          },
+          {
+           "basis": "doctrine",
+           "implied": true,
+           "track": "breath"
+          },
+          {
+           "basis": "measured",
+           "implied": true,
+           "track": "expression_travel"
+          },
+          {
+           "basis": "measured",
+           "implied": false,
+           "track": "hair_strands"
+          },
+          {
+           "basis": "measured",
+           "implied": true,
+           "track": "specular_tear"
+          }
+         ]
+        },
+        "kind": "accent_tracks",
+        "limitations": [
+         "blink and breath are doctrine (the determination's held-cel minimum for any portrait base); hair strands are measured (hair-mass share >= 0.10) and specular/tear is measured (specular share >= 0.001); expression travel is measured when the register is non-neutral and doctrine when it is neutral_warm"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "family_floor": {
+          "min_mean_gradient_256w": 6.0,
+          "min_unique_colours_256w": 12000
+         },
+         "meets_family_floor": false,
+         "required_highlight_steps": 2,
+         "required_shadow_steps": 0,
+         "requirement": "flat",
+         "still_mean_gradient_256w": 56.67,
+         "still_unique_colours_256w": 4
+        },
+        "kind": "shading_depth",
+        "limitations": [
+         "the family floor is the Sloane determination's gate G3 (>= 12,000 unique colours and mean gradient >= 6.0 at the standard downscale); the required steps are the still's own measured tonal steps, which a drawn reproduction must hold to sit in the same family"
+        ]
+       }
+      ],
+      "provider": "art",
+      "status": "partial",
+      "subject": {
+       "path": "/tmp/fathom-eval-vkbq18qp/refs/art-palette-4x4/palette.png",
+       "sha256": "f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd",
+       "size_bytes": 81
+      },
+      "tool": "discern_hand_animation",
+      "unknowns": [
+       {
+        "aspect": "cadence_and_timing",
+        "reason": "a still carries no timing: frame durations, holds, and exposure choices cannot be discerned from one image"
+       },
+       {
+        "aspect": "blink_phase_behaviour",
+        "reason": "blink timing and phase are motion properties; the still implies the track, never its exposures"
+       },
+       {
+        "aspect": "expression_travel_path",
+        "reason": "which chart states a loop visits, in what order, and with what holds is a drawing decision; the still fixes at most the state it sits in"
+       },
+       {
+        "aspect": "face_geometry_and_expression_semantics",
+        "reason": "register is read from colour-zone and tonal evidence only; face geometry and expression semantics are not measured here and remain with the drawing-side Step-0 lock and per-state gates"
+       },
+       {
+        "aspect": "register_spent_distinction",
+        "reason": "the spent state is not separable from overwhelmed in a single still; both share the colour-zone evidence this reading uses"
+       }
+      ]
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "discern_hand_animation__palette-target",
+   "id": "discern_hand_animation__palette-target",
+   "liveness": true,
+   "tool": "discern_hand_animation",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"derived\",\"facts\":{\"blush_load\":0.0,\"mean_saturation\":0.0,\"specular_share\":0.25,\"state\":\"undetermined\"},\"kind\":\"register\",\"limitations\":[\"register rule: blush load >= 0.05 reads overwhelmed; >= 0.015 reads flustered; negligible blush (< 0.002) and specular (< 0.001) with a warm cast reads neutral_warm; anything else is undetermined. The state is read from colour-zone evidence only \u2014 it is not a face or expression detection\"]},{\"confidence\":\"derived\",\"facts\":{\"tracks\":[{\"basis\":\"doctrine\",\"implied\":true,\"track\":\"blink\"},{\"basis\":\"doctrine\",\"implied\":true,\"track\":\"breath\"},{\"basis\":\"doctrine\",\"implied\":false,\"track\":\"expression_travel\"},{\"basis\":\"measured\",\"implied\":false,\"track\":\"hair_strands\"},{\"basis\":\"measured\",\"implied\":true,\"track\":\"specular_tear\"}]},\"kind\":\"accent_tracks\",\"limitations\":[\"blink and breath are doctrine (the determination's held-cel minimum for any portrait base); hair strands are measured (hair-mass share >= 0.10) and specular/tear is measured (specular share >= 0.001); expression travel is measured when the register is non-neutral and doctrine when it is neutral_warm\"]},{\"confidence\":\"derived\",\"facts\":{\"family_floor\":{\"min_mean_gradient_256w\":6.0,\"min_unique_colours_256w\":12000},\"meets_family_floor\":false,\"required_highlight_steps\":3,\"required_shadow_steps\":1,\"requirement\":\"flat\",\"still_mean_gradient_256w\":85.0,\"still_unique_colours_256w\":4},\"kind\":\"shading_depth\",\"limitations\":[\"the family floor is the Sloane determination's gate G3 (>= 12,000 unique colours and mean gradient >= 6.0 at the standard downscale); the required steps are the still's own measured tonal steps, which a drawn reproduction must hold to sit in the same family\"]}],\"provider\":\"art\",\"status\":\"partial\",\"subject\":{\"path\":\"/tmp/fathom-eval-4ajq2i01/refs/art-gradient/gradient.png\",\"sha256\":\"4f9e0e6bac6966f8f2085f166d8b2bb4885a35d1244b01dc0c61e1ee93629c75\",\"size_bytes\":78},\"tool\":\"discern_hand_animation\",\"unknowns\":[{\"aspect\":\"cadence_and_timing\",\"reason\":\"a still carries no timing: frame durations, holds, and exposure choices cannot be discerned from one image\"},{\"aspect\":\"blink_phase_behaviour\",\"reason\":\"blink timing and phase are motion properties; the still implies the track, never its exposures\"},{\"aspect\":\"expression_travel_path\",\"reason\":\"which chart states a loop visits, in what order, and with what holds is a drawing decision; the still fixes at most the state it sits in\"},{\"aspect\":\"face_geometry_and_expression_semantics\",\"reason\":\"register is read from colour-zone and tonal evidence only; face geometry and expression semantics are not measured here and remain with the drawing-side Step-0 lock and per-state gates\"},{\"aspect\":\"register_state\",\"reason\":\"the colour-zone evidence is mixed or weak: no chart state is claimed for this still\"}]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "derived",
+        "facts": {
+         "blush_load": 0.0,
+         "mean_saturation": 0.0,
+         "specular_share": 0.25,
+         "state": "undetermined"
+        },
+        "kind": "register",
+        "limitations": [
+         "register rule: blush load >= 0.05 reads overwhelmed; >= 0.015 reads flustered; negligible blush (< 0.002) and specular (< 0.001) with a warm cast reads neutral_warm; anything else is undetermined. The state is read from colour-zone evidence only \u2014 it is not a face or expression detection"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "tracks": [
+          {
+           "basis": "doctrine",
+           "implied": true,
+           "track": "blink"
+          },
+          {
+           "basis": "doctrine",
+           "implied": true,
+           "track": "breath"
+          },
+          {
+           "basis": "doctrine",
+           "implied": false,
+           "track": "expression_travel"
+          },
+          {
+           "basis": "measured",
+           "implied": false,
+           "track": "hair_strands"
+          },
+          {
+           "basis": "measured",
+           "implied": true,
+           "track": "specular_tear"
+          }
+         ]
+        },
+        "kind": "accent_tracks",
+        "limitations": [
+         "blink and breath are doctrine (the determination's held-cel minimum for any portrait base); hair strands are measured (hair-mass share >= 0.10) and specular/tear is measured (specular share >= 0.001); expression travel is measured when the register is non-neutral and doctrine when it is neutral_warm"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "family_floor": {
+          "min_mean_gradient_256w": 6.0,
+          "min_unique_colours_256w": 12000
+         },
+         "meets_family_floor": false,
+         "required_highlight_steps": 3,
+         "required_shadow_steps": 1,
+         "requirement": "flat",
+         "still_mean_gradient_256w": 85.0,
+         "still_unique_colours_256w": 4
+        },
+        "kind": "shading_depth",
+        "limitations": [
+         "the family floor is the Sloane determination's gate G3 (>= 12,000 unique colours and mean gradient >= 6.0 at the standard downscale); the required steps are the still's own measured tonal steps, which a drawn reproduction must hold to sit in the same family"
+        ]
+       }
+      ],
+      "provider": "art",
+      "status": "partial",
+      "subject": {
+       "path": "/tmp/fathom-eval-4ajq2i01/refs/art-gradient/gradient.png",
+       "sha256": "4f9e0e6bac6966f8f2085f166d8b2bb4885a35d1244b01dc0c61e1ee93629c75",
+       "size_bytes": 78
+      },
+      "tool": "discern_hand_animation",
+      "unknowns": [
+       {
+        "aspect": "cadence_and_timing",
+        "reason": "a still carries no timing: frame durations, holds, and exposure choices cannot be discerned from one image"
+       },
+       {
+        "aspect": "blink_phase_behaviour",
+        "reason": "blink timing and phase are motion properties; the still implies the track, never its exposures"
+       },
+       {
+        "aspect": "expression_travel_path",
+        "reason": "which chart states a loop visits, in what order, and with what holds is a drawing decision; the still fixes at most the state it sits in"
+       },
+       {
+        "aspect": "face_geometry_and_expression_semantics",
+        "reason": "register is read from colour-zone and tonal evidence only; face geometry and expression semantics are not measured here and remain with the drawing-side Step-0 lock and per-state gates"
+       },
+       {
+        "aspect": "register_state",
+        "reason": "the colour-zone evidence is mixed or weak: no chart state is claimed for this still"
+       }
+      ]
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "discern_hand_animation__gradient-undetermined",
+   "id": "discern_hand_animation__gradient-undetermined",
+   "liveness": true,
+   "tool": "discern_hand_animation",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"derived\",\"facts\":{\"blush_load\":0.25,\"mean_saturation\":0.75,\"specular_share\":0.25,\"state\":\"overwhelmed\"},\"kind\":\"register\",\"limitations\":[\"register rule: blush load >= 0.05 reads overwhelmed; >= 0.015 reads flustered; negligible blush (< 0.002) and specular (< 0.001) with a warm cast reads neutral_warm; anything else is undetermined. The state is read from colour-zone evidence only \u2014 it is not a face or expression detection\"]},{\"confidence\":\"derived\",\"facts\":{\"tracks\":[{\"basis\":\"doctrine\",\"implied\":true,\"track\":\"blink\"},{\"basis\":\"doctrine\",\"implied\":true,\"track\":\"breath\"},{\"basis\":\"measured\",\"implied\":true,\"track\":\"expression_travel\"},{\"basis\":\"measured\",\"implied\":false,\"track\":\"hair_strands\"},{\"basis\":\"measured\",\"implied\":true,\"track\":\"specular_tear\"}]},\"kind\":\"accent_tracks\",\"limitations\":[\"blink and breath are doctrine (the determination's held-cel minimum for any portrait base); hair strands are measured (hair-mass share >= 0.10) and specular/tear is measured (specular share >= 0.001); expression travel is measured when the register is non-neutral and doctrine when it is neutral_warm\"]},{\"confidence\":\"derived\",\"facts\":{\"family_floor\":{\"min_mean_gradient_256w\":6.0,\"min_unique_colours_256w\":12000},\"meets_family_floor\":false,\"required_highlight_steps\":2,\"required_shadow_steps\":0,\"requirement\":\"flat\",\"still_mean_gradient_256w\":56.67,\"still_unique_colours_256w\":4},\"kind\":\"shading_depth\",\"limitations\":[\"the family floor is the Sloane determination's gate G3 (>= 12,000 unique colours and mean gradient >= 6.0 at the standard downscale); the required steps are the still's own measured tonal steps, which a drawn reproduction must hold to sit in the same family\"]}],\"provider\":\"art\",\"status\":\"partial\",\"tool\":\"discern_hand_animation\",\"unknowns\":[{\"aspect\":\"cadence_and_timing\",\"reason\":\"a still carries no timing: frame durations, holds, and exposure choices cannot be discerned from one image\"},{\"aspect\":\"blink_phase_behaviour\",\"reason\":\"blink timing and phase are motion properties; the still implies the track, never its exposures\"},{\"aspect\":\"expression_travel_path\",\"reason\":\"which chart states a loop visits, in what order, and with what holds is a drawing decision; the still fixes at most the state it sits in\"},{\"aspect\":\"face_geometry_and_expression_semantics\",\"reason\":\"register is read from colour-zone and tonal evidence only; face geometry and expression semantics are not measured here and remain with the drawing-side Step-0 lock and per-state gates\"},{\"aspect\":\"register_spent_distinction\",\"reason\":\"the spent state is not separable from overwhelmed in a single still; both share the colour-zone evidence this reading uses\"}]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "derived",
+        "facts": {
+         "blush_load": 0.25,
+         "mean_saturation": 0.75,
+         "specular_share": 0.25,
+         "state": "overwhelmed"
+        },
+        "kind": "register",
+        "limitations": [
+         "register rule: blush load >= 0.05 reads overwhelmed; >= 0.015 reads flustered; negligible blush (< 0.002) and specular (< 0.001) with a warm cast reads neutral_warm; anything else is undetermined. The state is read from colour-zone evidence only \u2014 it is not a face or expression detection"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "tracks": [
+          {
+           "basis": "doctrine",
+           "implied": true,
+           "track": "blink"
+          },
+          {
+           "basis": "doctrine",
+           "implied": true,
+           "track": "breath"
+          },
+          {
+           "basis": "measured",
+           "implied": true,
+           "track": "expression_travel"
+          },
+          {
+           "basis": "measured",
+           "implied": false,
+           "track": "hair_strands"
+          },
+          {
+           "basis": "measured",
+           "implied": true,
+           "track": "specular_tear"
+          }
+         ]
+        },
+        "kind": "accent_tracks",
+        "limitations": [
+         "blink and breath are doctrine (the determination's held-cel minimum for any portrait base); hair strands are measured (hair-mass share >= 0.10) and specular/tear is measured (specular share >= 0.001); expression travel is measured when the register is non-neutral and doctrine when it is neutral_warm"
+        ]
+       },
+       {
+        "confidence": "derived",
+        "facts": {
+         "family_floor": {
+          "min_mean_gradient_256w": 6.0,
+          "min_unique_colours_256w": 12000
+         },
+         "meets_family_floor": false,
+         "required_highlight_steps": 2,
+         "required_shadow_steps": 0,
+         "requirement": "flat",
+         "still_mean_gradient_256w": 56.67,
+         "still_unique_colours_256w": 4
+        },
+        "kind": "shading_depth",
+        "limitations": [
+         "the family floor is the Sloane determination's gate G3 (>= 12,000 unique colours and mean gradient >= 6.0 at the standard downscale); the required steps are the still's own measured tonal steps, which a drawn reproduction must hold to sit in the same family"
+        ]
+       }
+      ],
+      "provider": "art",
+      "status": "partial",
+      "tool": "discern_hand_animation",
+      "unknowns": [
+       {
+        "aspect": "cadence_and_timing",
+        "reason": "a still carries no timing: frame durations, holds, and exposure choices cannot be discerned from one image"
+       },
+       {
+        "aspect": "blink_phase_behaviour",
+        "reason": "blink timing and phase are motion properties; the still implies the track, never its exposures"
+       },
+       {
+        "aspect": "expression_travel_path",
+        "reason": "which chart states a loop visits, in what order, and with what holds is a drawing decision; the still fixes at most the state it sits in"
+       },
+       {
+        "aspect": "face_geometry_and_expression_semantics",
+        "reason": "register is read from colour-zone and tonal evidence only; face geometry and expression semantics are not measured here and remain with the drawing-side Step-0 lock and per-state gates"
+       },
+       {
+        "aspect": "register_spent_distinction",
+        "reason": "the spent state is not separable from overwhelmed in a single still; both share the colour-zone evidence this reading uses"
+       }
+      ]
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "discern_hand_animation__flat-census-input",
+   "id": "discern_hand_animation__flat-census-input",
+   "liveness": true,
+   "tool": "discern_hand_animation",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unavailable\",\"code\":\"target_unavailable\",\"message\":\"target /tmp/fathom-eval-kt4fh5dm/state/nope.png cannot be resolved: No such file or directory (os error 2)\",\"target\":\"/tmp/fathom-eval-kt4fh5dm/state/nope.png\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unavailable",
+       "code": "target_unavailable",
+       "message": "target /tmp/fathom-eval-kt4fh5dm/state/nope.png cannot be resolved: No such file or directory (os error 2)",
+       "target": "/tmp/fathom-eval-kt4fh5dm/state/nope.png"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "discern_hand_animation__adv-missing-target",
+   "id": "discern_hand_animation__adv-missing-target",
+   "liveness": true,
+   "tool": "discern_hand_animation",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"execution_failure\",\"code\":\"execution_failure\",\"message\":\"cannot identify image format: The image format could not be determined\",\"target\":\"/tmp/fathom-eval-upmih_gl/refs/art-nonimage/fake.png\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "execution_failure",
+       "code": "execution_failure",
+       "message": "cannot identify image format: The image format could not be determined",
+       "target": "/tmp/fathom-eval-upmih_gl/refs/art-nonimage/fake.png"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "discern_hand_animation__adv-nonimage",
+   "id": "discern_hand_animation__adv-nonimage",
+   "liveness": true,
+   "tool": "discern_hand_animation",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"arguments 'target' and 'census' are mutually exclusive\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "arguments 'target' and 'census' are mutually exclusive"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "discern_hand_animation__adv-both-inputs",
+   "id": "discern_hand_animation__adv-both-inputs",
+   "liveness": true,
+   "tool": "discern_hand_animation",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"one of 'target' or 'census' is required\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "one of 'target' or 'census' is required"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "discern_hand_animation__adv-no-input",
+   "id": "discern_hand_animation__adv-no-input",
+   "liveness": true,
+   "tool": "discern_hand_animation",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"census field 'alpha_fraction' is missing or not a number\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "census field 'alpha_fraction' is missing or not a number"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "discern_hand_animation__adv-flat-census-missing-field",
+   "id": "discern_hand_animation__adv-flat-census-missing-field",
+   "liveness": true,
+   "tool": "discern_hand_animation",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"alpha_skipped\":0,\"mapped\":12,\"mode\":\"nearest\",\"output_bytes\":130,\"output_path\":\"/tmp/fathom-eval-xfs2kbpt/state/fathom/art-output/remapped.png\",\"output_sha256\":\"13781e33eaa20bf5049f69588ad6ff92c926ee3f7ce2a1129d5ad7d6d72b456b\",\"palette\":[\"#000000\",\"#FFFFFF\"],\"unmapped\":4},\"kind\":\"remap\",\"limitations\":[\"nearest mode measures distance in RGB space; exact mode leaves non-member pixels unchanged and counts them as unmapped; transparent pixels are never rewritten\"]}],\"provider\":\"art\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-xfs2kbpt/refs/art-palette-4x4/palette.png\",\"sha256\":\"f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd\",\"size_bytes\":81},\"tool\":\"remap_palette\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "alpha_skipped": 0,
+         "mapped": 12,
+         "mode": "nearest",
+         "output_bytes": 130,
+         "output_path": "/tmp/fathom-eval-xfs2kbpt/state/fathom/art-output/remapped.png",
+         "output_sha256": "13781e33eaa20bf5049f69588ad6ff92c926ee3f7ce2a1129d5ad7d6d72b456b",
+         "palette": [
+          "#000000",
+          "#FFFFFF"
+         ],
+         "unmapped": 4
+        },
+        "kind": "remap",
+        "limitations": [
+         "nearest mode measures distance in RGB space; exact mode leaves non-member pixels unchanged and counts them as unmapped; transparent pixels are never rewritten"
+        ]
+       }
+      ],
+      "provider": "art",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-xfs2kbpt/refs/art-palette-4x4/palette.png",
+       "sha256": "f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd",
+       "size_bytes": 81
+      },
+      "tool": "remap_palette",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "remap_palette__nearest-bw",
+   "id": "remap_palette__nearest-bw",
+   "liveness": true,
+   "tool": "remap_palette",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"alpha_skipped\":0,\"mapped\":16,\"mode\":\"exact\",\"output_bytes\":132,\"output_path\":\"/tmp/fathom-eval-sdtrsae_/state/fathom/art-output/remapped-exact.png\",\"output_sha256\":\"c7924f2068d1425733d996f3667ed36fbf01126c7a0650abc0508cc6f2a131fc\",\"palette\":[\"#FF0000\",\"#00FF00\",\"#0000FF\",\"#FFFFFF\"],\"unmapped\":0},\"kind\":\"remap\",\"limitations\":[\"nearest mode measures distance in RGB space; exact mode leaves non-member pixels unchanged and counts them as unmapped; transparent pixels are never rewritten\"]}],\"provider\":\"art\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-sdtrsae_/refs/art-palette-4x4/palette.png\",\"sha256\":\"f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd\",\"size_bytes\":81},\"tool\":\"remap_palette\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "alpha_skipped": 0,
+         "mapped": 16,
+         "mode": "exact",
+         "output_bytes": 132,
+         "output_path": "/tmp/fathom-eval-sdtrsae_/state/fathom/art-output/remapped-exact.png",
+         "output_sha256": "c7924f2068d1425733d996f3667ed36fbf01126c7a0650abc0508cc6f2a131fc",
+         "palette": [
+          "#FF0000",
+          "#00FF00",
+          "#0000FF",
+          "#FFFFFF"
+         ],
+         "unmapped": 0
+        },
+        "kind": "remap",
+        "limitations": [
+         "nearest mode measures distance in RGB space; exact mode leaves non-member pixels unchanged and counts them as unmapped; transparent pixels are never rewritten"
+        ]
+       }
+      ],
+      "provider": "art",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-sdtrsae_/refs/art-palette-4x4/palette.png",
+       "sha256": "f8c8f478df320547597faeef22676d029015b860cff9ccf5d9abaa8d44f24cbd",
+       "size_bytes": 81
+      },
+      "tool": "remap_palette",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "remap_palette__exact-full-palette",
+   "id": "remap_palette__exact-full-palette",
+   "liveness": true,
+   "tool": "remap_palette",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"alpha_skipped\":0,\"mapped\":0,\"mode\":\"exact\",\"output_bytes\":86,\"output_path\":\"/tmp/fathom-eval-5_l5i582/state/fathom/art-output/bw.png\",\"output_sha256\":\"bfa06e9ae5b4a956d5f572b5cf2af2d9dbe39ec162d5b639555c101323b20020\",\"palette\":[\"#000000\",\"#FFFFFF\"],\"unmapped\":4},\"kind\":\"remap\",\"limitations\":[\"nearest mode measures distance in RGB space; exact mode leaves non-member pixels unchanged and counts them as unmapped; transparent pixels are never rewritten\"]}],\"provider\":\"art\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-5_l5i582/refs/art-solid/solid.png\",\"sha256\":\"c3753b9de6d873cbddd402b1070e6867543fd496b9f28c91d57d03c7aded2770\",\"size_bytes\":73},\"tool\":\"remap_palette\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "alpha_skipped": 0,
+         "mapped": 0,
+         "mode": "exact",
+         "output_bytes": 86,
+         "output_path": "/tmp/fathom-eval-5_l5i582/state/fathom/art-output/bw.png",
+         "output_sha256": "bfa06e9ae5b4a956d5f572b5cf2af2d9dbe39ec162d5b639555c101323b20020",
+         "palette": [
+          "#000000",
+          "#FFFFFF"
+         ],
+         "unmapped": 4
+        },
+        "kind": "remap",
+        "limitations": [
+         "nearest mode measures distance in RGB space; exact mode leaves non-member pixels unchanged and counts them as unmapped; transparent pixels are never rewritten"
+        ]
+       }
+      ],
+      "provider": "art",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-5_l5i582/refs/art-solid/solid.png",
+       "sha256": "c3753b9de6d873cbddd402b1070e6867543fd496b9f28c91d57d03c7aded2770",
+       "size_bytes": 73
+      },
+      "tool": "remap_palette",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "remap_palette__exact-nonmember",
+   "id": "remap_palette__exact-nonmember",
+   "liveness": true,
+   "tool": "remap_palette",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"coverage\":{\"examined\":1,\"exhaustive\":false,\"total\":1},\"findings\":[{\"confidence\":\"observed\",\"facts\":{\"alpha_skipped\":0,\"mapped\":4,\"mode\":\"nearest\",\"output_bytes\":86,\"output_path\":\"/tmp/fathom-eval-ud7q_stb/state/fathom/art-output/from.png\",\"output_sha256\":\"de11064a1fe6798bb786999d9c0ed73dc92aa15971772899eaebf7df62bb1fe0\",\"palette\":[\"#0000FF\",\"#00FF00\",\"#FF0000\",\"#FFFFFF\"],\"unmapped\":0},\"kind\":\"remap\",\"limitations\":[\"nearest mode measures distance in RGB space; exact mode leaves non-member pixels unchanged and counts them as unmapped; transparent pixels are never rewritten\"]}],\"provider\":\"art\",\"status\":\"complete\",\"subject\":{\"path\":\"/tmp/fathom-eval-ud7q_stb/refs/art-solid/solid.png\",\"sha256\":\"c3753b9de6d873cbddd402b1070e6867543fd496b9f28c91d57d03c7aded2770\",\"size_bytes\":73},\"tool\":\"remap_palette\",\"unknowns\":[]}",
+     "error": null,
+     "isError": false,
+     "structured": {
+      "coverage": {
+       "examined": 1,
+       "exhaustive": false,
+       "total": 1
+      },
+      "findings": [
+       {
+        "confidence": "observed",
+        "facts": {
+         "alpha_skipped": 0,
+         "mapped": 4,
+         "mode": "nearest",
+         "output_bytes": 86,
+         "output_path": "/tmp/fathom-eval-ud7q_stb/state/fathom/art-output/from.png",
+         "output_sha256": "de11064a1fe6798bb786999d9c0ed73dc92aa15971772899eaebf7df62bb1fe0",
+         "palette": [
+          "#0000FF",
+          "#00FF00",
+          "#FF0000",
+          "#FFFFFF"
+         ],
+         "unmapped": 0
+        },
+        "kind": "remap",
+        "limitations": [
+         "nearest mode measures distance in RGB space; exact mode leaves non-member pixels unchanged and counts them as unmapped; transparent pixels are never rewritten"
+        ]
+       }
+      ],
+      "provider": "art",
+      "status": "complete",
+      "subject": {
+       "path": "/tmp/fathom-eval-ud7q_stb/refs/art-solid/solid.png",
+       "sha256": "c3753b9de6d873cbddd402b1070e6867543fd496b9f28c91d57d03c7aded2770",
+       "size_bytes": 73
+      },
+      "tool": "remap_palette",
+      "unknowns": []
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "remap_palette__palette-from",
+   "id": "remap_palette__palette-from",
+   "liveness": true,
+   "tool": "remap_palette",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"unavailable\",\"code\":\"target_unavailable\",\"message\":\"target /tmp/fathom-eval-lhwyffkn/state/nope.png cannot be resolved: No such file or directory (os error 2)\",\"target\":\"/tmp/fathom-eval-lhwyffkn/state/nope.png\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "unavailable",
+       "code": "target_unavailable",
+       "message": "target /tmp/fathom-eval-lhwyffkn/state/nope.png cannot be resolved: No such file or directory (os error 2)",
+       "target": "/tmp/fathom-eval-lhwyffkn/state/nope.png"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "remap_palette__adv-missing-target",
+   "id": "remap_palette__adv-missing-target",
+   "liveness": true,
+   "tool": "remap_palette",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"execution_failure\",\"code\":\"execution_failure\",\"message\":\"cannot identify image format: The image format could not be determined\",\"target\":\"/tmp/fathom-eval-v9bey6v9/refs/art-nonimage/fake.png\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "execution_failure",
+       "code": "execution_failure",
+       "message": "cannot identify image format: The image format could not be determined",
+       "target": "/tmp/fathom-eval-v9bey6v9/refs/art-nonimage/fake.png"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "remap_palette__adv-nonimage",
+   "id": "remap_palette__adv-nonimage",
+   "liveness": true,
+   "tool": "remap_palette",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"one of 'palette' or 'palette_from' is required\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "one of 'palette' or 'palette_from' is required"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "remap_palette__adv-no-palette",
+   "id": "remap_palette__adv-no-palette",
+   "liveness": true,
+   "tool": "remap_palette",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"give exactly one of 'palette' and 'palette_from'\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "give exactly one of 'palette' and 'palette_from'"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "remap_palette__adv-both-palettes",
+   "id": "remap_palette__adv-both-palettes",
+   "liveness": true,
+   "tool": "remap_palette",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"palette entry 'not-a-color' is not #RRGGBB\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "palette entry 'not-a-color' is not #RRGGBB"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "remap_palette__adv-bad-palette-entry",
+   "id": "remap_palette__adv-bad-palette-entry",
+   "liveness": true,
+   "tool": "remap_palette",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"palette must list 1..=256 colors, got 0\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "palette must list 1..=256 colors, got 0"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "remap_palette__adv-empty-palette",
+   "id": "remap_palette__adv-empty-palette",
+   "liveness": true,
+   "tool": "remap_palette",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"output 'x.jpg' must be a bare .png file name\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "output 'x.jpg' must be a bare .png file name"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "remap_palette__adv-bad-output-name",
+   "id": "remap_palette__adv-bad-output-name",
+   "liveness": true,
+   "tool": "remap_palette",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"access_denied\",\"message\":\"tool 'remap_palette' is execute-class and default-deny; the operator must name it in allow_tools\",\"target\":\"remap_palette\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "access_denied",
+       "message": "tool 'remap_palette' is execute-class and default-deny; the operator must name it in allow_tools",
+       "target": "remap_palette"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "remap_palette__adv-default-deny",
+   "id": "remap_palette__adv-default-deny",
+   "liveness": true,
+   "tool": "remap_palette",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"access_denied\",\"message\":\"lumen program 'lumen' is not in allow_programs\",\"remediation\":\"Add the lumen program name to allow_programs in the config to permit the bridge.\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "access_denied",
+       "message": "lumen program 'lumen' is not in allow_programs",
+       "remediation": "Add the lumen program name to allow_programs in the config to permit the bridge."
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "apply_style_via_lumen__contract-lumen-not-allowlisted",
+   "id": "apply_style_via_lumen__contract-lumen-not-allowlisted",
+   "liveness": true,
+   "tool": "apply_style_via_lumen",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"access_denied\",\"message\":\"tool 'apply_style_via_lumen' is execute-class and default-deny; the operator must name it in allow_tools\",\"target\":\"apply_style_via_lumen\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "access_denied",
+       "message": "tool 'apply_style_via_lumen' is execute-class and default-deny; the operator must name it in allow_tools",
+       "target": "apply_style_via_lumen"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "apply_style_via_lumen__adv-default-deny",
+   "id": "apply_style_via_lumen__adv-default-deny",
+   "liveness": true,
+   "tool": "apply_style_via_lumen",
+   "verdict": "PASS"
+  },
+  {
+   "calls": [
+    {
+     "content_text": "{\"error\":{\"category\":\"invalid_input\",\"code\":\"invalid_request\",\"message\":\"output 'styled.jpg' must be a bare .png file name\"}}",
+     "error": null,
+     "isError": true,
+     "structured": {
+      "error": {
+       "category": "invalid_input",
+       "code": "invalid_request",
+       "message": "output 'styled.jpg' must be a bare .png file name"
+      }
+     }
+    }
+   ],
+   "details": [],
+   "discover": {
+    "_meta": {
+     "io.modelcontextprotocol/serverInfo": {
+      "name": "fathom",
+      "version": "0.9.9"
+     }
+    },
+    "cacheScope": "private",
+    "capabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     },
+     "resources": {},
+     "tools": {}
+    },
+    "resultType": "complete",
+    "supportedVersions": [
+     "2026-07-28"
+    ],
+    "ttlMs": 0
+   },
+   "eval_id": "apply_style_via_lumen__adv-bad-output-name",
+   "id": "apply_style_via_lumen__adv-bad-output-name",
+   "liveness": true,
+   "tool": "apply_style_via_lumen",
+   "verdict": "PASS"
+  }
+ ],
+ "suite": "art",
+ "summary": {
+  "ERROR": 0,
+  "FAIL": 0,
+  "FAIL-CRASH": 0,
+  "PASS": 36,
+  "UNGRADED": 0,
+  "UNSTABLE": 0
+ },
+ "transport": "per-eval"
+}

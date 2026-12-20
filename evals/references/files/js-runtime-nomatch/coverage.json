@@ -1,0 +1,9 @@
+{
+ "result": [
+  {
+   "scriptId": "9",
+   "url": "file:///other/thing.js",
+   "functions": []
+  }
+ ]
+}

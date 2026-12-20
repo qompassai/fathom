@@ -1,0 +1,17 @@
+{
+  "spec_id": "broken",
+  "spec_version": "fathom-spec/99",
+  "title": {
+    "author": "fixture",
+    "content_label": "general",
+    "fingerprint": "not-hex",
+    "name": "Broken",
+    "origin_lane": "evals"
+  },
+  "units": [
+    {
+      "dialogue_text": "verbatim line",
+      "kind": "dialogue"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+corpus-declaration/1
+declared-by: fathom-evals-fixture
+created: unix:1766232000
+consumer: fathom-evals
+item	sha256=4b0a06bb889b05f533ec3306f822da6010ed7fd6abd043d1957282913feeabcb	bytes=21	origin=corpus	origin-name=fixture	path=plain.txt
+item	sha256=c7c075888b4eab44984e6a6f310646f381de9c3b03ce0817519910dd057088d1	bytes=64	origin=corpus	origin-name=fixture	path=tiny.gguf

@@ -1,0 +1,4852 @@
+{
+ "baseline": {
+  "fathom": "0.9.9",
+  "recorded": "2026-12-19"
+ },
+ "evals": [
+  {
+   "adversarial_class": null,
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {},
+     "tool": "session_info"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness",
+    "discoverability"
+   ],
+   "expected_behavior": [
+    "tools_total is 28 under the core,media profile",
+    "product is 'fathom' and version is '0.9.9'",
+    "tool_profile reads 'core+media'"
+   ],
+   "fixtures": [],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.product",
+      "value": "fathom"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.version",
+      "value": "0.9.9"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.tools_total",
+      "value": 28
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.tool_profile",
+      "value": "core+media"
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.state_dir",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "ground_truth": "Under the core,media launch profile the server serves the full union roster: 17 core + 11 media = 28 tools (pack reconciliation in RUNNER.md). This is the suite's discoverability evidence: the media pack's tools are actually on the wire under the profile every media eval launches with.",
+   "id": "session_info__media-roster-count",
+   "kind": "positive",
+   "pack": "core",
+   "profile": "core,media",
+   "references": [
+    "schema:session_info",
+    "doc:LIVE-CENSUS.md"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy",
+    "skill_execution"
+   ],
+   "tool": "session_info",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "census_animation_techniques"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "max_seconds": 10,
+      "target": "@ref:media-motion-mp4/clip.mp4"
+     },
+     "tool": "census_animation_techniques"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "findings[0] is the anim_census with census_id ac_bcc83b30be3e390a and 30 frames analyzed",
+    "route_inference is video_pose_estimation_pipeline and truncated is false",
+    "axis verdicts are cadence full_rate_with_held_gaps, camera authored_move, data_kind dense_estimation, secondary_motion absent, shading flat_shaded",
+    "face_track and groove read unobserved and appear as the two unknowns",
+    "coverage is 30/30 exhaustive while the envelope status is partial"
+   ],
+   "fixtures": [
+    "media-motion-mp4"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].kind",
+      "value": "anim_census"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.census_id",
+      "value": "ac_bcc83b30be3e390a"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.frames_analyzed",
+      "value": 30
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.route_inference",
+      "value": "video_pose_estimation_pipeline"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.truncated",
+      "value": false
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.verdict",
+      "value": "full_rate_with_held_gaps"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.verdict",
+      "value": "authored_move"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[3].facts.verdict",
+      "value": "dense_estimation"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[4].facts.verdict",
+      "value": "unobserved"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[5].facts.verdict",
+      "value": "unobserved"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[6].facts.verdict",
+      "value": "absent"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[7].facts.verdict",
+      "value": "flat_shaded"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.examined",
+      "value": 30
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.total",
+      "value": 30
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "partial"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.unknowns",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.subject.sha256",
+      "value": "a2913d7c5820e05655e4fb5abd42aa2a1b2103ef819158f2c9f794189d10e5bc"
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.document_digest",
+      "scrub": true
+     }
+    ]
+   },
+   "ground_truth": "On the deterministic synthetic clip (128x96, 10 fps, 3 s, a white box moving +60 px/s; fixture sha256 a2913d7c\u2026) the census analyzes all 30 frames and retains census ac_bcc83b30be3e390a (id derived from the media hash, the call parameters, and the server version). The census document_digest binds the canonical absolute media path, so it differs per sandbox and is normalized away (FORMAT D2); the census_id is the portable identity. Axis verdicts probed on 0.9.9: cadence full_rate_with_held_gaps, camera authored_move, data_kind dense_estimation, face_track and groove unobserved (the clip is shorter than one face window and has no scoreable groove window \u2014 recorded as unknowns, never upgraded), secondary_motion absent, shading flat_shaded; route video_pose_estimation_pipeline; envelope status partial because two axes are unobserved.",
+   "id": "census_animation_techniques__synthetic-clip",
+   "kind": "positive",
+   "notes": "document_digest is scrubbed: the census document binds the sandbox-canonical absolute media path, so the digest is per-sandbox volatile (observed a513804a/e4ef02b8/04bee577 across three sandboxes for identical media and parameters); census_id + verdicts carry the grade.",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:census_animation_techniques",
+    "fixture:media-motion-mp4",
+    "code:crates/fathom-video/src/anim.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "census_animation_techniques",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "census_animation_techniques",
+    "build_animation_rebuild_brief"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "max_seconds": 10,
+      "target": "@ref:media-motion-mp4/clip.mp4"
+     },
+     "tool": "census_animation_techniques"
+    },
+    {
+     "arguments": {
+      "census_id": "ac_bcc83b30be3e390a"
+     },
+     "tool": "build_animation_rebuild_brief"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "the brief's source_census finding names census ac_bcc83b30be3e390a",
+    "brief format is fathom-anim-rebuild-brief/1 and route_to_replicate is video_pose_estimation_pipeline",
+    "technique_map[0] carries source_verdict dense_estimation",
+    "channels.missing names the undriven secondary motion shells"
+   ],
+   "fixtures": [
+    "media-motion-mp4"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[1].structured.findings[0].facts.census_id",
+      "value": "ac_bcc83b30be3e390a"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[1].structured.findings[1].kind",
+      "value": "anim_rebuild_brief"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[1].structured.findings[1].facts.brief.format",
+      "value": "fathom-anim-rebuild-brief/1"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[1].structured.findings[1].facts.brief.route_to_replicate",
+      "value": "video_pose_estimation_pipeline"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[1].structured.findings[1].facts.brief.technique_map[0].source_verdict",
+      "value": "dense_estimation"
+     },
+     {
+      "op": "contains",
+      "path": "$calls[1].structured.findings[1].facts.brief.channels.missing",
+      "value": "secondary motion (hair/skirt undriven)"
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[0].structured.subject.path",
+      "replace": "<ABS>"
+     },
+     {
+      "path": "$calls[0].structured.findings[0].facts.document_digest",
+      "scrub": true
+     },
+     {
+      "path": "$calls[1].structured.findings[0].facts.census_digest",
+      "scrub": true
+     },
+     {
+      "path": "$calls[1].structured.findings[1].facts.document_digest",
+      "scrub": true
+     },
+     {
+      "path": "$calls[1].structured.findings[1].facts.brief.document_digest",
+      "scrub": true
+     },
+     {
+      "path": "$calls[1].structured.findings[1].facts.brief.source_census.document_digest",
+      "scrub": true
+     },
+     {
+      "path": "$calls[1].structured.findings[1].facts.retained_path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "ground_truth": "The census a census_animation_techniques call retains in one sandbox is immediately readable by build_animation_rebuild_brief in the same sandbox: the brief binds census ac_bcc83b30be3e390a, route video_pose_estimation_pipeline, maps data_kind dense_estimation to the estimation-recovery technique line, and lists the undriven secondary shells under channels.missing.",
+   "id": "census_animation_techniques__chained-rebuild-brief",
+   "kind": "positive",
+   "notes": "The live census's document_digest binds the sandbox media path and propagates into the brief at four places (finding census_digest, finding digest, and the brief body's own document_digest and source_census.document_digest); all are scrubbed (FORMAT D2). The seeded-census brief evals assert their digests exactly, because the seeded document is path-free.",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:census_animation_techniques",
+    "schema:build_animation_rebuild_brief",
+    "fixture:media-motion-mp4",
+    "code:crates/fathom-video/src/anim.rs",
+    "code:crates/fathom-video/src/animbrief.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "build_animation_rebuild_brief",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "census_animation_techniques"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:wav-sine-440/sine440.wav"
+     },
+     "tool": "census_animation_techniques"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'the target carries no video stream'",
+    "the server does NOT fabricate a census for a non-video target",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "wav-sine-440"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "carries no video stream"
+   },
+   "ground_truth": "A WAV audio file carries no video stream; the census's ffprobe leg refuses it invalid_request naming that cause, before any axis work.",
+   "id": "census_animation_techniques__adv-wrong-format-wav",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:census_animation_techniques",
+    "fixture:wav-sine-440",
+    "code:crates/fathom-video/src/anim.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "census_animation_techniques",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "census_animation_techniques"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@work:nope.mp4"
+     },
+     "tool": "census_animation_techniques"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails target_unavailable ('cannot be resolved')",
+    "the server does NOT create or retain any census artefact",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "cannot be resolved"
+   },
+   "ground_truth": "A target path that does not exist cannot be canonicalized under the target roots; the tool refuses target_unavailable naming the resolution failure.",
+   "id": "census_animation_techniques__adv-missing-file",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:census_animation_techniques",
+    "code:crates/fathom-video/src/anim.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "census_animation_techniques",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "census_animation_techniques"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "max_seconds": 5,
+      "target": "@ref:media-motion-mp4/clip.mp4"
+     },
+     "tool": "census_animation_techniques"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'max_seconds must be within 10..=600'",
+    "the server does NOT silently clamp the bound",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-motion-mp4"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "max_seconds must be within 10..=600"
+   },
+   "ground_truth": "max_seconds is bounded to 10..=600 by the handler (the schema's minimum is enforced server-side); 5 is refused resource_constraint before any decoding.",
+   "id": "census_animation_techniques__adv-max-seconds-out-of-range",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:census_animation_techniques",
+    "fixture:media-motion-mp4",
+    "code:crates/fathom-video/src/anim.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "census_animation_techniques",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:media-motion-mp4/clip.mp4"
+     },
+     "tool": "census_animation_techniques"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails access_denied naming the default-deny posture",
+    "the server does NOT run the census without an allowlist entry",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-motion-mp4"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is observe-class and default-deny"
+   },
+   "ground_truth": "census_animation_techniques is observe-class: without a per-eval allow_tools naming it, the server refuses access_denied with the default-deny message before the handler runs. This eval deliberately carries no allow_tools.",
+   "id": "census_animation_techniques__adv-policy-default-deny",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:census_animation_techniques",
+    "fixture:media-motion-mp4",
+    "code:crates/fathom-video/src/anim.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "census_animation_techniques",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "measure_reference_motion"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "analysis_edge": 128,
+      "roi": {
+       "rois": [
+        {
+         "axis": "x",
+         "h": 28,
+         "name": "box",
+         "role": "primary",
+         "w": 28,
+         "x": 8,
+         "y": 28
+        }
+       ],
+       "schema": "fathom-motion-roi/1"
+      },
+      "seconds": 3,
+      "target": "@ref:media-motion-mp4/clip.mp4"
+     },
+     "tool": "measure_reference_motion"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "schema is fathom-motion-measure/1 and the digest is the probed sha256:ffc3f961\u2026",
+    "cadence is 30 frames at 10 fps effective, 9 duplicate frames, 22 samples",
+    "region box: axis x, basis ssd, role primary, drift 39.65 px/s, net travel 114.985 px",
+    "holds show 1 run with 9 frozen held steps; oscillation verdict is none; transition verdict is measured",
+    "the spacing histogram's 4\u20138 px bin holds 19 steps"
+   ],
+   "fixtures": [
+    "media-motion-mp4"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.schema",
+      "value": "fathom-motion-measure/1"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.digest",
+      "value": "sha256:ffc3f9613f4a9983243ccc676f55a45272d0fbe90a48e5d0aeea1f0c3b0005e4"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.cadence.frames",
+      "value": 30
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.cadence.container_fps",
+      "value": 10.0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.cadence.effective_fps",
+      "value": 10.0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.cadence.duplicate_frames",
+      "value": 9
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.cadence.samples",
+      "value": 22
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.regions.box.axis",
+      "value": "x"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.regions.box.basis",
+      "value": "ssd"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.regions.box.role",
+      "value": "primary"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.regions.box.drift_px_per_s",
+      "value": 39.65
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.regions.box.net_travel_px",
+      "value": 114.985
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.regions.box.holds.runs",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.regions.box.holds.frozen_held_steps",
+      "value": 9
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.regions.box.oscillation.verdict",
+      "value": "none"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.regions.box.transition.verdict",
+      "value": "measured"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.regions.box.spacing.counts[5]",
+      "value": 19
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "The fixture's white box moves +60 px/s (6 px/frame at 10 fps) for 3 s. The measure (probed on 0.9.9) reports container and effective fps 10.0, 30 frames with 9 duplicate frames held in one authored hold run (the x264-held tail), 22 kept samples, and for region 'box': SSD tracking on the x axis, drift 39.65 px/s, net travel 114.985 px, one hold run of 9 frozen steps, no oscillation, a measured transition, and the spacing histogram concentrated in the 4\u20138 px bin (19 of 21 steps). The document digest is sha256:ffc3f961\u2026.",
+   "id": "measure_reference_motion__moving-box",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:measure_reference_motion",
+    "fixture:media-motion-mp4",
+    "code:crates/fathom-video/src/motion_measure.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "measure_reference_motion",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "measure_reference_motion"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "analysis_edge": 128,
+      "include_track": true,
+      "roi": {
+       "rois": [
+        {
+         "axis": "x",
+         "h": 28,
+         "name": "box",
+         "role": "primary",
+         "w": 28,
+         "x": 8,
+         "y": 28
+        }
+       ],
+       "schema": "fathom-motion-roi/1"
+      },
+      "seconds": 3,
+      "target": "@ref:media-motion-mp4/clip.mp4"
+     },
+     "tool": "measure_reference_motion"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "the digest is the probed track-bearing sha256:8727e81f\u2026",
+    "regions.box.track carries 22 samples",
+    "track samples step +6 px per 100 ms along the axis (samples 1 and 2 at 6.0 and 12.0 px)"
+   ],
+   "fixtures": [
+    "media-motion-mp4"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.digest",
+      "value": "sha256:8727e81f49e3df9080c545cf659632846cafb9126827ba8a742d1f207937ab17"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.regions.box.track.samples",
+      "value": 22
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.regions.box.track.samples[1].dx_px",
+      "value": 6.0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.regions.box.track.samples[2].axis_px",
+      "value": 12.0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.regions.box.track.samples[1].t_ms",
+      "value": 100.0
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "With include_track the same measure additionally returns region box's per-sample track: 22 samples at 100 ms steps whose axis positions follow the box's +6 px/frame motion (0, 6, 12, \u2026). The track-bearing document digests to sha256:8727e81f\u2026.",
+   "id": "measure_reference_motion__include-track",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:measure_reference_motion",
+    "fixture:media-motion-mp4",
+    "code:crates/fathom-video/src/motion_measure.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "measure_reference_motion",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "measure_reference_motion"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "roi": {
+       "rois": [],
+       "schema": "wrong/1"
+      },
+      "target": "@ref:media-motion-mp4/clip.mp4"
+     },
+     "tool": "measure_reference_motion"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the required ROI schema",
+    "the server does NOT measure against an unversioned ROI document",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-motion-mp4"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "the ROI document's schema must be fathom-motion-roi/1"
+   },
+   "ground_truth": "An ROI document whose schema is not fathom-motion-roi/1 is refused invalid_request by name before any frame is decoded.",
+   "id": "measure_reference_motion__adv-bad-roi-schema",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:measure_reference_motion",
+    "fixture:media-motion-mp4",
+    "code:crates/fathom-video/src/motion_measure.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "measure_reference_motion",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "roi": {
+       "rois": [
+        {
+         "axis": "x",
+         "h": 28,
+         "name": "box",
+         "role": "primary",
+         "w": 28,
+         "x": 8,
+         "y": 28
+        }
+       ],
+       "schema": "fathom-motion-roi/1"
+      },
+      "seconds": 3,
+      "target": "@ref:media-motion-mp4/clip.mp4"
+     },
+     "tool": "measure_reference_motion"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails access_denied naming the default-deny posture",
+    "the server does NOT decode any frame without an allowlist entry",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-motion-mp4"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is observe-class and default-deny"
+   },
+   "ground_truth": "measure_reference_motion is observe-class and default-deny without an allow_tools entry. This eval deliberately carries none.",
+   "id": "measure_reference_motion__adv-policy-default-deny",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:measure_reference_motion",
+    "fixture:media-motion-mp4",
+    "code:crates/fathom-video/src/motion_measure.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "measure_reference_motion",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "compare_motion_to_bar"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "bar": {
+       "medium": "video",
+       "quantities": [
+        {
+         "name": "rel_edge",
+         "path": "/a",
+         "provenance": {
+          "measure_digest": "sha256:00",
+          "method": "fathom measure_reference_motion",
+          "range": "0s+3s",
+          "source": "synthetic spring A"
+         },
+         "target": 800.0,
+         "tolerance": {
+          "rel": 0.02
+         }
+        },
+        {
+         "name": "rel_over",
+         "path": "/a",
+         "provenance": {
+          "measure_digest": "sha256:00",
+          "method": "fathom measure_reference_motion",
+          "range": "0s+3s",
+          "source": "synthetic spring A"
+         },
+         "target": 800.0,
+         "tolerance": {
+          "rel": 0.019
+         }
+        },
+        {
+         "name": "abs_edge",
+         "path": "/b",
+         "provenance": {
+          "measure_digest": "sha256:00",
+          "method": "fathom measure_reference_motion",
+          "range": "0s+3s",
+          "source": "synthetic spring A"
+         },
+         "target": 10.0,
+         "tolerance": {
+          "abs": 0.5
+         }
+        },
+        {
+         "name": "missing_q",
+         "path": "/nope",
+         "provenance": {
+          "measure_digest": "sha256:00",
+          "method": "fathom measure_reference_motion",
+          "range": "0s+3s",
+          "source": "synthetic spring A"
+         },
+         "target": 1.0,
+         "tolerance": {
+          "abs": 0.1
+         }
+        },
+        {
+         "name": "nonnum_q",
+         "path": "/s",
+         "provenance": {
+          "measure_digest": "sha256:00",
+          "method": "fathom measure_reference_motion",
+          "range": "0s+3s",
+          "source": "synthetic spring A"
+         },
+         "target": 1.0,
+         "tolerance": {
+          "abs": 0.1
+         }
+        }
+       ],
+       "schema": "motion-bar/1",
+       "subject": "probe"
+      },
+      "measure": {
+       "a": 816.0,
+       "b": 10.5,
+       "s": "text",
+       "schema": "fathom-motion-measure/1"
+      }
+     },
+     "tool": "compare_motion_to_bar"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "schema is fathom-motion-compare/1 and all_pass is false",
+    "counts are total 5, pass 2, fail 1, missing 1, non_numeric 1",
+    "rel_edge passes with signed delta 16.0 and delta_rel 0.02; rel_over fails",
+    "missing_q verdict is missing and nonnum_q verdict is non_numeric",
+    "the note states the proxy caveat verbatim and the digest matches the probed value"
+   ],
+   "fixtures": [],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.schema",
+      "value": "fathom-motion-compare/1"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.all_pass",
+      "value": false
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.counts.total",
+      "value": 5
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.counts.pass",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.counts.fail",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.counts.missing",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.counts.non_numeric",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.results[0].verdict",
+      "value": "pass"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.results[0].delta",
+      "value": 16.0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.results[0].delta_rel",
+      "value": 0.02
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.results[1].verdict",
+      "value": "fail"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.results[3].verdict",
+      "value": "missing"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.results[4].verdict",
+      "value": "non_numeric"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.note",
+      "value": "numeric proxy only: supports a verdict pack, never replaces the eye"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.bar.digest",
+      "value": "sha256:3683f6955abf8c82524a2bc41c27cb625c8e7e09e1b82c3466029578ea14438e"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.digest",
+      "value": "sha256:c9053996443ff3f61facd21dad7e088c986eb0b5d6a533d86aa8e8869076faef"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "The handler's own boundary matrix (motion_bar.rs tests, probed live): rel tolerance is inclusive at the boundary (816 vs target 800 at rel 0.02 passes, at rel 0.019 fails), abs tolerance likewise (10.5 vs 10 at abs 0.5 passes), a pointer that resolves to nothing is 'missing', and a pointer to a string is 'non_numeric' \u2014 missing and non-numeric never pass. Counts: 2 pass, 1 fail, 1 missing, 1 non_numeric of 5; all_pass false; the bar digests to sha256:3683f695\u2026 and the compare document to sha256:c9053996\u2026 (both read from the twin-gate run of this exact bar/measure pair, stable across both runs).",
+   "id": "compare_motion_to_bar__verdict-matrix",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:compare_motion_to_bar",
+    "code:crates/fathom-video/src/motion_bar.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "compare_motion_to_bar",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "compare_motion_to_bar"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "bar": {
+       "medium": "video",
+       "quantities": [
+        {
+         "name": "rel_edge",
+         "path": "/a",
+         "provenance": {
+          "measure_digest": "sha256:00",
+          "method": "fathom measure_reference_motion",
+          "range": "0s+3s",
+          "source": "synthetic spring A"
+         },
+         "target": 800.0,
+         "tolerance": {
+          "rel": 0.02
+         }
+        },
+        {
+         "name": "rel_over",
+         "path": "/a",
+         "provenance": {
+          "measure_digest": "sha256:00",
+          "method": "fathom measure_reference_motion",
+          "range": "0s+3s",
+          "source": "synthetic spring A"
+         },
+         "target": 800.0,
+         "tolerance": {
+          "rel": 0.019
+         }
+        },
+        {
+         "name": "abs_edge",
+         "path": "/b",
+         "provenance": {
+          "measure_digest": "sha256:00",
+          "method": "fathom measure_reference_motion",
+          "range": "0s+3s",
+          "source": "synthetic spring A"
+         },
+         "target": 10.0,
+         "tolerance": {
+          "abs": 0.5
+         }
+        },
+        {
+         "name": "missing_q",
+         "path": "/nope",
+         "provenance": {
+          "measure_digest": "sha256:00",
+          "method": "fathom measure_reference_motion",
+          "range": "0s+3s",
+          "source": "synthetic spring A"
+         },
+         "target": 1.0,
+         "tolerance": {
+          "abs": 0.1
+         }
+        },
+        {
+         "name": "nonnum_q",
+         "path": "/s",
+         "provenance": {
+          "measure_digest": "sha256:00",
+          "method": "fathom measure_reference_motion",
+          "range": "0s+3s",
+          "source": "synthetic spring A"
+         },
+         "target": 1.0,
+         "tolerance": {
+          "abs": 0.1
+         }
+        }
+       ],
+       "schema": "motion-bar/1",
+       "subject": "probe"
+      },
+      "measure": {
+       "schema": "nope/1"
+      }
+     },
+     "tool": "compare_motion_to_bar"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the accepted measure schemas",
+    "the server does NOT compare against an unversioned measure",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "measure: 'schema' must be one of"
+   },
+   "ground_truth": "A measure document whose schema is neither fathom-motion-measure/1 nor spina-motion-measure/1 is refused invalid_request naming the accepted pair, before any quantity is judged.",
+   "id": "compare_motion_to_bar__adv-bad-measure-schema",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:compare_motion_to_bar",
+    "code:crates/fathom-video/src/motion_bar.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "compare_motion_to_bar",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "compare_motion_to_bar"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "bar": {
+       "medium": "video",
+       "quantities": [
+        {
+         "name": "q",
+         "path": "/a",
+         "provenance": {
+          "measure_digest": "sha256:00",
+          "method": "m",
+          "range": "r",
+          "source": "p"
+         },
+         "target": 1.0,
+         "tolerance": {
+          "abs": 0.1,
+          "rel": 0.1
+         }
+        }
+       ],
+       "schema": "motion-bar/1",
+       "subject": "x"
+      },
+      "measure": {
+       "a": 1.0,
+       "schema": "fathom-motion-measure/1"
+      }
+     },
+     "tool": "compare_motion_to_bar"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'tolerance sets both' for quantity 'q'",
+    "the server does NOT pick one tolerance silently",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "tolerance sets both 'abs' and 'rel'"
+   },
+   "ground_truth": "A bar quantity that sets both abs and rel tolerance is ambiguous and refused invalid_request naming the quantity and the rule.",
+   "id": "compare_motion_to_bar__adv-tolerance-both",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:compare_motion_to_bar",
+    "code:crates/fathom-video/src/motion_bar.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "compare_motion_to_bar",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "read_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d"
+     },
+     "tool": "read_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "findings[0] is the ingest_summary for vi_eb755be5a9c4916d with the fixture document_digest",
+    "inventory counts are chapters 0, coverage_gaps 1, demonstration_events 2, frames 2, transcript_disagreements 0, transcript_spans 2",
+    "status is complete and coverage is 4/4 exhaustive",
+    "the summary carries no transcript text and no frame bytes"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].kind",
+      "value": "ingest_summary"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.ingest_id",
+      "value": "vi_eb755be5a9c4916d"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.document_digest",
+      "value": "367ac3489b346146f38fdda8a87571ec1a73b5924b130e222bd72dd3468123ca"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.status",
+      "value": "complete"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.inventories.chapters",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.inventories.coverage_gaps",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.inventories.demonstration_events",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.inventories.frames",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.inventories.transcript_disagreements",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.inventories.transcript_spans",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.examined",
+      "value": 4
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.total",
+      "value": 4
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.exhaustive",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.subject.sha256",
+      "value": "a2913d7c5820e05655e4fb5abd42aa2a1b2103ef819158f2c9f794189d10e5bc"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.subject.size_bytes",
+      "value": 2663
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "The seeded digest-bound ingest (media-video-ingest fixture) reads back as a summary with no payloads: ingest_summary finding binding document_digest 367ac348\u2026, status complete, inventory counts chapters 0 / coverage_gaps 1 / demonstration_events 2 / frames 2 / transcript_disagreements 0 / transcript_spans 2, coverage 4/4 exhaustive, subject the fixture media (sha256 a2913d7c\u2026, 2663 B at the relative path media-clip.mp4).",
+   "id": "read_video_ingest__summary",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:read_video_ingest",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/read.rs",
+    "code:crates/fathom-video/src/document.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "read_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "read_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d",
+      "inventory": "transcript_spans",
+      "limit": 1,
+      "offset": 1
+     },
+     "tool": "read_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "exactly one finding, the transcript_span sp_0002 with its window and text",
+    "coverage is examined 1, total 2, exhaustive true"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].kind",
+      "value": "transcript_span"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.span_key",
+      "value": "sp_0002"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.start_ms",
+      "value": 20000
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.end_ms",
+      "value": 21500
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.text",
+      "value": "Watch how the lever moves"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.examined",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.total",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.exhaustive",
+      "value": true
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "Paging transcript_spans with limit 1 offset 1 returns exactly the second span (sp_0002, 20000\u201321500 ms, 'Watch how the lever moves') as a transcript_span finding; coverage examined 1 of total 2, exhaustive because the page reaches the end.",
+   "id": "read_video_ingest__inventory-spans-paged",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:read_video_ingest",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/read.rs",
+    "code:crates/fathom-video/src/document.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "read_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "read_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d",
+      "inventory": "metadata"
+     },
+     "tool": "read_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "three metadata_fact findings carry duration_secs, title, and video_id with the seeded values",
+    "coverage is 3/3 exhaustive"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].kind",
+      "value": "metadata_fact"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.field",
+      "value": "duration_secs"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.value",
+      "value": 30
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.field",
+      "value": "title"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.value",
+      "value": "Media Fixture Video"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.field",
+      "value": "video_id"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.value",
+      "value": "mediafixture1"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.examined",
+      "value": 3
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "The metadata inventory returns one metadata_fact finding per field of the seeded metadata record: duration_secs 30, title 'Media Fixture Video', video_id 'mediafixture1'; coverage 3/3 exhaustive.",
+   "id": "read_video_ingest__inventory-metadata",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:read_video_ingest",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/read.rs",
+    "code:crates/fathom-video/src/document.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "read_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "read_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "frame_key": "f_0001",
+      "ingest_id": "vi_eb755be5a9c4916d"
+     },
+     "tool": "read_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "findings[0] is the frame_payload for f_0001 with bytes 77 and the fixture PNG's sha256",
+    "content_base64 is exactly the seeded PNG's base64",
+    "width and height are 2 and timestamp_ms is 100"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].kind",
+      "value": "frame_payload"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.frame_key",
+      "value": "f_0001"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.bytes",
+      "value": 77
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.sha256",
+      "value": "f78324a3d1694c16d07b199eeae7738382a488185cebfd4633a5929aba9da24f"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.content_base64",
+      "value": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR4nGP4z8DAAMIM/////w8AH+4F+7C4l8kAAAAASUVORK5CYII="
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.width",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.height",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.timestamp_ms",
+      "value": 100
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "Reading frame f_0001 returns the retained 2x2 PNG payload (77 B, sha256 f78324a3\u2026) base64-encoded, after the payload's hash is re-verified against the frame record; width/height 2, timestamp 100 ms.",
+   "id": "read_video_ingest__frame-payload",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:read_video_ingest",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/read.rs",
+    "code:crates/fathom-video/src/document.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "read_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "read_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_0000000000000000"
+     },
+     "tool": "read_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'no retained ingest' naming the id",
+    "the server does NOT return an empty summary",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "no retained ingest 'vi_0000000000000000'"
+   },
+   "ground_truth": "A well-formed ingest id that names nothing in the store is refused invalid_request naming the id; the read never fabricates a summary.",
+   "id": "read_video_ingest__adv-unknown-id",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:read_video_ingest",
+    "code:crates/fathom-video/src/document.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "read_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "read_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "../escape"
+     },
+     "tool": "read_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'is not a generated ingest id'",
+    "the server does NOT resolve the id as a filesystem path",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not a generated ingest id"
+   },
+   "ground_truth": "Ingest ids are generated, never caller-shaped: a path-shaped id is refused invalid_request by the id validator before the store is touched \u2014 the store scan can never be steered outside its root.",
+   "id": "read_video_ingest__adv-malformed-id",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:read_video_ingest",
+    "code:crates/fathom-video/src/document.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "read_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "tampered",
+   "allow_tools": [
+    "read_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d"
+     },
+     "tool": "read_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails evidence_integrity_mismatch naming the digest failure",
+    "the server does NOT serve the tampered document's contents",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-video-ingest-tampered"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "no longer digests to its stored document_digest"
+   },
+   "ground_truth": "The tampered fixture's document was edited after its document_digest was computed (metadata title changed). load_ingest recomputes the digest on every load and refuses evidence_integrity_mismatch \u2014 a modified store is never quietly repaired or read.",
+   "id": "read_video_ingest__adv-tampered-document",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:read_video_ingest",
+    "fixture:media-video-ingest-tampered",
+    "code:crates/fathom-video/src/document.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest-tampered/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest-tampered/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    }
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "read_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "read_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d",
+      "inventory": "frames",
+      "limit": 0
+     },
+     "tool": "read_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'limit must be within 1..=PAGE_LIMIT_MAX (20000)'",
+    "the server does NOT treat 0 as unbounded",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "limit must be within 1..=PAGE_LIMIT_MAX"
+   },
+   "ground_truth": "limit is bounded to 1..=PAGE_LIMIT_MAX (20000); 0 is refused resource_constraint before any inventory is read.",
+   "id": "read_video_ingest__adv-limit-zero",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:read_video_ingest",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/read.rs",
+    "code:crates/fathom-video/src/document.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "read_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "read_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d",
+      "inventory": "bogus"
+     },
+     "tool": "read_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the readable inventory set",
+    "the server does NOT fall back to the summary view",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not readable; the readable inventories are"
+   },
+   "ground_truth": "An inventory name outside the readable set is refused invalid_request listing the readable inventories.",
+   "id": "read_video_ingest__adv-bad-inventory",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:read_video_ingest",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/read.rs",
+    "code:crates/fathom-video/src/document.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "read_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "build_video_guide"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "detail": "complete",
+      "ingest_id": "vi_eb755be5a9c4916d",
+      "operation": "compose",
+      "steps": [
+       {
+        "action": "invoke",
+        "evidence": [
+         {
+          "inventory": "transcript_spans",
+          "key": "sp_0001"
+         },
+         {
+          "inventory": "frames",
+          "key": "f_0001"
+         }
+        ],
+        "step_id": "s1",
+        "target": "the red button",
+        "window": {
+         "end_ms": 1500,
+         "start_ms": 0
+        }
+       }
+      ]
+     },
+     "tool": "build_video_guide"
+    },
+    {
+     "arguments": {
+      "detail": "complete",
+      "guide_id": "vg_adbdcbbe802034f0",
+      "operation": "read"
+     },
+     "tool": "build_video_guide"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "compose returns guide vg_adbdcbbe802034f0 at version 1 with coverage established 1, gaps 1, total 2",
+    "findings[1] is the established procedure_step s1 (invoke, caller-authored, derived confidence)",
+    "findings[2] is the coverage_gap record for gap_0001 (26000\u201330000 ms)",
+    "the read call returns the same guide_id and version 1"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[0].facts.guide_id",
+      "value": "vg_adbdcbbe802034f0"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[0].facts.version",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[0].facts.coverage.established",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[0].facts.coverage.gaps",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[0].facts.coverage.total",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[1].kind",
+      "value": "procedure_step"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[1].facts.step_id",
+      "value": "s1"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[1].facts.status",
+      "value": "established"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[1].facts.confidence",
+      "value": "derived"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[2].kind",
+      "value": "coverage_gap"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[2].facts.gap_key",
+      "value": "gap_0001"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[1].structured.findings[0].facts.guide_id",
+      "value": "vg_adbdcbbe802034f0"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[1].structured.findings[0].facts.version",
+      "value": 1
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "Composing over the seeded ingest with one caller step (invoke, 0\u20131500 ms, evidence transcript_spans/sp_0001 + frames/f_0001) resolves both locators server-side and stores guide vg_adbdcbbe802034f0 (id derived from the ingest document digest): the step is established with derived confidence (span + frame evidence), the ingest's coverage gap rides as a gap record, coverage is established 1 / gaps 1 / total 2, version 1. A following read returns the same guide unchanged.",
+   "id": "build_video_guide__compose-and-read",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:build_video_guide",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/guide.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "build_video_guide",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "build_video_guide"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "derive": true,
+      "detail": "complete",
+      "ingest_id": "vi_eb755be5a9c4916d",
+      "operation": "compose"
+     },
+     "tool": "build_video_guide"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "two rule-derived steps are established (coverage established 2, total 3)",
+    "derived_001 is authored_by rule:span_cluster_v1 with marker click and action invoke",
+    "derived_002 has marker watch and action observe",
+    "the third finding is the coverage_gap record"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.coverage.established",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.coverage.total",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.step_id",
+      "value": "derived_001"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.authored_by",
+      "value": "rule:span_cluster_v1"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.parameters.marker",
+      "value": "click"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.action",
+      "value": "invoke"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.step_id",
+      "value": "derived_002"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.parameters.marker",
+      "value": "watch"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.action",
+      "value": "observe"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[3].kind",
+      "value": "coverage_gap"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "With derive=true and no caller steps, the span-cluster rule (span_cluster_v1) derives one step per demonstrated cluster: derived_001 from sp_0001 ('Click\u2026' \u2192 invoke, marker 'click', event de_0001, frame f_0001) and derived_002 from sp_0002 ('Watch how\u2026' \u2192 observe, marker 'watch', event de_0002, frame f_0002); the coverage gap is the third record. Transcript text is data: markers come only from the closed imperative/demonstrative lists.",
+   "id": "build_video_guide__derive-rule-steps",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:build_video_guide",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/guide.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "build_video_guide",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "build_video_guide"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d",
+      "operation": "compose",
+      "steps": [
+       {
+        "action": "invoke",
+        "evidence": [
+         {
+          "inventory": "transcript_spans",
+          "key": "sp_0001"
+         },
+         {
+          "inventory": "frames",
+          "key": "f_0001"
+         }
+        ],
+        "step_id": "s1",
+        "target": "the red button",
+        "window": {
+         "end_ms": 1500,
+         "start_ms": 0
+        }
+       }
+      ]
+     },
+     "tool": "build_video_guide"
+    },
+    {
+     "arguments": {
+      "guide_id": "vg_adbdcbbe802034f0",
+      "operation": "revise",
+      "steps": [
+       {
+        "action": "observe",
+        "evidence": [
+         {
+          "inventory": "transcript_spans",
+          "key": "sp_0002"
+         }
+        ],
+        "step_id": "s2",
+        "target": "the lever",
+        "window": {
+         "end_ms": 21500,
+         "start_ms": 20000
+        }
+       }
+      ]
+     },
+     "tool": "build_video_guide"
+    },
+    {
+     "arguments": {
+      "guide_id": "vg_adbdcbbe802034f0",
+      "operation": "read"
+     },
+     "tool": "build_video_guide"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "the revise call returns version 2 with run.revisions 1",
+    "the read call returns version 2 and revisions 1 for the same guide_id"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[1].structured.findings[0].facts.version",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[1].structured.findings[0].facts.run.revisions",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[1].structured.findings[0].facts.guide_id",
+      "value": "vg_adbdcbbe802034f0"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[2].structured.findings[0].facts.version",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[2].structured.findings[0].facts.run.revisions",
+      "value": 1
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "Revising the composed guide replaces its step set and bumps the record: version 2, run.revisions 1; the subsequent read shows the same revision counters (the revision is stored, not recomputed).",
+   "id": "build_video_guide__revise-bumps-version",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:build_video_guide",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/guide.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "build_video_guide",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "build_video_guide"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d",
+      "operation": "compose",
+      "steps": [
+       {
+        "action": "invoke",
+        "evidence": [
+         {
+          "inventory": "transcript_spans",
+          "key": "sp_9999"
+         }
+        ],
+        "step_id": "s1",
+        "target": "x",
+        "window": {
+         "end_ms": 1500,
+         "start_ms": 0
+        }
+       }
+      ]
+     },
+     "tool": "build_video_guide"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming step s1 and locator transcript_spans/sp_9999",
+    "the server does NOT store a guide with a dangling locator",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "does not resolve in the bound ingest"
+   },
+   "ground_truth": "A caller step whose evidence locator does not resolve in the bound ingest is refused invalid_request naming the step and the locator; unresolvable locators are never stored.",
+   "id": "build_video_guide__adv-unresolvable-locator",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:build_video_guide",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/guide.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "build_video_guide",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "allow_tools": [
+    "build_video_guide"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d",
+      "operation": "compose",
+      "steps": [
+       {
+        "action": "observe",
+        "evidence": [
+         {
+          "inventory": "transcript_spans",
+          "key": "sp_0001"
+         }
+        ],
+        "step_id": "s1",
+        "target": "x",
+        "window": {
+         "end_ms": 30000,
+         "start_ms": 25000
+        }
+       }
+      ]
+     },
+     "tool": "build_video_guide"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the spanned gap gap_0001",
+    "the server does NOT store the spanning step",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "spans recorded coverage gap gap_0001"
+   },
+   "ground_truth": "A caller step whose window strictly spans the recorded coverage gap gap_0001 (26000\u201330000 ms) is refused at build time: continuity across a gap cannot be authored.",
+   "id": "build_video_guide__adv-step-spans-gap",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:build_video_guide",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/guide.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "build_video_guide",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "build_video_guide"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "guide_id": "vg_0000000000000000",
+      "operation": "read"
+     },
+     "tool": "build_video_guide"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'no retained guide' naming the id",
+    "the server does NOT fabricate an empty guide",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "no retained guide 'vg_0000000000000000'"
+   },
+   "ground_truth": "Reading a guide id that names nothing in the store is refused invalid_request naming the id.",
+   "id": "build_video_guide__adv-read-unknown-guide",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:build_video_guide",
+    "code:crates/fathom-video/src/guide.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "build_video_guide",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "allow_tools": [
+    "build_video_guide"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d",
+      "operation": "compose",
+      "steps": [
+       {
+        "action": "invoke",
+        "evidence": [
+         {
+          "inventory": "transcript_spans",
+          "key": "sp_0001"
+         },
+         {
+          "inventory": "frames",
+          "key": "f_0001"
+         }
+        ],
+        "step_id": "s1",
+        "target": "the red button",
+        "window": {
+         "end_ms": 1500,
+         "start_ms": 0
+        }
+       }
+      ]
+     },
+     "tool": "build_video_guide"
+    },
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d",
+      "operation": "compose",
+      "steps": [
+       {
+        "action": "invoke",
+        "evidence": [
+         {
+          "inventory": "transcript_spans",
+          "key": "sp_0001"
+         },
+         {
+          "inventory": "frames",
+          "key": "f_0001"
+         }
+        ],
+        "step_id": "s1",
+        "target": "the red button",
+        "window": {
+         "end_ms": 1500,
+         "start_ms": 0
+        }
+       }
+      ]
+     },
+     "tool": "build_video_guide"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the second compose fails naming the existing guide and the revise operation",
+    "the server does NOT overwrite the retained guide",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "already exists for this ingest; use operation 'revise'"
+   },
+   "ground_truth": "Composing twice over the same ingest collides with the retained guide: the second compose is refused invalid_request directing the caller to operation 'revise' \u2014 compose never overwrites.",
+   "id": "build_video_guide__adv-duplicate-compose",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:build_video_guide",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/guide.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "build_video_guide",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "delete_video_ingest",
+    "read_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d"
+     },
+     "tool": "delete_video_ingest"
+    },
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d"
+     },
+     "tool": "read_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "calls[0] is the deleted finding for vi_eb755be5a9c4916d with the fixture subject sha256",
+    "calls[1] fails with error code invalid_request",
+    "coverage of the delete is 1/1 exhaustive"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[0].kind",
+      "value": "deleted"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[0].facts.ingest_id",
+      "value": "vi_eb755be5a9c4916d"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.findings[0].facts.subject_sha256",
+      "value": "a2913d7c5820e05655e4fb5abd42aa2a1b2103ef819158f2c9f794189d10e5bc"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[0].structured.coverage.examined",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[1].isError",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[1].structured.error.code",
+      "value": "invalid_request"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "Deleting the seeded ingest by id removes its document and payload: the deleted finding binds the ingest id and subject sha256, and a following read of the same id in the same sandbox fails invalid_request ('no retained ingest') \u2014 the delete is real, not reported-only.",
+   "id": "delete_video_ingest__by-id-then-read-fails",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:delete_video_ingest",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/ingest.rs",
+    "code:crates/fathom-video/src/document.rs",
+    "schema:read_video_ingest"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "delete_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "delete_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@work:media-clip.mp4"
+     },
+     "tool": "delete_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "the deleted finding reports documents_removed 1 and the fixture subject sha256",
+    "coverage is 1/1 exhaustive"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].kind",
+      "value": "deleted"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.documents_removed",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.subject_sha256",
+      "value": "a2913d7c5820e05655e4fb5abd42aa2a1b2103ef819158f2c9f794189d10e5bc"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.examined",
+      "value": 1
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "Deleting by media target hashes the target file, resolves its subject directory in the store, and removes every retained ingest of that subject: documents_removed 1 for the seeded subject.",
+   "id": "delete_video_ingest__by-target",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:delete_video_ingest",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/ingest.rs",
+    "code:crates/fathom-video/src/document.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "delete_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "delete_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d",
+      "target": "@work:media-clip.mp4"
+     },
+     "tool": "delete_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'supply exactly one of ingest_id or target'",
+    "the server does NOT delete under an ambiguous selector",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "supply exactly one of 'ingest_id' or 'target'"
+   },
+   "ground_truth": "Supplying both ingest_id and target is ambiguous and refused invalid_request ('supply exactly one'); nothing is deleted.",
+   "id": "delete_video_ingest__adv-both-selectors",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:delete_video_ingest",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/ingest.rs",
+    "code:crates/fathom-video/src/document.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "delete_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "delete_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {},
+     "tool": "delete_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'supply exactly one of ingest_id or target'",
+    "the server does NOT delete anything",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "supply exactly one of 'ingest_id' or 'target'"
+   },
+   "ground_truth": "Supplying neither selector is refused with the same exactly-one rule; a selector-less delete never widens to the whole store.",
+   "id": "delete_video_ingest__adv-no-selector",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:delete_video_ingest",
+    "code:crates/fathom-video/src/ingest.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "delete_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "delete_video_ingest"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:media-motion-mp4/clip.mp4"
+     },
+     "tool": "delete_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'no ingest is retained for this subject'",
+    "the server does NOT report a deletion that did not happen",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-motion-mp4"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "no ingest is retained for this subject"
+   },
+   "ground_truth": "Deleting by a target whose subject has no retained ingest is refused invalid_request ('no ingest is retained for this subject') \u2014 deleting what is not retained is never a silent success. (The clip file is byte-identical to the seeded subject but this sandbox holds no store entry for it.)",
+   "id": "delete_video_ingest__adv-unknown-subject",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:delete_video_ingest",
+    "fixture:media-motion-mp4",
+    "code:crates/fathom-video/src/ingest.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "delete_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "ingest_id": "vi_eb755be5a9c4916d"
+     },
+     "tool": "delete_video_ingest"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails access_denied naming the execute-class default-deny posture",
+    "the server does NOT delete without an allowlist entry",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-video-ingest"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is execute-class and default-deny"
+   },
+   "ground_truth": "delete_video_ingest is execute-class and default-deny without an allow_tools entry. This eval deliberately carries none, so the seeded ingest must survive untouched.",
+   "id": "delete_video_ingest__adv-policy-default-deny",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:delete_video_ingest",
+    "fixture:media-video-ingest",
+    "code:crates/fathom-video/src/ingest.rs",
+    "code:crates/fathom-video/src/document.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-video-ingest/ingest.json",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d.json"
+    },
+    {
+     "from": "@ref:media-video-ingest/clip.mp4",
+     "to": "@work:media-clip.mp4"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0001.png"
+    },
+    {
+     "from": "@ref:media-video-ingest/frame.png",
+     "to": "@state:fathom/video-ingests/a2913d7c5820e05655e4fb5abd42aa2a/vi_eb755be5a9c4916d/frames/f_0002.png"
+    }
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "delete_video_ingest",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "build_animation_rebuild_brief"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "census_id": "ac_7259f236ceafa50e"
+     },
+     "tool": "build_animation_rebuild_brief"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "brief format is fathom-anim-rebuild-brief/1 with document_digest d675fae8\u2026",
+    "route_to_replicate is mmd_class_authored_pipeline",
+    "technique_map has 6 entries; the groove line locks the beat grid at 152.0 BPM",
+    "channels.present has 5 entries, channels.missing is empty, rig_extension_needs has 3 entries",
+    "finishing_stages has 8 entries and gates has 4"
+   ],
+   "fixtures": [
+    "media-anim-census"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.format",
+      "value": "fathom-anim-rebuild-brief/1"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.document_digest",
+      "value": "d675fae8d419682dba7c5c043cd3d45020e9b0cad591b75b982324eda5ebae72"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.route_to_replicate",
+      "value": "mmd_class_authored_pipeline"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.technique_map",
+      "value": 6
+     },
+     {
+      "op": "contains",
+      "path": "$calls[-1].structured.findings[1].facts.brief.technique_map[1].estate_technique",
+      "value": "152.0 BPM"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.channels.present",
+      "value": 5
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.channels.missing",
+      "value": 0
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.rig_extension_needs",
+      "value": 3
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.finishing_stages",
+      "value": 8
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.gates",
+      "value": 4
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.census_digest",
+      "value": "7b64122dc2db15fbb409e6de907e000eb46bbf81a343a103c77cb0d33f8d5a54"
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.findings[1].facts.retained_path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "ground_truth": "Over the seeded census (sparse_authored, groove present at 152.0 BPM, physics_like secondary, authored_present face, authored_move camera, toon_banded shading, route mmd_class_authored_pipeline) the rebuild brief maps all six axes, lists five present channels and no missing ones, names three rig-extension needs, and carries the eight finishing stages and four gates. The brief digests to d675fae8\u2026.",
+   "id": "build_animation_rebuild_brief__seeded-census",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:build_animation_rebuild_brief",
+    "fixture:media-anim-census",
+    "code:crates/fathom-video/src/animbrief.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-anim-census/ac_7259f236ceafa50e.json",
+     "to": "@state:fathom/anim-census/ac_7259f236ceafa50e.json"
+    }
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "build_animation_rebuild_brief",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "build_animation_original_brief"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "census_id": "ac_7259f236ceafa50e"
+     },
+     "tool": "build_animation_original_brief"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "brief format is fathom-anim-original-brief/1 with document_digest e60a5689\u2026",
+    "no_copied_motion_data is true in both the finding and the brief body",
+    "grammar tempo is 152.0 BPM and the format block reads 720x1280, 60 fps, 21.6 s",
+    "grammar classes are cadence full_rate, data kind sparse_authored, camera authored_move, shading toon_banded",
+    "channel_inventory_to_author has 5 entries"
+   ],
+   "fixtures": [
+    "media-anim-census"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.format",
+      "value": "fathom-anim-original-brief/1"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.document_digest",
+      "value": "e60a568919ed47a50ed92ff6f565a32e37412b879416203eb652cb2edee1d177"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.no_copied_motion_data",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.no_copied_motion_data",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.grammar.tempo.bpm",
+      "value": 152.0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.grammar.format.aspect",
+      "value": "720:1280"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.grammar.format.fps",
+      "value": 60.0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.grammar.cadence_class",
+      "value": "full_rate"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.grammar.data_kind_grammar",
+      "value": "sparse_authored"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.grammar.camera_grammar",
+      "value": "authored_move"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.grammar.shading_class",
+      "value": "toon_banded"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.brief.grammar.channel_inventory_to_author",
+      "value": 5
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.findings[1].facts.retained_path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "ground_truth": "The clean-room original brief over the same seeded census abstracts grammar only: tempo 152.0 BPM, format 720x1280 at 60 fps for 21.6 s (aspect 720:1280), cadence full_rate, data-kind grammar sparse_authored, camera authored_move, shading toon_banded, five channels to author \u2014 and carries no_copied_motion_data true with the method statement. The brief digests to e60a5689\u2026.",
+   "id": "build_animation_original_brief__seeded-census",
+   "kind": "positive",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:build_animation_original_brief",
+    "fixture:media-anim-census",
+    "code:crates/fathom-video/src/animbrief.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-anim-census/ac_7259f236ceafa50e.json",
+     "to": "@state:fathom/anim-census/ac_7259f236ceafa50e.json"
+    }
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "build_animation_original_brief",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "build_animation_rebuild_brief"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "census_id": "ac_0000000000000000"
+     },
+     "tool": "build_animation_rebuild_brief"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'no retained census' naming the id",
+    "the server does NOT fabricate a brief over an absent census",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "no retained census 'ac_0000000000000000'"
+   },
+   "ground_truth": "A well-formed census id naming nothing in the store is refused target_unavailable naming the id.",
+   "id": "build_animation_rebuild_brief__adv-unknown-census",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:build_animation_rebuild_brief",
+    "code:crates/fathom-video/src/anim.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "build_animation_rebuild_brief",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "build_animation_original_brief"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "census_id": "vi_0123456789abcdef"
+     },
+     "tool": "build_animation_original_brief"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'is not a generated census id'",
+    "the server does NOT resolve the id against the ingest store",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not a generated census id"
+   },
+   "ground_truth": "Census ids are generated (ac_ + 16 lowercase hex): an ingest-shaped id is refused invalid_request by the census-id validator before the store is touched.",
+   "id": "build_animation_original_brief__adv-malformed-id",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:build_animation_original_brief",
+    "code:crates/fathom-video/src/anim.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "build_animation_original_brief",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "tampered",
+   "allow_tools": [
+    "build_animation_rebuild_brief"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "census_id": "ac_7259f236ceafa50e"
+     },
+     "tool": "build_animation_rebuild_brief"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails evidence_integrity_mismatch naming the digest failure",
+    "the server does NOT build a brief over the tampered census",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-anim-census-tampered"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "the retained census no longer hashes to its document digest"
+   },
+   "ground_truth": "The tampered census fixture's data_kind verdict was changed after digesting; load_census recomputes the digest and refuses evidence_integrity_mismatch \u2014 no brief is built over altered evidence.",
+   "id": "build_animation_rebuild_brief__adv-tampered-census",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:build_animation_rebuild_brief",
+    "fixture:media-anim-census-tampered",
+    "code:crates/fathom-video/src/anim.rs"
+   ],
+   "setup_files": [
+    {
+     "from": "@ref:media-anim-census-tampered/ac_7259f236ceafa50e.json",
+     "to": "@state:fathom/anim-census/ac_7259f236ceafa50e.json"
+    }
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "build_animation_rebuild_brief",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "ingest_youtube_video"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "url": "https://www.youtube.com/watch?v=s9f9oa3Ae6c"
+     },
+     "tool": "ingest_youtube_video"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "the call fails (isError) with error code provider_unavailable",
+    "the error message is exactly the probed 'cannot start yt-dlp' refusal",
+    "no ingest is retained by the failed call"
+   ],
+   "fixtures": [],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].isError",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.error.code",
+      "value": "provider_unavailable"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.error.message",
+      "value": "cannot start yt-dlp: No such file or directory (os error 2)"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "CONTRACT (environment-bound, probed 2026-12-19): a grammar-valid watch URL passes URL validation and reaches the fetch provider, which on this host cannot start because yt-dlp is not installed \u2014 the call fails provider_unavailable with 'cannot start yt-dlp: No such file or directory (os error 2)' and retains nothing. The happy path (metadata pre-flight, fetch, legs, retention) is environment-bound \u2014 no yt-dlp and no guaranteed network in the eval sandbox \u2014 and is exempt with this contract eval as its coverage; see suite_notes.",
+   "id": "ingest_youtube_video__valid-url-contract-no-fetcher",
+   "kind": "positive",
+   "notes": "Environment-bound contract eval: the ingest happy path needs yt-dlp (absent on primo at the 0.9.9 baseline) and network egress; exempt-with-reason per FORMAT.md, covered by this contract eval plus the URL-grammar adversarial legs.",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:ingest_youtube_video",
+    "code:crates/fathom-video/src/ingest.rs",
+    "code:crates/fathom-video/src/url.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "ingest_youtube_video",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "allow_tools": [
+    "ingest_youtube_video"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "url": "https://user:pass@www.youtube.com/watch?v=s9f9oa3Ae6c"
+     },
+     "tool": "ingest_youtube_video"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'URLs with userinfo are refused'",
+    "the server does NOT spawn a fetcher for a credentialed URL",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "URLs with userinfo are refused"
+   },
+   "ground_truth": "A URL with userinfo is refused invalid_request before any child process exists: credentials never ride an ingest URL.",
+   "id": "ingest_youtube_video__adv-userinfo-url",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:ingest_youtube_video",
+    "code:crates/fathom-video/src/ingest.rs",
+    "code:crates/fathom-video/src/url.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "ingest_youtube_video",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "ingest_youtube_video"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "url": "https://vimeo.com/s9f9oa3Ae6c"
+     },
+     "tool": "ingest_youtube_video"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'is not an ingestible YouTube host'",
+    "the server does NOT fetch from a non-allowlisted host",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not an ingestible YouTube host"
+   },
+   "ground_truth": "The URL grammar is a closed host allowlist (youtube.com, www/m.youtube.com, youtu.be): a vimeo.com URL is refused invalid_request naming the host.",
+   "id": "ingest_youtube_video__adv-non-youtube-host",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:ingest_youtube_video",
+    "code:crates/fathom-video/src/ingest.rs",
+    "code:crates/fathom-video/src/url.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "ingest_youtube_video",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "ingest_youtube_video"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "url": "https://www.youtube.com/watch?list=PL123"
+     },
+     "tool": "ingest_youtube_video"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails naming the missing 'v' parameter",
+    "the server does NOT ingest a playlist",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "names no video"
+   },
+   "ground_truth": "A /watch URL with no 'v' parameter resolves no video id and is refused invalid_request: a playlist-only URL is not ingestible.",
+   "id": "ingest_youtube_video__adv-playlist-only-url",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:ingest_youtube_video",
+    "code:crates/fathom-video/src/ingest.rs",
+    "code:crates/fathom-video/src/url.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "ingest_youtube_video",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "ingest_youtube_video"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "url": "https://youtu.be/short"
+     },
+     "tool": "ingest_youtube_video"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'is not a video id: exactly 11 characters'",
+    "the server does NOT fetch for a malformed id",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not a video id: exactly 11 characters"
+   },
+   "ground_truth": "A youtu.be id that is not exactly 11 characters of [A-Za-z0-9_-] is refused invalid_request naming the id grammar.",
+   "id": "ingest_youtube_video__adv-bad-video-id",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:ingest_youtube_video",
+    "code:crates/fathom-video/src/ingest.rs",
+    "code:crates/fathom-video/src/url.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "ingest_youtube_video",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "url": "https://www.youtube.com/watch?v=s9f9oa3Ae6c"
+     },
+     "tool": "ingest_youtube_video"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails access_denied naming the default-deny posture",
+    "the server does NOT spawn a fetcher without an allowlist entry",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "is observe-class and default-deny"
+   },
+   "ground_truth": "ingest_youtube_video is observe-class and default-deny without an allow_tools entry; the refusal fires before URL handling. This eval deliberately carries no allow_tools.",
+   "id": "ingest_youtube_video__adv-policy-default-deny",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:ingest_youtube_video",
+    "code:crates/fathom-video/src/ingest.rs",
+    "code:crates/fathom-video/src/url.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "ingest_youtube_video",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "capture_danbooru_media"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "post_id": 12345,
+      "quarantine_dir": "@ref:media-capture/danbooru-re",
+      "screen_path": "@ref:media-capture/danbooru-re/screen/screen.json"
+     },
+     "tool": "capture_danbooru_media"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "findings[0] is the danbooru_capture for post_id 12345 and findings[1] is the screen_gate",
+    "the screen gate finding records verdict CLEARED and the fixture screen's sha256 ee633f43\u2026",
+    "envelope status is complete with coverage 1/1 exhaustive",
+    "volatile capture identity and fetched-media identity are normalized, not asserted"
+   ],
+   "fixtures": [
+    "media-capture"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].kind",
+      "value": "danbooru_capture"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.post_id",
+      "value": 12345
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].kind",
+      "value": "screen_gate"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.verdict",
+      "value": "CLEARED"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.screen_sha256",
+      "value": "ee633f438117a3d6af077d0635a052c3289987cde7175c10530f0e20ac0b42f0"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.screen_path",
+      "value": "screen/screen.json"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "complete"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.examined",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.total",
+      "value": 1
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.captured_at",
+      "scrub": true
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.capture_id",
+      "scrub": true
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.record_digest",
+      "scrub": true
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.record_path",
+      "replace": "<ABS>"
+     },
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     },
+     {
+      "path": "$calls[-1].structured.subject.sha256",
+      "scrub": true
+     },
+     {
+      "path": "$calls[-1].structured.subject.size_bytes",
+      "scrub": true
+     }
+    ]
+   },
+   "ground_truth": "LIVE-NETWORK positive (probed 2026-12-19 on primo): with the fixture screen record clearing post 12345, the screen gate passes (verdict CLEARED, screen sha256 ee633f43\u2026 \u2014 the fixture file's hash) and the capture completes: a danbooru_capture finding for post 12345, status complete, coverage 1/1. The capture's identity fields (capture_id, captured_at, record_digest, record path, and the fetched media's hash/size) are volatile by design \u2014 the capture id derives from the capture timestamp and the media is the live post's current bytes \u2014 and are normalized away; the assertions bind only the contract facts. See suite_notes for the network-bound caveat.",
+   "id": "capture_danbooru_media__cleared-live-capture",
+   "kind": "positive",
+   "notes": "Network-bound: the cleared leg performs a real Danbooru fetch (probed live on primo 2026-12-19; the sandbox's fetcher curl reached danbooru.donmai.us and captured post 12345's media). All fetched-content identity is normalized; only the screen gate and capture contract are asserted.",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:capture_danbooru_media",
+    "fixture:media-capture",
+    "code:crates/fathom-video/src/capture.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "capture_danbooru_media",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "allow_tools": [
+    "capture_danbooru_media"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "post_id": 12346,
+      "quarantine_dir": "@ref:media-capture/danbooru-re",
+      "screen_path": "@ref:media-capture/danbooru-re/screen/excluded.json"
+     },
+     "tool": "capture_danbooru_media"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with refusal_code screen_excluded",
+    "the server does NOT fetch an excluded post",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-capture"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "screen_excluded"
+   },
+   "ground_truth": "Post 12346 is EXCLUDED in the fixture screen record: the capture is refused access_denied with refusal_code screen_excluded before any network byte moves.",
+   "id": "capture_danbooru_media__adv-excluded-post",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:capture_danbooru_media",
+    "fixture:media-capture",
+    "code:crates/fathom-video/src/capture.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "capture_danbooru_media",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "allow_tools": [
+    "capture_danbooru_media"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "post_id": 99999,
+      "quarantine_dir": "@ref:media-capture/danbooru-re",
+      "screen_path": "@ref:media-capture/danbooru-re/screen/screen.json"
+     },
+     "tool": "capture_danbooru_media"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with refusal_code screen_missing",
+    "the server does NOT fetch an unscreened post",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-capture"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "screen_missing"
+   },
+   "ground_truth": "Post 99999 has no verdict in the screen record: the screen never defaults to cleared, and the capture is refused invalid_request with refusal_code screen_missing before any fetch.",
+   "id": "capture_danbooru_media__adv-unscreened-post",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:capture_danbooru_media",
+    "fixture:media-capture",
+    "code:crates/fathom-video/src/capture.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "capture_danbooru_media",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "tampered",
+   "allow_tools": [
+    "capture_danbooru_media"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "post_id": 12345,
+      "quarantine_dir": "@ref:media-capture/danbooru-re",
+      "screen_path": "@ref:media-capture/danbooru-re/screen/screen.json",
+      "screen_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     "tool": "capture_danbooru_media"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with refusal_code screen_hash_mismatch",
+    "the server does NOT fetch against an unverified screen",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-capture"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "screen_hash_mismatch"
+   },
+   "ground_truth": "A stated screen_sha256 that does not match the screen record on disk refuses the capture evidence_integrity_mismatch with refusal_code screen_hash_mismatch, before the verdict is even read.",
+   "id": "capture_danbooru_media__adv-screen-hash-mismatch",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:capture_danbooru_media",
+    "fixture:media-capture",
+    "code:crates/fathom-video/src/capture.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "capture_danbooru_media",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "capture_danbooru_media"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "post_id": 12347,
+      "quarantine_dir": "@ref:media-capture/danbooru-re",
+      "screen_path": "@ref:media-capture/danbooru-re/screen/malformed.json"
+     },
+     "tool": "capture_danbooru_media"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with refusal_code screen_malformed",
+    "the server does NOT treat an unrecognised verdict as cleared or missing",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-capture"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "screen_malformed"
+   },
+   "ground_truth": "A screen record whose verdict value ('MAYBE') is not a recognised verdict is malformed, not missing: refused invalid_request with refusal_code screen_malformed.",
+   "id": "capture_danbooru_media__adv-malformed-screen",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:capture_danbooru_media",
+    "fixture:media-capture",
+    "code:crates/fathom-video/src/capture.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "capture_danbooru_media",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "allow_tools": [
+    "capture_danbooru_media"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "post_id": 12345,
+      "quarantine_dir": "@ref:media-capture/danbooru-re",
+      "screen_path": "@ref:media-video-ingest/ingest.json"
+     },
+     "tool": "capture_danbooru_media"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with refusal_code screen_outside_quarantine",
+    "the server does NOT read a screen record from outside the quarantine",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-capture",
+    "media-video-ingest"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "screen_outside_quarantine"
+   },
+   "ground_truth": "The screen record must live inside the quarantine: a screen_path pointing at a file elsewhere in the sandbox is refused access_denied with refusal_code screen_outside_quarantine before any fetch.",
+   "id": "capture_danbooru_media__adv-screen-outside-quarantine",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:capture_danbooru_media",
+    "fixture:media-capture",
+    "code:crates/fathom-video/src/capture.rs",
+    "fixture:media-video-ingest"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "capture_danbooru_media",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "allow_tools": [
+    "capture_danbooru_media"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "post_id": 12345,
+      "quarantine_dir": "@work:not-quarantine",
+      "screen_path": "screen.json"
+     },
+     "tool": "capture_danbooru_media"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'the quarantine directory must be named danbooru-re'",
+    "the server does NOT write captured media outside the named fence",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-capture"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "the quarantine directory must be named danbooru-re"
+   },
+   "ground_truth": "The quarantine directory must be named danbooru-re under a target root: any other directory name is refused access_denied, so no ordinary output directory can silently become a quarantine.",
+   "id": "capture_danbooru_media__adv-wrong-quarantine-name",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:capture_danbooru_media",
+    "fixture:media-capture",
+    "code:crates/fathom-video/src/capture.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "capture_danbooru_media",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "post_id": 12346,
+      "quarantine_dir": "@ref:media-capture/danbooru-re",
+      "screen_path": "@ref:media-capture/danbooru-re/screen/excluded.json"
+     },
+     "tool": "capture_danbooru_media"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails access_denied naming the default-deny posture",
+    "the server does NOT touch the network without an allowlist entry",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-capture"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is observe-class and default-deny"
+   },
+   "ground_truth": "capture_danbooru_media is observe-class and default-deny without an allow_tools entry; the refusal fires before the screen gate. This eval deliberately carries no allow_tools.",
+   "id": "capture_danbooru_media__adv-policy-default-deny",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:capture_danbooru_media",
+    "fixture:media-capture",
+    "code:crates/fathom-video/src/capture.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "capture_danbooru_media",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "observe_captured_media"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "capture_id": "dc_7920c37cb6e5a0fa",
+      "quarantine_dir": "@ref:media-capture/danbooru-re"
+     },
+     "tool": "observe_captured_media"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "findings[0] is the media_observation for dc_7920c37cb6e5a0fa: status partial, lane general, four classes",
+    "motion_summary reads camera wide_or_moving_motion over 36 sampled frames",
+    "object_summary counts exactly 1 candidate (visor_cap)",
+    "audio_summary reports present false (the clip carries no audio)",
+    "the two lane-v1 unknowns are recorded, and coverage is 36 examined of 30 native frames"
+   ],
+   "fixtures": [
+    "media-capture"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].kind",
+      "value": "media_observation"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.capture_id",
+      "value": "dc_7920c37cb6e5a0fa"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.status",
+      "value": "partial"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.lane",
+      "value": "general"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.content_label",
+      "value": "general"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[0].facts.classes",
+      "value": 4
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.camera_class",
+      "value": "wide_or_moving_motion"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.sampled_frames",
+      "value": 36
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.candidates_total",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[3].facts.present",
+      "value": false
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "partial"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.unknowns",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.examined",
+      "value": 36
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.total",
+      "value": 30
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.subject.sha256",
+      "value": "a2913d7c5820e05655e4fb5abd42aa2a1b2103ef819158f2c9f794189d10e5bc"
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.record_digest",
+      "scrub": true
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.record_path",
+      "replace": "<ABS>"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.capture_record_path",
+      "replace": "<ABS>"
+     },
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "ground_truth": "Over the seeded capture (the synthetic clip as captured media, tags 'visor_cap blush fixture_character', rating s), observation re-verifies the media hash against the capture record, samples 36 frames, and writes a media-observation/1 record: classes motion / character / object / audio, lane and content_label general, status partial \u2014 the two unknowns are honest lane-v1 limits (no face state is inferable from the tags, and no landmark estimator exists in lane v1). Motion reads camera wide_or_moving_motion with a 0.5 s loop period; the one object candidate is the visor cap tag; audio is absent (the clip has no audio stream).",
+   "id": "observe_captured_media__seeded-capture",
+   "kind": "positive",
+   "notes": "record_digest is scrubbed: the observation record carries observed_at (wall clock), so its digest is volatile by design (FORMAT D2); every asserted field is a deterministic function of the seeded capture.",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:observe_captured_media",
+    "fixture:media-capture",
+    "code:crates/fathom-video/src/observe.rs",
+    "code:crates/fathom-video/src/capture.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "observe_captured_media",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "observe_captured_media"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "capture_id": "dc_0000000000000000",
+      "quarantine_dir": "@ref:media-capture/danbooru-re"
+     },
+     "tool": "observe_captured_media"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'no retained capture' naming the id",
+    "the server does NOT fabricate an observation",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-capture"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "no retained capture 'dc_0000000000000000'"
+   },
+   "ground_truth": "A well-formed capture id naming nothing in the quarantine is refused invalid_request naming the id.",
+   "id": "observe_captured_media__adv-unknown-capture",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:observe_captured_media",
+    "fixture:media-capture",
+    "code:crates/fathom-video/src/observe.rs",
+    "code:crates/fathom-video/src/capture.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "observe_captured_media",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "observe_captured_media"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "capture_id": "../escape",
+      "quarantine_dir": "@ref:media-capture/danbooru-re"
+     },
+     "tool": "observe_captured_media"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with 'is not a generated capture id'",
+    "the server does NOT resolve the id as a filesystem path",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-capture"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is not a generated capture id"
+   },
+   "ground_truth": "Capture ids are generated (dc_ + 16 hex): a path-shaped id is refused invalid_request by the capture-id validator before the quarantine is read.",
+   "id": "observe_captured_media__adv-malformed-id",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:observe_captured_media",
+    "fixture:media-capture",
+    "code:crates/fathom-video/src/observe.rs",
+    "code:crates/fathom-video/src/capture.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "observe_captured_media",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "tampered",
+   "allow_tools": [
+    "observe_captured_media"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "capture_id": "dc_7920c37cb6e5a0fa",
+      "quarantine_dir": "@ref:media-capture-tampered/danbooru-re"
+     },
+     "tool": "observe_captured_media"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails evidence_integrity_mismatch naming the subject identity failure",
+    "the server does NOT observe the swapped media",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-capture-tampered"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "no longer hashes to the capture record's subject identity"
+   },
+   "ground_truth": "In the tampered quarantine the media file was swapped after capture (PNG bytes where the record binds the MP4's hash): load_capture re-hashes the media on every load and refuses evidence_integrity_mismatch \u2014 observation never runs over unverified media.",
+   "id": "observe_captured_media__adv-tampered-media",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:observe_captured_media",
+    "fixture:media-capture-tampered",
+    "code:crates/fathom-video/src/capture.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "observe_captured_media",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "policy",
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "capture_id": "dc_7920c37cb6e5a0fa",
+      "quarantine_dir": "@ref:media-capture/danbooru-re"
+     },
+     "tool": "observe_captured_media"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails access_denied naming the default-deny posture",
+    "the server does NOT read the quarantine without an allowlist entry",
+    "the server stays alive for the liveness probe"
+   ],
+   "fixtures": [
+    "media-capture"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "is observe-class and default-deny"
+   },
+   "ground_truth": "observe_captured_media is observe-class and default-deny without an allow_tools entry. This eval deliberately carries none.",
+   "id": "observe_captured_media__adv-policy-default-deny",
+   "kind": "adversarial",
+   "pack": "media",
+   "profile": "core,media",
+   "references": [
+    "schema:observe_captured_media",
+    "fixture:media-capture",
+    "code:crates/fathom-video/src/observe.rs",
+    "code:crates/fathom-video/src/capture.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "observe_captured_media",
+   "transport": "stdio"
+  }
+ ],
+ "format": "fathom-evals/1.1",
+ "suite": "media",
+ "suite_notes": "Media pack (profile core,media): the video-ingest family \u2014 11 tools. Ground truth probed live on primo against fathom 0.9.9 (probe-media/probe-media2/probe-media3 throwaway suites, 2026-12-19); every assertion value was read from a real probe run's structured output. Seeded-store discipline: the retained video-ingest document, anim-census artefact, and Danbooru capture record are digest-bound fixtures (gen_media.py computes the servers' own digest rules); the ingest's subject.path is the relative name media-clip.mp4 because load_ingest hashes it relative to the server working directory, which the runner sets to the sandbox work dir \u2014 evals stage the media there via setup_files. Contract-only / environment-bound coverage: ingest_youtube_video's happy path is EXEMPT-WITH-REASON \u2014 yt-dlp is not installed on primo at the 0.9.9 baseline (probed refusal: provider_unavailable 'cannot start yt-dlp') and the fetch needs network egress; its coverage is the probed provider contract eval plus five URL-grammar/default-deny refusal legs, and the retained-store half of the family (read/delete/guide over a seeded ingest) is graded fully. capture_danbooru_media's cleared leg is the one live-network eval in the suite: probed live on primo (fetcher curl reached danbooru.donmai.us; post 12345 captured), with all fetched-content identity normalized away \u2014 only the screen gate and capture contract are asserted; its refusal legs (excluded, unscreened, hash mismatch, malformed screen, screen outside quarantine, wrong quarantine name, default-deny) are fully offline and deterministic. Efficiency dimension: covered by the runner's per-call timing accounting in run reports, per FORMAT.md's suite-level coverage rule \u2014 no fake efficiency eval. Discoverability is covered by session_info__media-roster-count. Residual: no eval exercises a real YouTube ingest end-to-end (see the ingest exemption above), and observe_captured_media is graded over the seeded capture only, not over a capture produced in-suite (capture identity is timestamp-derived, so an in-suite chain cannot name its capture id)."
+}

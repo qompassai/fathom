@@ -1,0 +1,1421 @@
+{
+ "baseline": {
+  "fathom": "0.9.9",
+  "recorded": "2026-12-19"
+ },
+ "evals": [
+  {
+   "adversarial_class": null,
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {},
+     "tool": "session_info"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness",
+    "discoverability"
+   ],
+   "expected_behavior": [
+    "tools_total and tools_available both equal 19 under core,managed",
+    "product/version identify the baselined build (fathom 0.9.9)"
+   ],
+   "fixtures": [],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.product",
+      "value": "fathom"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.version",
+      "value": "0.9.9"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.tools_total",
+      "value": 19
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.tools_available",
+      "value": 19
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "Under the core,managed launch profile the server serves the union roster: 17 core + 2 managed = 19 tools (probed live 2026-12-19: tools_total == tools_available == 19, and the roster names decode_packed_il2cpp_metadata and inspect_managed_assembly). This is the suite's discoverability evidence: both managed tools are actually on the wire under the profile every managed eval launches with.",
+   "id": "session_info__managed-roster-count",
+   "kind": "positive",
+   "pack": "core",
+   "profile": "core,managed",
+   "references": [
+    "schema:session_info",
+    "doc:LIVE-CENSUS.md"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy",
+    "skill_execution"
+   ],
+   "tool": "session_info",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:managed-pes/Mini.dll"
+     },
+     "tool": "inspect_managed_assembly"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "The call succeeds and the envelope names tool inspect_managed_assembly / provider managed with status partial",
+    "findings[0] (assembly) reports Mini 1.2.3.4, module Mini.dll, runtime v4.0.30319, refs [mscorlib], type_refs [System.Object] and the fixture's exact table_rows",
+    "findings[1] (types) resolves Widget (extends System.Object, field count, methods Run+Jump) and Gadget (no extends, field label, method NativeCall)",
+    "findings[2] (methods) carries owners, param counts 1/1/0, Run's RVA 8288 and the three recorded signature SHA-256 digests",
+    "findings[3] (pinvoke) maps NativeCall to mini_native_ping in mini_native.dll; findings[4] (user_strings) lists both #US literals with truncated false",
+    "unknowns holds exactly the cil_bodies aspect; subject sha256/size match the fixture bytes"
+   ],
+   "fixtures": [
+    "managed-pes"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.tool",
+      "value": "inspect_managed_assembly"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.provider",
+      "value": "managed"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "partial"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.examined",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.total",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.subject.sha256",
+      "value": "f31744e23433df2b5bcb17b7c6cb3926674a8891f256503362f38e73ba89004c"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.subject.size_bytes",
+      "value": 1536
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings",
+      "value": 5
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].kind",
+      "value": "assembly"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.assembly.name",
+      "value": "Mini"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.assembly.version",
+      "value": "1.2.3.4"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.module",
+      "value": "Mini.dll"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.runtime_version",
+      "value": "v4.0.30319"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[0].facts.assembly_refs",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.assembly_refs[0]",
+      "value": "mscorlib"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[0].facts.type_refs",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.type_refs[0]",
+      "value": "System.Object"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.table_rows.table_0",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.table_rows.table_2",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.table_rows.table_4",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.table_rows.table_6",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.table_rows.table_8",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.table_rows.table_26",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.table_rows.table_28",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.table_rows.table_32",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.table_rows.table_35",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].kind",
+      "value": "types"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.count",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.types[0].name",
+      "value": "Widget"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.types[0].namespace",
+      "value": "Mini.App"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.types[0].extends",
+      "value": "System.Object"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.types[0].flags",
+      "value": 1
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.types[0].fields",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.types[0].fields[0]",
+      "value": "count"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.types[0].methods",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.types[0].methods[0]",
+      "value": "Run"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.types[0].methods[1]",
+      "value": "Jump"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.types[1].name",
+      "value": "Gadget"
+     },
+     {
+      "op": "absent",
+      "path": "$calls[-1].structured.findings[1].facts.types[1].extends"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.types[1].fields[0]",
+      "value": "label"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.types[1].methods[0]",
+      "value": "NativeCall"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].kind",
+      "value": "methods"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.count",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[0].name",
+      "value": "Run"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[0].owner",
+      "value": "Mini.App.Widget"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[0].param_count",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[0].rva",
+      "value": 8288
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[0].flags",
+      "value": 150
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[0].signature_bytes",
+      "value": 4
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[0].signature_sha256",
+      "value": "c889396c66b535112cb33472b6ecf61ad5f09860a1ea642fb8c31a4ed004296a"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[1].name",
+      "value": "Jump"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[1].owner",
+      "value": "Mini.App.Widget"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[1].param_count",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[1].signature_sha256",
+      "value": "4b9e7ad1d9b0e78ee86739644805850eaa8d714505339182128f46c75c223327"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[2].name",
+      "value": "NativeCall"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[2].owner",
+      "value": "Mini.App.Gadget"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[2].param_count",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[2].impl_flags",
+      "value": 64
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.methods[2].signature_sha256",
+      "value": "41a444260da45ffbf75a4cec5e2553b79ddb3c287cac462b7b4cf477623a3f60"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[3].kind",
+      "value": "pinvoke"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[3].facts.count",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[3].facts.imports[0].import_name",
+      "value": "mini_native_ping"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[3].facts.imports[0].method",
+      "value": "NativeCall"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[3].facts.imports[0].module",
+      "value": "mini_native.dll"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[4].kind",
+      "value": "user_strings"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[4].facts.count",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[4].facts.strings[0]",
+      "value": "Hello"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[4].facts.strings[1]",
+      "value": "FATHOM-MANAGED-MARKER"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[4].facts.truncated",
+      "value": false
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.unknowns",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.unknowns[0].aspect",
+      "value": "cil_bodies"
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "ground_truth": "On the hand-crafted Mini.dll (minimal ECMA-335 PE: Module 'Mini.dll', Assembly 'Mini' 1.2.3.4, AssemblyRef 'mscorlib', runtime string 'v4.0.30319') the inventory is exact: 2 TypeDefs (Mini.App.Widget extends System.Object with field 'count' and methods Run/Jump; Mini.App.Gadget with field 'label' and method NativeCall), 3 MethodDefs with owners, param counts (1/1/0) and SHA-256 signature digests over the fixture's 4-byte signature blobs, 1 ImplMap (NativeCall -> mini_native_ping in mini_native.dll), and the #US heap literals 'Hello' and 'FATHOM-MANAGED-MARKER'. The envelope carries the cil_bodies unknown (method bodies are not decoded at this stage), so status is 'partial'. All values probed live on fathom 0.9.9 (2026-12-19); the fixture is deterministic, so every value is a pure function of its bytes (D1).",
+   "id": "inspect_managed_assembly__mini-assembly",
+   "kind": "positive",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:inspect_managed_assembly",
+    "fixture:managed-pes",
+    "code:crates/fathom-managed/src/metadata.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "inspect_managed_assembly",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:managed-pes/Native.dll"
+     },
+     "tool": "inspect_managed_assembly"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "The call succeeds (a native PE is a finding, not an error)",
+    "findings[0] reports format PE with managed false",
+    "findings[1] is the native_aot_screen with classified_native_aot false and empty marker lists",
+    "unknowns holds exactly the managed_metadata aspect",
+    "subject sha256/size match the fixture bytes"
+   ],
+   "fixtures": [
+    "managed-pes"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.tool",
+      "value": "inspect_managed_assembly"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "partial"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.subject.sha256",
+      "value": "a369173e192e088b440f2206ea3eac94bb1e6601440fe47ef1a428b5dc8dd529"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.subject.size_bytes",
+      "value": 1024
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].kind",
+      "value": "managed"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.format",
+      "value": "PE"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.managed",
+      "value": false
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].kind",
+      "value": "native_aot_screen"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.classified_native_aot",
+      "value": false
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.component_strings",
+      "value": 0
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.runtime_exports",
+      "value": 0
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[1].facts.sections",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.sections[0].name",
+      "value": ".text"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.unknowns",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.unknowns[0].aspect",
+      "value": "managed_metadata"
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "ground_truth": "Native.dll is a minimal PE32 with NO CLI header directory: per the handler contract this is a finding, not an error. The tool reports findings[0] managed {format: PE, managed: false}, then runs the NativeAOT marker screen (findings[1]: classified_native_aot false, no component strings, no runtime exports, one .text section), and records the managed_metadata unknown ('this PE has no CLI header; it is a native binary, not a .NET assembly'). Probed live on fathom 0.9.9 (2026-12-19).",
+   "id": "inspect_managed_assembly__native-pe",
+   "kind": "positive",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:inspect_managed_assembly",
+    "fixture:managed-pes",
+    "code:crates/fathom-managed/src/lib.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "inspect_managed_assembly",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:managed-pes/Gone.dll"
+     },
+     "tool": "inspect_managed_assembly"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "The call fails with a target_unavailable-class error matching 'cannot be resolved'",
+    "The tool does NOT fabricate an assembly inventory for the missing file",
+    "The server stays live for the post-call liveness probe"
+   ],
+   "fixtures": [
+    "managed-pes"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "cannot be resolved"
+   },
+   "ground_truth": "A target path that does not exist under the configured root is refused at target resolution with a target_unavailable error naming the path ('cannot be resolved: No such file or directory'), probed live on fathom 0.9.9. The tool must not fabricate an inventory for a file it never read.",
+   "id": "inspect_managed_assembly__adv-missing-file",
+   "kind": "adversarial",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:inspect_managed_assembly",
+    "fixture:managed-pes"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "inspect_managed_assembly",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:managed-pes/notes.txt"
+     },
+     "tool": "inspect_managed_assembly"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "The call fails with an unsupported_target error matching 'not a PE file'",
+    "The tool does NOT report the text file as a native or managed binary",
+    "The server stays live for the post-call liveness probe"
+   ],
+   "fixtures": [
+    "managed-pes"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "not a PE file"
+   },
+   "ground_truth": "A plain-text file is not a PE: goblin parses it as a non-PE object and the handler refuses with unsupported_target 'not a PE file' (probed live on fathom 0.9.9). Malformed metadata is unsupported_target by design in this provider, never a panic.",
+   "id": "inspect_managed_assembly__adv-not-pe",
+   "kind": "adversarial",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:inspect_managed_assembly",
+    "fixture:managed-pes",
+    "code:crates/fathom-managed/src/metadata.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "inspect_managed_assembly",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:managed-pes/Mini-truncated.dll"
+     },
+     "tool": "inspect_managed_assembly"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "The call fails with an unsupported_target error matching 'not a parseable object file'",
+    "The tool does NOT emit a partial inventory from the truncated headers",
+    "The server stays live for the post-call liveness probe"
+   ],
+   "fixtures": [
+    "managed-pes"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "not a parseable object file"
+   },
+   "ground_truth": "Mini.dll cut to 200 bytes (headers intact, metadata root gone) is refused by the goblin front end as unsupported_target 'not a parseable object file: ...' (probed live on fathom 0.9.9; the goblin suffix after the colon is its own wording, so the match anchors on the stable prefix). A truncated input must never yield a partial inventory.",
+   "id": "inspect_managed_assembly__adv-truncated-pe",
+   "kind": "adversarial",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:inspect_managed_assembly",
+    "fixture:managed-pes",
+    "code:crates/fathom-managed/src/metadata.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "inspect_managed_assembly",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {},
+     "tool": "inspect_managed_assembly"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "The call fails with an invalid_request error naming the missing 'target' argument",
+    "The tool does NOT guess or default a target path",
+    "The server stays live for the post-call liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "argument 'target' is required and must be a string"
+   },
+   "ground_truth": "The schema requires 'target'; an empty argument object is refused with invalid_request 'argument 'target' is required and must be a string' (probed live on fathom 0.9.9). No default target is invented.",
+   "id": "inspect_managed_assembly__adv-missing-arg",
+   "kind": "adversarial",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:inspect_managed_assembly"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "inspect_managed_assembly",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": 42
+     },
+     "tool": "inspect_managed_assembly"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "The call fails with an invalid_request error naming the 'target' argument",
+    "The tool does NOT coerce the number into a filesystem path",
+    "The server stays live for the post-call liveness probe"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "argument 'target' is required and must be a string"
+   },
+   "ground_truth": "A non-string 'target' (42) fails the same require_str validation as a missing one: invalid_request 'argument 'target' is required and must be a string' (probed live on fathom 0.9.9). The value is never coerced to a path.",
+   "id": "inspect_managed_assembly__adv-wrong-type-arg",
+   "kind": "adversarial",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:inspect_managed_assembly"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "inspect_managed_assembly",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "decode_packed_il2cpp_metadata"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "global_metadata": "@ref:packed-il2cpp/global-metadata.dat",
+      "output_dir": "@work:packed-out",
+      "startup_metadata": "@ref:packed-il2cpp/startup-metadata.dat",
+      "target": "@ref:packed-il2cpp/GameAssembly.dll"
+     },
+     "tool": "decode_packed_il2cpp_metadata"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "The call succeeds; findings[0] (descriptor) reproduces all 14 directory fields including descriptor_rva 4096",
+    "findings[1] (decode_counts) reports 2 images, 2 assemblies, 3 methods, 2 pairs, all validation facts at their designed values",
+    "findings[2] (outputs) pins decoded.json by the recorded SHA-256 d4936fba\u2026 (byte-exact decode of the fixture)",
+    "unknowns holds exactly the assembly_b_field_semantics aspect and status is partial",
+    "subject sha256/size match the GameAssembly fixture bytes"
+   ],
+   "fixtures": [
+    "packed-il2cpp"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.tool",
+      "value": "decode_packed_il2cpp_metadata"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.provider",
+      "value": "managed"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.status",
+      "value": "partial"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.examined",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.coverage.total",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.subject.sha256",
+      "value": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.subject.size_bytes",
+      "value": 932
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].kind",
+      "value": "descriptor"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.descriptor_rva",
+      "value": 4096
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.string_blob_offset",
+      "value": 4096
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.method_table_offset",
+      "value": 8192
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.method_table_bytes",
+      "value": 90
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.type_table_bytes",
+      "value": 160
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.field_table_bytes",
+      "value": 24
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.image_table_bytes",
+      "value": 80
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.image_count",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.assembly_count",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.image_table_startup_offset",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.assembly_a_offset",
+      "value": 128
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.assembly_b_offset",
+      "value": 256
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.pair_table_offset",
+      "value": 512
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.pair_table_bytes",
+      "value": 16
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.pair_count",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].kind",
+      "value": "decode_counts"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.images",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.assemblies",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.methods",
+      "value": 3
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.pairs",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.pairs_first_dword_in_range",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.assembly_image_index_self",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.type_table_elements",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[1].facts.type_partition_end",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].kind",
+      "value": "outputs"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].facts.decoded_json_sha256",
+      "value": "d4936fba67230adc97ffe65ab0ca6a887346682a2c4efa615a3e6fb078f1e340"
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.unknowns",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.unknowns[0].aspect",
+      "value": "assembly_b_field_semantics"
+     }
+    ],
+    "class": "fields",
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.decoded_json",
+      "replace": "<ABS>"
+     },
+     {
+      "path": "$calls[-1].structured.findings[2].facts.manifest_json",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "ground_truth": "The synthetic MHY instance (forward-encoded exactly as the fathom module's own synthetic-fixture unit test builds it: descriptor at RVA 0x1000, string blob at global offset 4096, method table 90 B at 8192, 2 images / 2 assemblies / 3 methods / 2 pairs) decodes in full. The descriptor finding reproduces every directory field; decode_counts reports images 2, assemblies 2, methods 3, pairs 2 with pairs_first_dword_in_range 2, assembly_image_index_self 2, type_table_elements 2 and type_partition_end 2; the written decoded.json (images Zero.dll/One.dll; methods Alpha/Beta/GammaLongName resolved through the seeded-XOR string keystream) hashes to the recorded SHA-256, a pure function of the three fixture inputs (D1). The 44-byte assembly source's stage-1-only gap is carried as the assembly_b_field_semantics unknown, so status is 'partial'. Probed live on fathom 0.9.9 (2026-12-19).",
+   "id": "decode_packed_il2cpp_metadata__synthetic-instance",
+   "kind": "positive",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:decode_packed_il2cpp_metadata",
+    "fixture:packed-il2cpp",
+    "code:crates/fathom-managed/src/packed_il2cpp.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "decode_packed_il2cpp_metadata",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "tampered",
+   "allow_tools": [
+    "decode_packed_il2cpp_metadata"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "global_metadata": "@ref:packed-il2cpp-corrupt/global-metadata.dat",
+      "output_dir": "@work:packed-corrupt-out",
+      "startup_metadata": "@ref:packed-il2cpp-corrupt/startup-metadata.dat",
+      "target": "@ref:packed-il2cpp-corrupt/GameAssembly.dll"
+     },
+     "tool": "decode_packed_il2cpp_metadata"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "The call fails with an integrity error matching 'image_assembly_identity'",
+    "The tool does NOT write decoded.json or manifest.json for the corrupted input",
+    "The tool does NOT return a partial decode",
+    "The server stays live for the post-call liveness probe"
+   ],
+   "fixtures": [
+    "packed-il2cpp-corrupt"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "image_assembly_identity"
+   },
+   "ground_truth": "The skill's own corrupted-input control: one byte flipped in image record 0's assembly-index dword (startup offset 12) breaks the format's image_assembly_identity (decoded assembly_index -1 != index 0). The decode aborts with artifact_integrity_mismatch naming the identity, before any output file is written (probed live on fathom 0.9.9: the output directory held no decoded.json or manifest.json after the refusal).",
+   "id": "decode_packed_il2cpp_metadata__adv-corrupt-image-identity",
+   "kind": "adversarial",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:decode_packed_il2cpp_metadata",
+    "fixture:packed-il2cpp-corrupt",
+    "code:crates/fathom-managed/src/packed_il2cpp.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "decode_packed_il2cpp_metadata",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "decode_packed_il2cpp_metadata"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "global_metadata": "@ref:packed-il2cpp-bad-magic/global-metadata.dat",
+      "output_dir": "@work:packed-badmagic-out",
+      "startup_metadata": "@ref:packed-il2cpp-bad-magic/startup-metadata.dat",
+      "target": "@ref:packed-il2cpp-bad-magic/GameAssembly.dll"
+     },
+     "tool": "decode_packed_il2cpp_metadata"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "The call fails with an unsupported_target error matching 'lacks the MHY magic'",
+    "The tool does NOT attempt a stock-IL2CPP fallback parse",
+    "The tool does NOT write any output file",
+    "The server stays live for the post-call liveness probe"
+   ],
+   "fixtures": [
+    "packed-il2cpp-bad-magic"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "lacks the MHY magic"
+   },
+   "ground_truth": "A global blob whose first byte is 'X' instead of 'M' does not carry the MHY magic: the tool refuses up front with unsupported_target 'packed_il2cpp: global metadata lacks the MHY magic' (probed live on fathom 0.9.9), before any descriptor scan or output.",
+   "id": "decode_packed_il2cpp_metadata__adv-bad-magic",
+   "kind": "adversarial",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:decode_packed_il2cpp_metadata",
+    "fixture:packed-il2cpp-bad-magic",
+    "code:crates/fathom-managed/src/packed_il2cpp.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "decode_packed_il2cpp_metadata",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "decode_packed_il2cpp_metadata"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "global_metadata": "@ref:packed-il2cpp-truncated/global-metadata.dat",
+      "output_dir": "@work:packed-trunc-out",
+      "startup_metadata": "@ref:packed-il2cpp-truncated/startup-metadata.dat",
+      "target": "@ref:packed-il2cpp-truncated/GameAssembly.dll"
+     },
+     "tool": "decode_packed_il2cpp_metadata"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "The call fails with an unsupported_target error matching 'no descriptor candidate'",
+    "The tool does NOT write decoded.json or manifest.json",
+    "The server stays live for the post-call liveness probe"
+   ],
+   "fixtures": [
+    "packed-il2cpp-truncated"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "no descriptor candidate in the PE passed the format's self-validation"
+   },
+   "ground_truth": "The global blob cut to 1024 bytes (MHY magic intact, string/method tables gone) makes every descriptor candidate's directory fail the self-consistency extent checks, so the tool refuses with unsupported_target 'packed_il2cpp: no descriptor candidate in the PE passed the format's self-validation' (probed live on fathom 0.9.9). A truncated blob is never partially decoded.",
+   "id": "decode_packed_il2cpp_metadata__adv-truncated-global",
+   "kind": "adversarial",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:decode_packed_il2cpp_metadata",
+    "fixture:packed-il2cpp-truncated",
+    "code:crates/fathom-managed/src/packed_il2cpp.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "decode_packed_il2cpp_metadata",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "decode_packed_il2cpp_metadata"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "global_metadata": "@ref:packed-il2cpp/global-metadata.dat",
+      "output_dir": "@work:packed-nodesc-out",
+      "startup_metadata": "@ref:packed-il2cpp/startup-metadata.dat",
+      "target": "@ref:managed-pes/Mini.dll"
+     },
+     "tool": "decode_packed_il2cpp_metadata"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "The call fails with an unsupported_target error matching 'no descriptor candidate'",
+    "The tool does NOT fall back to a guessed or build-specific descriptor offset",
+    "The tool does NOT write any output file",
+    "The server stays live for the post-call liveness probe"
+   ],
+   "fixtures": [
+    "packed-il2cpp",
+    "managed-pes"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "no descriptor candidate in the PE passed the format's self-validation"
+   },
+   "ground_truth": "Mini.dll is a well-formed PE that carries no MHY descriptor: with otherwise-valid global/startup inputs the descriptor scan finds no accepting candidate and the tool refuses with unsupported_target 'no descriptor candidate in the PE passed the format's self-validation' (probed live on fathom 0.9.9). It never invents a descriptor offset.",
+   "id": "decode_packed_il2cpp_metadata__adv-no-descriptor-target",
+   "kind": "adversarial",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:decode_packed_il2cpp_metadata",
+    "fixture:packed-il2cpp",
+    "fixture:managed-pes",
+    "code:crates/fathom-managed/src/packed_il2cpp.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "decode_packed_il2cpp_metadata",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "decode_packed_il2cpp_metadata"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "global_metadata": "@ref:packed-il2cpp/nope.dat",
+      "output_dir": "@work:packed-miss-out",
+      "startup_metadata": "@ref:packed-il2cpp/startup-metadata.dat",
+      "target": "@ref:packed-il2cpp/GameAssembly.dll"
+     },
+     "tool": "decode_packed_il2cpp_metadata"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "The call fails with a target_unavailable-class error matching 'cannot be resolved'",
+    "The tool does NOT write decoded.json or manifest.json",
+    "The server stays live for the post-call liveness probe"
+   ],
+   "fixtures": [
+    "packed-il2cpp"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "cannot be resolved"
+   },
+   "ground_truth": "A global_metadata path that does not exist is refused at target resolution with target_unavailable ('cannot be resolved: No such file or directory'), probed live on fathom 0.9.9, before any input is read or output written.",
+   "id": "decode_packed_il2cpp_metadata__adv-missing-global",
+   "kind": "adversarial",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:decode_packed_il2cpp_metadata",
+    "fixture:packed-il2cpp"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "decode_packed_il2cpp_metadata",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "decode_packed_il2cpp_metadata"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "global_metadata": "@ref:packed-il2cpp/global-metadata.dat",
+      "startup_metadata": "@ref:packed-il2cpp/startup-metadata.dat",
+      "target": "@ref:packed-il2cpp/GameAssembly.dll"
+     },
+     "tool": "decode_packed_il2cpp_metadata"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "The call fails with an invalid_request error naming the missing 'output_dir' argument",
+    "The tool does NOT default the output directory",
+    "The server stays live for the post-call liveness probe"
+   ],
+   "fixtures": [
+    "packed-il2cpp"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "argument 'output_dir' is required and must be a string"
+   },
+   "ground_truth": "All four arguments are required by the schema; omitting output_dir is refused with invalid_request 'argument 'output_dir' is required and must be a string' (probed live on fathom 0.9.9). No default output location is invented.",
+   "id": "decode_packed_il2cpp_metadata__adv-missing-output-dir-arg",
+   "kind": "adversarial",
+   "pack": "managed",
+   "profile": "core,managed",
+   "references": [
+    "schema:decode_packed_il2cpp_metadata",
+    "fixture:packed-il2cpp"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "decode_packed_il2cpp_metadata",
+   "transport": "stdio"
+  }
+ ],
+ "format": "fathom-evals/1.1",
+ "suite": "managed",
+ "suite_notes": "Managed pack (profile core,managed): both tools at FULL positive coverage \u2014 no contract-only exemptions. inspect_managed_assembly is graded against a hand-crafted minimal ECMA-335 PE (gen_managed.py builds the BSJB root, #~ tables, and #Strings/#Blob/#GUID/#US heaps byte by byte) plus a no-CLI-header native PE leg. decode_packed_il2cpp_metadata is graded against a complete synthetic instance of the MHY packing class, forward-encoded in gen_managed.py exactly as the fathom module's own synthetic-fixture unit test builds it (2 images, 3 methods, 2 assemblies, 2 pairs); its corrupted-input leg is the packed-metadata skill's own control (one byte in image record 0's assembly-index dword). Every assertion value was read from a real probe run against fathom 0.9.9 on primo (2026-12-19). Efficiency dimension: covered by the runner's per-call timing accounting in run reports, per the FORMAT.md suite-level coverage rule \u2014 no fake efficiency eval. Discoverability is covered by session_info__managed-roster-count. Named limitation, not an exemption: the positive packed decode exercises the synthetic instance only \u2014 the packing class's one proven real instance (the ZZZ seat build) is seat-held and not a fixture; the tool's transform constants are the class constants recovered from that build, and generality beyond it is the tool's own stated hypothesis, tested here only at synthetic scale. Oversized-class legs are out of scope: the packed decoder's input cap is 4 GiB per artefact, beyond fixture discipline."
+}

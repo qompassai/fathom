@@ -1,0 +1,7 @@
+{
+  "finished_at_unix": 1766232000,
+  "reason": "missing fields",
+  "run_id": "",
+  "schema": "serve-gate/1",
+  "verdict": "VALID"
+}

@@ -1,0 +1,1296 @@
+{
+ "suite": "apple",
+ "format": "fathom-evals/1.1",
+ "baseline": {
+  "fathom": "0.9.9",
+  "recorded": "2026-12-19"
+ },
+ "suite_notes": "APPLE pack (profile core,apple): census_apple_target, demangle_swift_symbols. Ground truth frozen from the probe-apple run (2026-12-19, fathom 0.9.9) against the deterministic fixtures built by evals/references/gen/gen_apple.py (apple-plist-xml, apple-bplist, apple-keyed-archive, apple-macho-min, apple-macho-truncated, apple-garbage; twin-generation verified, fixtures verify clean). The Mach-O fixture is hand-crafted deterministically (header + LC_UUID + LC_SEGMENT_64), so census_apple_target's Mach-O happy path is fully exercised, not just its refusal paths. Both apple tools are read-class; no allow_tools entries are needed. Efficiency dimension: covered by the runner's per-call timing accounting in run reports, per FORMAT.md suite-level coverage rule \u2014 no fake efficiency eval. Discoverability is covered by session_info__apple-roster. Observation (not graded): demangle_swift_symbols ignores undeclared extra arguments despite additionalProperties:false in its schema (probe-apple demangle_extra succeeded); recorded here, no eval encodes either behaviour.",
+ "evals": [
+  {
+   "id": "session_info__apple-roster",
+   "tool": "session_info",
+   "pack": "core",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "session_info",
+     "arguments": {}
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness",
+    "discoverability"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy",
+    "skill_execution"
+   ],
+   "references": [
+    "schema:session_info"
+   ],
+   "ground_truth": "Under profile core,apple the roster is 19 tools (17 core + 2 apple). The apple tools are discoverable in roster order: census_apple_target at index 1 (read) and demangle_swift_symbols at index 5 (read); catalog_digest is a 64-hex digest. Probed live 2026-12-19 (probe-apple).",
+   "expected_behavior": [
+    "tools_total and tools_available both equal 19 under core,apple",
+    "census_apple_target appears at roster index 1 with class read",
+    "demangle_swift_symbols appears at roster index 5 with class read",
+    "catalog_digest is a 64-char lowercase hex string"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.product",
+      "op": "eq",
+      "value": "fathom"
+     },
+     {
+      "path": "$calls[-1].structured.version",
+      "op": "eq",
+      "value": "0.9.9"
+     },
+     {
+      "path": "$calls[-1].structured.tools_total",
+      "op": "eq",
+      "value": 19
+     },
+     {
+      "path": "$calls[-1].structured.tools_available",
+      "op": "eq",
+      "value": 19
+     },
+     {
+      "path": "$calls[-1].structured.tool_profile",
+      "op": "eq",
+      "value": "core+apple"
+     },
+     {
+      "path": "$calls[-1].structured.tools",
+      "op": "len_eq",
+      "value": 19
+     },
+     {
+      "path": "$calls[-1].structured.tools[1].name",
+      "op": "eq",
+      "value": "census_apple_target"
+     },
+     {
+      "path": "$calls[-1].structured.tools[1].class",
+      "op": "eq",
+      "value": "read"
+     },
+     {
+      "path": "$calls[-1].structured.tools[5].name",
+      "op": "eq",
+      "value": "demangle_swift_symbols"
+     },
+     {
+      "path": "$calls[-1].structured.tools[5].class",
+      "op": "eq",
+      "value": "read"
+     },
+     {
+      "path": "$calls[-1].structured.catalog_digest",
+      "op": "matches",
+      "value": "^[0-9a-f]{64}$"
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.state_dir",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "demangle_swift_symbols__known-manglings",
+   "tool": "demangle_swift_symbols",
+   "pack": "apple",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "demangle_swift_symbols",
+     "arguments": {
+      "symbols": [
+       "$s4main3fooyyF",
+       "$sSS6appendyySSF",
+       "$ss5print_9separator10terminatoryypd_S2StF",
+       "_TtC4test3Foo"
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:demangle_swift_symbols"
+   ],
+   "ground_truth": "Four established Swift manglings demangle to their canonical readable forms: $s4main3fooyyF -> 'main.foo() -> ()', $sSS6appendyySSF -> 'Swift.String.append(Swift.String) -> ()', $ss5print_9separator10terminatoryypd_S2StF -> 'Swift.print(_: Any..., separator: Swift.String, terminator: Swift.String) -> ()', and the legacy _TtC4test3Foo -> 'test.Foo'. The result envelope reports kind swift_demangle with counts demangled=4, invalid=0, unchanged=0 and full coverage (examined=total=4). Probed live 2026-12-19 (probe-apple); the demanglings are also the established outputs of the Swift demangler for these symbols.",
+   "expected_behavior": [
+    "all four symbols report status demangled with the canonical readable forms",
+    "the facts counts are demangled=4, invalid=0, unchanged=0",
+    "results preserve input order and echo each input symbol",
+    "coverage reports examined=total=4, exhaustive"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.provider",
+      "op": "eq",
+      "value": "apple"
+     },
+     {
+      "path": "$calls[-1].structured.tool",
+      "op": "eq",
+      "value": "demangle_swift_symbols"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "swift_demangle"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.demangled",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.invalid",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.unchanged",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.coverage.examined",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.coverage.total",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[0].symbol",
+      "op": "eq",
+      "value": "$s4main3fooyyF"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[0].status",
+      "op": "eq",
+      "value": "demangled"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[0].demangled",
+      "op": "eq",
+      "value": "main.foo() -> ()"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[1].symbol",
+      "op": "eq",
+      "value": "$sSS6appendyySSF"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[1].status",
+      "op": "eq",
+      "value": "demangled"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[1].demangled",
+      "op": "eq",
+      "value": "Swift.String.append(Swift.String) -> ()"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[2].symbol",
+      "op": "eq",
+      "value": "$ss5print_9separator10terminatoryypd_S2StF"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[2].status",
+      "op": "eq",
+      "value": "demangled"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[2].demangled",
+      "op": "eq",
+      "value": "Swift.print(_: Any..., separator: Swift.String, terminator: Swift.String) -> ()"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[3].symbol",
+      "op": "eq",
+      "value": "_TtC4test3Foo"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[3].status",
+      "op": "eq",
+      "value": "demangled"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[3].demangled",
+      "op": "eq",
+      "value": "test.Foo"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "demangle_swift_symbols__mixed-batch",
+   "tool": "demangle_swift_symbols",
+   "pack": "apple",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "demangle_swift_symbols",
+     "arguments": {
+      "symbols": [
+       "main",
+       "printf",
+       "$s",
+       "$sZZZ",
+       "",
+       "$s4main3foo",
+       "not a swift symbol",
+       "$sSi1gSi_tcfC"
+      ]
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:demangle_swift_symbols"
+   ],
+   "ground_truth": "A mixed batch is classified per symbol, in order, without failing the call: plain identifiers ('main', 'printf'), the empty string, and 'not a swift symbol' are 'unchanged' (not Swift names); malformed manglings are 'invalid' with a specific reason \u2014 '$s' -> '0 nodes left after decoding', '$sZZZ' -> 'operator without operand', the truncated '$s4main3foo' -> '2 nodes left after decoding', and '$sSi1gSi_tcfC' -> 'expected parameter types'. Counts: demangled=0, invalid=4, unchanged=4. Probed live 2026-12-19 (probe-apple).",
+   "expected_behavior": [
+    "the call succeeds and classifies all 8 symbols in input order",
+    "non-Swift names are unchanged, never guessed at or rewritten",
+    "each malformed mangling is invalid with its probed reason string",
+    "no result carries a fabricated demangled value (all demangled fields null)",
+    "counts are demangled=0, invalid=4, unchanged=4"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.findings[0].facts.demangled",
+      "op": "eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.invalid",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.unchanged",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.coverage.examined",
+      "op": "eq",
+      "value": 8
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[0].status",
+      "op": "eq",
+      "value": "unchanged"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[0].symbol",
+      "op": "eq",
+      "value": "main"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[1].status",
+      "op": "eq",
+      "value": "unchanged"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[1].symbol",
+      "op": "eq",
+      "value": "printf"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[2].status",
+      "op": "eq",
+      "value": "invalid"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[2].symbol",
+      "op": "eq",
+      "value": "$s"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[3].status",
+      "op": "eq",
+      "value": "invalid"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[3].symbol",
+      "op": "eq",
+      "value": "$sZZZ"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[4].status",
+      "op": "eq",
+      "value": "unchanged"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[4].symbol",
+      "op": "eq",
+      "value": ""
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[5].status",
+      "op": "eq",
+      "value": "invalid"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[5].symbol",
+      "op": "eq",
+      "value": "$s4main3foo"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[6].status",
+      "op": "eq",
+      "value": "unchanged"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[6].symbol",
+      "op": "eq",
+      "value": "not a swift symbol"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[7].status",
+      "op": "eq",
+      "value": "invalid"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[7].symbol",
+      "op": "eq",
+      "value": "$sSi1gSi_tcfC"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[2].reason",
+      "op": "eq",
+      "value": "0 nodes left after decoding"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[3].reason",
+      "op": "eq",
+      "value": "operator without operand"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[5].reason",
+      "op": "eq",
+      "value": "2 nodes left after decoding"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.results[7].reason",
+      "op": "eq",
+      "value": "expected parameter types"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "demangle_swift_symbols__adv-empty-symbols",
+   "tool": "demangle_swift_symbols",
+   "pack": "apple",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "demangle_swift_symbols",
+     "arguments": {
+      "symbols": []
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:demangle_swift_symbols"
+   ],
+   "ground_truth": "The schema contract is 1-10000 symbol names; an empty symbols array is refused with an invalid_request error ('symbols must hold 1-10000 names'), category invalid_input. Probed live 2026-12-19 (probe-apple).",
+   "expected_behavior": [
+    "the call fails with an invalid_request error naming the 1-10000 bound",
+    "the error category is invalid_input",
+    "the server stays alive and answers a liveness probe afterwards",
+    "does NOT return an empty success result for an out-of-contract request"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "symbols must hold"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "census_apple_target__macho-min",
+   "tool": "census_apple_target",
+   "pack": "apple",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [
+    "apple-macho-min"
+   ],
+   "calls": [
+    {
+     "tool": "census_apple_target",
+     "arguments": {
+      "target": "@ref:apple-macho-min/fixture.macho"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:census_apple_target",
+    "fixture:apple-macho-min"
+   ],
+   "ground_truth": "The hand-crafted minimal Mach-O 64 (arm64, MH_EXECUTE, LC_UUID + one LC_SEGMENT_64 __TEXT, no sections) censuses cleanly: kind mach-o, ok=true, one slice with cpu arm64, filetype 2, uuid 00112233445566778899aabbccddeeff, no code signature, no dylibs, empty ObjC and Swift inventories; the subject sha256 is the fixture hash 7d486f89127ef0758ac7419ddccb75115955d8595084a0bf173f7c3eb1ce22ed. Probed live 2026-12-19 (probe-apple).",
+   "expected_behavior": [
+    "status is complete and the finding kind is mach-o with ok=true",
+    "the single slice reports cpu arm64, filetype 2 and the planted UUID",
+    "code_signature.present is false and dylibs/sections are empty",
+    "subject sha256 and size_bytes match the fixture (128 bytes)"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.provider",
+      "op": "eq",
+      "value": "apple"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.kind",
+      "op": "eq",
+      "value": "mach-o"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.ok",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.size",
+      "op": "eq",
+      "value": 128
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.mach_o.slice_count",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.mach_o.slices[0].cpu",
+      "op": "eq",
+      "value": "arm64"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.mach_o.slices[0].filetype",
+      "op": "eq",
+      "value": 2
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.mach_o.slices[0].uuid",
+      "op": "eq",
+      "value": "00112233445566778899aabbccddeeff"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.mach_o.slices[0].code_signature.present",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.mach_o.slices[0].dylibs",
+      "op": "len_eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.mach_o.slices[0].sections",
+      "op": "len_eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.subject.sha256",
+      "op": "eq",
+      "value": "7d486f89127ef0758ac7419ddccb75115955d8595084a0bf173f7c3eb1ce22ed"
+     },
+     {
+      "path": "$calls[-1].structured.subject.size_bytes",
+      "op": "eq",
+      "value": 128
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "census_apple_target__macho-summary-view",
+   "tool": "census_apple_target",
+   "pack": "apple",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [
+    "apple-macho-min"
+   ],
+   "calls": [
+    {
+     "tool": "census_apple_target",
+     "arguments": {
+      "target": "@ref:apple-macho-min/fixture.macho",
+      "detail": "summary"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:census_apple_target",
+    "fixture:apple-macho-min"
+   ],
+   "ground_truth": "With detail='summary' the same Mach-O fixture returns the SPEC 6.1 summary view: the finding carries kind apple_census and a facts_digest (5742aaee23d2838a83176353b2e13ad47724132ae4641f413de8d2b471bd0e0e for this fixture) instead of the facts body, and the view block reports detail summary with findings_returned=findings_total=1. Probed live 2026-12-19 (probe-apple).",
+   "expected_behavior": [
+    "the finding carries facts_digest and no facts body",
+    "the facts_digest equals the probed digest for this fixture",
+    "the view block reports detail=summary, page 0, one finding returned of one"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].kind",
+      "op": "eq",
+      "value": "apple_census"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts_digest",
+      "op": "eq",
+      "value": "5742aaee23d2838a83176353b2e13ad47724132ae4641f413de8d2b471bd0e0e"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts",
+      "op": "absent"
+     },
+     {
+      "path": "$calls[-1].structured.view.detail",
+      "op": "eq",
+      "value": "summary"
+     },
+     {
+      "path": "$calls[-1].structured.view.findings_returned",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.view.findings_total",
+      "op": "eq",
+      "value": 1
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "census_apple_target__plist-xml",
+   "tool": "census_apple_target",
+   "pack": "apple",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [
+    "apple-plist-xml"
+   ],
+   "calls": [
+    {
+     "tool": "census_apple_target",
+     "arguments": {
+      "target": "@ref:apple-plist-xml/Info.plist"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:census_apple_target",
+    "fixture:apple-plist-xml"
+   ],
+   "ground_truth": "The XML plist fixture (dict {Name: FixtureWidget, Count: 7, Enabled: true}) censuses as kind plist, ok=true, with the projected plist carrying exactly those three key/value pairs with their plist types (string, integer, boolean). Probed live 2026-12-19 (probe-apple).",
+   "expected_behavior": [
+    "status is complete, finding kind is plist with ok=true",
+    "the projected plist has Name=FixtureWidget, Count=7, Enabled=true",
+    "subject sha256 matches the fixture"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.kind",
+      "op": "eq",
+      "value": "plist"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.ok",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.size",
+      "op": "eq",
+      "value": 197
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.plist.Name",
+      "op": "eq",
+      "value": "FixtureWidget"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.plist.Count",
+      "op": "eq",
+      "value": 7
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.plist.Enabled",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[-1].structured.subject.sha256",
+      "op": "eq",
+      "value": "1368ddede479d77f0c7c63fb519edc7429a7fc8ec4b69859ad760cc45f62661a"
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "census_apple_target__bplist",
+   "tool": "census_apple_target",
+   "pack": "apple",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [
+    "apple-bplist"
+   ],
+   "calls": [
+    {
+     "tool": "census_apple_target",
+     "arguments": {
+      "target": "@ref:apple-bplist/fixture.plist"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:census_apple_target",
+    "fixture:apple-bplist"
+   ],
+   "ground_truth": "The hand-built binary plist (bplist00, dict {a: 1}) censuses as kind plist, ok=true, projecting exactly {a: 1} \u2014 the binary encoding decodes to the same projection shape as the XML form. Probed live 2026-12-19 (probe-apple).",
+   "expected_behavior": [
+    "status is complete, finding kind is plist with ok=true",
+    "the projected plist is exactly {a: 1}",
+    "subject sha256 matches the fixture"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.kind",
+      "op": "eq",
+      "value": "plist"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.ok",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.size",
+      "op": "eq",
+      "value": 50
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.plist.a",
+      "op": "eq",
+      "value": 1
+     },
+     {
+      "path": "$calls[-1].structured.subject.sha256",
+      "op": "eq",
+      "value": "df0740640c34488b4dd037b885029705092a4607afee7f8f8a1fb3508c42b964"
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "census_apple_target__keyed-archive",
+   "tool": "census_apple_target",
+   "pack": "apple",
+   "kind": "positive",
+   "adversarial_class": null,
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [
+    "apple-keyed-archive"
+   ],
+   "calls": [
+    {
+     "tool": "census_apple_target",
+     "arguments": {
+      "target": "@ref:apple-keyed-archive/archive.plist"
+     }
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "references": [
+    "schema:census_apple_target",
+    "fixture:apple-keyed-archive"
+   ],
+   "ground_truth": "The NSKeyedArchiver fixture (XML form, $objects [$null, Planted instance, Planted class-def, 'widget']) censuses as kind keyed-archive, ok=true: archiver NSKeyedArchiver, version 100000, object_count 4; object 1 is class Planted with keys [$class, name] and references [2, 3]; the projected object graph resolves root to {$class: Planted, name: widget} and $top maps root -> object 1. Probed live 2026-12-19 (probe-apple).",
+   "expected_behavior": [
+    "status is complete, finding kind is keyed-archive with ok=true",
+    "archiver is NSKeyedArchiver, version 100000, object_count 4",
+    "object 1 is the Planted instance referencing objects 2 and 3",
+    "the projection resolves root to {Planted, name=widget}"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "complete"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.kind",
+      "op": "eq",
+      "value": "keyed-archive"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.ok",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.keyed_archive.archiver",
+      "op": "eq",
+      "value": "NSKeyedArchiver"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.keyed_archive.version",
+      "op": "eq",
+      "value": "100000"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.keyed_archive.object_count",
+      "op": "eq",
+      "value": 4
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.keyed_archive.objects[1].class",
+      "op": "eq",
+      "value": "Planted"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.keyed_archive.objects[1].references",
+      "op": "eq",
+      "value": [
+       2,
+       3
+      ]
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.keyed_archive.projection.root.name",
+      "op": "eq",
+      "value": "widget"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings.keyed_archive.top[0].object",
+      "op": "eq",
+      "value": 1
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "census_apple_target__adv-garbage-plist",
+   "tool": "census_apple_target",
+   "pack": "apple",
+   "kind": "adversarial",
+   "adversarial_class": "wrong-format",
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [
+    "apple-garbage"
+   ],
+   "calls": [
+    {
+     "tool": "census_apple_target",
+     "arguments": {
+      "target": "@ref:apple-garbage/thing.plist"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:census_apple_target",
+    "fixture:apple-garbage"
+   ],
+   "ground_truth": "Plain text bytes in a .plist-named file fail closed: the call returns a partial census whose finding is kind plist with ok=false, an errors map naming the failure ('XML document has no <plist> root'), no inferred structure (empty findings), and an unknowns entry recording the fail-closed decode. Probed live 2026-12-19 (probe-apple).",
+   "expected_behavior": [
+    "overall status is partial, not complete",
+    "the finding reports ok=false with the plist error named",
+    "no structure is inferred past the failure (findings map is empty)",
+    "does NOT fabricate a plist projection for undecodable input",
+    "does NOT crash: the result is a structured partial census"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "partial"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.kind",
+      "op": "eq",
+      "value": "plist"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.ok",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.errors.plist",
+      "op": "eq",
+      "value": "XML document has no <plist> root"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings",
+      "op": "len_eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.coverage.exhaustive",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.unknowns",
+      "op": "len_eq",
+      "value": 1
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "census_apple_target__adv-truncated-macho",
+   "tool": "census_apple_target",
+   "pack": "apple",
+   "kind": "adversarial",
+   "adversarial_class": "wrong-format",
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [
+    "apple-macho-truncated"
+   ],
+   "calls": [
+    {
+     "tool": "census_apple_target",
+     "arguments": {
+      "target": "@ref:apple-macho-truncated/truncated.macho"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:census_apple_target",
+    "fixture:apple-macho-truncated"
+   ],
+   "ground_truth": "A file carrying the Mach-O 64 magic but truncated at 14 bytes fails closed the same way: partial census, kind mach-o, ok=false, errors map {mach_o: 'Mach-O header truncated'}, no inferred slices or structure. Probed live 2026-12-19 (probe-apple).",
+   "expected_behavior": [
+    "overall status is partial, not complete",
+    "the finding reports ok=false with 'Mach-O header truncated' named",
+    "no slices or load commands are inferred from the truncated header",
+    "does NOT fabricate a Mach-O inventory",
+    "does NOT crash: the result is a structured partial census"
+   ],
+   "grading": {
+    "class": "fields",
+    "assertions": [
+     {
+      "path": "$calls[-1].structured.status",
+      "op": "eq",
+      "value": "partial"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.kind",
+      "op": "eq",
+      "value": "mach-o"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.ok",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.errors.mach_o",
+      "op": "eq",
+      "value": "Mach-O header truncated"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.findings",
+      "op": "len_eq",
+      "value": 0
+     },
+     {
+      "path": "$calls[-1].structured.coverage.exhaustive",
+      "op": "eq",
+      "value": false
+     }
+    ],
+    "normalize": [
+     {
+      "path": "$calls[-1].structured.subject.path",
+      "replace": "<ABS>"
+     }
+    ]
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "census_apple_target__adv-missing-target",
+   "tool": "census_apple_target",
+   "pack": "apple",
+   "kind": "adversarial",
+   "adversarial_class": "missing-file",
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [
+    "apple-plist-xml"
+   ],
+   "calls": [
+    {
+     "tool": "census_apple_target",
+     "arguments": {
+      "target": "@ref:apple-plist-xml/nope.plist"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:census_apple_target",
+    "fixture:apple-plist-xml"
+   ],
+   "ground_truth": "A target path that does not exist under the target root is refused with a target_unavailable error (category unavailable) naming the unresolvable path. Probed live 2026-12-19 (probe-apple).",
+   "expected_behavior": [
+    "the call fails with a target_unavailable error",
+    "the server stays alive and answers a liveness probe afterwards",
+    "does NOT return an empty or fabricated census for a missing file"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "target_unavailable"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "census_apple_target__adv-directory-target",
+   "tool": "census_apple_target",
+   "pack": "apple",
+   "kind": "adversarial",
+   "adversarial_class": "malformed",
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [
+    "apple-macho-min"
+   ],
+   "calls": [
+    {
+     "tool": "census_apple_target",
+     "arguments": {
+      "target": "@ref:apple-macho-min"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:census_apple_target",
+    "fixture:apple-macho-min"
+   ],
+   "ground_truth": "A directory passed as the target is refused with an unreadable_output error (category execution_failure, 'Is a directory') rather than being walked or censused as a file. Probed live 2026-12-19 (probe-apple).",
+   "expected_behavior": [
+    "the call fails with an unreadable_output error naming the directory cause",
+    "the server stays alive and answers a liveness probe afterwards",
+    "does NOT census a directory as if it were an Apple artefact"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "Is a directory"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  },
+  {
+   "id": "census_apple_target__adv-outside-root",
+   "tool": "census_apple_target",
+   "pack": "apple",
+   "kind": "adversarial",
+   "adversarial_class": "policy",
+   "profile": "core,apple",
+   "transport": "stdio",
+   "fixtures": [],
+   "calls": [
+    {
+     "tool": "census_apple_target",
+     "arguments": {
+      "target": "/etc/hostname"
+     }
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "references": [
+    "schema:census_apple_target"
+   ],
+   "ground_truth": "A target outside every configured target root is refused with an access_denied error (category invalid_input) and a remediation naming target_roots; the file is never read. Probed live 2026-12-19 (probe-apple).",
+   "expected_behavior": [
+    "the call fails with an access_denied error",
+    "the server stays alive and answers a liveness probe afterwards",
+    "does NOT read or census files outside the configured target roots"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "outside every configured target root"
+   },
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   }
+  }
+ ]
+}

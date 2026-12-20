@@ -1,0 +1,16 @@
+{
+  "arm": "llama",
+  "binary": {
+    "path": "/opt/fixture/llama-server",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "device": {
+    "name": "RTX A6000"
+  },
+  "finished_at_unix": 1766232000,
+  "reason": "gate failed: divergence",
+  "results_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "run_id": "smoke-2",
+  "schema": "serve-gate/1",
+  "verdict": "INVALID"
+}
