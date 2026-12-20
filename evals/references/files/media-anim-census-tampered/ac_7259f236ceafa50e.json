@@ -1,0 +1,65 @@
+{
+  "axes": {
+    "cadence": {
+      "confidence": 0.8,
+      "evidence": {},
+      "verdict": "full_rate"
+    },
+    "camera": {
+      "confidence": 0.6,
+      "evidence": {
+        "cuts": 0
+      },
+      "verdict": "authored_move"
+    },
+    "data_kind": {
+      "confidence": 0.9,
+      "evidence": {},
+      "verdict": "dense_estimation"
+    },
+    "face_track": {
+      "confidence": 0.8,
+      "evidence": {},
+      "verdict": "authored_present"
+    },
+    "groove": {
+      "confidence": 0.9,
+      "evidence": {
+        "bpm_at_best": 152.0
+      },
+      "verdict": "present"
+    },
+    "secondary_motion": {
+      "confidence": 0.8,
+      "evidence": {},
+      "verdict": "physics_like"
+    },
+    "shading": {
+      "confidence": 0.65,
+      "evidence": {},
+      "verdict": "toon_banded"
+    }
+  },
+  "census_id": "ac_7259f236ceafa50e",
+  "document_digest": "7b64122dc2db15fbb409e6de907e000eb46bbf81a343a103c77cb0d33f8d5a54",
+  "format": "fathom-anim-census/1",
+  "media": {
+    "duration_s": 21.6,
+    "fps": 60.0,
+    "height": 1280,
+    "width": 720
+  },
+  "producer": {
+    "provider": "video",
+    "tool": "census_animation_techniques",
+    "version": "0.9.9"
+  },
+  "route_inference": {
+    "verdict": "mmd_class_authored_pipeline"
+  },
+  "subject": {
+    "path": "x.mp4",
+    "sha256": "a2913d7c5820e05655e4fb5abd42aa2a1b2103ef819158f2c9f794189d10e5bc",
+    "size_bytes": 2663
+  }
+}
