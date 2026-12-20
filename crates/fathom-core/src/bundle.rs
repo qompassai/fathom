@@ -24,9 +24,12 @@ pub fn build_bundle(results: &[Value]) -> Result<Value, FathomError> {
         ));
     }
     for result in results {
-        let shaped = result.get("tool").is_some()
-            && result.get("provider").is_some()
-            && result.get("findings").is_some();
+        // Shape means typed fields, not mere presence
+        // (CORE-F2(b)): a member whose tool/provider/findings
+        // are null is not an evidence envelope.
+        let shaped = result.get("tool").is_some_and(Value::is_string)
+            && result.get("provider").is_some_and(Value::is_string)
+            && result.get("findings").is_some_and(Value::is_array);
         if !shaped {
             return Err(FathomError::new(
                 ErrorCode::InvalidRequest,
@@ -73,6 +76,24 @@ pub fn verify_bundle(config: &Config, bundle: &Value) -> Result<Evidence, Fathom
         return Err(FathomError::new(
             ErrorCode::EvidenceIntegrityMismatch,
             "bundle digest does not match its contents",
+        ));
+    }
+    // The count is part of the sealed bundle object, and the
+    // digest covers the members only — so a forged count is
+    // checked explicitly (CORE-F2(a)): a count that disagrees
+    // with the results array is tampering the digest cannot
+    // see.
+    let count = bundle
+        .get("count")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| FathomError::new(ErrorCode::InvalidRequest, "bundle has no count"))?;
+    if count != results.len() as u64 {
+        return Err(FathomError::new(
+            ErrorCode::EvidenceIntegrityMismatch,
+            format!(
+                "bundle count {count} does not match its {} results",
+                results.len()
+            ),
         ));
     }
     let mut evidence = Evidence::new("verify_evidence_bundle", "core");
@@ -168,5 +189,29 @@ mod tests {
         let evidence = verify_bundle(&config, &bundle).unwrap();
         // Member has no subject: recorded as unknown, not as a pass.
         assert_eq!(evidence.unknowns.len(), 1);
+    }
+
+    #[test]
+    fn adversarial_tampered_count_is_rejected() {
+        // CORE-F2(a): the digest covers the members only, so
+        // the forged count must be caught by the count check.
+        let mut bundle = build_bundle(&[member()]).unwrap();
+        bundle["count"] = json!(999);
+        let config = Config::restrictive_default();
+        let err = verify_bundle(&config, &bundle).unwrap_err();
+        assert_eq!(err.code, ErrorCode::EvidenceIntegrityMismatch);
+    }
+
+    #[test]
+    fn adversarial_null_member_fields_are_rejected() {
+        // CORE-F2(b): presence is not shape — null fields do
+        // not make an evidence envelope.
+        let err = build_bundle(&[json!({
+            "tool": null,
+            "provider": null,
+            "findings": null,
+        })])
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidRequest);
     }
 }
