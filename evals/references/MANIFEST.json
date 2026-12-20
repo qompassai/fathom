@@ -202,6 +202,9 @@
   {
    "bytes": 0,
    "description": "intake_declare: empty directory (zero-item declaration).",
+   "empty_dirs": [
+    "."
+   ],
    "files": {},
    "generator": "gen/gen_declarations.py",
    "id": "corpus-empty",
@@ -225,6 +228,9 @@
   {
    "bytes": 1187,
    "description": "intake_cue_translation: manifest JSONL (OK / bad-status / no-CLEARED lines) + placed game tree + empty spool dir. NOTE: manifest game_dir carries the @ref:cue-fixture/game placeholder for the runner to substitute.",
+   "empty_dirs": [
+    "spool"
+   ],
    "files": {
     "game/data.txt": "d8e22e84a0e8f31ab6c663ef66293ac2d37b3a6f9ac95883fd833f0286e78fc0",
     "game/game.exe": "1752305172e5cfa2f7473175d45fa350b5a7f704f096a31928a2f493c14cff58",
@@ -811,6 +817,10 @@
   {
    "bytes": 105,
    "description": "census_game_tree: synthetic Ren'Py-shaped tree (game/*.rpy/.rpyc stand-ins, audio/, images/).",
+   "empty_dirs": [
+    "game/audio",
+    "game/images"
+   ],
    "files": {
     "README.txt": "d55303b6b464b08b6f60e55f1ea61b0d6dbdebbdb87ea74e1c03fe104aff1648",
     "game/script.rpy": "4b54d822f27a2c5649e04388bfcc0b1e5173b395de020a8f04a0b71b71af1627",

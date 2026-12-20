@@ -206,6 +206,15 @@ marks the tool `failing` until a fathom fix re-baselines it.
   generator, description}`. For directory fixtures, `sha256` is over
   the sorted per-file hash list (the manifest carries the per-file
   map).
+- Empty directories that are part of a fixture's shape are declared
+  in the entry's `empty_dirs` list (paths relative to the fixture
+  root; `"."` means the fixture root itself, for a fixture whose
+  payload is an empty directory). Git cannot carry empty directories,
+  so they are absent from a fresh checkout: the runner materialises
+  them in the staged copy on every `run`, and `run_evals.py fixtures
+  setup` materialises them in the checkout tree for direct consumers
+  of `references/files`. They carry no hashes (the per-file map is
+  unchanged by their presence).
 - Fixtures are small (target ≤ 256 KiB each; exceptions named in the
   manifest with a reason) and deterministic: generators pin every
   timestamp, ordering, and seed. `gen/` scripts regenerate the fixture
