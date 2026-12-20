@@ -733,7 +733,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fathom-a2a"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "fathom-art"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "fathom-core",
  "image",
@@ -754,7 +754,7 @@ dependencies = [
 
 [[package]]
 name = "fathom-cli"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "axum",
  "clap",
@@ -776,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "fathom-core"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "selftest-core",
  "serde",
@@ -787,14 +787,14 @@ dependencies = [
 
 [[package]]
 name = "fathom-intake"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "fathom-native",
 ]
 
 [[package]]
 name = "fathom-js"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "fathom-core",
  "oxc_allocator",
@@ -808,7 +808,7 @@ dependencies = [
 
 [[package]]
 name = "fathom-managed"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "fathom-core",
  "goblin",
@@ -818,7 +818,7 @@ dependencies = [
 
 [[package]]
 name = "fathom-mcp-server"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "axum",
  "fathom-core",
@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "fathom-mono-collector"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "libc",
  "serde",
@@ -838,7 +838,7 @@ dependencies = [
 
 [[package]]
 name = "fathom-native"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -862,7 +862,7 @@ dependencies = [
 
 [[package]]
 name = "fathom-observe"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "fathom-core",
  "fathom-managed",
@@ -875,7 +875,7 @@ dependencies = [
 
 [[package]]
 name = "fathom-tui"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "crossterm",
  "fathom-core",
@@ -888,7 +888,7 @@ dependencies = [
 
 [[package]]
 name = "fathom-video"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "base64 0.22.1",
  "fathom-core",
@@ -899,7 +899,7 @@ dependencies = [
 
 [[package]]
 name = "fathom-videomd"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "serde_json",
  "serde_yaml",
@@ -907,7 +907,7 @@ dependencies = [
 
 [[package]]
 name = "fathom-web"
-version = "0.9.9"
+version = "0.9.11"
 dependencies = [
  "base64 0.22.1",
  "fathom-core",
