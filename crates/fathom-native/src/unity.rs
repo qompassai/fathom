@@ -3444,12 +3444,19 @@ fn extract_text_asset(
     let (file_name, data, form, detected) = match parse_text_asset(slice, summary.little) {
         Some((name, script)) => {
             let detected = cubism_detection(&name, script);
-            (
-                safe_file_name(&name, &format!("textasset_{}", payload.path_id)),
-                script,
-                "text_asset_script",
-                detected,
-            )
+            // HM-T4: the script bytes are written verbatim;
+            // a payload that is not provably text (invalid
+            // UTF-8, or a NUL byte) whose name carries no
+            // extension is written under a `.bin` name, so
+            // no downstream reader can mistake it for text.
+            let provably_text = std::str::from_utf8(script).is_ok() && !script.contains(&0);
+            let file_name = safe_file_name(&name, &format!("textasset_{}", payload.path_id));
+            let file_name = if !provably_text && !file_name.contains('.') {
+                format!("{file_name}.bin")
+            } else {
+                file_name
+            };
+            (file_name, script, "text_asset_script", detected)
         }
         None => (
             format!("textasset_{}.bin", payload.path_id),
@@ -3460,6 +3467,7 @@ fn extract_text_asset(
     };
     entry["detected"] = json!(detected);
     entry["payload_form"] = json!(form);
+    entry["payload_verbatim"] = json!(true);
     match write_budgeted(state, subdir, &file_name, data)? {
         Some(digest) => {
             entry["bytes_written"] = json!(data.len());
