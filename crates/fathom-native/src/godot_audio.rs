@@ -1331,4 +1331,197 @@ mod tests {
         let error = transcode_sample(&resources[0]).unwrap_err();
         assert!(error.contains("IMA-ADPCM"), "{error}");
     }
+
+    /// Builds the smallest RSRC carrying an
+    /// `AudioStreamOggVorbis` internal resource whose
+    /// `packet_sequence` names an internal
+    /// `OggPacketSequence` with the given pages (each page
+    /// a list of packets) and granule positions.
+    fn synthetic_oggvorbisstr_rsrc(pages: &[Vec<Vec<u8>>], granules: &[i64]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut w32 = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
+        let mut wstr = |out: &mut Vec<u8>, s: &str| {
+            w32(out, s.len() as u32 + 1);
+            out.extend_from_slice(s.as_bytes());
+            out.push(0);
+        };
+        out.extend_from_slice(b"RSRC");
+        w32(&mut out, 0); // little-endian
+        w32(&mut out, 0); // use_real64
+        w32(&mut out, 4); // version major
+        w32(&mut out, 7); // version minor
+        w32(&mut out, 6); // format version
+        wstr(&mut out, "AudioStreamOggVorbis");
+        out.extend_from_slice(&0u64.to_le_bytes()); // import md offset
+        w32(&mut out, 3); // flags: named scene ids + uids
+        out.extend_from_slice(&u64::MAX.to_le_bytes()); // uid
+        for _ in 0..RESERVED_FIELDS {
+            w32(&mut out, 0);
+        }
+        let strings = ["packet_data", "granule_positions", "sampling_rate", "packet_sequence"];
+        w32(&mut out, strings.len() as u32);
+        for s in strings {
+            wstr(&mut out, s);
+        }
+        w32(&mut out, 0); // no external resources
+        w32(&mut out, 2); // two internal resources
+        wstr(&mut out, "local://OggPacketSequence_test");
+        let offset0_at = out.len();
+        out.extend_from_slice(&0u64.to_le_bytes());
+        wstr(&mut out, "local://AudioStreamOggVorbis_test");
+        let offset1_at = out.len();
+        out.extend_from_slice(&0u64.to_le_bytes());
+        // Resource 0: OggPacketSequence.
+        let resource0_at = out.len() as u64;
+        out[offset0_at..offset0_at + 8].copy_from_slice(&resource0_at.to_le_bytes());
+        wstr(&mut out, "OggPacketSequence");
+        w32(&mut out, 3); // three properties
+        w32(&mut out, 0); // "packet_data"
+        w32(&mut out, 30); // ARRAY
+        w32(&mut out, pages.len() as u32);
+        for page in pages {
+            w32(&mut out, 30); // ARRAY
+            w32(&mut out, page.len() as u32);
+            for packet in page {
+                w32(&mut out, 31); // PACKED_BYTE_ARRAY
+                w32(&mut out, packet.len() as u32);
+                out.extend_from_slice(packet);
+                let pad = (4 - (packet.len() % 4)) % 4;
+                out.extend(std::iter::repeat_n(0u8, pad));
+            }
+        }
+        w32(&mut out, 1); // "granule_positions"
+        w32(&mut out, 48); // PACKED_INT64_ARRAY
+        w32(&mut out, granules.len() as u32);
+        for granule in granules {
+            out.extend_from_slice(&granule.to_le_bytes());
+        }
+        w32(&mut out, 2); // "sampling_rate"
+        w32(&mut out, 4); // FLOAT
+        out.extend_from_slice(&44100.0f32.to_le_bytes());
+        // Resource 1: AudioStreamOggVorbis.
+        let resource1_at = out.len() as u64;
+        out[offset1_at..offset1_at + 8].copy_from_slice(&resource1_at.to_le_bytes());
+        wstr(&mut out, "AudioStreamOggVorbis");
+        w32(&mut out, 1); // one property
+        w32(&mut out, 3); // "packet_sequence"
+        w32(&mut out, 24); // OBJECT
+        w32(&mut out, 2); // INTERNAL_RESOURCE
+        w32(&mut out, 0); // index 0
+        out
+    }
+
+    /// Walks Ogg pages and returns (packets, granules):
+    /// the independent reader half of the sentinel pair —
+    /// it shares no code with the mux under test.
+    fn read_ogg_pages(bytes: &[u8]) -> (Vec<Vec<u8>>, Vec<i64>) {
+        let mut packets = Vec::new();
+        let mut granules = Vec::new();
+        let mut pos = 0usize;
+        let mut current: Vec<u8> = Vec::new();
+        while pos < bytes.len() {
+            assert_eq!(&bytes[pos..pos + 4], b"OggS", "page magic at {pos}");
+            granules.push(i64::from_le_bytes(
+                bytes[pos + 6..pos + 14].try_into().unwrap(),
+            ));
+            let segment_count = bytes[pos + 26] as usize;
+            let segments = &bytes[pos + 27..pos + 27 + segment_count];
+            let body_len: usize = segments.iter().map(|s| usize::from(*s)).sum();
+            let body = &bytes[pos + 27 + segment_count..pos + 27 + segment_count + body_len];
+            let mut at = 0usize;
+            for segment in segments {
+                let take = usize::from(*segment);
+                current.extend_from_slice(&body[at..at + take]);
+                at += take;
+                if take < 255 {
+                    packets.push(std::mem::take(&mut current));
+                }
+            }
+            pos += 27 + segment_count + body_len;
+        }
+        (packets, granules)
+    }
+
+    #[test]
+    fn synthetic_oggvorbisstr_decodes_packets_byte_exact() {
+        // G-24 sentinel (must-pass): a synthetic
+        // .oggvorbisstr wrapper decodes to an Ogg stream
+        // whose packets, read back by an independent page
+        // walker, are byte-identical to the packets the
+        // wrapper carried, with the wrapper's own granule
+        // positions on the pages.
+        let ident = hex_bytes(
+            "01766f72626973000000000144ac0000000000000077010000000000b801",
+        );
+        let comment = vec![0x03, b'v', b'o', b'r', b'b', b'i', b's', 0, 0, 0, 0];
+        let audio = vec![0xABu8; 300]; // >255: exercises segment splitting
+        let pages = vec![vec![ident.clone()], vec![comment.clone(), audio.clone()]];
+        let granules = vec![0i64, 576];
+        let bytes = synthetic_oggvorbisstr_rsrc(&pages, &granules);
+        let (class, resources) = parse_rsrc(&bytes).unwrap();
+        assert_eq!(class, "AudioStreamOggVorbis");
+        let stream = resources
+            .iter()
+            .find(|r| r.class == "AudioStreamOggVorbis")
+            .unwrap();
+        let (ogg, info) = transcode_ogg(stream, &resources, &bytes).unwrap();
+        assert_eq!(info["format"], "ogg-vorbis");
+        assert_eq!(info["packets"], 3);
+        assert_eq!(info["granule_final"], 576);
+        let (packets, page_granules) = read_ogg_pages(&ogg);
+        assert_eq!(packets, vec![ident, comment, audio]);
+        assert_eq!(page_granules, granules);
+    }
+
+    #[test]
+    fn corrupted_wrapper_refuses_with_named_reason() {
+        // G-24 sentinel (must-fail): a wrapper whose magic
+        // is corrupted is refused, with the reason named.
+        let mut bytes = synthetic_sample_rsrc(1, &[0x01, 0x00]);
+        bytes[0] = b'X';
+        let error = match parse_rsrc(&bytes) {
+            Ok(_) => panic!("corrupted wrapper parsed without error"),
+            Err(error) => error,
+        };
+        assert!(error.contains("RSRC magic"), "{error}");
+    }
+
+    #[test]
+    fn truncated_wrapper_refuses() {
+        // G-24 sentinel (must-fail): a wrapper cut short
+        // mid-resource is refused, never panics and never
+        // silently decodes.
+        let bytes = synthetic_oggvorbisstr_rsrc(&[vec![vec![0x01, b'v']]], &[0]);
+        let cut = &bytes[..bytes.len() / 2];
+        assert!(parse_rsrc(cut).is_err());
+    }
+
+    #[test]
+    fn rscc_wrapper_refuses_by_name() {
+        // G-24 negative control: the compressed RSCC form
+        // is a named refusal, not a silent skip.
+        let mut bytes = synthetic_sample_rsrc(1, &[0x01, 0x00]);
+        bytes[0..4].copy_from_slice(b"RSCC");
+        let error = match parse_rsrc(&bytes) {
+            Ok(_) => panic!("RSCC wrapper parsed without error"),
+            Err(error) => error,
+        };
+        assert!(error.contains("RSCC"), "{error}");
+    }
+
+    #[test]
+    fn non_vorbis_first_packet_refuses_by_name() {
+        // G-24 negative control: a packet sequence whose
+        // first packet is not a Vorbis identification
+        // header is refused by name.
+        let pages = vec![vec![vec![0x02, 0x00, 0x01]]];
+        let bytes = synthetic_oggvorbisstr_rsrc(&pages, &[0]);
+        let (_, resources) = parse_rsrc(&bytes).unwrap();
+        let stream = resources
+            .iter()
+            .find(|r| r.class == "AudioStreamOggVorbis")
+            .unwrap();
+        let error = transcode_ogg(stream, &resources, &bytes).unwrap_err();
+        assert!(error.contains("Vorbis identification header"), "{error}");
+    }
 }
