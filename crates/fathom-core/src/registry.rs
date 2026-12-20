@@ -200,7 +200,7 @@ impl Registry {
 ///   evidence unchanged; `"summary"` replaces each finding's
 ///   `facts` with the SHA-256 digest of their canonical form
 ///   (`facts_digest`), keeping `kind`, `confidence`, and
-///   `location` — enough to browse a large census and to cite
+///   `locations` — enough to browse a large census and to cite
 ///   a finding, without paying its payload.
 /// - `page` / `page_size`: page the findings array (page is
 ///   zero-based; page_size defaults to 50, bound 500).
@@ -304,6 +304,9 @@ impl CensusView {
                 if let Some(confidence) = f.get("confidence") {
                     summary.insert("confidence".to_string(), confidence.clone());
                 }
+                if let Some(locations) = f.get("locations") {
+                    summary.insert("locations".to_string(), locations.clone());
+                }
                 if let Some(location) = f.get("location") {
                     summary.insert("location".to_string(), location.clone());
                 }
@@ -356,7 +359,7 @@ fn augment_census_schema(descriptor: &mut ToolDescriptor) {
         json!({
             "type": "string",
             "enum": ["summary", "complete"],
-            "description": "Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, location, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.",
+            "description": "Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, locations, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.",
         })
     });
     properties.entry("page".to_string()).or_insert_with(|| {
@@ -631,6 +634,7 @@ mod census_view_tests {
                             "kind": "item",
                             "confidence": "observed",
                             "location": format!("row {i}"),
+                            "locations": [format!("row {i}")],
                             "facts": {"index": i, "payload": "x".repeat(512)},
                         })
                     })
@@ -689,6 +693,8 @@ mod census_view_tests {
         assert_eq!(summary["view"]["findings_total"], 5);
         let f0 = &summary["findings"][0];
         assert!(f0.get("facts").is_none());
+        // Finding locations survive the summary view (CORE-F3).
+        assert_eq!(f0["locations"][0], "row 0");
         assert_eq!(f0["kind"], "item");
         assert_eq!(f0["facts_digest"].as_str().unwrap().len(), 64);
         assert!(
