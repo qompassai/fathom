@@ -37,6 +37,7 @@ import java.util.List;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.data.ArrayDataType;
+import ghidra.program.model.data.BuiltInDataTypeManager;
 import ghidra.program.model.data.CategoryPath;
 import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataTypeComponent;
@@ -140,6 +141,23 @@ public class FathomMutate extends GhidraScript {
         DataType base = dtm.getDataType(new CategoryPath("/"), name);
         if (base == null) {
             Iterator<DataType> it = dtm.getAllDataTypes();
+            while (it.hasNext()) {
+                DataType candidate = it.next();
+                if (candidate.getName().equals(name)) {
+                    base = candidate;
+                    break;
+                }
+            }
+        }
+        if (base == null) {
+            // Archive built-ins live in their own manager, not
+            // the program's — the export script enumerates them
+            // from BuiltInDataTypeManager, and the read tools
+            // validate names like "int" against that set. A
+            // name validated as an existing built-in must
+            // resolve here too (GHIDRA-F1).
+            Iterator<DataType> it = BuiltInDataTypeManager
+                .getDataTypeManager().getAllDataTypes();
             while (it.hasNext()) {
                 DataType candidate = it.next();
                 if (candidate.getName().equals(name)) {
