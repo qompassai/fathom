@@ -5,6 +5,72 @@
  },
  "fixtures": [
   {
+   "bytes": 50,
+   "description": "census_apple_target: binary plist (bplist00) dict {a: 1}, hand-built with pinned offsets/trailer (50 B).",
+   "files": {
+    "fixture.plist": "df0740640c34488b4dd037b885029705092a4607afee7f8f8a1fb3508c42b964"
+   },
+   "generator": "gen/gen_apple.py",
+   "id": "apple-bplist",
+   "path": "files/apple-bplist",
+   "sha256": "df0740640c34488b4dd037b885029705092a4607afee7f8f8a1fb3508c42b964"
+  },
+  {
+   "bytes": 24,
+   "description": "census_apple_target adversarial wrong-format: plain text bytes in a .plist-named file (24 B).",
+   "files": {
+    "thing.plist": "50b9926a466a608f2335600857064f5aca2686267ad963d09e65caea2601a378"
+   },
+   "generator": "gen/gen_apple.py",
+   "id": "apple-garbage",
+   "path": "files/apple-garbage",
+   "sha256": "50b9926a466a608f2335600857064f5aca2686267ad963d09e65caea2601a378"
+  },
+  {
+   "bytes": 569,
+   "description": "census_apple_target: NSKeyedArchiver archive in XML plist form; $objects [$null, Planted{name->widget}, class-def Planted, widget] (569 B).",
+   "files": {
+    "archive.plist": "ac7c155b2cfb2edaa6a4a82dd6acf4aa39b833f4b5529348ee9d801886d927d1"
+   },
+   "generator": "gen/gen_apple.py",
+   "id": "apple-keyed-archive",
+   "path": "files/apple-keyed-archive",
+   "sha256": "ac7c155b2cfb2edaa6a4a82dd6acf4aa39b833f4b5529348ee9d801886d927d1"
+  },
+  {
+   "bytes": 128,
+   "description": "census_apple_target: hand-crafted minimal Mach-O 64 LE arm64 MH_EXECUTE: LC_UUID 00112233-4455-6677-8899-aabbccddeeff + LC_SEGMENT_64 __TEXT, no sections (128 B).",
+   "files": {
+    "fixture.macho": "7d486f89127ef0758ac7419ddccb75115955d8595084a0bf173f7c3eb1ce22ed"
+   },
+   "generator": "gen/gen_apple.py",
+   "id": "apple-macho-min",
+   "path": "files/apple-macho-min",
+   "sha256": "7d486f89127ef0758ac7419ddccb75115955d8595084a0bf173f7c3eb1ce22ed"
+  },
+  {
+   "bytes": 14,
+   "description": "census_apple_target adversarial wrong-format: Mach-O 64 magic with header truncated at 14 bytes.",
+   "files": {
+    "truncated.macho": "d1766f56ac1c0f0d4f0bf18bee3a46042893b883a9032758e94356a24165e9e1"
+   },
+   "generator": "gen/gen_apple.py",
+   "id": "apple-macho-truncated",
+   "path": "files/apple-macho-truncated",
+   "sha256": "d1766f56ac1c0f0d4f0bf18bee3a46042893b883a9032758e94356a24165e9e1"
+  },
+  {
+   "bytes": 197,
+   "description": "census_apple_target: XML plist dict {Name: FixtureWidget, Count: 7, Enabled: true} (197 B).",
+   "files": {
+    "Info.plist": "1368ddede479d77f0c7c63fb519edc7429a7fc8ec4b69859ad760cc45f62661a"
+   },
+   "generator": "gen/gen_apple.py",
+   "id": "apple-plist-xml",
+   "path": "files/apple-plist-xml",
+   "sha256": "1368ddede479d77f0c7c63fb519edc7429a7fc8ec4b69859ad760cc45f62661a"
+  },
+  {
    "bytes": 78,
    "description": "analyze_art_style/census_media_file: 4x1 PNG grayscale gradient 0/85/170/255.",
    "files": {
@@ -280,6 +346,39 @@
    "sha256": "0b0e88fea0ba972178b5a5253512f4210c342f87b20b488b2495feed9b7742dc"
   },
   {
+   "bytes": 605,
+   "description": "inspect_web_capture: 2-entry HAR 1.2 - GET https 200 text/html with response body, POST http 404 with token query param, request body; fires all four payload_exposure flags.",
+   "files": {
+    "capture.har": "4f7e1698b02b61026402d6327b03ce4cdad22a48d45ba0252941e6af8054fb05"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "har-basic",
+   "path": "files/har-basic",
+   "sha256": "4f7e1698b02b61026402d6327b03ce4cdad22a48d45ba0252941e6af8054fb05"
+  },
+  {
+   "bytes": 53,
+   "description": "inspect_web_capture: HAR 1.2 with zero entries (empty inventory, no exposure flags).",
+   "files": {
+    "capture.har": "f2427541b3eccc3122fc704e4181cac7198b6ab8f967db7a43c6b1155dfe8af9"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "har-empty",
+   "path": "files/har-empty",
+   "sha256": "f2427541b3eccc3122fc704e4181cac7198b6ab8f967db7a43c6b1155dfe8af9"
+  },
+  {
+   "bytes": 19,
+   "description": "inspect_web_capture adversarial: valid JSON that is not a HAR document (no log.entries).",
+   "files": {
+    "capture.har": "6ba5f0aa6f278113142dc659a924f64d9d737c2bf84884419ebc763cdf2f3eef"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "har-nonhar",
+   "path": "files/har-nonhar",
+   "sha256": "6ba5f0aa6f278113142dc659a924f64d9d737c2bf84884419ebc763cdf2f3eef"
+  },
+  {
    "bytes": 446,
    "description": "analyze_javascript_application: Electron app (package.json, main/preload with paired IPC channels fixture:greet/fixture:ping, lib/util.js required relatively).",
    "files": {
@@ -392,6 +491,20 @@
    "sha256": "87ebb7cdfc1b9e8ff006e2d54fd1fc565ce5111b90981d64224f046acf1f6862"
   },
   {
+   "bytes": 2793,
+   "description": "inspect_managed_assembly: hand-crafted minimal ECMA-335 PE (Mini.dll: Module/Assembly/AssemblyRef, 2 TypeDefs, 2 Fields, 3 MethodDefs, 2 Params, 1 ImplMap, #US literals), its 200-byte truncation, a no-CLI-header native PE, and a plain-text file.",
+   "files": {
+    "Mini-truncated.dll": "cd4fd3691c8c91daa2ff6e81d3a290d6f4d4efb16e39e571c8fc33f99b0ea8f9",
+    "Mini.dll": "f31744e23433df2b5bcb17b7c6cb3926674a8891f256503362f38e73ba89004c",
+    "Native.dll": "a369173e192e088b440f2206ea3eac94bb1e6601440fe47ef1a428b5dc8dd529",
+    "notes.txt": "96d80925f4ed0f5e1d530ed2861bcdaf3c61bb8c1b29ac454425434810f9ab81"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "managed-pes",
+   "path": "files/managed-pes",
+   "sha256": "6e34363e97aa234327b182ecbfa360369d7f958a1d3f866cfffa1d66786f8479"
+  },
+  {
    "bytes": 417,
    "description": "census_audio_tree: header-valid MPEG1 Layer III frame (128 kbps, 44100 Hz) + zero payload.",
    "generator": "gen/gen_audio.py",
@@ -414,6 +527,69 @@
    "id": "ogg-tiny",
    "path": "files/ogg-tiny",
    "sha256": "2121b1962fb30b5d09f072919bdc50ad4aa219c39514744fd9a01c162c4f3fd1"
+  },
+  {
+   "bytes": 15,
+   "description": "web_standin_record loopback origin content: hello.txt 'hello stand-in\\n' (15 B) served on 127.0.0.1:18741 during record evals.",
+   "files": {
+    "hello.txt": "c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "origin-site",
+   "path": "files/origin-site",
+   "sha256": "c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a"
+  },
+  {
+   "bytes": 10710,
+   "description": "decode_packed_il2cpp_metadata: complete synthetic MHY packed instance (2 images, 2 assemblies, 3 methods, 2 pairs), forward-encoded as the fathom module's own synthetic-fixture unit test builds it.",
+   "files": {
+    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
+    "global-metadata.dat": "5641430d27bec54a75fa6d2d955a2710020dc64a8fc696fbd97e87d1c3ec8ccb",
+    "startup-metadata.dat": "49d69b1a4d1c471a469247bb92c64f1e498754a0e49a906d8eba536ca0cdf219"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "packed-il2cpp",
+   "path": "files/packed-il2cpp",
+   "sha256": "26b56c6712c2c708e9e39643327927710513e082743b80e17bd038935bf3b007"
+  },
+  {
+   "bytes": 10710,
+   "description": "decode_packed_il2cpp_metadata: the synthetic instance with global byte 0 = 'X' -> MHY-magic refusal.",
+   "files": {
+    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
+    "global-metadata.dat": "74444cf655777bd5c0df881c1462676fb417f5501af270acf8a29d2cc4173157",
+    "startup-metadata.dat": "49d69b1a4d1c471a469247bb92c64f1e498754a0e49a906d8eba536ca0cdf219"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "packed-il2cpp-bad-magic",
+   "path": "files/packed-il2cpp-bad-magic",
+   "sha256": "290e1457961eeaf8e5de815174be8e7ef863f9118d3fc400ecb9e31ccfeba512"
+  },
+  {
+   "bytes": 10710,
+   "description": "decode_packed_il2cpp_metadata corrupted-input control: the synthetic instance with one byte flipped in image record 0's assembly-index dword (startup offset 12) -> image_assembly_identity refusal.",
+   "files": {
+    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
+    "global-metadata.dat": "5641430d27bec54a75fa6d2d955a2710020dc64a8fc696fbd97e87d1c3ec8ccb",
+    "startup-metadata.dat": "3decdbcb7feabc6874dd2c83856de41281297d7ac0e337a67bdb175232d4664e"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "packed-il2cpp-corrupt",
+   "path": "files/packed-il2cpp-corrupt",
+   "sha256": "f7f674029eb3aeaf2a3cbc51475e133589af54be938de0042cb500dee29dafa1"
+  },
+  {
+   "bytes": 2980,
+   "description": "decode_packed_il2cpp_metadata: the synthetic instance with the global blob cut to 1024 B -> descriptor self-validation refusal.",
+   "files": {
+    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
+    "global-metadata.dat": "273965679b1edf1dcc924a0f5ead811143e7833fa1d3104fbb01b7b466bce6f7",
+    "startup-metadata.dat": "49d69b1a4d1c471a469247bb92c64f1e498754a0e49a906d8eba536ca0cdf219"
+   },
+   "generator": "gen/gen_managed.py",
+   "id": "packed-il2cpp-truncated",
+   "path": "files/packed-il2cpp-truncated",
+   "sha256": "bc20566b7a6b1b418b389fb786fd1641d9ce17ac07663eb5a27e01c69ab398ba"
   },
   {
    "bytes": 230,
@@ -588,6 +764,28 @@
    "sha256": "58c794c7b0e9ff174febbd1b690edf42feb4c99a0f5f97080b54266424a540cb"
   },
   {
+   "bytes": 779,
+   "description": "web_standin adversarial (tampered): standin-valid with entry 0 body_base64 replaced; body digest and file digest both break.",
+   "files": {
+    "standin.json": "36c18674c1996e1f6b165f045984e65ce55c0ebfecc29556875645526aa38816"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "standin-tampered",
+   "path": "files/standin-tampered",
+   "sha256": "36c18674c1996e1f6b165f045984e65ce55c0ebfecc29556875645526aa38816"
+  },
+  {
+   "bytes": 787,
+   "description": "web_standin family: valid fathom-standin/1 recording, 2 entries (GET /hello 200 text/plain 'hello stand-in', GET /bin 201, 16 binary bytes), base_url http://127.0.0.1:18741, digest per standin.rs compute_digest.",
+   "files": {
+    "standin.json": "2de0d21db35c25a1502aa719a9d6d85b3a86f03ab2464b9c6540a527aebb0754"
+   },
+   "generator": "gen/gen_web.py",
+   "id": "standin-valid",
+   "path": "files/standin-valid",
+   "sha256": "2de0d21db35c25a1502aa719a9d6d85b3a86f03ab2464b9c6540a527aebb0754"
+  },
+  {
    "bytes": 81,
    "description": "delete_reconstruction_proof: seeded stored proof file (contents never read by the handler).",
    "generator": "gen/gen_json_docs.py",
@@ -713,138 +911,6 @@
    "id": "zip-unsupported-method",
    "path": "files/zip-unsupported-method",
    "sha256": "203864a1c0a4c3bdbf4bc077d976296ee92de48e907b155dabd73cc10c0deef2"
-  },
-  {
-   "bytes": 605,
-   "description": "inspect_web_capture: 2-entry HAR 1.2 - GET https 200 text/html with response body, POST http 404 with token query param, request body; fires all four payload_exposure flags.",
-   "files": {
-    "capture.har": "4f7e1698b02b61026402d6327b03ce4cdad22a48d45ba0252941e6af8054fb05"
-   },
-   "generator": "gen/gen_web.py",
-   "id": "har-basic",
-   "path": "files/har-basic",
-   "sha256": "4f7e1698b02b61026402d6327b03ce4cdad22a48d45ba0252941e6af8054fb05"
-  },
-  {
-   "bytes": 53,
-   "description": "inspect_web_capture: HAR 1.2 with zero entries (empty inventory, no exposure flags).",
-   "files": {
-    "capture.har": "f2427541b3eccc3122fc704e4181cac7198b6ab8f967db7a43c6b1155dfe8af9"
-   },
-   "generator": "gen/gen_web.py",
-   "id": "har-empty",
-   "path": "files/har-empty",
-   "sha256": "f2427541b3eccc3122fc704e4181cac7198b6ab8f967db7a43c6b1155dfe8af9"
-  },
-  {
-   "bytes": 19,
-   "description": "inspect_web_capture adversarial: valid JSON that is not a HAR document (no log.entries).",
-   "files": {
-    "capture.har": "6ba5f0aa6f278113142dc659a924f64d9d737c2bf84884419ebc763cdf2f3eef"
-   },
-   "generator": "gen/gen_web.py",
-   "id": "har-nonhar",
-   "path": "files/har-nonhar",
-   "sha256": "6ba5f0aa6f278113142dc659a924f64d9d737c2bf84884419ebc763cdf2f3eef"
-  },
-  {
-   "bytes": 15,
-   "description": "web_standin_record loopback origin content: hello.txt 'hello stand-in\\n' (15 B) served on 127.0.0.1:18741 during record evals.",
-   "files": {
-    "hello.txt": "c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a"
-   },
-   "generator": "gen/gen_web.py",
-   "id": "origin-site",
-   "path": "files/origin-site",
-   "sha256": "c5734a256aa29b7f3ac775eb0cd9e25e56d6f466ed10b005acb0a4ba2539001a"
-  },
-  {
-   "bytes": 779,
-   "description": "web_standin adversarial (tampered): standin-valid with entry 0 body_base64 replaced; body digest and file digest both break.",
-   "files": {
-    "standin.json": "36c18674c1996e1f6b165f045984e65ce55c0ebfecc29556875645526aa38816"
-   },
-   "generator": "gen/gen_web.py",
-   "id": "standin-tampered",
-   "path": "files/standin-tampered",
-   "sha256": "36c18674c1996e1f6b165f045984e65ce55c0ebfecc29556875645526aa38816"
-  },
-  {
-   "bytes": 787,
-   "description": "web_standin family: valid fathom-standin/1 recording, 2 entries (GET /hello 200 text/plain 'hello stand-in', GET /bin 201, 16 binary bytes), base_url http://127.0.0.1:18741, digest per standin.rs compute_digest.",
-   "files": {
-    "standin.json": "2de0d21db35c25a1502aa719a9d6d85b3a86f03ab2464b9c6540a527aebb0754"
-   },
-   "generator": "gen/gen_web.py",
-   "id": "standin-valid",
-   "path": "files/standin-valid",
-   "sha256": "2de0d21db35c25a1502aa719a9d6d85b3a86f03ab2464b9c6540a527aebb0754"
-  },
-  {
-   "bytes": 2793,
-   "description": "inspect_managed_assembly: hand-crafted minimal ECMA-335 PE (Mini.dll: Module/Assembly/AssemblyRef, 2 TypeDefs, 2 Fields, 3 MethodDefs, 2 Params, 1 ImplMap, #US literals), its 200-byte truncation, a no-CLI-header native PE, and a plain-text file.",
-   "files": {
-    "Mini-truncated.dll": "cd4fd3691c8c91daa2ff6e81d3a290d6f4d4efb16e39e571c8fc33f99b0ea8f9",
-    "Mini.dll": "f31744e23433df2b5bcb17b7c6cb3926674a8891f256503362f38e73ba89004c",
-    "Native.dll": "a369173e192e088b440f2206ea3eac94bb1e6601440fe47ef1a428b5dc8dd529",
-    "notes.txt": "96d80925f4ed0f5e1d530ed2861bcdaf3c61bb8c1b29ac454425434810f9ab81"
-   },
-   "generator": "gen/gen_managed.py",
-   "id": "managed-pes",
-   "path": "files/managed-pes",
-   "sha256": "6e34363e97aa234327b182ecbfa360369d7f958a1d3f866cfffa1d66786f8479"
-  },
-  {
-   "bytes": 10710,
-   "description": "decode_packed_il2cpp_metadata: complete synthetic MHY packed instance (2 images, 2 assemblies, 3 methods, 2 pairs), forward-encoded as the fathom module's own synthetic-fixture unit test builds it.",
-   "files": {
-    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
-    "global-metadata.dat": "5641430d27bec54a75fa6d2d955a2710020dc64a8fc696fbd97e87d1c3ec8ccb",
-    "startup-metadata.dat": "49d69b1a4d1c471a469247bb92c64f1e498754a0e49a906d8eba536ca0cdf219"
-   },
-   "generator": "gen/gen_managed.py",
-   "id": "packed-il2cpp",
-   "path": "files/packed-il2cpp",
-   "sha256": "26b56c6712c2c708e9e39643327927710513e082743b80e17bd038935bf3b007"
-  },
-  {
-   "bytes": 10710,
-   "description": "decode_packed_il2cpp_metadata: the synthetic instance with global byte 0 = 'X' -> MHY-magic refusal.",
-   "files": {
-    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
-    "global-metadata.dat": "74444cf655777bd5c0df881c1462676fb417f5501af270acf8a29d2cc4173157",
-    "startup-metadata.dat": "49d69b1a4d1c471a469247bb92c64f1e498754a0e49a906d8eba536ca0cdf219"
-   },
-   "generator": "gen/gen_managed.py",
-   "id": "packed-il2cpp-bad-magic",
-   "path": "files/packed-il2cpp-bad-magic",
-   "sha256": "290e1457961eeaf8e5de815174be8e7ef863f9118d3fc400ecb9e31ccfeba512"
-  },
-  {
-   "bytes": 10710,
-   "description": "decode_packed_il2cpp_metadata corrupted-input control: the synthetic instance with one byte flipped in image record 0's assembly-index dword (startup offset 12) -> image_assembly_identity refusal.",
-   "files": {
-    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
-    "global-metadata.dat": "5641430d27bec54a75fa6d2d955a2710020dc64a8fc696fbd97e87d1c3ec8ccb",
-    "startup-metadata.dat": "3decdbcb7feabc6874dd2c83856de41281297d7ac0e337a67bdb175232d4664e"
-   },
-   "generator": "gen/gen_managed.py",
-   "id": "packed-il2cpp-corrupt",
-   "path": "files/packed-il2cpp-corrupt",
-   "sha256": "f7f674029eb3aeaf2a3cbc51475e133589af54be938de0042cb500dee29dafa1"
-  },
-  {
-   "bytes": 2980,
-   "description": "decode_packed_il2cpp_metadata: the synthetic instance with the global blob cut to 1024 B -> descriptor self-validation refusal.",
-   "files": {
-    "GameAssembly.dll": "aea62b0db6b1648fc00a5aa23746c4012b0fb4893c1142d4f959177819a62577",
-    "global-metadata.dat": "273965679b1edf1dcc924a0f5ead811143e7833fa1d3104fbb01b7b466bce6f7",
-    "startup-metadata.dat": "49d69b1a4d1c471a469247bb92c64f1e498754a0e49a906d8eba536ca0cdf219"
-   },
-   "generator": "gen/gen_managed.py",
-   "id": "packed-il2cpp-truncated",
-   "path": "files/packed-il2cpp-truncated",
-   "sha256": "bc20566b7a6b1b418b389fb786fd1641d9ce17ac07663eb5a27e01c69ab398ba"
   }
  ],
  "format": "fathom-evals/1",
