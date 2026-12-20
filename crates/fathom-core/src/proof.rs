@@ -264,7 +264,16 @@ fn invalid(message: impl Into<String>) -> FathomError {
 }
 
 fn is_digest(raw: &str) -> bool {
-    raw.len() == 64 && raw.chars().all(|c| c.is_ascii_hexdigit())
+    // Lowercase hex only (CORE-F8): every digest the server
+    // emits is lowercase and the serve-verdict checker requires
+    // lowercase, so an uppercase-hex string is not a digest's
+    // shape. Refusing it here keeps a malformed digest a shape
+    // refusal (invalid_request) instead of a downstream
+    // digest-comparison failure (evidence_integrity_mismatch).
+    raw.len() == 64
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// Shape-validate a proof value (SPEC §4.1.7 rule 1): version,
@@ -1987,6 +1996,14 @@ mod tests {
         // Non-object statement.
         let mut bad = base.clone();
         bad["claims"][0]["statement"] = json!("prose, not facts");
+        assert_eq!(
+            parse_proof(&bad).unwrap_err().code,
+            ErrorCode::InvalidRequest
+        );
+        // Uppercase-hex digest: not a digest's shape (CORE-F8).
+        let mut bad = base.clone();
+        bad["proof_digest"] =
+            json!("ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789");
         assert_eq!(
             parse_proof(&bad).unwrap_err().code,
             ErrorCode::InvalidRequest
