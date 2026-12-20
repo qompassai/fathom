@@ -930,10 +930,18 @@ pub fn register(registry: &mut Registry) {
              override pairs. A controller whose packed form does \
              not decode is refused by name, and every clip pointer \
              that resolves to nothing (or to a non-clip) is named \
-             in the reconciliation — never silently emptied",
+             in the reconciliation — never silently emptied. \
+             Controllers in typetree-stripped files (type trees \
+             disabled) refuse by name unless typetree_source \
+             names an external source carrying trees for the \
+             same (class, type-hash) types, in which case the \
+             decode borrows that tree and the entry is marked \
+             typetree_source: external",
             target_and(
                 json!({"output_dir": {"type": "string",
-                    "description": "Directory the census document is written to as animator-state-census.json; omit to receive the document inline"}}),
+                    "description": "Directory the census document is written to as animator-state-census.json; omit to receive the document inline"},
+                    "typetree_source": {"type": "string",
+                    "description": "External typetree source (a non-stripped sibling build, recovered typetree artefact, file, bundle or directory) whose type trees stripped files borrow by (class_id, type_hash); omit to refuse stripped controllers by name"}}),
                 &[],
             ),
         ),
