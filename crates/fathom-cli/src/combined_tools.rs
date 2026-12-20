@@ -414,12 +414,37 @@ pub fn census_combined_app(
             continue;
         }
         let relative = relative_string(&root, file);
-        let Some(content) = fs::metadata(file)
-            .ok()
-            .filter(|m| m.len() <= READ_BYTES_MAX)
-            .and_then(|_| fs::read(file).ok())
-        else {
-            continue;
+        // A template that cannot be scanned is recorded as an
+        // unknown (CORE-F4), never silently skipped: the census
+        // must not imply coverage of a file it did not read.
+        let content = match fs::metadata(file) {
+            Ok(meta) if meta.len() > READ_BYTES_MAX => {
+                unknowns.push((
+                    format!("template scan: {relative}"),
+                    format!(
+                        "template exceeds READ_BYTES_MAX ({READ_BYTES_MAX} bytes); \
+                         not scanned"
+                    ),
+                ));
+                continue;
+            }
+            Ok(_) => match fs::read(file) {
+                Ok(content) => content,
+                Err(error) => {
+                    unknowns.push((
+                        format!("template scan: {relative}"),
+                        format!("template could not be read: {error}"),
+                    ));
+                    continue;
+                }
+            },
+            Err(error) => {
+                unknowns.push((
+                    format!("template scan: {relative}"),
+                    format!("template metadata could not be read: {error}"),
+                ));
+                continue;
+            }
         };
         templates_scanned += 1;
         let text = String::from_utf8_lossy(&content);
@@ -602,7 +627,10 @@ pub fn census_combined_app(
     }
     evidence.coverage.examined = all_files.len() as u64;
     evidence.coverage.total = all_files.len() as u64;
-    evidence.coverage.exhaustive = true;
+    // Exhaustive only when nothing stands recorded as unknown
+    // (CORE-F4): a census that could not cover part of its
+    // subject must not claim exhaustive coverage of it.
+    evidence.coverage.exhaustive = evidence.unknowns.is_empty();
     Ok(evidence.to_value())
 }
 
