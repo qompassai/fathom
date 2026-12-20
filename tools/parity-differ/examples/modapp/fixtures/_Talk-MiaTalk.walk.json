@@ -1,0 +1,120 @@
+{
+ "fixture": "_Talk-MiaTalk",
+ "resource": "_Talk",
+ "title": "MiaTalk",
+ "source": "TalkToMia dispatch (GameOrchestration.TalkToMia -> StartDialogue('_Talk', 'MiaTalk')). MiaTalk branches on Action.CurrentDialogueHasPath(Mia.CurrentTF): the _Talk resource carries a title named 'Default', so at CurrentTF 'Default' the dynamic snippet {{Mia.CurrentTF.replace('-', '_')}} resolves to the Default talk title (8 dialogue lines counted from source); then do Action.AddTime() and => END. The per-TF talk titles (BreastExpansion_1..4, Bimbo_1..4, Growth_1..5, MindControl_2, MindControl_4, Goth_2, Goth_3) are reached by the same dispatch at their TFs and are not separate walk targets. NOTE: the run is refused mid-walk -- see the known_divergences entry; the expectations describe the source walk.",
+ "seed": {
+  "start": {
+   "current_tf": "Default",
+   "current_room": 5,
+   "current_time": 0,
+   "current_day": 0,
+   "points": 0,
+   "pronoun": 0,
+   "seen_events": [],
+   "specials": {
+    "INTRO": {
+     "state": 1
+    }
+   }
+  },
+  "basis": "TalkToMia requires Mia in the player's current room: at time 0 Mia is in the Kitchen (room 5) per her schedule [5,4,2,1]; CurrentTF 'Default' is the post-intro state in which TalkToMia is first available.",
+  "requires": [
+   {
+    "field": "current_tf",
+    "equals": "Default"
+   },
+   {
+    "field": "current_room",
+    "equals": 5
+   },
+   {
+    "field": "current_time",
+    "equals": 0
+   },
+   {
+    "field": "specials",
+    "has": "INTRO"
+   }
+  ]
+ },
+ "inputs": {
+  "start": {
+   "current_tf": "Default",
+   "current_room": 5,
+   "current_time": 0,
+   "current_day": 0,
+   "points": 0,
+   "pronoun": 0,
+   "seen_events": [],
+   "specials": {
+    "INTRO": {
+     "state": 1
+    }
+   }
+  }
+ },
+ "expect": {
+  "summary": {
+   "lines_emitted": 8,
+   "mutations_applied": 0,
+   "actions_implemented": 2
+  },
+  "first_line": {
+   "character": "Player",
+   "text": "So... How's the weather?"
+  },
+  "end_state": {
+   "CurrentDay": 0,
+   "CurrentRoom": 5,
+   "CurrentTime": 1,
+   "Mia": {
+    "CurrentBody": "DEFAULT",
+    "CurrentExtras": "",
+    "CurrentFace": "DEFAULT;DEFAULT;SMILE",
+    "CurrentTF": "Default",
+    "Name": "Mia",
+    "Schedule": [
+     5,
+     4,
+     2,
+     1
+    ]
+   },
+   "Player": {
+    "CurrentTimeline": [],
+    "Inventory": {},
+    "Name": "John",
+    "Points": 0,
+    "Pronoun": 0,
+    "SeenEvents": [],
+    "SeenTFs": []
+   },
+   "Specials": {
+    "INTRO": {
+     "state": 1
+    }
+   }
+  },
+  "surface_state": {
+   "cafe_count": null,
+   "cafe_open": false,
+   "map_forced": false,
+   "minigame_allow_input": false,
+   "phone_active": false,
+   "receipts": [],
+   "sexy_count": null,
+   "sexy_open": false,
+   "sexy_selected": null
+  },
+  "reached_end": true,
+  "save_roundtrip": "OK"
+ },
+ "known_divergences": [
+  {
+   "field": "run.completion",
+   "cause_class": "missing-surface",
+   "note": "D-16 proposal: MiaTalk dispatches through a templated snippet target (the snippet call names a title built from Mia.CurrentTF with dashes replaced by underscores). The rebuild substitutes such templates in goto targets (the sexy_interaction walk depends on it) but not in snippet targets: it looks the literal template up as a title and fails the run. CurrentDialogueHasPath itself is implemented and returned true, so the else branch is not the failure. The source walk completes: the Default talk title (8 lines), AddTime, END."
+  }
+ ]
+}

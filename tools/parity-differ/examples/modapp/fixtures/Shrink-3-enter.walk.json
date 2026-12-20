@@ -1,0 +1,149 @@
+{
+ "fixture": "Shrink-3-enter",
+ "resource": "Shrink-3",
+ "title": "enter",
+ "source": "Chain Shrink-2 -> Shrink-3 (requiredTime '1'), success branch. Prompt path: 54 lines. State writes in order: ChangeRoom(Hallway), ChangeRoom(LivingRoom), CreateSpecial('SHRINK_SPECIAL') registering {}, the special-field write do Action.GetSpecial('SHRINK_SPECIAL').shrink3Stage = 1, SetMiaState('Shrink-3'), AddTime. The end Specials therefore carries SHRINK_SPECIAL {shrink3Stage: 1} in the source's walk. Two masked questions ride this title (see the record): the run stops earlier, at the D-14 shape (enter line 183), so whether the rebuild's expression surface can apply the GetSpecial field write at all is UNPROVEN by this walk -- the D-19 proposal in the record carries it. The summary names lines only, per the family's selective pattern. NOTE: the run is refused mid-walk -- see the known_divergences entry; the expectations describe the source's walk.",
+ "seed": {
+  "start": {
+   "current_tf": "Shrink-2",
+   "current_room": 4,
+   "current_time": 1,
+   "current_day": 0,
+   "points": 0,
+   "pronoun": 0,
+   "seen_events": [
+    "RepeatedScene",
+    "Shrink-1-enter"
+   ],
+   "specials": {
+    "INTRO": {
+     "state": 1
+    }
+   }
+  },
+  "basis": "Parent Shrink-2 at EndMinigame; requiredTime '1' -> room 4 with Mia; SHRINK_SPECIAL does not exist yet (this title creates it; Growth-1's 'failed' title is its only other creation site and is not on this path).",
+  "requires": [
+   {
+    "field": "current_tf",
+    "equals": "Shrink-2"
+   },
+   {
+    "field": "current_time",
+    "equals": 1
+   },
+   {
+    "field": "current_room",
+    "equals": 4
+   },
+   {
+    "field": "seen_events",
+    "contains": "Shrink-1-enter"
+   },
+   {
+    "field": "specials",
+    "lacks": "SHRINK_SPECIAL"
+   },
+   {
+    "field": "seen_events",
+    "contains": "RepeatedScene"
+   },
+   {
+    "field": "specials",
+    "has": "INTRO"
+   }
+  ]
+ },
+ "inputs": {
+  "choices": [
+   1
+  ],
+  "start": {
+   "current_tf": "Shrink-2",
+   "current_room": 4,
+   "current_time": 1,
+   "current_day": 0,
+   "points": 0,
+   "pronoun": 0,
+   "seen_events": [
+    "RepeatedScene",
+    "Shrink-1-enter"
+   ],
+   "specials": {
+    "INTRO": {
+     "state": 1
+    }
+   }
+  }
+ },
+ "expect": {
+  "summary": {
+   "lines_emitted": 54
+  },
+  "first_line": {
+   "character": "Narrator",
+   "text": "Seen event. Skip?\n(This warning can be turned off in the settings)"
+  },
+  "end_state": {
+   "CurrentDay": 0,
+   "CurrentRoom": 4,
+   "CurrentTime": 2,
+   "Mia": {
+    "CurrentBody": "SHRINK3",
+    "CurrentExtras": "",
+    "CurrentFace": "DEFAULT;DEFAULT;SMILE",
+    "CurrentTF": "Shrink-3",
+    "Name": "Mia",
+    "Schedule": [
+     5,
+     4,
+     2,
+     1
+    ]
+   },
+   "Player": {
+    "CurrentTimeline": [
+     "Shrink-3"
+    ],
+    "Inventory": {},
+    "Name": "John",
+    "Points": 0,
+    "Pronoun": 0,
+    "SeenEvents": [
+     "RepeatedScene",
+     "Shrink-1-enter"
+    ],
+    "SeenTFs": [
+     "Shrink-3"
+    ]
+   },
+   "Specials": {
+    "INTRO": {
+     "state": 1
+    },
+    "SHRINK_SPECIAL": {
+     "shrink3Stage": 1
+    }
+   }
+  },
+  "surface_state": {
+   "cafe_count": null,
+   "cafe_open": false,
+   "map_forced": false,
+   "minigame_allow_input": false,
+   "phone_active": false,
+   "receipts": [],
+   "sexy_count": null,
+   "sexy_open": false,
+   "sexy_selected": null
+  },
+  "reached_end": true,
+  "save_roundtrip": "OK"
+ },
+ "known_divergences": [
+  {
+   "field": "run.completion",
+   "cause_class": "missing-surface",
+   "note": "D-18 proposal: this title's mutation lines chain further calls after a '#' suffix (do Action.SetSimpleNodePingPong(...)#.set_ease(1).set_trans(7), enter line 30). The rebuild's expression lexer has no comment handling and fails on the '#' character; in the source's dialogue format the walk proceeds. Behind it sit the D-14 do-assignment shapes (enter line 183 and following) and, behind those, the D-19 question (the GetSpecial field write) -- both masked. The expectations in this fixture describe the source's walk."
+  }
+ ]
+}
