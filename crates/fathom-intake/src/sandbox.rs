@@ -22,7 +22,7 @@
 //! host tools for in-sandbox work.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::config::Config;
 use crate::envelope::Envelope;
@@ -72,6 +72,165 @@ fn refusal(check: &str, message: String) -> Envelope {
         "Restore the named primitive and re-run. The runner never falls back to unsandboxed execution.",
         details,
     )
+}
+
+/// What a pre-existing unit with this run's deterministic name is,
+/// per the user manager's own report (FR-48).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ScopeDisposition {
+    /// No unit with that name is loaded; the name is free.
+    Clear,
+    /// A unit is loaded but not active (failed or inactive): a dead
+    /// predecessor — e.g. an OOM-killed extract scope, which systemd
+    /// leaves loaded in failed state (Result=oom-kill) until
+    /// reset-failed. The name stays taken, and systemd-run refuses
+    /// to start a transient unit under a loaded name.
+    Stale,
+    /// A unit is loaded and active: a live predecessor owns the
+    /// name. It must never be reclaimed from under its run.
+    Live,
+    /// The manager's report does not classify. Treated as Live:
+    /// the gate never reclaims what it cannot prove dead.
+    Unclassifiable,
+}
+
+/// Classify a unit from its LoadState/ActiveState pair. Pure, so
+/// the disposition table is testable without a live manager.
+fn classify_scope_state(load_state: &str, active_state: &str) -> ScopeDisposition {
+    if load_state != "loaded" {
+        return ScopeDisposition::Clear;
+    }
+    match active_state {
+        "failed" | "inactive" => ScopeDisposition::Stale,
+        "active" | "activating" | "deactivating" | "reloading" | "maintenance" => {
+            ScopeDisposition::Live
+        }
+        _ => ScopeDisposition::Unclassifiable,
+    }
+}
+
+/// Parse the LoadState/ActiveState pair out of
+/// `systemctl show --property=LoadState,ActiveState` output.
+/// Returns None when either key is absent (an unparseable report
+/// classifies as Unclassifiable at the gate, never as Clear).
+fn parse_scope_state(stdout: &[u8]) -> Option<(String, String)> {
+    let text = String::from_utf8_lossy(stdout);
+    let mut load_state = None;
+    let mut active_state = None;
+    for line in text.lines() {
+        if let Some(value) = line.strip_prefix("LoadState=") {
+            load_state = Some(value.trim().to_string());
+        } else if let Some(value) = line.strip_prefix("ActiveState=") {
+            active_state = Some(value.trim().to_string());
+        }
+    }
+    match (load_state, active_state) {
+        (Some(load), Some(active)) => Some((load, active)),
+        _ => None,
+    }
+}
+
+/// Ask the user manager about `full_unit`. None when the probe
+/// itself failed or its output did not parse.
+fn probe_scope_state(systemctl: &Path, full_unit: &str) -> Option<(String, String)> {
+    let args = vec![
+        "--user".to_string(),
+        "show".to_string(),
+        full_unit.to_string(),
+        "--property=LoadState,ActiveState".to_string(),
+    ];
+    let outcome = run_bounded(systemctl, &args, Duration::from_secs(15));
+    if outcome.exit_code != Some(0) {
+        return None;
+    }
+    parse_scope_state(&outcome.stdout)
+}
+
+/// A harness-level refusal in the shape run_sandboxed's callers
+/// already surface: the in-sandbox script never ran, so no .rc file
+/// exists, and the pipeline quotes this stderr as the failure
+/// excerpt. The message names the unit and the condition.
+fn scope_refusal(full_unit: &str, started: Instant, message: String) -> ProcOutcome {
+    ProcOutcome {
+        exit_code: Some(1),
+        stdout: Vec::new(),
+        stderr: format!("fathom-intake: unit {full_unit}: {message}").into_bytes(),
+        stdout_truncated: false,
+        stderr_truncated: false,
+        timed_out: false,
+        wall_ms: started.elapsed().as_millis() as u64,
+    }
+}
+
+/// The FR-48 gate: before a run takes its deterministic unit name,
+/// dispose of whatever a previous run left under that name.
+///
+/// - Clear: proceed.
+/// - Stale: stop + reset-failed the dead unit, then re-probe; only
+///   a verified-free name proceeds. (reset-failed is what unloads
+///   a failed unit; stop first terminates any straggler process a
+///   dead-but-not-empty cgroup might still hold.)
+/// - Live or Unclassifiable: refuse, named. A live predecessor's
+///   scope is never reclaimed; an unreadable manager is never
+///   second-guessed — systemd-run would fail on the same manager,
+///   and starting blind could collide with a live run.
+/// - Probe failure: refuse, named (same reasoning).
+fn gate_scope_unit(config: &Config, full_unit: &str) -> Result<(), ProcOutcome> {
+    let started = Instant::now();
+    let systemctl = config.systemd_run_path.with_file_name("systemctl");
+    let (load_state, active_state) = match probe_scope_state(&systemctl, full_unit) {
+        Some(pair) => pair,
+        None => {
+            return Err(scope_refusal(
+                full_unit,
+                started,
+                "could not probe the unit's state (systemctl show failed or was \
+                 unparseable); refusing to start blind"
+                    .to_string(),
+            ));
+        }
+    };
+    match classify_scope_state(&load_state, &active_state) {
+        ScopeDisposition::Clear => Ok(()),
+        ScopeDisposition::Live | ScopeDisposition::Unclassifiable => Err(scope_refusal(
+            full_unit,
+            started,
+            format!(
+                "a predecessor scope holds this unit (LoadState={load_state}, \
+                 ActiveState={active_state}); refusing to reclaim a live or \
+                 unclassifiable scope — a concurrent run owns this unit, or \
+                 the manager's report cannot prove it dead"
+            ),
+        )),
+        ScopeDisposition::Stale => {
+            for verb in ["stop", "reset-failed"] {
+                let args = vec![
+                    "--user".to_string(),
+                    verb.to_string(),
+                    full_unit.to_string(),
+                ];
+                let _ = run_bounded(&systemctl, &args, Duration::from_secs(15));
+            }
+            match probe_scope_state(&systemctl, full_unit) {
+                Some((load, active))
+                    if classify_scope_state(&load, &active) == ScopeDisposition::Clear =>
+                {
+                    Ok(())
+                }
+                _ => Err(scope_refusal(
+                    full_unit,
+                    started,
+                    format!(
+                        "stale scope (LoadState={load_state}, ActiveState={active_state}) \
+                         could not be reclaimed; the unit is still loaded after \
+                         stop + reset-failed — manual disposition: \
+                         systemctl --user stop {full_unit} && \
+                         systemctl --user reset-failed {full_unit}"
+                    ),
+                )),
+            }
+        }
+    }
 }
 
 /// A preflighted sandbox: the realised closure plus the runner
@@ -328,6 +487,13 @@ impl Sandbox {
     ) -> ProcOutcome {
         let unit = format!("fathom-intake-{unit_stem}");
         let full_unit = format!("{unit}.scope");
+        // FR-48: a dead predecessor (classically an OOM-killed
+        // scope, left loaded in failed state) poisons this unit
+        // name for the next run. Dispose of the name before taking
+        // it; a live predecessor refuses, named.
+        if let Err(outcome) = gate_scope_unit(config, &full_unit) {
+            return outcome;
+        }
         let budgets = &config.budgets;
         let mut args: Vec<String> = vec![
             "--user".to_string(),
@@ -504,6 +670,197 @@ pub fn extraction_script(opener: crate::listing::Opener, password: bool) -> Stri
 mod tests {
     use super::*;
     use crate::listing::Opener;
+
+    #[test]
+    fn scope_state_classification_table() {
+        // The FR-48 stale state, verbatim from the 2026-12-19
+        // reproduction on primo (Result=oom-kill).
+        assert_eq!(
+            classify_scope_state("loaded", "failed"),
+            ScopeDisposition::Stale
+        );
+        assert_eq!(
+            classify_scope_state("loaded", "inactive"),
+            ScopeDisposition::Stale
+        );
+        // No unit loaded under the name: free, whatever the rest says.
+        assert_eq!(
+            classify_scope_state("not-found", "inactive"),
+            ScopeDisposition::Clear
+        );
+        assert_eq!(classify_scope_state("", ""), ScopeDisposition::Clear);
+    }
+
+    #[test]
+    fn scope_state_classification_never_reclaims_the_unproven() {
+        // Adversarial arm: anything active-ish is Live, and
+        // anything unrecognised is Unclassifiable — both refuse.
+        for active in [
+            "active",
+            "activating",
+            "deactivating",
+            "reloading",
+            "maintenance",
+        ] {
+            assert_eq!(
+                classify_scope_state("loaded", active),
+                ScopeDisposition::Live,
+                "active state {active} must classify Live"
+            );
+        }
+        assert_eq!(
+            classify_scope_state("loaded", "some-future-state"),
+            ScopeDisposition::Unclassifiable
+        );
+    }
+
+    #[test]
+    fn scope_state_parser_reads_the_show_pair() {
+        let parsed = parse_scope_state(b"LoadState=loaded\nActiveState=failed\nResult=oom-kill\n");
+        assert_eq!(parsed, Some(("loaded".to_string(), "failed".to_string())));
+        // Missing either key: unparseable, never silently Clear.
+        assert_eq!(parse_scope_state(b"LoadState=loaded\n"), None);
+        assert_eq!(parse_scope_state(b"ActiveState=failed\n"), None);
+        assert_eq!(parse_scope_state(b""), None);
+        assert_eq!(parse_scope_state(b"garbage\n"), None);
+    }
+
+    /// Live-manager gate test (FR-48): drives gate_scope_unit
+    /// against the real user manager with a test-only unit name.
+    /// Ignored by default — CI and casual test runs have no user
+    /// manager to interrogate. Run explicitly:
+    /// `cargo test -p fathom-intake scope_gate -- --ignored`
+    #[test]
+    #[ignore = "needs a live systemd user manager"]
+    fn scope_gate_reclaims_stale_and_spares_live() {
+        use std::process::Command;
+        let systemctl = PathBuf::from("/usr/bin/systemctl");
+        let systemd_run = PathBuf::from("/usr/bin/systemd-run");
+        let stem = format!("fathom-intake-fr48test-{}", std::process::id());
+        let full_unit = format!("{stem}.scope");
+        let config = Config::default_with_xdg();
+        let ctl = |verb: &str| {
+            let _ = Command::new(&systemctl)
+                .args(["--user", verb, &full_unit])
+                .output();
+        };
+        ctl("stop");
+        ctl("reset-failed");
+
+        // Clear arm: an unused name gates open.
+        assert!(gate_scope_unit(&config, &full_unit).is_ok());
+
+        // Stale arm: OOM-kill a hog under a tiny MemoryMax, the way
+        // the extract scope dies; the unit lingers loaded+failed.
+        let hog = Command::new(&systemd_run)
+            .args([
+                "--user",
+                "--scope",
+                &format!("--unit={stem}"),
+                "--property=MemoryMax=33554432",
+                "--property=MemorySwapMax=0",
+                "--",
+                "python3",
+                "-c",
+                "x = bytearray(400_000_000)",
+            ])
+            .output()
+            .expect("hog run");
+        assert!(!hog.status.success(), "hog must die at the cap");
+        let (load, active) =
+            probe_scope_state(&systemctl, &full_unit).expect("stale unit must be probeable");
+        assert_eq!(
+            classify_scope_state(&load, &active),
+            ScopeDisposition::Stale,
+            "OOM-killed scope must present stale, got {load}/{active}"
+        );
+        // The gate reclaims it, and the name then starts cleanly —
+        // the FR-48 failure, cured end to end.
+        assert!(gate_scope_unit(&config, &full_unit).is_ok());
+        let rerun = Command::new(&systemd_run)
+            .args([
+                "--user",
+                "--scope",
+                &format!("--unit={stem}"),
+                "--",
+                "/bin/true",
+            ])
+            .output()
+            .expect("rerun");
+        assert!(
+            rerun.status.success(),
+            "second run under the reclaimed name must start: {}",
+            String::from_utf8_lossy(&rerun.stderr)
+        );
+        // The rerun's own scope lingers briefly on its way out
+        // (deactivating); wait for the name to verify fully free
+        // before the live arm takes it, or the live spawn races
+        // the corpse and systemd-run refuses it instead. (First
+        // live-test run, 2026-12-19, failed exactly this way: the
+        // poll mistook the dying rerun scope — ActiveState=
+        // deactivating, classified Live — for the live arm's own
+        // scope, and by the gate call the name was already free.)
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            match probe_scope_state(&systemctl, &full_unit) {
+                Some((load, active))
+                    if classify_scope_state(&load, &active) == ScopeDisposition::Clear =>
+                {
+                    break;
+                }
+                _ if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+                other => panic!("rerun scope never cleared: {other:?}"),
+            }
+        }
+
+        // Live arm (adversarial): a running scope is refused and
+        // left untouched.
+        let mut live = Command::new(&systemd_run)
+            .args([
+                "--user",
+                "--scope",
+                &format!("--unit={stem}"),
+                "--",
+                "sleep",
+                "60",
+            ])
+            .spawn()
+            .expect("live scope spawn");
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            // Break only while the spawned systemd-run itself is
+            // still running — a dead child means its scope never
+            // existed, whatever a predecessor's corpse reported.
+            let child_running = matches!(live.try_wait(), Ok(None));
+            match probe_scope_state(&systemctl, &full_unit) {
+                Some((load, active))
+                    if child_running
+                        && classify_scope_state(&load, &active) == ScopeDisposition::Live =>
+                {
+                    break;
+                }
+                _ if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+                other => panic!("live scope never presented Live: {other:?}"),
+            }
+        }
+        let refusal =
+            gate_scope_unit(&config, &full_unit).expect_err("a live scope must refuse the gate");
+        assert!(
+            String::from_utf8_lossy(&refusal.stderr).contains("refusing to reclaim"),
+            "refusal must name itself: {}",
+            String::from_utf8_lossy(&refusal.stderr)
+        );
+        let (load, active) =
+            probe_scope_state(&systemctl, &full_unit).expect("live unit must still be probeable");
+        assert_eq!(
+            classify_scope_state(&load, &active),
+            ScopeDisposition::Live,
+            "live scope must be untouched by the refused gate"
+        );
+        ctl("stop");
+        let _ = live.wait();
+        ctl("reset-failed");
+    }
 
     #[test]
     fn unrar_script_is_noninteractive_and_fail_closed() {
