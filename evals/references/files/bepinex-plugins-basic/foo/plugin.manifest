@@ -1,0 +1,6 @@
+[plugin]
+guid = com.example.foo
+name = Foo
+version = 2.0.0
+[dependencies]
+com.example.bar = 1.0.0

@@ -1,0 +1,4 @@
+[plugin]
+guid = com.example.bar
+name = Bar
+version = 1.0.0

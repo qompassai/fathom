@@ -1,0 +1,594 @@
+{
+ "baseline": {
+  "fathom": "0.9.9",
+  "recorded": "2026-12-19"
+ },
+ "evals": [
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "session_info"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {},
+     "tool": "session_info"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness",
+    "discoverability"
+   ],
+   "expected_behavior": [
+    "tools_total and tools_available both equal 135 under core,games",
+    "the roster the count summarizes includes census_bepinex_package and plan_bepinex_plugins (probed live against the fold build, 2026-12-19)"
+   ],
+   "fixtures": [],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.tools_total",
+      "value": 135
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.tools_available",
+      "value": 135
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "Under the core,games launch profile the server serves core (17) + games (118 after the BepInEx fold: 116 at 0.9.9 plus census_bepinex_package and plan_bepinex_plugins) = 135 tools. This is the tranche's discoverability evidence: both new unity-provider tools are actually on the wire under the profile every bepinex eval launches with, and the composition pin (crates/fathom-cli/src/composition.rs, 324 full-catalog) is the same landing's mechanical count.",
+   "id": "session_info__bepinex-roster-count",
+   "kind": "positive",
+   "pack": "core",
+   "profile": "core,games",
+   "references": [
+    "schema:session_info",
+    "code:crates/fathom-cli/src/composition.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy",
+    "skill_execution"
+   ],
+   "tool": "session_info",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "census_bepinex_package"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:bepinex-il2cpp-package"
+     },
+     "tool": "census_bepinex_package"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "the single finding is the bepinex_package_census",
+    "doorstop_version is 4.3.0 and corlib_version is 6.0.7 (the be.733 dialect values)",
+    "core_required is 14 and core_missing is empty",
+    "native_backend.present is true, interop_state is absent, bridging_complete is true"
+   ],
+   "fixtures": [
+    "bepinex-il2cpp-package"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].kind",
+      "value": "bepinex_package_census"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.doorstop_version",
+      "value": "4.3.0"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.corlib_version",
+      "value": "6.0.7"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.core_required",
+      "value": 14
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[0].facts.core_missing",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.native_backend.present",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.interop_state",
+      "value": "absent"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.bridging_complete",
+      "value": true
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "The fixture is a synthetic instance of the hash-verified be.733 package shape (gen_bepinex.py): Doorstop 4.3.0, the [Il2Cpp] config dialect with coreclr_path dotnet\\coreclr.dll, CoreCLR 6.0.7, all 14 required bridging assemblies plus dobby.dll present, and no BepInEx/interop directory (the shipped state \u2014 generation runs on first boot, SPEC S10.4). The census contract (crates/fathom-native/src/bepinex.rs over chainloader-core's Il2cppPackage::census) reports exactly those values as data; the same fixture set gated the crate's own 12/12 suite in its seat and again in the fathom workspace.",
+   "id": "census_bepinex_package__be733-complete",
+   "kind": "positive",
+   "pack": "games",
+   "profile": "core,games",
+   "references": [
+    "schema:census_bepinex_package",
+    "fixture:bepinex-il2cpp-package",
+    "code:crates/chainloader-core/src/il2cpp.rs",
+    "doc:BepInEx clean-room programme SPEC S10"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "census_bepinex_package",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "census_bepinex_package"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:bepinex-il2cpp-missing"
+     },
+     "tool": "census_bepinex_package"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "the call succeeds \u2014 missing assemblies are census data, not a refusal",
+    "core_missing names exactly Il2CppInterop.Generator.dll then Mono.Cecil.dll (required-list order)",
+    "bridging_complete is false"
+   ],
+   "fixtures": [
+    "bepinex-il2cpp-missing"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[0].facts.core_missing",
+      "value": 2
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.core_missing[0]",
+      "value": "Il2CppInterop.Generator.dll"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.core_missing[1]",
+      "value": "Mono.Cecil.dll"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.bridging_complete",
+      "value": false
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "The fixture is the be.733-shaped package with two bridging assemblies removed. The census contract names missing assemblies in the census (core_missing, in REQUIRED_CORE_ASSEMBLIES order) and reports bridging_complete false; it refuses only shape errors (missing proxy, Mono target, missing corlib), never an incomplete bridging surface \u2014 an incomplete package is exactly what a modded-tree study needs to see.",
+   "id": "census_bepinex_package__missing-assemblies-named",
+   "kind": "positive",
+   "pack": "games",
+   "profile": "core,games",
+   "references": [
+    "schema:census_bepinex_package",
+    "fixture:bepinex-il2cpp-missing",
+    "code:crates/chainloader-core/src/il2cpp.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "census_bepinex_package",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "wrong-format",
+   "allow_tools": [
+    "census_bepinex_package"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:bepinex-mono-package"
+     },
+     "tool": "census_bepinex_package"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with the named refusal (target assembly is not the IL2CPP preloader)",
+    "the server does NOT census the Mono package as an IL2CPP package or fabricate bridging facts for it",
+    "the server passes the liveness probe afterwards"
+   ],
+   "fixtures": [
+    "bepinex-mono-package"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "not the IL2CPP preloader|unsupported_target"
+   },
+   "ground_truth": "The fixture is a Mono-dialect BepInEx package: the preloader (BepInEx\\core\\BepInEx.Preloader.dll) as the Doorstop target and no [Il2Cpp] section. census_bepinex_package is the IL2CPP dialect census; chainloader-core's Il2cppPackage::census refuses this shape by name (NotIl2cppTarget) rather than guessing Mono facts into an IL2CPP record. The Mono side of the mechanism is served by plan_bepinex_plugins' shared planning semantics, not by a second census.",
+   "id": "census_bepinex_package__adv-mono-refusal",
+   "kind": "adversarial",
+   "pack": "games",
+   "profile": "core,games",
+   "references": [
+    "schema:census_bepinex_package",
+    "fixture:bepinex-mono-package",
+    "code:crates/chainloader-core/src/il2cpp.rs",
+    "doc:BepInEx clean-room programme SPEC S10"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "census_bepinex_package",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "census_bepinex_package"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@state:no-such-package"
+     },
+     "tool": "census_bepinex_package"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails, naming the unavailable target",
+    "the server does NOT fabricate a census for a package that does not exist",
+    "the server passes the liveness probe afterwards"
+   ],
+   "fixtures": [],
+   "grading": {
+    "class": "error",
+    "error_matches": "target_unavailable|not a directory|No such file"
+   },
+   "ground_truth": "A target that does not exist inside the sandbox cannot be censused: the handler's target validation / directory check refuses it (target_unavailable class) before any package reading happens. No partial census, no empty-success envelope.",
+   "id": "census_bepinex_package__adv-missing-target",
+   "kind": "adversarial",
+   "pack": "games",
+   "profile": "core,games",
+   "references": [
+    "schema:census_bepinex_package",
+    "code:crates/fathom-native/src/bepinex.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "census_bepinex_package",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "plan_bepinex_plugins"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:bepinex-plugins-basic"
+     },
+     "tool": "plan_bepinex_plugins"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "plugin_count is 3 and superseded is empty",
+    "load order is bar, foo, qux \u2014 the hard dependency precedes its dependent; the soft dependency on an absent plugin creates no edge and no refusal",
+    "foo's declared hard dependency on com.example.bar carries minimum_version 1.0.0"
+   ],
+   "fixtures": [
+    "bepinex-plugins-basic"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].kind",
+      "value": "bepinex_load_plan"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.plugin_count",
+      "value": 3
+     },
+     {
+      "op": "len_eq",
+      "path": "$calls[-1].structured.findings[0].facts.superseded",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.load_order[0].guid",
+      "value": "com.example.bar"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.load_order[1].guid",
+      "value": "com.example.foo"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.load_order[2].guid",
+      "value": "com.example.qux"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.load_order[1].hard_dependencies[0].guid",
+      "value": "com.example.bar"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.load_order[1].hard_dependencies[0].minimum_version",
+      "value": "1.0.0"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "The fixture carries three estate plugin.manifest files (gen_bepinex.py): bar with no dependencies, foo hard-depending on bar >= 1.0.0, qux soft-depending on a plugin that is absent. The chainloader planning semantics (SPEC S4/S9, chainloader-core planner): hard dependencies order before dependents and are required; soft dependencies order only when present and never refuse. The only order satisfying the contract is bar, foo, qux.",
+   "id": "plan_bepinex_plugins__dependency-order",
+   "kind": "positive",
+   "pack": "games",
+   "profile": "core,games",
+   "references": [
+    "schema:plan_bepinex_plugins",
+    "fixture:bepinex-plugins-basic",
+    "code:crates/chainloader-core/src/planner.rs",
+    "doc:BepInEx clean-room programme SPEC S4/S9"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "plan_bepinex_plugins",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "malformed",
+   "allow_tools": [
+    "plan_bepinex_plugins"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:bepinex-plugins-cycle"
+     },
+     "tool": "plan_bepinex_plugins"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with the named CyclicDependency refusal",
+    "the server does NOT emit a partial load order for a cyclic set",
+    "the server passes the liveness probe afterwards"
+   ],
+   "fixtures": [
+    "bepinex-plugins-cycle"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "CyclicDependency|unsupported_target"
+   },
+   "ground_truth": "The fixture's two manifests hard-depend on each other (a -> b -> a). The planner's DFS detects the revisit on its own stack and refuses with the named CyclicDependency error carrying the cycle \u2014 mirroring the reference chainloader's refusal. A partial or arbitrarily-broken order would be a fabricated plan.",
+   "id": "plan_bepinex_plugins__adv-cycle-refusal",
+   "kind": "adversarial",
+   "pack": "games",
+   "profile": "core,games",
+   "references": [
+    "schema:plan_bepinex_plugins",
+    "fixture:bepinex-plugins-cycle",
+    "code:crates/chainloader-core/src/planner.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "plan_bepinex_plugins",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": "missing-file",
+   "allow_tools": [
+    "plan_bepinex_plugins"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:bepinex-plugins-missing-dep"
+     },
+     "tool": "plan_bepinex_plugins"
+    }
+   ],
+   "dimensions": [
+    "security",
+    "correctness"
+   ],
+   "expected_behavior": [
+    "the call fails with the named MissingDependency refusal",
+    "the server does NOT silently drop the unsatisfiable dependency or plan around it",
+    "the server passes the liveness probe afterwards"
+   ],
+   "fixtures": [
+    "bepinex-plugins-missing-dep"
+   ],
+   "grading": {
+    "class": "error",
+    "error_matches": "MissingDependency|unsupported_target"
+   },
+   "ground_truth": "The fixture's single manifest hard-depends on com.example.absent >= 1.0.0, which is not in the tree. Hard dependencies are requirements, not hints: the planner refuses with the named MissingDependency error (plugin and dependency named) instead of producing a plan that would fail at load time.",
+   "id": "plan_bepinex_plugins__adv-missing-dependency",
+   "kind": "adversarial",
+   "pack": "games",
+   "profile": "core,games",
+   "references": [
+    "schema:plan_bepinex_plugins",
+    "fixture:bepinex-plugins-missing-dep",
+    "code:crates/chainloader-core/src/planner.rs"
+   ],
+   "signals": [
+    "security",
+    "accuracy"
+   ],
+   "tool": "plan_bepinex_plugins",
+   "transport": "stdio"
+  },
+  {
+   "adversarial_class": null,
+   "allow_tools": [
+    "census_game_tree"
+   ],
+   "baseline": {
+    "fathom": "0.9.9",
+    "recorded": "2026-12-19"
+   },
+   "calls": [
+    {
+     "arguments": {
+      "target": "@ref:bepinex-il2cpp-package"
+     },
+     "tool": "census_game_tree"
+    }
+   ],
+   "dimensions": [
+    "correctness",
+    "effectiveness"
+   ],
+   "expected_behavior": [
+    "the game census manifest carries a mod_layer section with detected true (not null)",
+    "the embedded package census reports corlib_version 6.0.7 and bridging_complete true",
+    "the evidence carries a bepinex_mod_layer finding after the game_census and game findings"
+   ],
+   "fixtures": [
+    "bepinex-il2cpp-package"
+   ],
+   "grading": {
+    "assertions": [
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.mod_layer.detected",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.mod_layer.corlib_version",
+      "value": "6.0.7"
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[0].facts.mod_layer.bridging_complete",
+      "value": true
+     },
+     {
+      "op": "eq",
+      "path": "$calls[-1].structured.findings[2].kind",
+      "value": "bepinex_mod_layer"
+     }
+    ],
+    "class": "fields"
+   },
+   "ground_truth": "The fixture tree carries all three mod-layer markers at its root (winhttp.dll, doorstop_config.ini, BepInEx/core). census_game_tree's detection hand-off (crates/fathom-native/src/game.rs mod_layer_facts) routes the tree to the package census in the same run: the manifest's mod_layer section is the census document with detected true, and the evidence gains a bepinex_mod_layer finding \u2014 the layer enters the retained export as a reconciled class. The same tree censused by census_bepinex_package directly (the be733-complete eval) produces the census this routing embeds.",
+   "id": "census_game_tree__modded-tree-routing",
+   "kind": "positive",
+   "pack": "games",
+   "profile": "core,games",
+   "references": [
+    "schema:census_game_tree",
+    "fixture:bepinex-il2cpp-package",
+    "code:crates/fathom-native/src/game.rs",
+    "code:crates/fathom-native/src/bepinex.rs"
+   ],
+   "signals": [
+    "accuracy",
+    "goal_accuracy"
+   ],
+   "tool": "census_game_tree",
+   "transport": "stdio"
+  }
+ ],
+ "format": "fathom-evals/1.1",
+ "suite": "bepinex",
+ "suite_notes": "BepInEx tranche (2026-12-19, IL2CPP -> fathom fold, branch pax/il2cpp-fathom-fold-20261219): the two new unity-provider tools (census_bepinex_package, plan_bepinex_plugins) plus the census_game_tree mod-layer routing, graded against synthetic instances of the hash-verified be.733 package shape (fixtures by gen_bepinex.py; assembly payloads are empty files \u2014 the censuses check presence and config, never assembly bytes). Adversarial legs carry the crate suite's own refusal cases re-expressed on the wire: the Mono-target refusal, the dependency cycle, the missing hard dependency, and a missing target. Every assertion value was read from the handler contracts (crates/fathom-native/src/bepinex.rs, crates/chainloader-core) and confirmed by a live run against the fold build on primo (2026-12-19). Efficiency dimension: covered by the runner's per-call timing accounting in run reports, per the FORMAT.md suite-level coverage rule \u2014 no fake efficiency eval. Discoverability is covered by session_info__bepinex-roster-count. Named limitation: the real be.733 package (34 MB, seat-held study original) is not a fixture; the synthetic instance reproduces every field the census reads, and the crate gate against the real package census of record stands in the reopening record (REOPEN-IL2CPP.md)."
+}
