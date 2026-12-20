@@ -1,54 +1,69 @@
 {
- "fathom": "0.9.9",
+ "fathom": "0.9.10",
  "format": "fathom-evals/1",
  "generated": "2026-12-19",
  "summary": {
-  "covered": 32,
-  "failing": 5,
-  "passing": 27,
+  "covered": 322,
+  "failing": 6,
+  "passing": 316,
   "total": 322,
-  "uncovered": 290
+  "uncovered": 0
  },
  "tools": {
   "add_function_tag": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "add_function_tag__entry-tag"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "add_memory_reference": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "add_memory_reference__self-ref"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "add_struct_field": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "add_struct_field__add-c"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "analysis_status": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "analysis_status__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "analyze_art_style": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "analyze_art_style__palette-4x4",
+    "analyze_art_style__solid",
+    "analyze_art_style__gradient",
+    "analyze_art_style__adv-missing-target",
+    "analyze_art_style__adv-nonimage",
+    "analyze_art_style__adv-palette-colors-range"
+   ],
    "pack": "art",
    "provider": "art",
-   "status": "uncovered"
+   "status": "passing"
   },
   "analyze_audio_file": {
    "availability": "available",
@@ -65,122 +80,169 @@
   "analyze_function": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "analyze_function__entry-summary"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "analyze_javascript_application": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "analyze_javascript_application__electron-app",
+    "analyze_javascript_application__adv-missing-target",
+    "analyze_javascript_application__adv-no-js-tree"
+   ],
    "pack": "js",
    "provider": "javascript",
-   "status": "uncovered"
+   "status": "passing"
   },
   "aotopsy_analyze": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "aotopsy_analyze__contract-directory",
+    "aotopsy_analyze__adv-missing-target",
+    "aotopsy_analyze__adv-wrong-format",
+    "aotopsy_analyze__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "aotopsy",
-   "status": "uncovered"
+   "status": "passing"
   },
   "apply_data_type": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "apply_data_type__byte-at-header"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "apply_function_documentation": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "apply_function_documentation__same-subject"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "apply_style_via_lumen": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "apply_style_via_lumen__contract-lumen-not-allowlisted",
+    "apply_style_via_lumen__adv-default-deny",
+    "apply_style_via_lumen__adv-bad-output-name"
+   ],
    "pack": "art",
    "provider": "art",
-   "status": "uncovered"
+   "status": "passing"
   },
   "batch_add_function_tags": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "batch_add_function_tags__entry-tags",
+    "batch_add_function_tags__adv-entry-missing-tags"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "batch_create_labels": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "batch_create_labels__one-label"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "batch_delete_labels": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "batch_delete_labels__probe-label"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "batch_remove_function_tags": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "batch_remove_function_tags__entry-tags"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "batch_set_comments": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "batch_set_comments__one-comment"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "binary_overview": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "binary_overview__elf",
+    "binary_overview__adv-missing-target",
+    "binary_overview__adv-unimportable-stub"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "blutter_analyze": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "blutter_analyze__contract-directory",
+    "blutter_analyze__adv-missing-target",
+    "blutter_analyze__adv-wrong-format",
+    "blutter_analyze__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "blutter",
-   "status": "uncovered"
+   "status": "passing"
   },
   "build_animation_original_brief": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "build_animation_original_brief__seeded-census",
+    "build_animation_original_brief__adv-malformed-id"
+   ],
    "pack": "media",
    "provider": "video",
-   "status": "uncovered"
+   "status": "passing"
   },
   "build_animation_rebuild_brief": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_animation_techniques__chained-rebuild-brief",
+    "build_animation_rebuild_brief__seeded-census",
+    "build_animation_rebuild_brief__adv-unknown-census",
+    "build_animation_rebuild_brief__adv-tampered-census"
+   ],
    "pack": "media",
    "provider": "video",
-   "status": "uncovered"
+   "status": "passing"
   },
   "build_reconstruction_obligation_ledger": {
    "availability": "available",
@@ -201,90 +263,156 @@
   "build_video_guide": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "build_video_guide__compose-and-read",
+    "build_video_guide__derive-rule-steps",
+    "build_video_guide__revise-bumps-version",
+    "build_video_guide__adv-unresolvable-locator",
+    "build_video_guide__adv-step-spans-gap",
+    "build_video_guide__adv-read-unknown-guide",
+    "build_video_guide__adv-duplicate-compose"
+   ],
    "pack": "media",
    "provider": "video",
-   "status": "uncovered"
+   "status": "passing"
   },
   "capture_danbooru_media": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "capture_danbooru_media__cleared-live-capture",
+    "capture_danbooru_media__adv-excluded-post",
+    "capture_danbooru_media__adv-unscreened-post",
+    "capture_danbooru_media__adv-screen-hash-mismatch",
+    "capture_danbooru_media__adv-malformed-screen",
+    "capture_danbooru_media__adv-screen-outside-quarantine",
+    "capture_danbooru_media__adv-wrong-quarantine-name",
+    "capture_danbooru_media__adv-policy-default-deny"
+   ],
    "pack": "media",
    "provider": "video",
-   "status": "uncovered"
+   "status": "passing"
   },
   "capture_process": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "capture_process__contract-allow-programs",
+    "capture_process__adv-empty-command",
+    "capture_process__adv-default-deny-no-allow"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_addressables": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_addressables__contract-primary",
+    "census_addressables__adv-missing-target",
+    "census_addressables__adv-wrong-format",
+    "census_addressables__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_akpk_container": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_akpk_container__contract-primary",
+    "census_akpk_container__adv-missing-target",
+    "census_akpk_container__adv-wrong-format",
+    "census_akpk_container__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "wwise",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_akpk_event_graph": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_akpk_event_graph__contract-primary",
+    "census_akpk_event_graph__adv-missing-target",
+    "census_akpk_event_graph__adv-wrong-format",
+    "census_akpk_event_graph__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "wwise",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_android_device": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_android_device__contract-no-device",
+    "census_android_device__adv-bogus-serial"
+   ],
    "pack": "observe",
    "provider": "android",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_animation_techniques": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_animation_techniques__synthetic-clip",
+    "census_animation_techniques__adv-wrong-format-wav",
+    "census_animation_techniques__adv-missing-file",
+    "census_animation_techniques__adv-max-seconds-out-of-range",
+    "census_animation_techniques__adv-policy-default-deny"
+   ],
    "pack": "media",
    "provider": "video",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_animator_graph": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_animator_graph__primary",
+    "census_animator_graph__adv-missing-target",
+    "census_animator_graph__adv-wrong-format",
+    "census_animator_graph__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_animator_states": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_animator_states__primary",
+    "census_animator_states__adv-missing-target",
+    "census_animator_states__adv-wrong-format",
+    "census_animator_states__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_apple_target": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_apple_target__macho-min",
+    "census_apple_target__macho-summary-view",
+    "census_apple_target__plist-xml",
+    "census_apple_target__bplist",
+    "census_apple_target__keyed-archive",
+    "census_apple_target__adv-garbage-plist",
+    "census_apple_target__adv-truncated-macho",
+    "census_apple_target__adv-missing-target",
+    "census_apple_target__adv-directory-target",
+    "census_apple_target__adv-outside-root"
+   ],
    "pack": "apple",
    "provider": "apple",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_asset_tree": {
    "availability": "available",
@@ -310,18 +438,28 @@
   "census_bink_audio": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_bink_audio__primary",
+    "census_bink_audio__adv-missing-target",
+    "census_bink_audio__adv-wrong-format-honest",
+    "census_bink_audio__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "audio",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_blend_file": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "census_blend_file__contract-gltf",
+    "census_blend_file__adv-missing-target",
+    "census_blend_file__adv-wrong-format",
+    "census_blend_file__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "blender",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_combined_app": {
    "availability": "available",
@@ -341,42 +479,67 @@
   "census_cri_acb": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_cri_acb__contract-primary",
+    "census_cri_acb__adv-missing-target",
+    "census_cri_acb__adv-wrong-format",
+    "census_cri_acb__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "cri",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_cri_usm": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_cri_usm__contract-primary",
+    "census_cri_usm__adv-missing-target",
+    "census_cri_usm__adv-wrong-format",
+    "census_cri_usm__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "cri",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_cubism_model": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_cubism_model__contract-primary",
+    "census_cubism_model__adv-missing-target",
+    "census_cubism_model__adv-wrong-format",
+    "census_cubism_model__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "cubism",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_dialogue_tree": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_dialogue_tree__primary",
+    "census_dialogue_tree__adv-missing-target",
+    "census_dialogue_tree__adv-wrong-format-honest",
+    "census_dialogue_tree__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "dialogue",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_dragonbones": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_dragonbones__directory",
+    "census_dragonbones__adv-missing-target",
+    "census_dragonbones__adv-wrong-format-honest",
+    "census_dragonbones__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_fsb5_container": {
    "availability": "available",
@@ -406,130 +569,210 @@
   "census_glb_rigpack": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_glb_rigpack__directory",
+    "census_glb_rigpack__adv-missing-target",
+    "census_glb_rigpack__adv-wrong-format",
+    "census_glb_rigpack__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_gltf_geometry": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_gltf_geometry__glb",
+    "census_gltf_geometry__adv-missing-target",
+    "census_gltf_geometry__adv-wrong-format",
+    "census_gltf_geometry__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "mesh",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_godot_project": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_godot_project__project",
+    "census_godot_project__adv-missing-target",
+    "census_godot_project__adv-wrong-format",
+    "census_godot_project__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "godot",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_html5_shell": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_html5_shell__shell",
+    "census_html5_shell__adv-missing-target",
+    "census_html5_shell__adv-wrong-format",
+    "census_html5_shell__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_il2cpp_crypto": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_il2cpp_crypto__contract-primary",
+    "census_il2cpp_crypto__adv-missing-target",
+    "census_il2cpp_crypto__adv-wrong-format",
+    "census_il2cpp_crypto__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_il2cpp_metadata": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_il2cpp_metadata__contract-primary",
+    "census_il2cpp_metadata__adv-missing-target",
+    "census_il2cpp_metadata__adv-wrong-format",
+    "census_il2cpp_metadata__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_js_bundle": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_js_bundle__built-bundle",
+    "census_js_bundle__adv-missing-target",
+    "census_js_bundle__adv-wrong-format-text"
+   ],
    "pack": "js",
    "provider": "javascript",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_media_file": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_media_file__palette-4x4",
+    "census_media_file__misnamed-extension",
+    "census_media_file__gradient",
+    "census_media_file__summary-view",
+    "census_media_file__adv-missing-target",
+    "census_media_file__adv-nonimage"
+   ],
    "pack": "art",
    "provider": "art",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_pe_exception_directory": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_pe_exception_directory__contract-primary",
+    "census_pe_exception_directory__adv-missing-target",
+    "census_pe_exception_directory__adv-wrong-format",
+    "census_pe_exception_directory__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "pe",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_pgmmv_project": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_pgmmv_project__project",
+    "census_pgmmv_project__adv-missing-target",
+    "census_pgmmv_project__adv-wrong-format",
+    "census_pgmmv_project__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_python_app": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_python_app__primary",
+    "census_python_app__adv-missing-target",
+    "census_python_app__adv-wrong-format-honest",
+    "census_python_app__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "python",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_spine_interaction_grammar": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_spine_interaction_grammar__directory",
+    "census_spine_interaction_grammar__adv-missing-target",
+    "census_spine_interaction_grammar__adv-wrong-format-honest",
+    "census_spine_interaction_grammar__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_spine_json": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_spine_json__skeleton",
+    "census_spine_json__adv-missing-target",
+    "census_spine_json__adv-wrong-format-honest",
+    "census_spine_json__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_tauri_assets": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_tauri_assets__contract-wrong-format",
+    "census_tauri_assets__adv-missing-target",
+    "census_tauri_assets__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_uasset": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_uasset__contract-primary",
+    "census_uasset__adv-missing-target",
+    "census_uasset__adv-wrong-format",
+    "census_uasset__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unreal",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_ui_tree": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_ui_tree__godot-tree",
+    "census_ui_tree__adv-missing-target",
+    "census_ui_tree__adv-wrong-format-honest",
+    "census_ui_tree__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "ui",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_unity_media_objects": {
    "availability": "available",
@@ -545,58 +788,87 @@
   "census_unity_monobehaviours": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_unity_monobehaviours__primary",
+    "census_unity_monobehaviours__adv-missing-target",
+    "census_unity_monobehaviours__adv-wrong-format",
+    "census_unity_monobehaviours__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_unityfs_clips": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_unityfs_clips__primary",
+    "census_unityfs_clips__adv-missing-target",
+    "census_unityfs_clips__adv-wrong-format",
+    "census_unityfs_clips__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_vrm": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "census_vrm__glb",
+    "census_vrm__adv-missing-target",
+    "census_vrm__adv-wrong-format-honest",
+    "census_vrm__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_web_tree": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_web_tree__shell",
+    "census_web_tree__adv-missing-target",
+    "census_web_tree__adv-wrong-format-honest",
+    "census_web_tree__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "census_zen_package": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "census_zen_package__contract-json-input",
+    "census_zen_package__adv-missing-target",
+    "census_zen_package__adv-wrong-format",
+    "census_zen_package__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unreal",
-   "status": "uncovered"
+   "status": "passing"
   },
   "clear_function_comments": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "clear_function_comments__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "clone_data_type": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "clone_data_type__typedef-clone"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "compare_artifacts": {
    "availability": "available",
@@ -616,138 +888,189 @@
   "compare_motion_to_bar": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "compare_motion_to_bar__verdict-matrix",
+    "compare_motion_to_bar__adv-bad-measure-schema",
+    "compare_motion_to_bar__adv-tolerance-both"
+   ],
    "pack": "media",
    "provider": "video",
-   "status": "uncovered"
+   "status": "passing"
   },
   "compare_programs_documentation": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "compare_programs_documentation__same-subject"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "convert_mv_android": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "convert_mv_android__contract-mv-tree",
+    "convert_mv_android__adv-missing-target",
+    "convert_mv_android__adv-wrong-format",
+    "convert_mv_android__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "rpgmaker",
-   "status": "uncovered"
+   "status": "passing"
   },
   "convert_mv_desktop": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "convert_mv_desktop__nw-version",
+    "convert_mv_desktop__adv-missing-target",
+    "convert_mv_desktop__adv-wrong-format",
+    "convert_mv_desktop__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "rpgmaker",
-   "status": "uncovered"
+   "status": "passing"
   },
   "convert_number": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "convert_number__primary",
+    "convert_number__adv-wrong-format-honest",
+    "convert_number__adv-malformed-args",
+    "convert_number__adv-bad-value",
+    "convert_number__u64-max"
+   ],
    "pack": "games",
    "provider": "local",
-   "status": "uncovered"
+   "status": "passing"
   },
   "convert_unreal_cooked_spec": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "convert_unreal_cooked_spec__contract-primary",
+    "convert_unreal_cooked_spec__adv-missing-target",
+    "convert_unreal_cooked_spec__adv-wrong-format",
+    "convert_unreal_cooked_spec__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unreal",
-   "status": "uncovered"
+   "status": "passing"
   },
   "create_array_type": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "create_array_type__byte4"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "create_data_type_category": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "create_data_type_category__probecat"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "create_enum": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "create_enum__probe-enum"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "create_function": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "create_function__at-00400100"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "create_function_signature": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "create_function_signature__byte-sig"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "create_function_tag": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "create_function_tag__probe-tag"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "create_label": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "create_label__probe-label",
+    "create_label__adv-bad-address"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "create_pointer_type": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "create_pointer_type__byte-ptr"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "create_struct": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "create_struct__byte-dword"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "create_typedef": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "create_typedef__byte-typedef",
+    "create_typedef__archive-builtin-int"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "failing"
   },
   "create_union": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "create_union__byte-dword"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "decode_fsb5": {
    "availability": "available",
@@ -763,50 +1086,83 @@
   "decode_godot_save": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "decode_godot_save__primary",
+    "decode_godot_save__adv-missing-target",
+    "decode_godot_save__adv-wrong-format-honest",
+    "decode_godot_save__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "godot",
-   "status": "uncovered"
+   "status": "passing"
   },
   "decode_godot_textures": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "decode_godot_textures__ctex",
+    "decode_godot_textures__adv-missing-target",
+    "decode_godot_textures__adv-wrong-format",
+    "decode_godot_textures__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "godot",
-   "status": "uncovered"
+   "status": "passing"
   },
   "decode_mhy1_container": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "decode_mhy1_container__contract-primary",
+    "decode_mhy1_container__adv-missing-target",
+    "decode_mhy1_container__adv-wrong-format",
+    "decode_mhy1_container__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "decode_mhy1_payload": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "decode_mhy1_payload__contract-primary",
+    "decode_mhy1_payload__adv-missing-target",
+    "decode_mhy1_payload__adv-wrong-format",
+    "decode_mhy1_payload__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "decode_packed_il2cpp_metadata": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "decode_packed_il2cpp_metadata__synthetic-instance",
+    "decode_packed_il2cpp_metadata__adv-corrupt-image-identity",
+    "decode_packed_il2cpp_metadata__adv-bad-magic",
+    "decode_packed_il2cpp_metadata__adv-truncated-global",
+    "decode_packed_il2cpp_metadata__adv-no-descriptor-target",
+    "decode_packed_il2cpp_metadata__adv-missing-global",
+    "decode_packed_il2cpp_metadata__adv-missing-output-dir-arg"
+   ],
    "pack": "managed",
    "provider": "managed",
-   "status": "uncovered"
+   "status": "passing"
   },
   "decode_protected_metadata": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "decode_protected_metadata__contract-primary",
+    "decode_protected_metadata__adv-missing-target",
+    "decode_protected_metadata__adv-wrong-format",
+    "decode_protected_metadata__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "decode_unity_textures": {
    "availability": "available",
@@ -821,58 +1177,81 @@
   "decompile_rpyc": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "decompile_rpyc__contract-primary",
+    "decompile_rpyc__adv-missing-target",
+    "decompile_rpyc__adv-wrong-format",
+    "decompile_rpyc__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "renpy",
-   "status": "uncovered"
+   "status": "passing"
   },
   "decrypt_blob_set": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "decrypt_blob_set__contract-primary",
+    "decrypt_blob_set__adv-spec-before-target",
+    "decrypt_blob_set__adv-wrong-format",
+    "decrypt_blob_set__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "decrypt_xor_unityfs_set": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "decrypt_xor_unityfs_set__primary",
+    "decrypt_xor_unityfs_set__adv-missing-target",
+    "decrypt_xor_unityfs_set__adv-wrong-format-honest",
+    "decrypt_xor_unityfs_set__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "delete_bookmark": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "delete_bookmark__probe-bookmark"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "delete_data_type": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "delete_data_type__typedef"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "delete_function": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "delete_function__probe-fn"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "delete_label": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "delete_label__probe-label"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "delete_reconstruction_proof": {
    "availability": "available",
@@ -890,90 +1269,134 @@
   "delete_video_ingest": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "delete_video_ingest__by-id-then-read-fails",
+    "delete_video_ingest__by-target",
+    "delete_video_ingest__adv-both-selectors",
+    "delete_video_ingest__adv-no-selector",
+    "delete_video_ingest__adv-unknown-subject",
+    "delete_video_ingest__adv-policy-default-deny"
+   ],
    "pack": "media",
    "provider": "video",
-   "status": "uncovered"
+   "status": "passing"
   },
   "demangle_swift_symbols": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "demangle_swift_symbols__known-manglings",
+    "demangle_swift_symbols__mixed-batch",
+    "demangle_swift_symbols__adv-empty-symbols"
+   ],
    "pack": "apple",
    "provider": "apple",
-   "status": "uncovered"
+   "status": "passing"
   },
   "demux_cri_usm": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "demux_cri_usm__contract-primary",
+    "demux_cri_usm__adv-missing-target",
+    "demux_cri_usm__adv-wrong-format",
+    "demux_cri_usm__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "cri",
-   "status": "uncovered"
+   "status": "passing"
   },
   "detect_crypto_constants": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "detect_crypto_constants__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "detect_malware_behaviors": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "detect_malware_behaviors__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "diff_functions": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "diff_functions__entry-vs-itself"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "disassemble_bytes": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "disassemble_bytes__entry-body",
+    "disassemble_bytes__adv-length-oversized"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "discern_hand_animation": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "discern_hand_animation__palette-target",
+    "discern_hand_animation__gradient-undetermined",
+    "discern_hand_animation__flat-census-input",
+    "discern_hand_animation__adv-missing-target",
+    "discern_hand_animation__adv-nonimage",
+    "discern_hand_animation__adv-both-inputs",
+    "discern_hand_animation__adv-no-input",
+    "discern_hand_animation__adv-flat-census-missing-field"
+   ],
    "pack": "art",
    "provider": "art",
-   "status": "uncovered"
+   "status": "passing"
   },
   "dissect_compare": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "dissect_compare__contract-no-seat-record"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "dissect_structure": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "dissect_structure__contract-no-seat-record",
+    "dissect_structure__adv-bare-pid"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "expand_unity_monobehaviours": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "expand_unity_monobehaviours__primary",
+    "expand_unity_monobehaviours__adv-missing-target",
+    "expand_unity_monobehaviours__adv-wrong-format",
+    "expand_unity_monobehaviours__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "export_evidence_bundle": {
    "availability": "available",
@@ -991,26 +1414,40 @@
   "extract_asar": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_asar__valid-archive",
+    "extract_asar__unpacked-skipped",
+    "extract_asar__adv-slip-entry",
+    "extract_asar__adv-truncated"
+   ],
    "pack": "js",
    "provider": "asar",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_cri_acb": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_cri_acb__contract-primary",
+    "extract_cri_acb__adv-missing-target",
+    "extract_cri_acb__adv-wrong-format",
+    "extract_cri_acb__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "cri",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_firmware_regions": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_firmware_regions__zip-region",
+    "extract_firmware_regions__empty-image",
+    "extract_firmware_regions__adv-output-outside-roots"
+   ],
    "pack": "observe",
    "provider": "firmware",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_fsb5_audio": {
    "availability": "available",
@@ -1026,98 +1463,155 @@
   "extract_gamemaker_audio": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_gamemaker_audio__contract-primary",
+    "extract_gamemaker_audio__adv-missing-target",
+    "extract_gamemaker_audio__adv-wrong-format",
+    "extract_gamemaker_audio__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "gamemaker",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_godot_pck": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_godot_pck__contract-primary",
+    "extract_godot_pck__adv-missing-target",
+    "extract_godot_pck__adv-wrong-format",
+    "extract_godot_pck__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "godot",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_iocs_with_context": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "extract_iocs_with_context__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_iostore_chunks": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_iostore_chunks__contract-primary",
+    "extract_iostore_chunks__adv-missing-target",
+    "extract_iostore_chunks__adv-wrong-format",
+    "extract_iostore_chunks__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unreal",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_rar_archive": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_rar_archive__contract-primary",
+    "extract_rar_archive__adv-missing-target",
+    "extract_rar_archive__adv-wrong-format",
+    "extract_rar_archive__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "archive",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_renpy_archive": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_renpy_archive__contract-primary",
+    "extract_renpy_archive__adv-missing-target",
+    "extract_renpy_archive__adv-wrong-format",
+    "extract_renpy_archive__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "renpy",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_rgss_archive": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_rgss_archive__contract-primary",
+    "extract_rgss_archive__adv-missing-target",
+    "extract_rgss_archive__adv-wrong-format",
+    "extract_rgss_archive__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "rpgmaker",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_rpgmaker_dialogue": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_rpgmaker_dialogue__mv-tree",
+    "extract_rpgmaker_dialogue__adv-missing-target",
+    "extract_rpgmaker_dialogue__adv-wrong-format",
+    "extract_rpgmaker_dialogue__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "dialogue",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_rpgmaker_mv_audio": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_rpgmaker_mv_audio__mv-tree",
+    "extract_rpgmaker_mv_audio__adv-missing-target",
+    "extract_rpgmaker_mv_audio__adv-wrong-format",
+    "extract_rpgmaker_mv_audio__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "rpgmaker",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_rpgmaker_mv_data": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_rpgmaker_mv_data__contract-primary",
+    "extract_rpgmaker_mv_data__adv-missing-target",
+    "extract_rpgmaker_mv_data__adv-wrong-format",
+    "extract_rpgmaker_mv_data__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "rpgmaker",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_rpgmaker_mv_event_graphs": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_rpgmaker_mv_event_graphs__mv-tree",
+    "extract_rpgmaker_mv_event_graphs__adv-missing-target",
+    "extract_rpgmaker_mv_event_graphs__adv-wrong-format",
+    "extract_rpgmaker_mv_event_graphs__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "rpgmaker",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_rpgmaker_mv_images": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_rpgmaker_mv_images__mv-tree",
+    "extract_rpgmaker_mv_images__adv-missing-target",
+    "extract_rpgmaker_mv_images__adv-wrong-format",
+    "extract_rpgmaker_mv_images__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "rpgmaker",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_unity_audio_clips": {
    "availability": "available",
@@ -1143,16 +1637,23 @@
   "extract_unity_media_objects": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_unity_media_objects__primary",
+    "extract_unity_media_objects__adv-missing-target",
+    "extract_unity_media_objects__adv-wrong-format",
+    "extract_unity_media_objects__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_unity_payloads": {
    "availability": "available",
    "class": "observe",
    "evals": [
-    "extract_unity_payloads__bundle"
+    "extract_unity_payloads__bundle",
+    "extract_unity_payloads__adv-absurd-window-not-wire-reachable",
+    "extract_unity_payloads__adv-arm-budget-accounting"
    ],
    "pack": "games",
    "provider": "unity",
@@ -1161,32 +1662,48 @@
   "extract_unreal_cooked_values": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_unreal_cooked_values__contract-primary",
+    "extract_unreal_cooked_values__adv-missing-target",
+    "extract_unreal_cooked_values__adv-wrong-format",
+    "extract_unreal_cooked_values__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unreal",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_unreal_pak": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_unreal_pak__contract-primary",
+    "extract_unreal_pak__adv-missing-target",
+    "extract_unreal_pak__adv-wrong-format",
+    "extract_unreal_pak__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unreal",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_xp3_archive": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "extract_xp3_archive__contract-primary",
+    "extract_xp3_archive__adv-missing-target",
+    "extract_xp3_archive__adv-wrong-format",
+    "extract_xp3_archive__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "kirikiri",
-   "status": "uncovered"
+   "status": "passing"
   },
   "extract_zip_archive": {
    "availability": "available",
    "class": "observe",
    "evals": [
     "extract_zip_archive__known-entries",
+    "extract_zip_archive__taskflow-cross-session",
     "extract_zip_archive__adv-crc-corrupt",
     "extract_zip_archive__adv-zip-slip",
     "extract_zip_archive__adv-truncated-cd",
@@ -1199,506 +1716,735 @@
   "find_anti_analysis_techniques": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "find_anti_analysis_techniques__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "find_next_undefined_function": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "find_next_undefined_function__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "find_similar_functions": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "find_similar_functions__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "force_stop_android_app": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "force_stop_android_app__contract-no-device"
+   ],
    "pack": "observe",
    "provider": "android",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_bulk_function_hashes": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_bulk_function_hashes__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_bulk_xrefs": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_bulk_xrefs__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_comment": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_comment__entry-none"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_data_type_size": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_data_type_size__dword"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_entry_points": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_entry_points__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_enum_values": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_enum_values__probe-enum"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_external_location": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_external_location__by-name-entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_full_call_graph": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_full_call_graph__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_function_call_graph": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_function_call_graph__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_function_documentation": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_function_documentation__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_function_hash": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_function_hash__entry",
+    "get_function_hash__adv-unknown-function"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_function_jump_targets": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_function_jump_targets__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_function_labels": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_function_labels__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_function_pcode": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_function_pcode__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_function_signature": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_function_signature__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_function_tags": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_function_tags__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_function_variables": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_function_variables__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_function_xrefs": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_function_xrefs__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_plate_comment": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_plate_comment__entry-none"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_program_options": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_program_options__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_project_info": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_project_info__cold-cache"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_property": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_property__missing-map"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_struct_layout": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_struct_layout__probe-struct"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_type_size": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_type_size__int",
+    "get_type_size__adv-bogus-type"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_valid_data_types": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_valid_data_types__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_xrefs_from": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_xrefs_from__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "get_xrefs_to": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "get_xrefs_to__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "il2cpp_apply": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "il2cpp_apply__missing-project-contract"
+   ],
    "pack": "ghidra",
    "provider": "ghidra-il2cpp",
-   "status": "uncovered"
+   "status": "passing"
   },
   "il2cpp_decompile": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "il2cpp_decompile__missing-project-contract"
+   ],
    "pack": "ghidra",
    "provider": "ghidra-il2cpp",
-   "status": "uncovered"
+   "status": "passing"
   },
   "il2cpp_xrefs": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "il2cpp_xrefs__missing-project-contract"
+   ],
    "pack": "ghidra",
    "provider": "ghidra-il2cpp",
-   "status": "uncovered"
+   "status": "passing"
   },
   "ingest_youtube_video": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "ingest_youtube_video__valid-url-contract-no-fetcher",
+    "ingest_youtube_video__adv-userinfo-url",
+    "ingest_youtube_video__adv-non-youtube-host",
+    "ingest_youtube_video__adv-playlist-only-url",
+    "ingest_youtube_video__adv-bad-video-id",
+    "ingest_youtube_video__adv-policy-default-deny"
+   ],
    "pack": "media",
    "provider": "video",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_android_apk": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_android_apk__zip-inventory",
+    "inspect_android_apk__adv-empty-file",
+    "inspect_android_apk__adv-non-zip",
+    "inspect_android_apk__adv-missing-file"
+   ],
    "pack": "observe",
    "provider": "android",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_archive_container": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_archive_container__primary",
+    "inspect_archive_container__adv-missing-target",
+    "inspect_archive_container__adv-wrong-format",
+    "inspect_archive_container__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "archive",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_artifact": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_artifact__primary",
+    "inspect_artifact__adv-missing-target",
+    "inspect_artifact__adv-wrong-format-honest",
+    "inspect_artifact__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "artifact",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_asar": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_asar__valid-archive",
+    "inspect_asar__unpacked-entries",
+    "inspect_asar__adv-truncated",
+    "inspect_asar__adv-wrong-format",
+    "inspect_asar__adv-missing-file"
+   ],
    "pack": "js",
    "provider": "asar",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_beam_module": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_beam_module__contract-primary",
+    "inspect_beam_module__adv-missing-target",
+    "inspect_beam_module__adv-wrong-format",
+    "inspect_beam_module__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "beam",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_binary_layout": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_binary_layout__primary",
+    "inspect_binary_layout__adv-missing-target",
+    "inspect_binary_layout__adv-wrong-format-honest",
+    "inspect_binary_layout__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "native-layout",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_evm_bytecode": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_evm_bytecode__dispatcher-selectors",
+    "inspect_evm_bytecode__no-selectors",
+    "inspect_evm_bytecode__file-input",
+    "inspect_evm_bytecode__adv-empty",
+    "inspect_evm_bytecode__adv-bad-hex",
+    "inspect_evm_bytecode__adv-both-inputs",
+    "inspect_evm_bytecode__adv-neither-input",
+    "inspect_evm_bytecode__adv-missing-target"
+   ],
    "pack": "observe",
    "provider": "evm",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_fbx_binary": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_fbx_binary__contract-primary",
+    "inspect_fbx_binary__adv-missing-target",
+    "inspect_fbx_binary__adv-wrong-format",
+    "inspect_fbx_binary__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "mesh",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_firmware": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_firmware__zip-image",
+    "inspect_firmware__empty-image",
+    "inspect_firmware__adv-missing-file"
+   ],
    "pack": "observe",
    "provider": "firmware",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_gamemaker_datawin": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_gamemaker_datawin__contract-primary",
+    "inspect_gamemaker_datawin__adv-missing-target",
+    "inspect_gamemaker_datawin__adv-wrong-format",
+    "inspect_gamemaker_datawin__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "gamemaker",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_gltf_model": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_gltf_model__glb",
+    "inspect_gltf_model__adv-missing-target",
+    "inspect_gltf_model__adv-wrong-format",
+    "inspect_gltf_model__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "mesh",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_godot_pck": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_godot_pck__contract-primary",
+    "inspect_godot_pck__adv-missing-target",
+    "inspect_godot_pck__adv-wrong-format",
+    "inspect_godot_pck__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "godot",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_gpu_code_object": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_gpu_code_object__contract-primary",
+    "inspect_gpu_code_object__adv-missing-target",
+    "inspect_gpu_code_object__adv-wrong-format",
+    "inspect_gpu_code_object__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "gpu",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_iostore_container": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_iostore_container__contract-primary",
+    "inspect_iostore_container__adv-missing-target",
+    "inspect_iostore_container__adv-wrong-format",
+    "inspect_iostore_container__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unreal",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_managed_assembly": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_managed_assembly__mini-assembly",
+    "inspect_managed_assembly__native-pe",
+    "inspect_managed_assembly__adv-missing-file",
+    "inspect_managed_assembly__adv-not-pe",
+    "inspect_managed_assembly__adv-truncated-pe",
+    "inspect_managed_assembly__adv-missing-arg",
+    "inspect_managed_assembly__adv-wrong-type-arg"
+   ],
    "pack": "managed",
    "provider": "managed",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_mhy1_container": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_mhy1_container__contract-primary",
+    "inspect_mhy1_container__adv-missing-target",
+    "inspect_mhy1_container__adv-wrong-format",
+    "inspect_mhy1_container__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_pe_resources": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_pe_resources__contract-primary",
+    "inspect_pe_resources__adv-missing-target",
+    "inspect_pe_resources__adv-wrong-format",
+    "inspect_pe_resources__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "pe",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_protected_bundle": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_protected_bundle__contract-primary",
+    "inspect_protected_bundle__adv-missing-target",
+    "inspect_protected_bundle__adv-wrong-format",
+    "inspect_protected_bundle__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unity",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_python_artifact": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_python_artifact__contract-primary",
+    "inspect_python_artifact__adv-missing-target",
+    "inspect_python_artifact__adv-wrong-format",
+    "inspect_python_artifact__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "python",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_rar_archive": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_rar_archive__contract-primary",
+    "inspect_rar_archive__adv-missing-target",
+    "inspect_rar_archive__adv-wrong-format",
+    "inspect_rar_archive__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "archive",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_renpy_archive": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_renpy_archive__contract-primary",
+    "inspect_renpy_archive__adv-missing-target",
+    "inspect_renpy_archive__adv-wrong-format",
+    "inspect_renpy_archive__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "renpy",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_rgs_scene": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_rgs_scene__primary",
+    "inspect_rgs_scene__adv-missing-target",
+    "inspect_rgs_scene__adv-wrong-format-honest",
+    "inspect_rgs_scene__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "fyrox",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_rgss_archive": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_rgss_archive__contract-primary",
+    "inspect_rgss_archive__adv-missing-target",
+    "inspect_rgss_archive__adv-wrong-format",
+    "inspect_rgss_archive__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "rpgmaker",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_source_map": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_source_map__valid-map",
+    "inspect_source_map__position-mapping",
+    "inspect_source_map__position-second-line",
+    "inspect_source_map__unmapped-position",
+    "inspect_source_map__adv-bad-vlq",
+    "inspect_source_map__adv-wrong-version",
+    "inspect_source_map__adv-not-a-map",
+    "inspect_source_map__adv-missing-file",
+    "inspect_source_map__adv-half-position"
+   ],
    "pack": "js",
    "provider": "javascript",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_system4_afa": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_system4_afa__contract-primary",
+    "inspect_system4_afa__adv-missing-target",
+    "inspect_system4_afa__adv-wrong-format",
+    "inspect_system4_afa__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "system4",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_system4_ain": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_system4_ain__contract-primary",
+    "inspect_system4_ain__adv-missing-target",
+    "inspect_system4_ain__adv-wrong-format",
+    "inspect_system4_ain__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "system4",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_system4_ex": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_system4_ex__contract-primary",
+    "inspect_system4_ex__adv-missing-target",
+    "inspect_system4_ex__adv-wrong-format",
+    "inspect_system4_ex__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "system4",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_uasset_package": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_uasset_package__contract-primary",
+    "inspect_uasset_package__adv-missing-target",
+    "inspect_uasset_package__adv-wrong-format",
+    "inspect_uasset_package__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unreal",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_unity_bundle": {
    "availability": "available",
@@ -1716,42 +2462,65 @@
   "inspect_unreal_pak": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_unreal_pak__contract-primary",
+    "inspect_unreal_pak__adv-missing-target",
+    "inspect_unreal_pak__adv-wrong-format",
+    "inspect_unreal_pak__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unreal",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_web_capture": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_web_capture__har-basic",
+    "inspect_web_capture__har-empty",
+    "inspect_web_capture__adv-nonhar-json",
+    "inspect_web_capture__adv-missing-file"
+   ],
    "pack": "web",
    "provider": "web",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_xp3_archive": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_xp3_archive__contract-primary",
+    "inspect_xp3_archive__adv-missing-target",
+    "inspect_xp3_archive__adv-wrong-format",
+    "inspect_xp3_archive__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "kirikiri",
-   "status": "uncovered"
+   "status": "passing"
   },
   "inspect_zip_archive": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "inspect_zip_archive__primary",
+    "inspect_zip_archive__adv-missing-target",
+    "inspect_zip_archive__adv-wrong-format",
+    "inspect_zip_archive__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "archive",
-   "status": "uncovered"
+   "status": "passing"
   },
   "install_android_apk": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "install_android_apk__contract-no-device",
+    "install_android_apk__adv-missing-target"
+   ],
    "pack": "observe",
    "provider": "android",
-   "status": "uncovered"
+   "status": "passing"
   },
   "intake_cue_translation": {
    "availability": "available",
@@ -1820,282 +2589,369 @@
   "jadart_decompile": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "jadart_decompile__contract-directory",
+    "jadart_decompile__adv-missing-target",
+    "jadart_decompile__adv-wrong-format",
+    "jadart_decompile__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "jadart",
-   "status": "uncovered"
+   "status": "passing"
   },
   "launch_android_activity": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "launch_android_activity__contract-no-device"
+   ],
    "pack": "observe",
    "provider": "android",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_analyzers": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_analyzers__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_bookmarks": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_bookmarks__elf-empty"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_calling_conventions": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_calling_conventions__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_class_members": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_class_members__no-such-class"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_classes": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_classes__elf-empty"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_data_items": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_data_items__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_data_items_by_xrefs": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_data_items_by_xrefs__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_data_type_categories": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_data_type_categories__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_data_types": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_data_types__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_external_locations": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_external_locations__elf-empty"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_firmware_regions": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_firmware_regions__zip-region",
+    "list_firmware_regions__no-regions"
+   ],
    "pack": "observe",
    "provider": "firmware",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_function_tags": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_function_tags__elf-empty"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_functions": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_functions__elf",
+    "list_functions__adv-limit-zero"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_names": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_names__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_namespaces": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_namespaces__elf-empty"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_open_programs": {
    "availability": "not_implemented",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_open_programs__not-implemented-contract"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_option_groups": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_option_groups__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_project_files": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_project_files__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_projects": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_projects__empty-sandbox"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_properties": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_properties__elf-empty"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_property_maps": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_property_maps__elf-empty"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_scripts": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_scripts__provider-scripts"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "list_strings": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "list_strings__elf-empty"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "match_functions_across_builds": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "match_functions_across_builds__contract-pair",
+    "match_functions_across_builds__adv-missing-target",
+    "match_functions_across_builds__adv-wrong-format",
+    "match_functions_across_builds__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "native-layout",
-   "status": "uncovered"
+   "status": "passing"
   },
   "match_js_runtime_code": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "match_js_runtime_code__coverage-pair",
+    "match_js_runtime_code__adv-no-matching-script",
+    "match_js_runtime_code__adv-non-json-coverage",
+    "match_js_runtime_code__adv-missing-coverage"
+   ],
    "pack": "js",
    "provider": "javascript",
-   "status": "uncovered"
+   "status": "passing"
   },
   "measure_reference_motion": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "measure_reference_motion__moving-box",
+    "measure_reference_motion__include-track",
+    "measure_reference_motion__adv-bad-roi-schema",
+    "measure_reference_motion__adv-policy-default-deny"
+   ],
    "pack": "media",
    "provider": "video",
-   "status": "uncovered"
+   "status": "passing"
   },
   "merge_program_documentation": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "merge_program_documentation__same-subject"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "modify_struct_field": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "modify_struct_field__a-to-byte"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "mono_attach": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "mono_attach__contract-no-seat-record",
+    "mono_attach__adv-bare-pid"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "mono_enum": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "mono_enum__contract-no-seat-record",
+    "mono_enum__adv-bad-what"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "mono_instances": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "mono_instances__contract-no-seat-record"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "mono_resolve": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "mono_resolve__contract-no-seat-record",
+    "mono_resolve__adv-both-members"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "move_data_type_to_category": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "move_data_type_to_category__typedef-to-probecat"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "normalize_asset_tree": {
    "availability": "available",
@@ -2111,242 +2967,359 @@
   "observe_browser": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "observe_browser__example-domain",
+    "observe_browser__adv-file-scheme",
+    "observe_browser__adv-empty-url",
+    "observe_browser__adv-whitespace-url",
+    "observe_browser__adv-unreachable"
+   ],
    "pack": "observe",
    "provider": "browser",
-   "status": "uncovered"
+   "status": "passing"
   },
   "observe_captured_media": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "observe_captured_media__seeded-capture",
+    "observe_captured_media__adv-unknown-capture",
+    "observe_captured_media__adv-malformed-id",
+    "observe_captured_media__adv-tampered-media",
+    "observe_captured_media__adv-policy-default-deny"
+   ],
    "pack": "media",
    "provider": "video",
-   "status": "uncovered"
+   "status": "passing"
   },
   "patch_apply": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "patch_apply__contract-no-seat-record",
+    "patch_apply__adv-empty-patches"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "patch_check": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "patch_check__contract-no-seat-record",
+    "patch_check__adv-bad-format",
+    "patch_check__adv-malformed-site"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "pointer_rescan": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "pointer_rescan__contract-no-pointermap-artefact",
+    "pointer_rescan__adv-malformed-chain",
+    "pointer_rescan__contract-no-seat-record"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "pointer_scan": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "pointer_scan__contract-no-pointermap-artefact",
+    "pointer_scan__adv-bogus-pointermap"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "pointermap_snapshot": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "pointermap_snapshot__contract-no-seat-record"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "project_info": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "project_info__elf"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "pull_android_apk": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "pull_android_apk__contract-no-device"
+   ],
    "pack": "observe",
    "provider": "android",
-   "status": "uncovered"
+   "status": "passing"
   },
   "read_android_logcat": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "read_android_logcat__contract-no-device",
+    "read_android_logcat__adv-bogus-serial"
+   ],
    "pack": "observe",
    "provider": "android",
-   "status": "uncovered"
+   "status": "passing"
   },
   "read_spine_skel": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "read_spine_skel__json-input",
+    "read_spine_skel__adv-missing-target",
+    "read_spine_skel__adv-wrong-format-honest",
+    "read_spine_skel__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "read_video_ingest": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "read_video_ingest__summary",
+    "read_video_ingest__inventory-spans-paged",
+    "read_video_ingest__inventory-metadata",
+    "read_video_ingest__frame-payload",
+    "read_video_ingest__adv-unknown-id",
+    "read_video_ingest__adv-malformed-id",
+    "read_video_ingest__adv-tampered-document",
+    "read_video_ingest__adv-limit-zero",
+    "read_video_ingest__adv-bad-inventory"
+   ],
    "pack": "media",
    "provider": "video",
-   "status": "uncovered"
+   "status": "passing"
   },
   "reconstruct_rpgmaker_story_graph": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "reconstruct_rpgmaker_story_graph__mv-tree",
+    "reconstruct_rpgmaker_story_graph__adv-missing-target",
+    "reconstruct_rpgmaker_story_graph__adv-wrong-format",
+    "reconstruct_rpgmaker_story_graph__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "dialogue",
-   "status": "uncovered"
+   "status": "passing"
   },
   "recover_cubism_models": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "recover_cubism_models__directory",
+    "recover_cubism_models__adv-missing-target",
+    "recover_cubism_models__adv-wrong-format",
+    "recover_cubism_models__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "cubism",
-   "status": "uncovered"
+   "status": "passing"
   },
   "recover_source_map_sources": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "recover_source_map_sources__embedded-sources",
+    "recover_source_map_sources__adv-bad-vlq",
+    "recover_source_map_sources__adv-not-a-map"
+   ],
    "pack": "js",
    "provider": "javascript",
-   "status": "uncovered"
+   "status": "passing"
   },
   "recover_zen_schema": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "recover_zen_schema__contract-primary",
+    "recover_zen_schema__adv-missing-target",
+    "recover_zen_schema__adv-wrong-format",
+    "recover_zen_schema__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unreal",
-   "status": "uncovered"
+   "status": "passing"
   },
   "remap_palette": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "remap_palette__nearest-bw",
+    "remap_palette__exact-full-palette",
+    "remap_palette__exact-nonmember",
+    "remap_palette__palette-from",
+    "remap_palette__adv-missing-target",
+    "remap_palette__adv-nonimage",
+    "remap_palette__adv-no-palette",
+    "remap_palette__adv-both-palettes",
+    "remap_palette__adv-bad-palette-entry",
+    "remap_palette__adv-empty-palette",
+    "remap_palette__adv-bad-output-name",
+    "remap_palette__adv-default-deny"
+   ],
    "pack": "art",
    "provider": "art",
-   "status": "uncovered"
+   "status": "passing"
   },
   "remove_function_tag": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "remove_function_tag__entry-tag"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "remove_reference": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "remove_reference__self-ref"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "remove_struct_field": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "remove_struct_field__field-b"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "rename_data": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "rename_data__entry-address"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "rename_data_type": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "rename_data_type__typedef"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "rename_function": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "rename_function__entry",
+    "rename_function__adv-not-allowlisted"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "rename_function_by_address": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "rename_function_by_address__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "rename_global_variable": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "rename_global_variable__entry-address"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "rename_label": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "rename_label__probe-label"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "rename_variable": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "rename_variable__proto-param"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "repair_cri_usm_vp9": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "repair_cri_usm_vp9__contract-primary",
+    "repair_cri_usm_vp9__adv-missing-target",
+    "repair_cri_usm_vp9__adv-wrong-format",
+    "repair_cri_usm_vp9__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "cri",
-   "status": "uncovered"
+   "status": "passing"
   },
   "route_intake_artifact": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "route_intake_artifact__primary",
+    "route_intake_artifact__adv-missing-target",
+    "route_intake_artifact__adv-wrong-format-honest",
+    "route_intake_artifact__adv-malformed-args",
+    "route_intake_artifact__zip-unidentified"
+   ],
    "pack": "games",
    "provider": "intake",
-   "status": "uncovered"
+   "status": "passing"
   },
   "scan_aob": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "scan_aob__contract-no-seat-record",
+    "scan_aob__adv-bad-pattern"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "scan_gguf_artifact": {
    "availability": "available",
@@ -2367,10 +3340,15 @@
   "scan_key_candidates": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "scan_key_candidates__primary",
+    "scan_key_candidates__adv-missing-target",
+    "scan_key_candidates__adv-wrong-format-honest",
+    "scan_key_candidates__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "unreal",
-   "status": "uncovered"
+   "status": "passing"
   },
   "scan_model_artifact": {
    "availability": "available",
@@ -2390,26 +3368,37 @@
   "scan_new": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "scan_new__contract-no-seat-record",
+    "scan_new__adv-bare-pid",
+    "scan_new__adv-bad-value-type",
+    "scan_new__adv-between-no-range"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "scan_next": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "scan_next__contract-no-session-artefact",
+    "scan_next__adv-bogus-session"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "scan_results": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "scan_results__contract-no-session-artefact",
+    "scan_results__adv-bogus-session"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "scan_serve_verdict": {
    "availability": "available",
@@ -2432,51 +3421,70 @@
   "search_byte_patterns": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "search_byte_patterns__entry-prologue",
+    "search_byte_patterns__adv-bad-pattern"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "search_data_types": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "search_data_types__elf-query"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "search_functions_by_tag": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "search_functions_by_tag__tagged-entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "search_instructions": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "search_instructions__ret"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "search_inventory": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "search_inventory__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "session_info": {
    "availability": "available",
    "class": "read",
    "evals": [
+    "session_info__apple-roster",
+    "session_info__art-roster",
     "session_info__identity-core",
     "session_info__tools-roster",
     "session_info__adv-default-deny-posture",
-    "session_info__games-roster-count"
+    "session_info__games-roster-count",
+    "session_info__games-remainder-roster-count",
+    "session_info__js-roster-count",
+    "session_info__managed-roster-count",
+    "session_info__media-roster-count",
+    "session_info__observe-roster-count",
+    "session_info__web-roster"
    ],
    "pack": "core",
    "provider": "core",
@@ -2485,98 +3493,126 @@
   "session_table": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "session_table__contract-read-missing",
+    "session_table__contract-write-no-seat-record",
+    "session_table__adv-bad-op",
+    "session_table__adv-write-no-target",
+    "session_table__adv-read-malformed-table"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "set_bookmark": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "set_bookmark__probe"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "set_comment": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "set_comment__eol"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "set_decompiler_comment": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "set_decompiler_comment__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "set_decompiler_variable_type": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "set_decompiler_variable_type__proto-param"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "set_disassembly_comment": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "set_disassembly_comment__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "set_function_no_return": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "set_function_no_return__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "set_function_prototype": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "set_function_prototype__byte-proto"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "set_function_tag_comment": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "set_function_tag_comment__probe-tag"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "set_local_variable_type": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "set_local_variable_type__proto-param"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "set_parameter_type": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "set_parameter_type__proto-param0"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "set_plate_comment": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "set_plate_comment__entry"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "spec_record": {
    "availability": "available",
@@ -2597,42 +3633,59 @@
   "transcode_godot_audio": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "transcode_godot_audio__project",
+    "transcode_godot_audio__adv-missing-target",
+    "transcode_godot_audio__adv-wrong-format",
+    "transcode_godot_audio__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "godot",
-   "status": "uncovered"
+   "status": "passing"
   },
   "transcode_mv_audio": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "transcode_mv_audio__www-root",
+    "transcode_mv_audio__adv-missing-target",
+    "transcode_mv_audio__adv-wrong-format",
+    "transcode_mv_audio__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "rpgmaker",
-   "status": "uncovered"
+   "status": "passing"
   },
   "validate_data_type": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "validate_data_type__int",
+    "validate_data_type__adv-bogus-type"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "validate_data_type_exists": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "validate_data_type_exists__int"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "validate_function_prototype": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "validate_function_prototype__int-f"
+   ],
    "pack": "ghidra",
    "provider": "ghidra",
-   "status": "uncovered"
+   "status": "passing"
   },
   "verify_evidence_bundle": {
    "availability": "available",
@@ -2651,10 +3704,15 @@
   "verify_mv_desktop": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "verify_mv_desktop__contract-mv-tree",
+    "verify_mv_desktop__adv-missing-target",
+    "verify_mv_desktop__adv-wrong-format",
+    "verify_mv_desktop__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "rpgmaker",
-   "status": "uncovered"
+   "status": "passing"
   },
   "verify_reconstruction_proof": {
    "availability": "available",
@@ -2672,74 +3730,121 @@
   "verify_vrm_humanoid": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "verify_vrm_humanoid__glb",
+    "verify_vrm_humanoid__adv-missing-target",
+    "verify_vrm_humanoid__adv-wrong-format-honest",
+    "verify_vrm_humanoid__adv-malformed-args"
+   ],
    "pack": "games",
    "provider": "game",
-   "status": "uncovered"
+   "status": "passing"
   },
   "watch_clear": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "watch_clear__contract-no-watch-artefact",
+    "watch_clear__adv-bogus-watch"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "watch_hits": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "watch_hits__contract-no-watch-artefact",
+    "watch_hits__adv-bogus-watch"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "watch_set": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "watch_set__contract-no-seat-record",
+    "watch_set__adv-misaligned",
+    "watch_set__adv-bad-size",
+    "watch_set__adv-bad-kind"
+   ],
    "pack": "observe",
    "provider": "process",
-   "status": "uncovered"
+   "status": "passing"
   },
   "web_notion_tree": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "web_notion_tree__adv-default-deny",
+    "web_notion_tree__adv-non-notion-host",
+    "web_notion_tree__adv-http-scheme",
+    "web_notion_tree__adv-lookalike-host",
+    "web_notion_tree__adv-userinfo-url",
+    "web_notion_tree__adv-cap-above-max"
+   ],
    "pack": "web",
    "provider": "web",
-   "status": "uncovered"
+   "status": "passing"
   },
   "web_standin_record": {
    "availability": "available",
    "class": "observe",
-   "evals": [],
+   "evals": [
+    "web_standin_record__loopback-origin",
+    "web_standin_record__adv-nonloopback-http",
+    "web_standin_record__adv-relative-path",
+    "web_standin_record__adv-lowercase-method",
+    "web_standin_record__adv-empty-requests",
+    "web_standin_record__adv-traversal-name",
+    "web_standin_record__adv-default-deny",
+    "web_standin_record__lifecycle-chain"
+   ],
    "pack": "web",
    "provider": "web",
-   "status": "uncovered"
+   "status": "passing"
   },
   "web_standin_start": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "web_standin_start__replay-start-stop",
+    "web_standin_start__adv-double-start",
+    "web_standin_start__adv-tampered-recording",
+    "web_standin_start__adv-missing-recording",
+    "web_standin_start__adv-default-deny"
+   ],
    "pack": "web",
    "provider": "web",
-   "status": "uncovered"
+   "status": "passing"
   },
   "web_standin_stop": {
    "availability": "available",
    "class": "execute",
-   "evals": [],
+   "evals": [
+    "web_standin_stop__stop-after-start",
+    "web_standin_stop__adv-stop-before-start",
+    "web_standin_stop__adv-default-deny"
+   ],
    "pack": "web",
    "provider": "web",
-   "status": "uncovered"
+   "status": "passing"
   },
   "web_standin_verify": {
    "availability": "available",
    "class": "read",
-   "evals": [],
+   "evals": [
+    "web_standin_verify__valid-recording",
+    "web_standin_verify__adv-missing-recording",
+    "web_standin_verify__adv-tampered-recording",
+    "web_standin_verify__adv-traversal-name"
+   ],
    "pack": "web",
    "provider": "web",
-   "status": "uncovered"
+   "status": "passing"
   }
  }
 }
