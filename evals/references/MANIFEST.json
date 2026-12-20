@@ -346,6 +346,42 @@
    "sha256": "0b0e88fea0ba972178b5a5253512f4210c342f87b20b488b2495feed9b7742dc"
   },
   {
+   "bytes": 680,
+   "description": "games-remainder: binary glTF (glb) twin of gltf-minimal (JSON+BIN chunks, no VRM extension).",
+   "files": {
+    "model.glb": "c423b151e1b9d0568375f7be2d4f2b9b8d9566fd746cf2b8c99cc9784d1b3d3a"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "glb-minimal",
+   "path": "files/glb-minimal",
+   "sha256": "c423b151e1b9d0568375f7be2d4f2b9b8d9566fd746cf2b8c99cc9784d1b3d3a"
+  },
+  {
+   "bytes": 949,
+   "description": "games-remainder: minimal glTF 2.0 JSON with embedded base64 buffer, one triangle mesh (POSITION accessor, 3 indices); geometry ground truth computable by hand.",
+   "files": {
+    "model.gltf": "fac67276d86246c901d8dd2b2bdeb1fe32fe5f9ff65747f32e5938af3c2a6016"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "gltf-minimal",
+   "path": "files/gltf-minimal",
+   "sha256": "fac67276d86246c901d8dd2b2bdeb1fe32fe5f9ff65747f32e5938af3c2a6016"
+  },
+  {
+   "bytes": 520,
+   "description": "games-remainder: minimal Godot 4 project (project.godot, main.tscn, script.gd) + a .ctex-named texture file.",
+   "files": {
+    "main.tscn": "881ec7107cd8a09d2f9fcca2a04eb160d6ac97473a96415437e2f8f6d438dcfe",
+    "project.godot": "d10f4ae6c16c3f283f56bd7a7d0c1369ad688767cc8665e1692d0edc3ef88ce8",
+    "script.gd": "dfb9ae84a6c0260ca6194713cb46d9700984dcc0dbc618cdd9668e9f24d91b36",
+    "texture.ctex": "c56e31ee35436fd5e4982472534e8cc95f0ecaf47769de724d8e36a764b3913b"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "godot-project",
+   "path": "files/godot-project",
+   "sha256": "c37da5ffa8843552b13a2b77b0234515ca1148a7fb3dcea85efb73639ca8c248"
+  },
+  {
    "bytes": 605,
    "description": "inspect_web_capture: 2-entry HAR 1.2 - GET https 200 text/html with response body, POST http 404 with token query param, request body; fires all four payload_exposure flags.",
    "files": {
@@ -377,6 +413,19 @@
    "id": "har-nonhar",
    "path": "files/har-nonhar",
    "sha256": "6ba5f0aa6f278113142dc659a924f64d9d737c2bf84884419ebc763cdf2f3eef"
+  },
+  {
+   "bytes": 508,
+   "description": "games-remainder: minimal HTML5 game shell (index.html + game.js + style.css).",
+   "files": {
+    "game.js": "837b730bf5ccf45f7ef80d63f632fba621a51ae90c6aa44a1f8c15185d21fa69",
+    "index.html": "3ec43f4bee4006ab22904570010646329b5b1f611ed1a0a40488762409d49ec1",
+    "style.css": "9d302c524ef23d82e3beb8fa70537f317637ae396a981339a5374626cb3631d7"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "html5-shell",
+   "path": "files/html5-shell",
+   "sha256": "ce48b1dd43854a27158ffe54151434e1d26c68ad778d424c204f79da15b94b00"
   },
   {
    "bytes": 446,
@@ -616,6 +665,17 @@
    "sha256": "963002bed4ef37bf196629da58ce59476caeedc8b9c49b48fcc9e72d54ba7f99"
   },
   {
+   "bytes": 162,
+   "description": "games-remainder: minimal Pixel Game Maker MV project JSON (sceneList/objectList identity lists, empty).",
+   "files": {
+    "project.json": "3f6dfb43eb399c490c520ab707ad75b7a762ef2142fb3c19093125ba4fd79f49"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "pgmmv-project",
+   "path": "files/pgmmv-project",
+   "sha256": "3f6dfb43eb399c490c520ab707ad75b7a762ef2142fb3c19093125ba4fd79f49"
+  },
+  {
    "bytes": 30,
    "description": "scan_model_artifact: protocol-2 pickle carrying a posix.system global reference.",
    "generator": "gen/gen_core_files.py",
@@ -642,6 +702,18 @@
    "id": "proof-subject-binary",
    "path": "files/proof-subject-binary",
    "sha256": "3c49379a2283f6009eb33bd57b8c13f0c23037e0030363de5f08ee907eeba4a5"
+  },
+  {
+   "bytes": 309,
+   "description": "games-remainder: hash-based (PEP 552) Python .pyc of a two-statement module + its source.",
+   "files": {
+    "module.py": "3b32fdcba82afb0bcc4e9036039ae7dcac3426691e3a87b2ea2e78aaa82069c3",
+    "module.pyc": "1648c8ba804513fdf3948668f84a4cfefdc3492a11ee74876b985d409a0ece46"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "python-pyc",
+   "path": "files/python-pyc",
+   "sha256": "d9c97137b6ac8085f95638686a9e9d33239dc98627a7186508db49ed81e68aca"
   },
   {
    "bytes": 105,
@@ -679,6 +751,29 @@
    "id": "retained-export-truncated",
    "path": "files/retained-export-truncated",
    "sha256": "6bfee49508198235b0f6377543298af21c77a6e5e833ff164ecf557c48efaa9c"
+  },
+  {
+   "bytes": 3125,
+   "description": "games-remainder: minimal RPG Maker MV tree (package.json, Game.rpgproject, www/data System with encryptionKey/Actors/Map001 with one dialogue event, 1x1 PNG face + .png_/.ogg_ encrypted twins, js/rpg_core.js key literal).",
+   "files": {
+    "Game.rpgproject": "6a29f0912404972bb0e48f0b3fc29f23543f23895ca9256b68acf374c407c791",
+    "package.json": "49a26371b43d0c0f9288ce972414e22addecfd92008b0da20e3fb411417ff486",
+    "www/audio/bgm/Town.ogg": "a9a1c0150126837d71703c15efdb5ce77e028d011b783e6ea45d5740024155d1",
+    "www/audio/bgm/Town.ogg_": "6b7c58d76bed240c2f42e71c3eb274305f3c81912421a1a84adc2dc300841d2f",
+    "www/data/Actors.json": "01fd3c9f4e15fd927b7419d2444806fb9a65e6f0b3fc138ef28f5d7911e49bff",
+    "www/data/CommonEvents.json": "161a1bfffa621be8ff92c3a770b613a877f77c8a2d865342c10988ae7f72aa6b",
+    "www/data/Map001.json": "7c42a038b175e1f614a74364ffff00094a551f75eeb886da486b1000d6374780",
+    "www/data/MapInfos.json": "86a8c76657cf510cb347bbfcf920508cfbe5b35ee68c8253c8da8367e752a4eb",
+    "www/data/System.json": "f63fc53b34cf8276f25e78b36b10e706aa7344351f2e7c56cc3b9c725c49eb89",
+    "www/img/faces/Actor1.png": "ebf4f635a17d10d6eb46ba680b70142419aa3220f228001a036d311a22ee9d2a",
+    "www/img/faces/Actor1.png_": "2a651e3b687251860c2f3669e45988c1cbeb0ed02d31a23af405bc29c17bd9e4",
+    "www/index.html": "b8d6028cf1b95cbf17fb11ff8e128b8f23fdac7d653862afd8fe0ce2cd7d2eec",
+    "www/js/rpg_core.js": "579ee6aae7da8a03348b08ec12dcb74cc85a97159f2f5f4d9a217b6a808c9c64"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "rpgmaker-mv",
+   "path": "files/rpgmaker-mv",
+   "sha256": "c6437b45ba78b37cffd4634a0aadae1723c278f2f314d80f0c15f9b448aebe74"
   },
   {
    "bytes": 70,
@@ -764,6 +859,18 @@
    "sha256": "58c794c7b0e9ff174febbd1b690edf42feb4c99a0f5f97080b54266424a540cb"
   },
   {
+   "bytes": 918,
+   "description": "games-remainder: minimal Spine 4.1 skeleton JSON (2 bones, 1 slot, idle animation) named *_ske.json (DragonBones suffix) + atlas page.",
+   "files": {
+    "hero.atlas": "3f15f45621318ac87f6082b18d77c8aa32c173dd1c6a81e3b1614133b128ee6f",
+    "hero_ske.json": "bb7cb811ca56c3275f996394a3c3c976e3cdf82ab0dca90dff9d867678f0e048"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "spine-skeleton",
+   "path": "files/spine-skeleton",
+   "sha256": "60d511e10009fe630112150ae37f8b2ecae67b3eead78ef28087aafa5aafb025"
+  },
+  {
    "bytes": 779,
    "description": "web_standin adversarial (tampered): standin-valid with entry 0 body_base64 replaced; body digest and file digest both break.",
    "files": {
@@ -792,6 +899,18 @@
    "id": "stored-proof",
    "path": "files/stored-proof",
    "sha256": "f06491430f8074be1ec7566ff798f5cb26b01fd8f7d282726c47231ab98e7c5a"
+  },
+  {
+   "bytes": 459,
+   "description": "games-remainder: minimal Tauri app shell (tauri.conf.json + dist/index.html).",
+   "files": {
+    "dist/index.html": "46636c264a92374c960977a586c34cca03ab31eae7ab037cc301fb2daff550b2",
+    "tauri.conf.json": "b4dab7beddae26c47143158d49a39c379c26796c71fdf06e5330174cf4d56efd"
+   },
+   "generator": "gen/gen_remainder.py",
+   "id": "tauri-app",
+   "path": "files/tauri-app",
+   "sha256": "ece1a6682cfd529fcec1d4819d45db6937378ba8f887ddbce8b961e562e7ef81"
   },
   {
    "bytes": 306740,

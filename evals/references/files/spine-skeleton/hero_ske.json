@@ -1,0 +1,64 @@
+{
+ "animations": {
+  "idle": {
+   "bones": {
+    "hip": {
+     "translate": [
+      {
+       "time": 0,
+       "x": 0,
+       "y": 0
+      },
+      {
+       "time": 1,
+       "x": 0,
+       "y": 4
+      }
+     ]
+    }
+   }
+  }
+ },
+ "bones": [
+  {
+   "name": "root"
+  },
+  {
+   "name": "hip",
+   "parent": "root",
+   "x": 0,
+   "y": 90
+  }
+ ],
+ "skeleton": {
+  "hash": "fixturehash",
+  "height": 180,
+  "spine": "4.1.24",
+  "width": 100,
+  "x": -50,
+  "y": -10
+ },
+ "skins": [
+  {
+   "attachments": {
+    "body": {
+     "body": {
+      "height": 80,
+      "type": "region",
+      "width": 60,
+      "x": 0,
+      "y": 40
+     }
+    }
+   },
+   "name": "default"
+  }
+ ],
+ "slots": [
+  {
+   "attachment": "body",
+   "bone": "hip",
+   "name": "body"
+  }
+ ]
+}
