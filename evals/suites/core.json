@@ -5429,6 +5429,14 @@
      {
       "path": "$calls[-1].structured.subject.path",
       "replace": "<ABS>"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.proof_digest",
+      "replace": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "$calls[-1].structured.findings[0].facts.proof_id",
+      "replace": "00000000000000000000000000000000"
      }
     ]
    },
