@@ -85,13 +85,17 @@ pub fn register(registry: &mut Registry) {
              intake, the model gates of record, and sandboxed listing plus \
              budgeted extraction into quarantine; per-item SCREEN_* \
              verdicts, fail-closed, with the run record retained under \
-             the server state dir",
+             the server state dir. Sealed (password-encrypted) archives \
+             are held unexamined unless `archive_password_entries` names \
+             pass entries whose values may open them",
             json!({
                 "type": "object",
                 "properties": {
                     "declaration": {"type": "string", "description": "Declaration file under a configured target root"},
                     "detail": {"type": "string", "enum": ["complete", "summary"],
                         "description": "Summary is the default; complete adds the full run record"},
+                    "archive_password_entries": {"type": "array", "items": {"type": "string"},
+                        "description": "Ordered pass entry NAMES whose values may open sealed archives in this run. Values are resolved on the host from the password store and never enter the call, any command line, or the run record (which names the entries tried). Attempts are bounded to the supplied set, in order. Absent: sealed archives are held unexamined, as before"},
                 },
                 "required": ["declaration"],
                 "additionalProperties": false,
@@ -338,7 +342,32 @@ fn intake_screen(_: &Registry, config: &Config, args: &Value) -> Result<Value, F
     let detail = parse_detail(args)?;
     let (declaration, base_dir, path) = load_declaration(config, args)?;
     let intake = intake_config(config)?;
-    match screen_run(&intake, &declaration, &base_dir) {
+    let password_entries = match args.get("archive_password_entries") {
+        None => Vec::new(),
+        Some(value) => {
+            let items = value.as_array().ok_or_else(|| {
+                FathomError::new(
+                    ErrorCode::InvalidRequest,
+                    "archive_password_entries must be an array of pass entry names",
+                )
+            })?;
+            let mut entries = Vec::with_capacity(items.len());
+            for item in items {
+                entries.push(
+                    item.as_str()
+                        .ok_or_else(|| {
+                            FathomError::new(
+                                ErrorCode::InvalidRequest,
+                                "archive_password_entries must be an array of pass entry names",
+                            )
+                        })?
+                        .to_string(),
+                );
+            }
+            entries
+        }
+    };
+    match screen_run(&intake, &declaration, &base_dir, &password_entries) {
         Ok(outcome) => {
             let mut result = json!({
                 "declaration": path.display().to_string(),

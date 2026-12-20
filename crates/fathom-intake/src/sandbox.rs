@@ -312,14 +312,19 @@ impl Sandbox {
     /// One sandboxed invocation of the in-sandbox script `run.sh`
     /// (written by the caller into `work_dir`, which is bound at
     /// `/out`). The item is bound read-only at `/item.bin`; the
-    /// closure at `/tools`. Returns the raw outcome; interpretation
-    /// is the caller's.
+    /// closure at `/tools`. When `secret` is given, that host file
+    /// (the tmpfs-staged archive password) is bound read-only at
+    /// `/key/password.txt` for this invocation only — it is never
+    /// under the work dir, so it never lands in a retained run
+    /// artefact. Returns the raw outcome; interpretation is the
+    /// caller's.
     pub fn run_sandboxed(
         &self,
         config: &Config,
         unit_stem: &str,
         item: &Path,
         work_dir: &Path,
+        secret: Option<&Path>,
     ) -> ProcOutcome {
         let unit = format!("fathom-intake-{unit_stem}");
         let full_unit = format!("{unit}.scope");
@@ -372,6 +377,15 @@ impl Sandbox {
             "--ro-bind".to_string(),
             item.to_string_lossy().into_owned(),
             "/item.bin".to_string(),
+        ]);
+        if let Some(secret) = secret {
+            args.extend([
+                "--ro-bind".to_string(),
+                secret.to_string_lossy().into_owned(),
+                crate::passwords::SECRET_SANDBOX_PATH.to_string(),
+            ]);
+        }
+        args.extend([
             "--bind".to_string(),
             work_dir.to_string_lossy().into_owned(),
             "/out".to_string(),
@@ -405,11 +419,34 @@ impl Sandbox {
 }
 
 /// The listing script (runner-authored; written into the work dir).
-pub fn listing_script() -> &'static str {
-    "#!/tools/bin/bash\n\
-     set -u\n\
-     /tools/bin/7zz l -slt -- /item.bin > /out/listing.txt 2> /out/listing.err\n\
-     echo $? > /out/listing.rc\n"
+///
+/// The password form redirects the opener's stdin from the
+/// staged secret (`/key/password.txt`): 7zz reads the password
+/// from stdin when stdin is not a tty (measured on 7z 26.x:
+/// correct value → exit 0, wrong value → exit 2 "Wrong
+/// password?", /dev/null → exit 255). The value never appears
+/// in argv, in the script, or in any output file.
+///
+/// The passwordless form feeds exactly one newline: on 7zz
+/// 26.02 an EOF at the password prompt (stdin /dev/null or an
+/// empty pipe — the sandbox's ambient stdin) aborts the
+/// listing with exit 255 "Break signaled", which is
+/// indistinguishable from a broken container and defeats the
+/// encrypted classification entirely; one newline is an
+/// empty-password attempt, which the opener answers with its
+/// semantic exit 2 "Wrong password?" on a sealed container
+/// and never reads at all on an unsealed one (measured
+/// 2026-12-19 against the closure's 7zz 26.02). The recorded
+/// exit status is the pipeline's last command — the opener's.
+pub fn listing_script(password: bool) -> String {
+    let stdin = if password { " < /key/password.txt" } else { "" };
+    let feed = if password { "" } else { "printf '\\n' | " };
+    format!(
+        "#!/tools/bin/bash\n\
+         set -u\n\
+         {feed}/tools/bin/7zz l -slt -- /item.bin{stdin} > /out/listing.txt 2> /out/listing.err\n\
+         echo $? > /out/listing.rc\n"
+    )
 }
 
 /// The extraction script for `opener`: extract ONE container
@@ -418,22 +455,40 @@ pub fn listing_script() -> &'static str {
 /// level model recurses over), then hash every extracted
 /// regular file (NUL-delimited throughout; filenames are data).
 ///
-/// The unrar form is non-interactive and fail-closed by
-/// construction: stdin is /dev/null, `-p-` forbids any password
-/// query (an encrypted member fails instead of prompting),
-/// `-o+` fixes overwrite behaviour explicitly, `-y` assumes
-/// yes on any other query, and the exit status is recorded for
-/// the caller to check. Neither opener's own path handling is
-/// trusted: writes are confined by the sandbox bind mounts,
-/// and the caller verifies the extracted tree against the
-/// listing facts (names, sizes, census) before any verdict.
-pub fn extraction_script(opener: crate::listing::Opener) -> String {
-    let extract_line = match opener {
-        crate::listing::Opener::SevenZip => {
-            "/tools/bin/7zz x -y -o/out/quarantine -- /item.bin > /out/extract.log 2> /out/extract.err\n"
+/// The passwordless unrar form is non-interactive and
+/// fail-closed by construction: stdin is /dev/null, `-p-`
+/// forbids any password query (an encrypted member fails
+/// instead of prompting), `-o+` fixes overwrite behaviour
+/// explicitly, `-y` assumes yes on any other query, and the
+/// exit status is recorded for the caller to check.
+///
+/// The password forms feed the staged secret on stdin instead:
+/// 7zz reads the password from stdin (see `listing_script`),
+/// and this unrar line takes the password only via its stdin
+/// prompt (estate-measured: fed value rc 0, wrong value fails
+/// closed). `-p-` is dropped in the unrar password form —
+/// with it, unrar would refuse the password outright. The
+/// value never appears in argv or in the script. Neither
+/// opener's own path handling is trusted: writes are confined
+/// by the sandbox bind mounts, and the caller verifies the
+/// extracted tree against the listing facts (names, sizes,
+/// census) before any verdict.
+pub fn extraction_script(opener: crate::listing::Opener, password: bool) -> String {
+    let extract_line = match (opener, password) {
+        (crate::listing::Opener::SevenZip, false) => {
+            // One newline, as in `listing_script`: an EOF at
+            // 7zz's password prompt aborts with exit 255
+            // instead of the semantic wrong-password exit 2.
+            "printf '\\n' | /tools/bin/7zz x -y -o/out/quarantine -- /item.bin > /out/extract.log 2> /out/extract.err\n"
         }
-        crate::listing::Opener::Unrar => {
+        (crate::listing::Opener::SevenZip, true) => {
+            "/tools/bin/7zz x -y -o/out/quarantine -- /item.bin < /key/password.txt > /out/extract.log 2> /out/extract.err\n"
+        }
+        (crate::listing::Opener::Unrar, false) => {
             "/tools/bin/unrar x -o+ -p- -y -idq /item.bin /out/quarantine/ < /dev/null > /out/extract.log 2> /out/extract.err\n"
+        }
+        (crate::listing::Opener::Unrar, true) => {
+            "/tools/bin/unrar x -o+ -y -idq /item.bin /out/quarantine/ < /key/password.txt > /out/extract.log 2> /out/extract.err\n"
         }
     };
     let mut script = String::new();
@@ -452,14 +507,46 @@ mod tests {
 
     #[test]
     fn unrar_script_is_noninteractive_and_fail_closed() {
-        let script = extraction_script(Opener::Unrar);
+        let script = extraction_script(Opener::Unrar, false);
         assert!(script.contains("/tools/bin/unrar x"));
         assert!(script.contains("-p-")); // never query a password
         assert!(script.contains("-o+")); // overwrite behaviour explicit
         assert!(script.contains("< /dev/null")); // stdin closed to prompts
         assert!(script.contains("echo $? > /out/extract.rc"));
-        let seven = extraction_script(Opener::SevenZip);
-        assert!(seven.contains("/tools/bin/7zz x"));
+        let seven = extraction_script(Opener::SevenZip, false);
+        assert!(seven.contains("printf '\\n' | /tools/bin/7zz x"));
         assert!(!seven.contains("unrar"));
+        assert!(!seven.contains("password")); // no secret path without a password
+    }
+
+    #[test]
+    fn password_scripts_feed_the_secret_on_stdin_never_argv() {
+        // The staged secret is consumed via stdin redirect in
+        // every password form; the value itself is in no script.
+        let list = listing_script(true);
+        assert!(list.contains("/tools/bin/7zz l -slt -- /item.bin < /key/password.txt"));
+        let list_plain = listing_script(false);
+        assert!(!list_plain.contains("password"));
+        assert!(list_plain.contains("printf '\\n' | /tools/bin/7zz l -slt -- /item.bin >"));
+
+        let seven = extraction_script(Opener::SevenZip, true);
+        assert!(
+            seven
+                .contains("/tools/bin/7zz x -y -o/out/quarantine -- /item.bin < /key/password.txt")
+        );
+        // No password switch on the opener line, so no argv value
+        // (the hash-census lines below legitimately carry -print0).
+        assert!(
+            !seven
+                .lines()
+                .any(|l| l.contains("7zz") && l.contains(" -p"))
+        );
+
+        let unrar = extraction_script(Opener::Unrar, true);
+        assert!(unrar.contains(
+            "/tools/bin/unrar x -o+ -y -idq /item.bin /out/quarantine/ < /key/password.txt"
+        ));
+        assert!(!unrar.contains("-p-")); // -p- would refuse the fed password
+        assert!(!unrar.contains("< /dev/null"));
     }
 }

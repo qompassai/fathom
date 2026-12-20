@@ -26,6 +26,7 @@ use crate::json::Json;
 use crate::listing::{MemberFact, Opener, parse_7z_slt, parse_members_sha256, select_opener};
 use crate::modelgate::{hard_exclude_envelope, hard_exclude_match, scan_model};
 use crate::namescreen::screen_name;
+use crate::passwords::{PasswordSet, SecretStage, resolve_passwords};
 use crate::sandbox::{Sandbox, extraction_script, listing_script};
 use crate::sniff::{ContentType, extension_agrees, sniff};
 use crate::zipcd::{parse_central_directory, path_escape_reason};
@@ -52,6 +53,10 @@ struct Stats {
     bytes_extracted: u64,
     sandbox_invocations: u64,
     sandbox_wall_ms: u64,
+    /// Password attempts made against sealed archives (listing
+    /// + extraction, across all levels). Zero unless the caller
+    /// supplied password entries.
+    password_attempts: u64,
 }
 
 impl Stats {
@@ -70,6 +75,7 @@ impl Stats {
         o.put("bytes_extracted", Json::from(self.bytes_extracted));
         o.put("sandbox_invocations", Json::from(self.sandbox_invocations));
         o.put("sandbox_wall_ms", Json::from(self.sandbox_wall_ms));
+        o.put("password_attempts", Json::from(self.password_attempts));
         o
     }
 }
@@ -84,6 +90,68 @@ struct ItemCtx<'a> {
     checks: Vec<Envelope>,
     worst: Verdict,
     extracted_bytes_item: u64,
+    /// The run's resolved archive-password candidates, when the
+    /// caller supplied entry names (sealed-archive design,
+    /// 2026-12-19). Values never leave this context except
+    /// through the stage, onto the openers' stdin.
+    passwords: Option<&'a PasswordSet>,
+    /// The tmpfs stage the candidates are written to, one
+    /// attempt at a time, for binding into the sandbox.
+    secret_stage: Option<&'a SecretStage>,
+}
+
+/// The candidate that opened one archive level, and how many
+/// candidates the opening phase tried (itself included).
+struct PasswordUse {
+    index: usize,
+    entry: String,
+    attempts: usize,
+}
+
+/// The `ARCHIVE_PASSWORD_ACCEPTED` note for one opened level:
+/// the audit record of a sealed archive opening — entry name
+/// and attempt count, never a value.
+fn password_accepted_note(use_: &PasswordUse, phase: &str) -> Envelope {
+    let mut details = Json::obj();
+    details.put("entry", Json::from(use_.entry.clone()));
+    details.put("attempts", Json::from(use_.attempts as u64));
+    details.put("phase", Json::from(phase.to_string()));
+    Envelope::new(
+        "ARCHIVE_PASSWORD_ACCEPTED",
+        "screening.archive",
+        format!(
+            "a supplied archive password of record (pass entry {:?}) opened this level at the {phase} phase",
+            use_.entry
+        ),
+        "None; the opening is of record and the level proceeds through every remaining check.",
+        details,
+    )
+}
+
+/// The `ARCHIVE_PASSWORD_REJECTED` finding: passwords were
+/// supplied and none opened the container. Fail-closed; the
+/// supplied set is the whole attempt space by design.
+fn password_rejected_envelope(passwords: &PasswordSet, phase: &str) -> Envelope {
+    let mut details = Json::obj();
+    details.put(
+        "entries_tried",
+        Json::Array(
+            passwords
+                .entry_names()
+                .into_iter()
+                .map(Json::from)
+                .collect(),
+        ),
+    );
+    details.put("phase", Json::from(phase.to_string()));
+    Envelope::new(
+        "ARCHIVE_PASSWORD_REJECTED",
+        "screening.archive",
+        "archive passwords were supplied and none opens this container; it remains unexamined",
+        "Supply the correct password through a deliberate channel, or disposition the container unexamined. \
+         The supplied set is never widened by the tool.",
+        details,
+    )
 }
 
 impl ItemCtx<'_> {
@@ -184,6 +252,7 @@ pub fn screen_run(
     config: &Config,
     decl: &Declaration,
     base_dir: &Path,
+    password_entries: &[String],
 ) -> Result<RunOutcome, Envelope> {
     // The sandbox-memory control is enforced at run start as well
     // as at config load, so a programmatically built config cannot
@@ -197,7 +266,23 @@ pub fn screen_run(
         .to_envelope());
     }
 
+    // Sealed-archive password supply (2026-12-19): entry names
+    // are resolved host-side and the tmpfs stage is created
+    // before the run directory exists, so an unresolvable name
+    // or an unstageable secret refuses the run with nothing
+    // retained. The set and the stage live exactly as long as
+    // this call.
+    let passwords = if password_entries.is_empty() {
+        None
+    } else {
+        Some(resolve_passwords(config, password_entries)?)
+    };
     let run_id = format!("r{}-{}", unix_now(), std::process::id());
+    let secret_stage = match &passwords {
+        Some(_) => Some(SecretStage::create(&run_id)?),
+        None => None,
+    };
+
     let run_dir = config.state_dir.join("runs").join(&run_id);
     std::fs::create_dir_all(&run_dir).map_err(|e| {
         Envelope::new(
@@ -338,6 +423,8 @@ pub fn screen_run(
             checks: Vec::new(),
             worst: Verdict::Cleared,
             extracted_bytes_item: 0,
+            passwords: passwords.as_ref(),
+            secret_stage: secret_stage.as_ref(),
         };
         ctx.note(Envelope::new(
             "INTAKE_HASH_VERIFIED",
@@ -494,6 +581,20 @@ pub fn screen_run(
         Json::from(crate::config::SANDBOX_MEMORY_BYTES_MAX),
     );
     record.put("sandbox", sandbox_json);
+    // Password supply is of record by entry NAME only; values
+    // never enter the record (sealed-archive design, 2026-12-19).
+    let mut passwords_json = Json::obj();
+    passwords_json.put("supplied", Json::from(passwords.is_some()));
+    passwords_json.put(
+        "entries",
+        Json::Array(
+            passwords
+                .as_ref()
+                .map(|set| set.entry_names().into_iter().map(Json::from).collect())
+                .unwrap_or_default(),
+        ),
+    );
+    record.put("archive_passwords", passwords_json);
     record.put("items", Json::Array(item_records));
     record.put("stat_card", stats.to_json());
     record.put("exit_code", Json::from(exit_code as u64));
@@ -537,6 +638,9 @@ fn screen_archive(
         .map(|m| m.len())
         .unwrap_or(0);
     let members: Vec<MemberFact>;
+    // The candidate that opened this level's listing, when the
+    // container was header-sealed (sealed-archive design).
+    let mut level_password: Option<PasswordUse> = None;
     match content_type {
         ContentType::Zip => {
             level_json.put("listing_source", Json::from("zip-central-directory"));
@@ -569,7 +673,10 @@ fn screen_archive(
         _ => {
             level_json.put("listing_source", Json::from("sandbox-7z-slt"));
             match sandbox_listing(ctx, archive_path, level) {
-                Ok(facts) => members = facts,
+                Ok((facts, opened_by)) => {
+                    members = facts;
+                    level_password = opened_by;
+                }
                 Err(envelope) => {
                     ctx.finding(envelope, Verdict::Held);
                     level_json.put("members", Json::Array(vec![]));
@@ -578,6 +685,14 @@ fn screen_archive(
                 }
             }
         }
+    }
+    if let Some(opened_by) = &level_password {
+        let mut password_json = Json::obj();
+        password_json.put("entry", Json::from(opened_by.entry.clone()));
+        password_json.put("attempts", Json::from(opened_by.attempts as u64));
+        password_json.put("phase", Json::from("listing".to_string()));
+        level_json.put("password", password_json);
+        ctx.note(password_accepted_note(opened_by, "listing"));
     }
     ctx.stats.archives_listed += 1;
     ctx.stats.members_seen += members.len() as u64;
@@ -615,28 +730,38 @@ fn screen_archive(
         .filter(|m| m.encrypted)
         .map(|m| m.name.as_str())
         .collect();
+    // Member-sealed levels: with no password supply the refusal
+    // stands exactly as before. With a supply, the refusal is
+    // deferred to the extraction attempts — a candidate that
+    // opens the level discharges it; exhaustion re-issues it as
+    // ARCHIVE_PASSWORD_REJECTED (sealed-archive design).
+    let mut encrypted_deferred = false;
     if !encrypted_names.is_empty() {
-        extraction_permitted = false;
-        let mut details = Json::obj();
-        details.put(
-            "encrypted_members",
-            Json::Array(
-                encrypted_names
-                    .iter()
-                    .map(|n| Json::from(n.to_string()))
-                    .collect(),
-            ),
-        );
-        ctx.finding(
-            Envelope::new(
-                "ARCHIVE_ENCRYPTED_MEMBERS",
-                "screening.archive",
-                "archive carries encrypted members, refused by name: they cannot be examined and are never extracted",
-                "Obtain the container unencrypted through a deliberate channel, or disposition it unexamined.",
-                details,
-            ),
-            Verdict::Held,
-        );
+        if ctx.passwords.is_some() {
+            encrypted_deferred = true;
+        } else {
+            extraction_permitted = false;
+            let mut details = Json::obj();
+            details.put(
+                "encrypted_members",
+                Json::Array(
+                    encrypted_names
+                        .iter()
+                        .map(|n| Json::from(n.to_string()))
+                        .collect(),
+                ),
+            );
+            ctx.finding(
+                Envelope::new(
+                    "ARCHIVE_ENCRYPTED_MEMBERS",
+                    "screening.archive",
+                    "archive carries encrypted members, refused by name: they cannot be examined and are never extracted",
+                    "Obtain the container unencrypted through a deliberate channel, or disposition it unexamined.",
+                    details,
+                ),
+                Verdict::Held,
+            );
+        }
     }
 
     let mut escape_findings = Vec::new();
@@ -783,6 +908,35 @@ fn screen_archive(
     }
 
     if !extraction_permitted {
+        if encrypted_deferred {
+            // The level is refused on other grounds, so the
+            // deferred password attempts never ran: the sealed
+            // members stand unexamined, recorded as such.
+            let mut details = Json::obj();
+            details.put(
+                "encrypted_members",
+                Json::Array(
+                    encrypted_names
+                        .iter()
+                        .map(|n| Json::from(n.to_string()))
+                        .collect(),
+                ),
+            );
+            details.put(
+                "password_attempts",
+                Json::from("not run: the level was refused at listing on other grounds"),
+            );
+            ctx.finding(
+                Envelope::new(
+                    "ARCHIVE_ENCRYPTED_MEMBERS",
+                    "screening.archive",
+                    "archive carries encrypted members; the level was refused at listing on other grounds, so they were not attempted and remain unexamined",
+                    "Obtain the container unencrypted through a deliberate channel, or disposition it unexamined.",
+                    details,
+                ),
+                Verdict::Held,
+            );
+        }
         level_json.put("extraction", Json::from("refused-at-listing"));
         levels_out.push(level_json);
         return levels_out;
@@ -809,9 +963,28 @@ fn screen_archive(
     let work_dir = ctx
         .run_dir
         .join(format!("items/{:04}/level-{}", ctx.item_index, level));
-    let extracted = sandbox_extract(ctx, sandbox, archive_path, &work_dir, level, opener);
+    let extracted = extract_level(
+        ctx,
+        sandbox,
+        archive_path,
+        &work_dir,
+        level,
+        opener,
+        encrypted_deferred,
+        level_password.as_ref(),
+    );
     let extracted_members = match extracted {
-        Ok(members) => members,
+        Ok((members, extraction_opened_by)) => {
+            if let Some(opened_by) = &extraction_opened_by {
+                let mut password_json = Json::obj();
+                password_json.put("entry", Json::from(opened_by.entry.clone()));
+                password_json.put("attempts", Json::from(opened_by.attempts as u64));
+                password_json.put("phase", Json::from("extraction".to_string()));
+                level_json.put("password", password_json);
+                ctx.note(password_accepted_note(opened_by, "extraction"));
+            }
+            members
+        }
         Err(envelope) => {
             ctx.finding(envelope, Verdict::Held);
             level_json.put("extraction", Json::from("failed"));
@@ -950,49 +1123,54 @@ struct ExtractedMember {
     bytes: u64,
 }
 
-/// Run the sandbox listing for a non-ZIP container and return its
-/// member facts.
-fn sandbox_listing(
+/// One listing attempt's outcome. The encrypted class is kept
+/// distinct from every other failure: it is the only class a
+/// password attempt may answer.
+enum ListingAttempt {
+    Members(Vec<MemberFact>),
+    Encrypted(Envelope),
+    Failed(Envelope),
+}
+
+/// Run one sandbox listing attempt for a non-ZIP container.
+/// `secret` is the staged password file for this attempt, or
+/// None for the passwordless attempt; `tag` suffixes the work
+/// directory and unit name so attempts never share outputs.
+fn run_listing_once(
     ctx: &mut ItemCtx,
+    sandbox: &Sandbox,
     archive_path: &Path,
     level: u32,
-) -> Result<Vec<MemberFact>, Envelope> {
-    let Some(sandbox) = ctx.sandbox else {
-        return Err(Envelope::new(
-            "SANDBOX_UNAVAILABLE",
-            "screening.sandbox",
-            "archive reached listing without a preflighted sandbox; listing refused",
-            "Re-run; this is a tool defect if it recurs.",
-            Json::obj(),
-        ));
-    };
+    secret: Option<&Path>,
+    tag: &str,
+) -> ListingAttempt {
     let work_dir = ctx
         .run_dir
-        .join(format!("items/{:04}/level-{}/list", ctx.item_index, level));
-    std::fs::create_dir_all(&work_dir).map_err(|e| {
-        Envelope::new(
+        .join(format!("items/{:04}/level-{}/{tag}", ctx.item_index, level));
+    if let Err(e) = std::fs::create_dir_all(&work_dir) {
+        return ListingAttempt::Failed(Envelope::new(
             "SANDBOX_RUN_FAILED",
             "screening.sandbox",
             format!("cannot create listing work dir: {e}"),
             "Fix the state directory and re-run.",
             Json::obj(),
-        )
-    })?;
-    std::fs::write(work_dir.join("run.sh"), listing_script()).map_err(|e| {
-        Envelope::new(
+        ));
+    }
+    if let Err(e) = std::fs::write(work_dir.join("run.sh"), listing_script(secret.is_some())) {
+        return ListingAttempt::Failed(Envelope::new(
             "SANDBOX_RUN_FAILED",
             "screening.sandbox",
             format!("cannot write listing script: {e}"),
             "Fix the state directory and re-run.",
             Json::obj(),
-        )
-    })?;
-    let unit_stem = format!("i{:04}-l{}-list", ctx.item_index, level);
-    let outcome = sandbox.run_sandboxed(ctx.config, &unit_stem, archive_path, &work_dir);
+        ));
+    }
+    let unit_stem = format!("i{:04}-l{}-{tag}", ctx.item_index, level);
+    let outcome = sandbox.run_sandboxed(ctx.config, &unit_stem, archive_path, &work_dir, secret);
     ctx.stats.sandbox_invocations += 1;
     ctx.stats.sandbox_wall_ms += outcome.wall_ms;
     if outcome.timed_out || outcome.exit_code == Some(137) {
-        return Err(Envelope::new(
+        return ListingAttempt::Failed(Envelope::new(
             "SANDBOX_BUDGET_BLOWOUT",
             "screening.sandbox",
             "sandbox listing was killed at a resource bound (memory or wall); the blowout is recorded as a finding and the item is held",
@@ -1023,7 +1201,7 @@ fn sandbox_listing(
             "tool_stderr_excerpt",
             Json::from(listing_err.chars().take(1000).collect::<String>()),
         );
-        return Err(Envelope::new(
+        let envelope = Envelope::new(
             if encrypted {
                 "ARCHIVE_ENCRYPTED"
             } else {
@@ -1037,14 +1215,191 @@ fn sandbox_listing(
             },
             "Disposition the container through a deliberate channel.",
             details,
-        ));
+        );
+        return if encrypted {
+            ListingAttempt::Encrypted(envelope)
+        } else {
+            ListingAttempt::Failed(envelope)
+        };
     }
-    Ok(parse_7z_slt(&listing_text))
+    ListingAttempt::Members(parse_7z_slt(&listing_text))
+}
+
+/// Run the sandbox listing for a non-ZIP container and return
+/// its member facts plus the candidate that opened it, if any.
+///
+/// The passwordless attempt runs first, exactly as before the
+/// sealed-archive capability. Only an encrypted-class failure
+/// engages the supplied candidates, in order, each staged and
+/// tried once; exhaustion is `ARCHIVE_PASSWORD_REJECTED`.
+fn sandbox_listing(
+    ctx: &mut ItemCtx,
+    archive_path: &Path,
+    level: u32,
+) -> Result<(Vec<MemberFact>, Option<PasswordUse>), Envelope> {
+    let Some(sandbox) = ctx.sandbox else {
+        return Err(Envelope::new(
+            "SANDBOX_UNAVAILABLE",
+            "screening.sandbox",
+            "archive reached listing without a preflighted sandbox; listing refused",
+            "Re-run; this is a tool defect if it recurs.",
+            Json::obj(),
+        ));
+    };
+    match run_listing_once(ctx, sandbox, archive_path, level, None, "list") {
+        ListingAttempt::Members(members) => Ok((members, None)),
+        ListingAttempt::Failed(envelope) => Err(envelope),
+        ListingAttempt::Encrypted(envelope) => {
+            let (Some(passwords), Some(stage)) = (ctx.passwords, ctx.secret_stage) else {
+                return Err(envelope);
+            };
+            for index in 0..passwords.len() {
+                let candidate = passwords.get(index).expect("index bounded by len");
+                stage.stage(candidate)?;
+                ctx.stats.password_attempts += 1;
+                let tag = format!("list-pw-{index}");
+                match run_listing_once(ctx, sandbox, archive_path, level, Some(stage.file()), &tag)
+                {
+                    ListingAttempt::Members(members) => {
+                        return Ok((
+                            members,
+                            Some(PasswordUse {
+                                index,
+                                entry: candidate.entry().to_string(),
+                                attempts: index + 1,
+                            }),
+                        ));
+                    }
+                    ListingAttempt::Encrypted(_) => continue,
+                    ListingAttempt::Failed(envelope) => return Err(envelope),
+                }
+            }
+            Err(password_rejected_envelope(passwords, "listing"))
+        }
+    }
+}
+
+/// A failed extraction attempt: the finding envelope, plus
+/// whether the failure is the password class — the one class
+/// the next supplied candidate may answer. Every other failure
+/// is final for the level.
+struct ExtractFailure {
+    envelope: Envelope,
+    password_failure: bool,
+}
+
+impl ExtractFailure {
+    fn final_(envelope: Envelope) -> ExtractFailure {
+        ExtractFailure {
+            envelope,
+            password_failure: false,
+        }
+    }
+}
+
+/// Whether an extraction failure is the password class, from
+/// the opener's exit code and stderr. unrar's wrong-password
+/// exits are 11 by its documentation and 12 as measured on the
+/// estate's 7.30 build; the census cross-check remains the
+/// integrity gate, so a loose classification here can only
+/// cost a retry, never a clearance.
+fn extraction_password_failure(opener: Opener, rc: i64, stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    if lower.contains("wrong password") || lower.contains("incorrect password") {
+        return true;
+    }
+    matches!(opener, Opener::Unrar) && (rc == 11 || rc == 12)
+}
+
+/// Run one level's sandboxed extraction, with the
+/// sealed-archive password attempts when the level needs them.
+///
+/// The unsealed path is one passwordless attempt, unchanged.
+/// A member-sealed level (or a passwordless attempt that fails
+/// on password grounds) engages the supplied candidates — the
+/// listing opener first, then the rest in supplied order, each
+/// staged and tried once from an empty extract dir. Exhaustion
+/// is `ARCHIVE_PASSWORD_REJECTED`; any non-password failure is
+/// final. On success the second element names the candidate
+/// that opened the extraction, when that fact is not already
+/// of record from the listing phase.
+fn extract_level(
+    ctx: &mut ItemCtx,
+    sandbox: &Sandbox,
+    archive_path: &Path,
+    work_dir: &Path,
+    level: u32,
+    opener: Opener,
+    needs_password: bool,
+    listing_opened_by: Option<&PasswordUse>,
+) -> Result<(Vec<ExtractedMember>, Option<PasswordUse>), Envelope> {
+    if !needs_password {
+        match sandbox_extract(ctx, sandbox, archive_path, work_dir, level, opener, None) {
+            Ok(members) => return Ok((members, None)),
+            Err(failure) if failure.password_failure && ctx.passwords.is_some() => {
+                // A level the listing read as unsealed whose
+                // extraction disagrees: fall through to the
+                // candidate attempts.
+            }
+            Err(failure) => return Err(failure.envelope),
+        }
+    }
+    let (Some(passwords), Some(stage)) = (ctx.passwords, ctx.secret_stage) else {
+        // A level that needs a password with no resolved
+        // supply: unreachable by construction (supply is
+        // resolved at run start, and the deferral that sets
+        // needs_password requires it); fail closed regardless.
+        return Err(Envelope::new(
+            "ARCHIVE_PASSWORD_SOURCE_UNAVAILABLE",
+            "screening.password",
+            "archive level needs a password but no password supply was resolved for this run",
+            "Re-run with archive password entries supplied.",
+            Json::obj(),
+        ));
+    };
+    let order = passwords.attempt_order(listing_opened_by.map(|u| u.index));
+    let mut attempts = 0usize;
+    for index in order {
+        let candidate = passwords.get(index).expect("attempt order is in-bounds");
+        stage.stage(candidate)?;
+        attempts += 1;
+        ctx.stats.password_attempts += 1;
+        // Every attempt starts from an empty extract dir: a
+        // failed attempt's partial output is never evidence.
+        let _ = std::fs::remove_dir_all(work_dir.join("extract"));
+        match sandbox_extract(
+            ctx,
+            sandbox,
+            archive_path,
+            work_dir,
+            level,
+            opener,
+            Some(stage.file()),
+        ) {
+            Ok(members) => {
+                let opened = if listing_opened_by.map(|u| u.index) == Some(index) {
+                    None
+                } else {
+                    Some(PasswordUse {
+                        index,
+                        entry: candidate.entry().to_string(),
+                        attempts,
+                    })
+                };
+                return Ok((members, opened));
+            }
+            Err(failure) if failure.password_failure => continue,
+            Err(failure) => return Err(failure.envelope),
+        }
+    }
+    Err(password_rejected_envelope(passwords, "extraction"))
 }
 
 /// Run sandboxed extraction and return the extracted regular files
 /// with their in-sandbox hashes, cross-checked against a host-side
-/// walk of the quarantine directory.
+/// walk of the quarantine directory. `secret` is the staged
+/// password file for this attempt, or None for a passwordless
+/// attempt.
 fn sandbox_extract(
     ctx: &mut ItemCtx,
     sandbox: &Sandbox,
@@ -1052,38 +1407,43 @@ fn sandbox_extract(
     work_dir: &Path,
     level: u32,
     opener: Opener,
-) -> Result<Vec<ExtractedMember>, Envelope> {
+    secret: Option<&Path>,
+) -> Result<Vec<ExtractedMember>, ExtractFailure> {
     let extract_dir = work_dir.join("extract");
     std::fs::create_dir_all(&extract_dir).map_err(|e| {
-        Envelope::new(
+        ExtractFailure::final_(Envelope::new(
             "SANDBOX_RUN_FAILED",
             "screening.sandbox",
             format!("cannot create extraction work dir: {e}"),
             "Fix the state directory and re-run.",
             Json::obj(),
-        )
+        ))
     })?;
-    std::fs::write(extract_dir.join("run.sh"), extraction_script(opener)).map_err(|e| {
-        Envelope::new(
+    std::fs::write(
+        extract_dir.join("run.sh"),
+        extraction_script(opener, secret.is_some()),
+    )
+    .map_err(|e| {
+        ExtractFailure::final_(Envelope::new(
             "SANDBOX_RUN_FAILED",
             "screening.sandbox",
             format!("cannot write extraction script: {e}"),
             "Fix the state directory and re-run.",
             Json::obj(),
-        )
+        ))
     })?;
     let unit_stem = format!("i{:04}-l{}-extract", ctx.item_index, level);
-    let outcome = sandbox.run_sandboxed(ctx.config, &unit_stem, archive_path, &extract_dir);
+    let outcome = sandbox.run_sandboxed(ctx.config, &unit_stem, archive_path, &extract_dir, secret);
     ctx.stats.sandbox_invocations += 1;
     ctx.stats.sandbox_wall_ms += outcome.wall_ms;
     if outcome.timed_out || outcome.exit_code == Some(137) {
-        return Err(Envelope::new(
+        return Err(ExtractFailure::final_(Envelope::new(
             "SANDBOX_BUDGET_BLOWOUT",
             "screening.sandbox",
             "sandbox extraction was killed at a resource bound (memory or wall); the blowout is recorded as a finding and the item is held",
             "Disposition the container; extraction that cannot complete inside the envelope is not run outside it.",
             Json::obj(),
-        ));
+        )));
     }
     let extract_rc: i64 = std::fs::read_to_string(extract_dir.join("extract.rc"))
         .map(|s| s.trim().parse().unwrap_or(-1))
@@ -1115,13 +1475,16 @@ fn sandbox_extract(
             "tool_stderr_excerpt",
             Json::from(extract_err.chars().take(1000).collect::<String>()),
         );
-        return Err(Envelope::new(
-            "ARCHIVE_EXTRACTION_FAILED",
-            "screening.archive",
-            "sandboxed extraction failed; the container's contents are unexamined",
-            "Disposition the container; a corrupt or hostile archive fails closed here.",
-            details,
-        ));
+        return Err(ExtractFailure {
+            envelope: Envelope::new(
+                "ARCHIVE_EXTRACTION_FAILED",
+                "screening.archive",
+                "sandboxed extraction failed; the container's contents are unexamined",
+                "Disposition the container; a corrupt or hostile archive fails closed here.",
+                details,
+            ),
+            password_failure: extraction_password_failure(opener, extract_rc, &extract_err),
+        });
     }
     let members_text =
         std::fs::read_to_string(extract_dir.join("members.sha256")).unwrap_or_default();
@@ -1185,13 +1548,13 @@ fn sandbox_extract(
             "stray_entries",
             Json::Array(strays.iter().map(|s| Json::from(s.clone())).collect()),
         );
-        return Err(Envelope::new(
+        return Err(ExtractFailure::final_(Envelope::new(
             "ARCHIVE_PATH_ESCAPE",
             "screening.archive",
             "extraction wrote outside the quarantine root; the extracted tree is refused whole",
             "Repack the container with contained member paths through a deliberate channel, or disposition it.",
             details,
-        ));
+        )));
     }
     Ok(members)
 }

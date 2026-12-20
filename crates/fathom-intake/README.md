@@ -56,7 +56,7 @@ tools):
 ```
 fathom-intake declare --root DIR --out FILE [--origin-class CLASS] [--origin-name TEXT] [--consumer TEXT]
 fathom-intake verify-declaration FILE
-fathom-intake screen --declaration FILE [--state-dir DIR] [--closure-flake-dir DIR] [--config FILE]
+fathom-intake screen --declaration FILE [--state-dir DIR] [--closure-flake-dir DIR] [--config FILE] [--password-entry NAME]...
 fathom-intake preflight
 fathom-intake cue --line N | --slug SLUG [--manifest FILE] [--spool DIR] [--config FILE]
 ```
@@ -84,6 +84,41 @@ config keys `cue_manifest_path` / `cue_spool_dir` (env
 `$XDG_DATA_HOME/ardor/translation-cues/`. The library surface
 is `fathom_intake::cue`; the MCP surface is fathom-cli's
 `intake_cue_translation` tool over the same code.
+
+## Sealed archives (password supply, 2026-12-19)
+
+A password-encrypted archive is unexaminable by construction,
+and the pipeline still never guesses, generates, or widens a
+password search. What changed (Owner commission 2026-12-19,
+decision walk D17c) is that a screen run may be *supplied*
+passwords of record: `intake_screen`'s
+`archive_password_entries` (CLI `--password-entry NAME`,
+repeatable) names `pass` entries — names only. Each name is
+resolved once on the host via `pass show` (config key
+`pass_path`), under a bounded deadline; an unresolvable name
+refuses the whole run before anything runs
+(`ARCHIVE_PASSWORD_SOURCE_UNAVAILABLE`). Values are held in
+memory, staged on a tmpfs file (`/dev/shm`, mode 0600, removed
+when the run ends), bound read-only into the sandbox at
+`/key/password.txt`, and fed to the openers on **stdin** —
+never in argv, an environment variable, a log, or the run
+record (the record names the entries supplied and tried).
+
+Flow: the passwordless listing/attempt runs first, unchanged.
+An encrypted-class failure (header-sealed container) retries
+the listing per candidate; a member-sealed level defers its
+refusal to per-candidate extraction attempts (the listing
+opener first, then the rest in supplied order). A candidate
+that opens a level is of record (`ARCHIVE_PASSWORD_ACCEPTED`,
+level `password: {entry, attempts, phase}`); exhaustion is
+`ARCHIVE_PASSWORD_REJECTED` — fail-closed, the supplied set
+is the whole attempt space. An opened level then passes
+through every ordinary check (census cross-check, filename
+screen, model gates, recursion) exactly as an unsealed one.
+Without the supply, behaviour is byte-for-byte the
+pre-capability pipeline. The distributor-standard source set
+of record is `distributors/kimochi`, `distributors/otomi-games`,
+`distributors/ryuugames`.
 
 Configuration: flags > `FATHOM_INTAKE_*` env > flat
 `key = value` file at
@@ -127,9 +162,13 @@ non-ASCII member names.
 - ONNX and other weakly-signable formats are not
   content-sniffed; they verdict HELD as TYPE_UNKNOWN rather
   than guess.
-- Non-ZIP encrypted containers are refused as unexaminable at
+- ~~Non-ZIP encrypted containers are refused as unexaminable at
   the container level (ZIP encrypted members are refused by
-  name from the central directory).
+  name from the central directory).~~ Superseded 2026-12-19
+  by the sealed-archive capability above: encrypted containers
+  and members are refused as unexaminable **when no password
+  supply is given**; with a supply, they are attempted per
+  candidate and clear or hold on the ordinary checks.
 - Tar symlink members are caught by the listing when the
   listing tool reports them, and otherwise by the
   listing/extraction census cross-check — either way the item

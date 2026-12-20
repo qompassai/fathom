@@ -24,7 +24,7 @@ fn clean_gguf_clears_through_the_gate() {
         "external",
         "someone/model",
     );
-    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let outcome = screen_run(&config, &decl, &root, &[]).unwrap();
     assert_eq!(outcome.exit_code, 0);
     let item = item_record(&outcome.record, 0);
     assert_eq!(verdict_code(item).as_deref(), Some("SCREEN_CLEARED"));
@@ -66,7 +66,7 @@ fn safetensors_routes_to_model_gate() {
         "external",
         "someone/model",
     );
-    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let outcome = screen_run(&config, &decl, &root, &[]).unwrap();
     assert_eq!(outcome.exit_code, 0);
     assert!(
         fs::read_to_string(&model_log)
@@ -91,7 +91,7 @@ fn unknown_type_is_held_not_cleared() {
         "corpus",
         "",
     );
-    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let outcome = screen_run(&config, &decl, &root, &[]).unwrap();
     assert_eq!(outcome.exit_code, 1);
     let item = item_record(&outcome.record, 0);
     assert_eq!(verdict_code(item).as_deref(), Some("SCREEN_HELD"));
@@ -141,7 +141,7 @@ fn run_record_names_default_sandbox_memory() {
         "external",
         "someone/notes",
     );
-    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let outcome = screen_run(&config, &decl, &root, &[]).unwrap();
     let sandbox = outcome
         .record
         .get("sandbox")
@@ -183,7 +183,7 @@ fn run_record_names_declared_sandbox_memory() {
         "external",
         "someone/notes",
     );
-    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let outcome = screen_run(&config, &decl, &root, &[]).unwrap();
     let sandbox = outcome
         .record
         .get("sandbox")

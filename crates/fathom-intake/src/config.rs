@@ -118,6 +118,11 @@ pub struct Config {
     pub bwrap_path: PathBuf,
     pub systemd_run_path: PathBuf,
     pub nix_path: PathBuf,
+    /// The password-store reader for sealed-archive supply
+    /// (`pass show <entry>`; sealed-archive design, 2026-12-19).
+    /// Only entry names ever reach it from a caller — values are
+    /// resolved host-side, held in memory, and staged on tmpfs.
+    pub pass_path: PathBuf,
     /// State root: run records + quarantine live under here.
     pub state_dir: PathBuf,
     /// The extraction manifest of record the translation cue
@@ -143,6 +148,7 @@ impl Config {
             bwrap_path: PathBuf::from("/usr/bin/bwrap"),
             systemd_run_path: PathBuf::from("/usr/bin/systemd-run"),
             nix_path: PathBuf::from("/usr/bin/nix"),
+            pass_path: PathBuf::from("/usr/bin/pass"),
             state_dir: data_home.join("fathom-intake"),
             cue_manifest_path: data_home.join("ntranch-game-re").join("manifest.jsonl"),
             cue_spool_dir: data_home.join("ardor").join("translation-cues"),
@@ -219,6 +225,7 @@ impl Config {
             "bwrap_path" => self.bwrap_path = PathBuf::from(value),
             "systemd_run_path" => self.systemd_run_path = PathBuf::from(value),
             "nix_path" => self.nix_path = PathBuf::from(value),
+            "pass_path" => self.pass_path = PathBuf::from(value),
             "state_dir" => self.state_dir = PathBuf::from(value),
             "cue_manifest_path" => self.cue_manifest_path = PathBuf::from(value),
             "cue_spool_dir" => self.cue_spool_dir = PathBuf::from(value),
