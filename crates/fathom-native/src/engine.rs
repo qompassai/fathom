@@ -18,6 +18,7 @@ use fathom_core::limits::{
     GHIDRA_FIRST_IMPORT_TIMEOUT_SECS, GHIDRA_TIMEOUT_SECS, OUTPUT_BYTES_MAX,
 };
 use fathom_core::process::{ProcessSpec, run};
+use fathom_core::proof::retained_export_path;
 
 use crate::sections::{
     AddressFacts, ByteSearch, CallGraph, DecompileRow, Detail, Disassembly, InstructionSearch,
@@ -155,10 +156,22 @@ pub fn run_export(
         Some(name) => format!("{mode}-{}", &sha256_hex(name.as_bytes())[..12]),
         None => mode.to_string(),
     };
+    // The retained-evidence name (SPEC §9.1): the ledger reads
+    // the export from `retained_export_path`, which carries no
+    // script suffix, so a produced export is retained under
+    // that name as well (CORE-F1). The script-suffixed file
+    // stays the engine's freshness cache; the retained copy
+    // is refreshed whenever a run produces or reuses an
+    // export, and the ledger's digest binding is what keeps
+    // a stale retained copy from verifying against a proof
+    // bound to a different export.
+    let retained_file = retained_export_path(config, subject_sha256, &mode_key);
     let mode_key = format!("{mode_key}-s{}", &script_key[..12]);
     let export_file = cache_dir.join(format!("export-{mode_key}.json"));
     if export_file.exists() {
-        return read_export(&export_file);
+        let export = read_export(&export_file)?;
+        retain_canonical(&export_file, &retained_file);
+        return Ok(export);
     }
     let headless = locate_headless(config).ok_or_else(|| {
         FathomError::new(
@@ -241,7 +254,12 @@ pub fn run_export(
     })?;
     let produced = export_dir.join("export.json");
     if outcome.timed_out {
-        return finish_timed_out_run(&cache_dir, &export_file, &produced, subject, timeout_secs);
+        let settled =
+            finish_timed_out_run(&cache_dir, &export_file, &produced, subject, timeout_secs);
+        if settled.is_ok() {
+            retain_canonical(&export_file, &retained_file);
+        }
+        return settled;
     }
     if !produced.exists() {
         let stdout_text = String::from_utf8_lossy(&outcome.stdout);
@@ -283,7 +301,18 @@ pub fn run_export(
         ));
     }
     fs::write(&export_file, &bytes).ok();
+    fs::write(&retained_file, &bytes).ok();
     parse_export(&bytes)
+}
+
+/// Best-effort retention of a produced export under its
+/// canonical name (CORE-F1), mirroring the cache write's own
+/// best-effort discipline: the export document is the run's
+/// success signal, never the retention copy.
+fn retain_canonical(export_file: &Path, retained_file: &Path) {
+    if export_file != retained_file {
+        fs::copy(export_file, retained_file).ok();
+    }
 }
 
 /// Settle a run the provider bound killed (SPEC §7: the failure is
