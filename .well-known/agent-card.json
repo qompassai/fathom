@@ -7,7 +7,7 @@
           "generatedFrom": {
             "date": "2026-12-19",
             "generator": "gunsmith 0.13.0",
-            "sourceCommit": "f54526a"
+            "sourceCommit": "7dc9185"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -1992,5 +1992,5 @@
       "url": "/opt/fathom/bin/fathom"
     }
   ],
-  "version": "0.9.9"
+  "version": "0.9.10"
 }
