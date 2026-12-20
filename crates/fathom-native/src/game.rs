@@ -1224,6 +1224,80 @@ fn encrypted_media_facts(root: &Path, files: &[WalkedFile]) -> Option<Value> {
     }))
 }
 
+/// The BepInEx mod-layer hand-off: a tree carrying all
+/// three root markers (`winhttp.dll`, `doorstop_config.ini`,
+/// `BepInEx/core`) is a modded tree, and its mod layer is
+/// censused in this same run via the `unity` provider's
+/// package census (`crate::bepinex`), so the layer enters
+/// the manifest — and with it the retained export and the
+/// evidence bundle — as a reconciled class instead of
+/// passing as a plain engine tree. A census refusal is
+/// named in the returned section and in `unknowns`; the
+/// tree census itself stands. No markers (or only some)
+/// returns `Null`: no mod layer is claimed.
+fn mod_layer_facts(
+    target: &Path,
+    fp_files: &[String],
+    fp_dirs: &[String],
+    unknowns: &mut Vec<(String, String)>,
+) -> Value {
+    let has_proxy = fp_files.iter().any(|f| f == "winhttp.dll");
+    let has_config = fp_files.iter().any(|f| f == "doorstop_config.ini");
+    let has_core = fp_dirs.iter().any(|d| d == "bepinex/core")
+        || fp_files.iter().any(|f| f.starts_with("bepinex/core/"));
+    if !(has_proxy && has_config && has_core) {
+        return Value::Null;
+    }
+    match crate::bepinex::census_package_at(target) {
+        Ok(pkg) => {
+            let mut census = crate::bepinex::package_census_value(&pkg, target);
+            if let Some(object) = census.as_object_mut() {
+                object.insert("detected".to_string(), json!(true));
+                object.insert(
+                    "markers".to_string(),
+                    json!(["winhttp.dll", "doorstop_config.ini", "BepInEx/core"]),
+                );
+                // The manifest is hash-bound (the retention
+                // digest below), so its form of the census
+                // must be path-invariant: the tree's own name
+                // for `root`, the root-relative path for
+                // `corlib_dir`. The standalone tool keeps the
+                // absolute forms; a digest over absolute paths
+                // would bind the same tree at two locations to
+                // two different manifests.
+                object.insert(
+                    "root".to_string(),
+                    json!(target
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default()),
+                );
+                if let Ok(relative) = pkg.corlib_dir.strip_prefix(target) {
+                    object.insert(
+                        "corlib_dir".to_string(),
+                        json!(relative.display().to_string()),
+                    );
+                }
+            }
+            census
+        }
+        Err(error) => {
+            unknowns.push((
+                "mod layer census".to_string(),
+                format!(
+                    "the tree carries the BepInEx mod-layer markers (winhttp.dll, doorstop_config.ini, BepInEx/core) but the package census refused: {}",
+                    error.message
+                ),
+            ));
+            json!({
+                "census_refused": error.message,
+                "detected": true,
+                "markers": ["winhttp.dll", "doorstop_config.ini", "BepInEx/core"],
+            })
+        }
+    }
+}
+
 pub fn census_game_tree(
     _registry: &Registry,
     config: &Config,
@@ -1402,6 +1476,11 @@ pub fn census_game_tree(
         }
     };
     let frameworks = detect_frameworks(&fp_files);
+    let mod_layer = if metadata.is_dir() {
+        mod_layer_facts(&target, &fp_files, &fp_dirs, &mut unknowns)
+    } else {
+        Value::Null
+    };
     let primary_binary = if metadata.is_dir() {
         primary_binary_facts(&target, &walked, &target_name)
     } else if extension_of(&target_name) == "exe" || extension_of(&target_name) == "dll" {
@@ -1427,6 +1506,7 @@ pub fn census_game_tree(
         },
         "files": {"bytes": total_bytes, "total": total_files},
         "frameworks": frameworks,
+        "mod_layer": mod_layer.clone(),
         "primary_binary": primary_binary,
         "reader_support": reader_support_rows(),
         "root": target_name,
@@ -1484,6 +1564,13 @@ pub fn census_game_tree(
             "variant": variant,
         }),
     ));
+    if !mod_layer.is_null() {
+        evidence_record.add_finding(Finding::new(
+            "bepinex_mod_layer",
+            Confidence::Observed,
+            mod_layer,
+        ));
+    }
     for (aspect, reason) in unknowns {
         evidence_record.add_unknown(aspect, reason);
     }
@@ -1874,6 +1961,70 @@ mod tests {
         let manifest = manifest_of(&value);
         assert_eq!(manifest["walk"]["capped"], true);
         fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn modded_tree_routes_to_the_bepinex_census() {
+        // A tree carrying the full BepInEx IL2CPP mod layer:
+        // the game census must surface the layer in its
+        // manifest (mod_layer, the package census embedded)
+        // and as an evidence finding — not pass the tree as
+        // a plain engine tree.
+        let root = std::env::temp_dir().join(format!(
+            "fathom-game-test-{}-modded",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let game = root.join("game");
+        let write = |rel: &str, bytes: &[u8]| {
+            let path = game.join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        };
+        write("winhttp.dll", b"");
+        write(".doorstop_version", b"4.3.0");
+        write(
+            "doorstop_config.ini",
+            b"[General]\nenabled = true\ntarget_assembly = BepInEx\\core\\BepInEx.Unity.IL2CPP.dll\nredirect_output_log = false\nboot_config_override =\nignore_disable_switch = false\n[UnityMono]\ndll_search_path_override =\ndebug_enabled = false\ndebug_start_server = true\ndebug_address = 127.0.0.1:10000\ndebug_suspend = false\n[Il2Cpp]\ncoreclr_path = dotnet\\coreclr.dll\ncorlib_dir = dotnet\n",
+        );
+        write("dotnet/coreclr.dll", b"");
+        write(
+            "dotnet/.version",
+            b"0ec02c8c96e2eda06dc5b5edfdbdba0f36415082\n6.0.7\n",
+        );
+        for name in chainloader_core::il2cpp::REQUIRED_CORE_ASSEMBLIES {
+            write(&format!("BepInEx/core/{name}"), b"");
+        }
+        write("BepInEx/core/dobby.dll", b"");
+        let config = Config::from_toml_str(&format!(
+            "state_dir = {:?}\ntarget_roots = [{:?}]\n",
+            root.join("state"),
+            root,
+        ))
+        .unwrap();
+        let args = json!({"target": game.display().to_string()});
+        let value = census_game_tree(&Registry::new(), &config, &args).unwrap();
+        let manifest = manifest_of(&value);
+        assert_eq!(manifest["mod_layer"]["detected"], true);
+        assert_eq!(manifest["mod_layer"]["corlib_version"], "6.0.7");
+        assert_eq!(manifest["mod_layer"]["bridging_complete"], true);
+        assert_eq!(manifest["mod_layer"]["core_missing"], json!([]));
+        assert!(
+            value["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|f| f["kind"] == "bepinex_mod_layer"),
+            "evidence carries the mod-layer finding"
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn plain_tree_has_no_mod_layer() {
+        let (_root, result) = run_game("plain-mod", &[("readme.txt", b"hi".to_vec())]);
+        let value = result.unwrap();
+        assert!(manifest_of(&value)["mod_layer"].is_null());
     }
 
     #[test]
