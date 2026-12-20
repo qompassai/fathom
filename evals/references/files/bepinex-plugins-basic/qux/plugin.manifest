@@ -1,0 +1,6 @@
+[plugin]
+guid = com.example.qux
+name = Qux
+version = 0.3.1
+[soft-dependencies]
+com.example.absent =

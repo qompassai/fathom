@@ -1123,6 +1123,115 @@
    "id": "zip-unsupported-method",
    "path": "files/zip-unsupported-method",
    "sha256": "203864a1c0a4c3bdbf4bc077d976296ee92de48e907b155dabd73cc10c0deef2"
+  },
+  {
+   "bytes": 418,
+   "description": "census_bepinex_package: the be.733-shaped package with Il2CppInterop.Generator.dll and Mono.Cecil.dll removed \u2014 the census must name both missing, not refuse.",
+   "files": {
+    ".doorstop_version": "2744735fee2ee237e29f592f88ab669dc8d478fca31e6da4caf9a4a1b3abb7f1",
+    "BepInEx/core/0Harmony.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/AsmResolver.DotNet.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/BepInEx.Core.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/BepInEx.Preloader.Core.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/BepInEx.Unity.Common.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/BepInEx.Unity.IL2CPP.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/Cpp2IL.Core.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/Il2CppInterop.Common.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/Il2CppInterop.HarmonySupport.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/Il2CppInterop.Runtime.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/LibCpp2IL.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/MonoMod.RuntimeDetour.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/dobby.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "doorstop_config.ini": "acef51bd475eba44d2a2875be6144ea5eeb4f879d1f7052acba68f3818d64131",
+    "dotnet/.version": "b7d1d0e8f001f9f7bdbe8056f53140763ff0ac15ee427f7d5354f10b79b3eb92",
+    "dotnet/coreclr.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "winhttp.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   },
+   "generator": "gen/gen_bepinex.py",
+   "id": "bepinex-il2cpp-missing",
+   "path": "files/bepinex-il2cpp-missing",
+   "sha256": "ada7ccf461ca8d660b77dd34abc5fb6f28f94ffb45b9ff60800817bef6c62baf"
+  },
+  {
+   "bytes": 418,
+   "description": "census_bepinex_package / census_game_tree routing: complete synthetic BepInEx 6 IL2CPP package in the hash-verified be.733 shape (Doorstop 4.3.0 dialect, CoreCLR 6.0.7, 14 bridging assemblies + dobby, interop absent). Assembly payloads are empty files; the census checks presence and config, never assembly bytes.",
+   "files": {
+    ".doorstop_version": "2744735fee2ee237e29f592f88ab669dc8d478fca31e6da4caf9a4a1b3abb7f1",
+    "BepInEx/core/0Harmony.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/AsmResolver.DotNet.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/BepInEx.Core.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/BepInEx.Preloader.Core.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/BepInEx.Unity.Common.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/BepInEx.Unity.IL2CPP.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/Cpp2IL.Core.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/Il2CppInterop.Common.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/Il2CppInterop.Generator.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/Il2CppInterop.HarmonySupport.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/Il2CppInterop.Runtime.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/LibCpp2IL.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/Mono.Cecil.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/MonoMod.RuntimeDetour.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/dobby.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "doorstop_config.ini": "acef51bd475eba44d2a2875be6144ea5eeb4f879d1f7052acba68f3818d64131",
+    "dotnet/.version": "b7d1d0e8f001f9f7bdbe8056f53140763ff0ac15ee427f7d5354f10b79b3eb92",
+    "dotnet/coreclr.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "winhttp.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   },
+   "generator": "gen/gen_bepinex.py",
+   "id": "bepinex-il2cpp-package",
+   "path": "files/bepinex-il2cpp-package",
+   "sha256": "bcf46344931ff10ed85ea1a6bc60fa1cce99c3301a4c4927363adb17555c5434"
+  },
+  {
+   "bytes": 279,
+   "description": "census_bepinex_package adversarial: synthetic Mono-dialect package (preloader as Doorstop target, no [Il2Cpp] section) \u2014 the IL2CPP census must refuse it by name.",
+   "files": {
+    ".doorstop_version": "c9163ff21f1f2b0390dc48bdda47179718f772f507a7cebceca59ce1a7129029",
+    "BepInEx/core/BepInEx.Core.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "BepInEx/core/BepInEx.Preloader.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "doorstop_config.ini": "f879631dbb48503adb257b5b86ec332453d52bb44f872d3dd9e8a7edcd82d17d",
+    "winhttp.dll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   },
+   "generator": "gen/gen_bepinex.py",
+   "id": "bepinex-mono-package",
+   "path": "files/bepinex-mono-package",
+   "sha256": "82dd8b02e897047a00d633ca08a147b7ab363d6a8b6fcb958cedff23a189a379"
+  },
+  {
+   "bytes": 257,
+   "description": "plan_bepinex_plugins: three estate manifests \u2014 bar (no deps), foo (hard dep bar >= 1.0.0), qux (soft dep on an absent plugin, never required). Expected order: bar, foo, qux.",
+   "files": {
+    "bar/plugin.manifest": "7bd31f5030655569a53ca091d6e5bbbf33d25807a7cb68160e6b81e66229dd53",
+    "foo/plugin.manifest": "bb0de78c68481da529ceaa3733ceefa713cbc9edbbf80ddddd4e4f03523d6407",
+    "qux/plugin.manifest": "7fa8319d9f4d9fd0c369e9ecb51e99313f9ba10640205833dce24ff75ead8cd8"
+   },
+   "generator": "gen/gen_bepinex.py",
+   "id": "bepinex-plugins-basic",
+   "path": "files/bepinex-plugins-basic",
+   "sha256": "7f40bfa8b519e498db88a66f07a1f9242b82ea1922b8e57df09fa307261b7d2c"
+  },
+  {
+   "bytes": 172,
+   "description": "plan_bepinex_plugins adversarial: two manifests in a hard-dependency cycle (a -> b -> a) \u2014 the planner must refuse with the named CyclicDependency error.",
+   "files": {
+    "a/plugin.manifest": "676e5fed7cfc8bc17e866529fc0dc86402d3075b4c407eb70ae573fdd618fd94",
+    "b/plugin.manifest": "f2b159a7c08df06e12d99429c0bf92b79c7b01114888b29a1584cefac583e035"
+   },
+   "generator": "gen/gen_bepinex.py",
+   "id": "bepinex-plugins-cycle",
+   "path": "files/bepinex-plugins-cycle",
+   "sha256": "a80a591769aec1678103233499e596ee5d531531497611b47bed700d1587b1db"
+  },
+  {
+   "bytes": 101,
+   "description": "plan_bepinex_plugins adversarial: one manifest hard-depending on com.example.absent, which is not present \u2014 the planner must refuse with the named MissingDependency error.",
+   "files": {
+    "foo/plugin.manifest": "d822bbb9d4418443e5498d0512452a375465d777b41d83b52febc942a1d6b829"
+   },
+   "generator": "gen/gen_bepinex.py",
+   "id": "bepinex-plugins-missing-dep",
+   "path": "files/bepinex-plugins-missing-dep",
+   "sha256": "d822bbb9d4418443e5498d0512452a375465d777b41d83b52febc942a1d6b829"
   }
  ],
  "format": "fathom-evals/1",

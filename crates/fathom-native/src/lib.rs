@@ -23,6 +23,7 @@ pub mod asset_tree;
 pub mod audio;
 pub mod audio_re;
 pub mod beam;
+pub mod bepinex;
 pub mod bink;
 pub mod blend;
 pub mod blob_decrypt;
@@ -623,7 +624,10 @@ pub fn register(registry: &mut Registry) {
             "Game-tree census and unified extraction manifest: engine fingerprint \
              with its evidence (Unity, Unreal, Ren'Py, RPG Maker, KiriKiri/Tyrano, \
              GameMaker, Flutter/Dart AOT, Electron/NW.js, hand-written HTML/JS), container inventory with SHA-256 and the \
-             reader that censuses each, and per-class asset counts",
+             reader that censuses each, and per-class asset counts. A BepInEx mod \
+             layer (winhttp.dll + doorstop_config.ini + BepInEx/core at the root) \
+             is detected and censused in the same run as the manifest's mod_layer \
+             section (census_bepinex_package is the standalone form)",
             target_schema(),
         ),
         Arc::new(game::census_game_tree),
@@ -3051,6 +3055,47 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(il2cpp_metadata::census_il2cpp_metadata),
+    );
+    registry.register(
+        descriptor(
+            "census_bepinex_package",
+            ToolClass::Observe,
+            "unity",
+            "Census one extracted BepInEx IL2CPP package root: the \
+             Doorstop version and config dialect (target assembly, \
+             CoreCLR path), the CoreCLR corlib version, the 14 \
+             required bridging assemblies named present/missing, \
+             the native detour backend (dobby), and the \
+             interop-generation state per the staleness rule \
+             (absent / present_no_hash / present_with_hash), with \
+             bridging_complete stating whether the bridging \
+             surface is whole. A missing assembly is named in the \
+             census, not a refusal; a Mono-target package (the \
+             preloader as Doorstop target, no [Il2Cpp] section) \
+             refuses by name — this census is the IL2CPP dialect. \
+             Nothing is loaded, patched, or executed",
+            target_schema(),
+        ),
+        Arc::new(bepinex::census_bepinex_package),
+    );
+    registry.register(
+        descriptor(
+            "plan_bepinex_plugins",
+            ToolClass::Observe,
+            "unity",
+            "Plan the BepInEx chainloader load order over a \
+             plugins/ tree: plugin.manifest discovery, dedup by \
+             GUID with the highest version winning (superseded \
+             named), then the dependency-first load order with \
+             each plugin's declared hard/soft dependencies and \
+             incompatibilities. An incompatibility with a present \
+             plugin, a missing hard dependency, a too-low \
+             dependency version, and a dependency cycle each \
+             refuse by name — never a partial plan. Planning \
+             only: nothing is loaded or executed",
+            target_schema(),
+        ),
+        Arc::new(bepinex::plan_bepinex_plugins),
     );
     registry.register(
         descriptor(

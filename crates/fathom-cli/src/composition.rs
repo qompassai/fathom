@@ -673,6 +673,16 @@ mod tests {
         // mechanism). The count here is re-measured
         // mechanically by this test at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 322);
+        // 324 at the BepInEx mod-layer landing, 2026-12-19:
+        // +2 for census_bepinex_package and
+        // plan_bepinex_plugins (fathom-native, provider
+        // `unity`, games pack) over the folded
+        // chainloader-core crate — the IL2CPP package census
+        // and the chainloader load planner; census_game_tree
+        // routes modded trees to the census in the same run.
+        // The count here is re-measured mechanically by this
+        // test at this landing, not carried forward by
+        // arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 324);
     }
 }
