@@ -48,6 +48,7 @@ pub mod json;
 pub mod listing;
 pub mod modelgate;
 pub mod namescreen;
+pub mod passwords;
 pub mod pipeline;
 pub mod proc;
 pub mod sandbox;

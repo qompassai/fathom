@@ -27,6 +27,7 @@ USAGE:
   fathom-intake verify-declaration FILE
   fathom-intake screen --declaration FILE [--state-dir DIR]
                         [--closure-flake-dir DIR] [--config FILE]
+                        [--password-entry NAME]...
   fathom-intake preflight [--closure-flake-dir DIR] [--state-dir DIR]
   fathom-intake cue --line N | --slug SLUG [--manifest FILE]
                         [--spool DIR] [--config FILE]
@@ -42,6 +43,19 @@ The sandbox memory bound is a declared budget: config key
 (bytes; default 4294967296, ceiling 17179869184 — a declaration
 above the ceiling is refused before anything runs). The effective
 value and its source are named in every run record.
+
+Sealed archives: `screen --password-entry NAME` (repeatable)
+names `pass` entries whose values may open password-encrypted
+archives in the run. Names only ever cross this surface: values
+are resolved on the host from the password store, held in
+memory, staged on tmpfs, and fed to the sandboxed openers on
+stdin — never in argv, a log, or the run record (which names
+the entries tried). Attempts are bounded to the supplied set,
+in order; a set that opens nothing yields
+ARCHIVE_PASSWORD_REJECTED, and an unresolvable entry refuses
+the run (ARCHIVE_PASSWORD_SOURCE_UNAVAILABLE) before anything
+runs. Without the flag, sealed archives are held unexamined,
+exactly as before.
 
 Exit codes: 0 all cleared · 1 any held · 2 any blocked/refused or
 run refusal.
@@ -80,6 +94,15 @@ impl Args {
             .iter()
             .find(|(k, _)| k == name)
             .and_then(|(_, v)| v.as_deref())
+    }
+
+    /// Every occurrence of a repeatable flag, in order.
+    fn flags_all(&self, name: &str) -> Vec<String> {
+        self.flags
+            .iter()
+            .filter(|(k, _)| k == name)
+            .filter_map(|(_, v)| v.clone())
+            .collect()
     }
 }
 
@@ -175,7 +198,8 @@ fn cmd_screen(args: &Args) -> Result<ExitCode, String> {
         .ok_or("--declaration is required")?;
     let (decl, base_dir) = read_declaration(file)?;
     let config = load_config(args)?;
-    match screen_run(&config, &decl, &base_dir) {
+    let password_entries = args.flags_all("password-entry");
+    match screen_run(&config, &decl, &base_dir, &password_entries) {
         Ok(outcome) => {
             if let Some(stat) = outcome.record.get("stat_card") {
                 println!("{}", stat.render());

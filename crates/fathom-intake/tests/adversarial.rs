@@ -34,7 +34,7 @@ fn hard_exclude_beats_clean_scan_and_scan_never_runs() {
         "external",
         "timdedid/qwen3-cyber-UNCENSORED",
     );
-    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let outcome = screen_run(&config, &decl, &root, &[]).unwrap();
     assert_eq!(outcome.exit_code, 2);
     let item = item_record(&outcome.record, 0);
     assert_eq!(verdict_code(item).as_deref(), Some("SCREEN_BLOCKED"));
@@ -69,7 +69,7 @@ fn hash_mismatch_is_a_refusal_not_a_verdict() {
     // Tamper with the file after declaration: a changed file is a
     // different item.
     fs::write(root.join("model.gguf"), b"GGUF-tampered").unwrap();
-    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let outcome = screen_run(&config, &decl, &root, &[]).unwrap();
     assert_eq!(outcome.exit_code, 2);
     let item = item_record(&outcome.record, 0);
     assert_eq!(
@@ -111,7 +111,7 @@ fn gate_error_blocks_fail_closed() {
         "external",
         "someone/model",
     );
-    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let outcome = screen_run(&config, &decl, &root, &[]).unwrap();
     assert_eq!(outcome.exit_code, 2);
     let item = item_record(&outcome.record, 0);
     assert_eq!(verdict_code(item).as_deref(), Some("SCREEN_BLOCKED"));
@@ -145,7 +145,7 @@ fn gate_malicious_blocks() {
         "external",
         "someone/model",
     );
-    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let outcome = screen_run(&config, &decl, &root, &[]).unwrap();
     assert_eq!(outcome.exit_code, 2);
     let item = item_record(&outcome.record, 0);
     assert!(
@@ -176,7 +176,7 @@ fn instruction_named_item_is_a_finding() {
         "corpus",
         "",
     );
-    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let outcome = screen_run(&config, &decl, &root, &[]).unwrap();
     let item = item_record(&outcome.record, 0);
     assert_eq!(verdict_code(item).as_deref(), Some("SCREEN_HELD"));
     assert!(
@@ -210,7 +210,7 @@ fn type_liar_routes_by_content_and_is_held() {
         "external",
         "someone/model",
     );
-    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let outcome = screen_run(&config, &decl, &root, &[]).unwrap();
     assert_eq!(outcome.exit_code, 1);
     let item = item_record(&outcome.record, 0);
     assert_eq!(verdict_code(item).as_deref(), Some("SCREEN_HELD"));
@@ -240,7 +240,7 @@ fn over_cap_item_is_refused_whole() {
         "external",
         "someone/model",
     );
-    let outcome = screen_run(&config, &decl, &root).unwrap();
+    let outcome = screen_run(&config, &decl, &root, &[]).unwrap();
     assert_eq!(outcome.exit_code, 2);
     let item = item_record(&outcome.record, 0);
     assert_eq!(
@@ -375,7 +375,7 @@ fn over_ceiling_memory_refused_before_any_run_state() {
         "external",
         "someone/notes",
     );
-    let err = match screen_run(&config, &decl, &root) {
+    let err = match screen_run(&config, &decl, &root, &[]) {
         Ok(_) => panic!("over-ceiling envelope must be refused at run start"),
         Err(e) => e,
     };
