@@ -10,7 +10,7 @@
   {
    "id": "session_info__web-roster",
    "tool": "session_info",
-   "pack": "web",
+   "pack": "core",
    "kind": "positive",
    "adversarial_class": null,
    "profile": "core,web",
@@ -147,7 +147,8 @@
    "baseline": {
     "fathom": "0.9.9",
     "recorded": "2026-12-19"
-   }
+   },
+   "notes": "Pack attribution cured 2026-12-19 (takeover): `pack` names the TOOL's home pack, not the containing suite (gen_benchmark Tier-2 semantics; cf. games suite's session_info__games-roster-count, pack=core). session_info is a core tool; this eval lives in the web suite because its claim is the core,web profile roster. The original pack='web' declaration failed BENCHMARK Tier 2 tool<->pack coherence."
   },
   {
    "id": "inspect_web_capture__har-basic",
