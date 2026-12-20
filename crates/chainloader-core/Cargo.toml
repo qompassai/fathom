@@ -1,0 +1,8 @@
+[package]
+name = "chainloader-core"
+version = "0.2.0"
+edition = "2024"
+description = "Estate clean-room chainloader core: Doorstop + BepInEx-style config parsing, plugin discovery and dependency-ordered load planning. Study tool; loads nothing."
+license = "MIT OR Apache-2.0"
+
+[dependencies]

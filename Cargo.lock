@@ -346,6 +346,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "chainloader-core"
+version = "0.2.0"
+
+[[package]]
 name = "chrono"
 version = "0.4.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -836,6 +840,7 @@ dependencies = [
  "base64 0.22.1",
  "blake3",
  "brotli",
+ "chainloader-core",
  "ecb",
  "fathom-core",
  "fathom-managed",
