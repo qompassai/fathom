@@ -11,11 +11,26 @@
 //! Honesty contract: the moc3 offset-table layout (count
 //! info at entry 0, canvas info at entry 1, part IDs at
 //! entry 3, drawable IDs at entry 33, parameter IDs at
-//! entry 50) is implemented for moc3 version 5 only — the
-//! layout verified against the estate's eight shipped-model
-//! fixtures (three titles, 2026-11-02). Other versions fail
-//! closed as unsupported rather than being parsed by
-//! analogy. Drawable parent-part indices are located by a
+//! entry 50) is implemented in full for moc3 version 5 —
+//! the layout verified against the estate's eight
+//! shipped-model fixtures (three titles, 2026-11-02). For
+//! versions 2, 3 and 4 the same core layout (counts,
+//! canvas, the three ID tables, parameter ranges at
+//! entries 51-53) is verified empirically (2026-12-20,
+//! Hypnosis Knight-Princess v1.02: all 110 shipped models,
+//! versions 2/3/4, 480-entry offset tables; parameter
+//! ranges finite with min <= default <= max on 110/110,
+//! canvas sane on 110/110, count fields 0/5 reconciled
+//! against the models' own cdi3 records — parts exact on
+//! 90/102 parseable records with the remainder off by one
+//! part slot in either direction, parameters exact on
+//! 99/102; the moc3's own tables are the census of
+//! record, the cdi3 is the cross-check). The extended
+//! sections below (deformers, bindings, geometry, draw
+//! order, parent indices) remain version-5-only: on older
+//! versions they are recorded as unrecorded, never parsed
+//! by analogy. Versions outside 2-5 fail closed as
+//! unsupported. Drawable parent-part indices are located by a
 //! range-validated scan of the arrays following the
 //! drawable ID table and are reported with the array's file
 //! offset so the attribution is auditable; when no array
@@ -1461,11 +1476,16 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
         return Err(unsupported(format!("not a moc3 (magic '{magic}')")));
     }
     let version = bytes[4];
-    if version != 5 {
+    if !(2..=5).contains(&version) {
         return Err(unsupported(format!(
-            "moc3 version {version} is not implemented (supported: 5 — the offset-table layout is verified only for version 5)"
+            "moc3 version {version} is not implemented (supported: 2-5 — the core offset-table layout is verified for 2, 3 and 4, the full layout for 5)"
         )));
     }
+    // The extended sections (deformer / binding / geometry /
+    // draw-order readers and the extended count fields) are
+    // verified for version 5 only; older versions take the
+    // core census and record those sections as unrecorded.
+    let full_layout = version == 5;
     if bytes[5] != 0 {
         return Err(unsupported(format!(
             "moc3 byte-order flag {} is not implemented (supported: 0, little-endian)",
@@ -1497,9 +1517,11 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
     // a count info table too short to hold them leaves
     // them at -1, which the geometry readers decline.
     let mut extended_counts = [-1_i64; 7];
-    for (slot, field) in EXTENDED_COUNT_FIELDS.iter().enumerate() {
-        if count_info_at + (field + 1) * 4 <= bytes.len() {
-            extended_counts[slot] = read_u32le(bytes, count_info_at + field * 4)? as i32 as i64;
+    if full_layout {
+        for (slot, field) in EXTENDED_COUNT_FIELDS.iter().enumerate() {
+            if count_info_at + (field + 1) * 4 <= bytes.len() {
+                extended_counts[slot] = read_u32le(bytes, count_info_at + field * 4)? as i32 as i64;
+            }
         }
     }
     let (parts, deformers, warp, rotation, drawables, parameters) = (
@@ -1582,26 +1604,43 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
     // first (matrix-3 cure); the historical scan stands
     // only as the fallback for files whose entry-39 table
     // does not validate.
-    let parent_indices = direct_parent_indices(bytes, &offsets, drawables, parts)
-        .or_else(|| find_parent_indices(bytes, &offsets, drawables, parts));
-    let deformers_table = parse_deformers(bytes, &offsets, deformers, warp, rotation, parts);
-    let bindings_total = if count_info_at + (COUNT_PARAM_BINDINGS_FIELD + 1) * 4 <= bytes.len() {
-        read_u32le(bytes, count_info_at + COUNT_PARAM_BINDINGS_FIELD * 4)
-            .map(|value| value as i32 as i64)
-            .unwrap_or(-1)
+    let parent_indices = if full_layout {
+        direct_parent_indices(bytes, &offsets, drawables, parts)
+            .or_else(|| find_parent_indices(bytes, &offsets, drawables, parts))
     } else {
-        -1
+        None
     };
-    let parameter_bindings = parse_parameter_bindings(bytes, &offsets, parameters, bindings_total);
+    let deformers_table = if full_layout {
+        parse_deformers(bytes, &offsets, deformers, warp, rotation, parts)
+    } else {
+        None
+    };
+    let bindings_total =
+        if full_layout && count_info_at + (COUNT_PARAM_BINDINGS_FIELD + 1) * 4 <= bytes.len() {
+            read_u32le(bytes, count_info_at + COUNT_PARAM_BINDINGS_FIELD * 4)
+                .map(|value| value as i32 as i64)
+                .unwrap_or(-1)
+        } else {
+            -1
+        };
+    let parameter_bindings = if full_layout {
+        parse_parameter_bindings(bytes, &offsets, parameters, bindings_total)
+    } else {
+        None
+    };
     let section_map_rows = section_map(bytes, &offsets);
-    let mut geometry = parse_geometry(
-        bytes,
-        &offsets,
-        &extended_counts,
-        drawables,
-        deformers,
-        parts,
-    );
+    let mut geometry = if full_layout {
+        parse_geometry(
+            bytes,
+            &offsets,
+            &extended_counts,
+            drawables,
+            deformers,
+            parts,
+        )
+    } else {
+        None
+    };
     // Cross-check: the geometry reader's direct entry-39
     // parent table must agree with the scan-attributed
     // parent table wherever both read; a disagreement
@@ -1616,7 +1655,11 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
     {
         geometry = None;
     }
-    let draw_order_groups = parse_draw_order(bytes, &offsets, &extended_counts, drawables, parts);
+    let draw_order_groups = if full_layout {
+        parse_draw_order(bytes, &offsets, &extended_counts, drawables, parts)
+    } else {
+        None
+    };
     Ok(Moc3 {
         canvas,
         counts,
@@ -1646,7 +1689,7 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
 /// recovery loose path, F2 fix). Reuses `parse_moc3` whole:
 /// `Ok(())` only when the header-declared structure parses
 /// against the bytes present. Supported versions are exactly
-/// `parse_moc3`'s (5 today); callers gate on the version byte
+/// `parse_moc3`'s (2-5); callers gate on the version byte
 /// first and treat other versions as "check unavailable",
 /// never as a failure of this function.
 pub(crate) fn check_moc3_structure(bytes: &[u8]) -> Result<(), String> {
@@ -2325,6 +2368,42 @@ mod tests {
     }
 
     #[test]
+    fn validation_moc3_version3_core_census() {
+        // The version-3 fill (2026-12-20): a v3 fixture with
+        // the shipped layout parses its core census — counts,
+        // ID tables, parameter ranges — and records the
+        // version-5-only extended sections as unrecorded.
+        let mut bytes = fixture_moc3();
+        bytes[4] = 3;
+        let parsed = parse_moc3(&bytes).expect("version 3 must parse its core census");
+        assert_eq!(parsed.version, 3);
+        assert_eq!(parsed.parts, ["PartBody", "PartEye"]);
+        assert_eq!(parsed.drawables, ["ArtMeshEye", "ArtMeshBody"]);
+        assert_eq!(parsed.parameters.len(), 5);
+        assert_eq!(parsed.counts[0], 2);
+        assert_eq!(parsed.counts[5], 5);
+        let ranges = parsed.parameter_ranges.expect("ranges are core layout");
+        assert_eq!(ranges[1], (0.0, 1.0, 1.0));
+        assert!(parsed.geometry.is_none());
+        assert!(parsed.deformers_table.is_none());
+        assert!(parsed.parameter_bindings.is_none());
+        assert!(parsed.draw_order_groups.is_none());
+        assert!(parsed.parent_indices.is_none());
+    }
+
+    #[test]
+    fn adversarial_moc3_version_out_of_range_refused() {
+        for version in [0_u8, 1, 6, 255] {
+            let mut bytes = fixture_moc3();
+            bytes[4] = version;
+            assert!(
+                parse_moc3(&bytes).is_err(),
+                "version {version} must fail closed"
+            );
+        }
+    }
+
+    #[test]
     fn validation_full_model_census() {
         let model3 = json!({
             "Version": 3,
@@ -2453,8 +2532,15 @@ mod tests {
 
     #[test]
     fn adversarial_unsupported_version_is_refused() {
+        // Version byte 6: the nearest version outside the
+        // supported range. (This test originally used 4,
+        // correct under the pre-2026-12-20 version-5-only
+        // contract; the v2-v5 fill made 2, 3 and 4 supported
+        // core-census versions - 110 shipped models probed -
+        // so 4 is no longer an unsupported version. The
+        // refusal premise stands; the exemplar moved.)
         let mut bytes = fixture_moc3();
-        bytes[4] = 4;
+        bytes[4] = 6;
         let (root, result) = run_model("version", &[("model.moc3", bytes)]);
         let error = result.unwrap_err();
         assert_eq!(error.code, ErrorCode::UnsupportedTarget);
