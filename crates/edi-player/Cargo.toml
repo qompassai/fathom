@@ -1,0 +1,8 @@
+[package]
+name = "edi-player"
+version = "0.1.0"
+edition = "2024"
+description = "Clean-room estate funscript player: parser, deterministic playback engine, command-stream emitter behind an abstract sink."
+license = "MIT"
+
+[dependencies]

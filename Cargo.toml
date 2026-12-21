@@ -11,6 +11,7 @@
 [workspace]
 members = [
     "crates/chainloader-core",
+    "crates/edi-player",
     "crates/fathom-a2a",
     "crates/fathom-art",
     "crates/fathom-cli",
