@@ -55,6 +55,14 @@ pub struct ConfigFile {
     pub gguf_radar: Option<PathBuf>,
     /// Explicit path to Ghidra's `analyzeHeadless`.
     pub ghidra_headless: Option<PathBuf>,
+    /// Root under which Ghidra projects are hosted when the
+    /// state dir's own path is one Ghidra's project locator
+    /// refuses (any dot-prefixed element). Absent resolves to
+    /// the `FATHOM_GHIDRA_PROJECT_DIR` environment variable,
+    /// else `$HOME/fathom-ghidra-projects`. Projects stay under
+    /// the state dir whenever that path is usable; this root is
+    /// the relocation target, never a silent `/tmp` habit.
+    pub ghidra_project_dir: Option<PathBuf>,
     /// Bind address for the HTTP transports.
     pub http_bind: Option<String>,
     /// Explicit path to the intake module's tool-closure flake
@@ -317,6 +325,7 @@ pub struct Config {
     pub blender_program: Option<PathBuf>,
     pub gguf_radar: Option<PathBuf>,
     pub ghidra_headless: Option<PathBuf>,
+    pub ghidra_project_dir: Option<PathBuf>,
     pub http_bind: SocketAddr,
     pub intake_closure_dir: PathBuf,
     pub iostore_aes_key: Option<IostoreAesKey>,
@@ -420,6 +429,7 @@ impl Config {
                 .gguf_radar
                 .or_else(|| Some(PathBuf::from(DEFAULT_GGUF_RADAR))),
             ghidra_headless: form.ghidra_headless,
+            ghidra_project_dir: form.ghidra_project_dir,
             http_bind,
             intake_closure_dir: form
                 .intake_closure_dir
@@ -473,6 +483,7 @@ impl Config {
             blender_program: None,
             gguf_radar: Some(PathBuf::from(DEFAULT_GGUF_RADAR)),
             ghidra_headless: None,
+            ghidra_project_dir: None,
             http_bind: DEFAULT_HTTP_BIND.parse().expect("constant binds"),
             intake_closure_dir: PathBuf::from(DEFAULT_INTAKE_CLOSURE_DIR),
             iostore_aes_key: None,
@@ -535,6 +546,19 @@ mod tests {
     fn adversarial_bad_bind_is_rejected() {
         let err = Config::from_toml_str("http_bind = \"not-an-address\"\n").unwrap_err();
         assert_eq!(err.code, ErrorCode::ConfigurationInvalid);
+    }
+
+    #[test]
+    fn validation_ghidra_project_dir_parses_and_defaults_unset() {
+        let config = Config::from_toml_str("").unwrap();
+        assert_eq!(config.ghidra_project_dir, None);
+        let config =
+            Config::from_toml_str("ghidra_project_dir = \"/home/user/fathom-ghidra-projects\"\n")
+                .unwrap();
+        assert_eq!(
+            config.ghidra_project_dir.as_deref(),
+            Some(std::path::Path::new("/home/user/fathom-ghidra-projects"))
+        );
     }
 
     #[test]

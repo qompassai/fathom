@@ -363,6 +363,9 @@ pub fn get_project_info(_: &Registry, config: &Config, args: &Value) -> Result<V
 /// What fathom's state dir holds for one subject. No engine runs.
 fn project_cache_evidence(config: &Config, subject: Subject) -> Result<Value, FathomError> {
     let cache_dir = engine::cache_dir_for(config, &subject.sha256);
+    // Resolved before `subject` moves into the evidence base:
+    // the project location depends on the subject digest.
+    let project_dir = engine::project_dir_for(config, &subject.sha256)?;
     let mut evidence = base("get_project_info", subject);
     let present = cache_dir.is_dir();
     let mut exports = Vec::new();
@@ -385,7 +388,10 @@ fn project_cache_evidence(config: &Config, subject: Subject) -> Result<Value, Fa
         }
         exports.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
     }
-    let project = cache_dir.join("project").join("fathom.gpr");
+    // The project itself sits at the resolved location: inside
+    // the cache dir when Ghidra can host it there, under the
+    // relocation root when the state path is one Ghidra refuses.
+    let project = project_dir.join("fathom.gpr");
     evidence.add_finding(
         Finding::new(
             "project_cache",
@@ -394,13 +400,16 @@ fn project_cache_evidence(config: &Config, subject: Subject) -> Result<Value, Fa
                 "cache_dir": cache_dir.display().to_string(),
                 "cache_present": present,
                 "cached_exports": exports,
+                "project_dir": project_dir.display().to_string(),
                 "project_name": "fathom",
                 "project_present": project.is_file(),
             }),
         )
         .with_limitation(
             "fathom's per-subject Ghidra project cache (SPEC §9.1), read from the state \
-             dir; no engine ran. project_info reports the project as Ghidra sees it",
+             dir; no engine ran. The project is hosted at project_dir, which relocates \
+             under the Ghidra project root when the state path carries a dot-prefixed \
+             element. project_info reports the project as Ghidra sees it",
         ),
     );
     evidence.coverage.examined = 1;
@@ -808,10 +817,26 @@ fn projects_evidence(config: &Config, page: Page) -> Result<Value, FathomError> 
                         .count()
                 })
                 .unwrap_or(0);
+            // A subject's project may be hosted natively (inside
+            // its cache dir) or relocated under the Ghidra
+            // project root, when the state path is one Ghidra
+            // refuses; report the location that actually holds it.
+            let native_project = dir.join("project");
+            let relocated_project = engine::ghidra_project_root(config)
+                .join(&name)
+                .join("project");
+            let (project_dir, project_present) = if native_project.join("fathom.gpr").is_file() {
+                (native_project, true)
+            } else if relocated_project.join("fathom.gpr").is_file() {
+                (relocated_project, true)
+            } else {
+                (native_project, false)
+            };
             rows.push(json!({
                 "cache_key": name,
                 "cached_exports": exports,
-                "project_present": dir.join("project").join("fathom.gpr").is_file(),
+                "project_dir": project_dir.display().to_string(),
+                "project_present": project_present,
             }));
         }
     }
@@ -1197,14 +1222,47 @@ mod tests {
         let config = state_config(&state);
         let subject = subject();
         let dir = engine::cache_dir_for(&config, &subject.sha256);
-        fs::create_dir_all(dir.join("project")).unwrap();
-        fs::write(dir.join("project").join("fathom.gpr"), b"").unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        // The project is planted where the engine resolves it:
+        // inside the cache dir on a hostable state path, under
+        // the relocation root when the state path is one Ghidra
+        // refuses (a scratch temp root may itself be dotted).
+        let project_dir = engine::project_dir_for(&config, &subject.sha256).unwrap();
+        fs::create_dir_all(&project_dir).unwrap();
+        fs::write(project_dir.join("fathom.gpr"), b"").unwrap();
         fs::write(dir.join("export-program-sabc.json"), b"{}").unwrap();
         let value = project_cache_evidence(&config, subject).unwrap();
         let facts = &value["findings"][0]["facts"];
         assert_eq!(facts["project_present"], true);
         assert_eq!(facts["cached_exports"][0]["key"], "program-sabc");
         let _ = fs::remove_dir_all(&state);
+        if !project_dir.starts_with(&state) {
+            let _ = fs::remove_dir_all(project_dir.parent().unwrap().parent().unwrap());
+        }
+    }
+
+    #[test]
+    fn validation_project_cache_finds_relocated_project() {
+        // The defect's census side: with a dotted state path the
+        // project lives under the relocation root, and the cache
+        // evidence must look there, not only in the cache dir.
+        // The root is a literal /tmp path so the test does not
+        // depend on the harness temp root being dot-free.
+        let root =
+            std::path::PathBuf::from(format!("/tmp/fathom-relocated-root-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let mut config = state_config(Path::new("/home/user/.local/state/fathom"));
+        config.ghidra_project_dir = Some(root.clone());
+        let subject = subject();
+        let project_dir = engine::project_dir_for(&config, &subject.sha256).unwrap();
+        assert!(project_dir.starts_with(&root));
+        fs::create_dir_all(&project_dir).unwrap();
+        fs::write(project_dir.join("fathom.gpr"), b"").unwrap();
+        let value = project_cache_evidence(&config, subject).unwrap();
+        let facts = &value["findings"][0]["facts"];
+        assert_eq!(facts["project_present"], true);
+        assert_eq!(facts["project_dir"], project_dir.display().to_string());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]

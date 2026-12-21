@@ -306,6 +306,7 @@ fn doctor(config: &Config, registry: &Registry) -> Value {
             "http_bind_is_loopback": config.http_bind_is_loopback(),
             "signing_key_configured": config.signing_key_file.is_some(),
             "state_dir": config.state_dir.display().to_string(),
+            "ghidra_project_root": fathom_native::ghidra_project_root(config).display().to_string(),
             "target_roots": config.target_roots.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
         },
         "engines": {

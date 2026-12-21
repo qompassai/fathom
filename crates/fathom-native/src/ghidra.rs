@@ -724,6 +724,7 @@ mod tests {
             blender_program: None,
             gguf_radar: None,
             ghidra_headless: None,
+            ghidra_project_dir: None,
             http_bind: "127.0.0.1:8731".parse().unwrap(),
             intake_closure_dir: std::path::PathBuf::from(
                 fathom_core::config::DEFAULT_INTAKE_CLOSURE_DIR,

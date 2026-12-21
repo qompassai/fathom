@@ -26,6 +26,13 @@
 //!
 //! The subject binary itself is never written; only the Ghidra
 //! project cache (fathom's own state) changes.
+//!
+//! The project resolves through `engine::project_dir_for`, so a
+//! subject whose state dir Ghidra cannot host under (a
+//! dot-prefixed element in the path) mutates against its
+//! relocated project under the Ghidra project root; the
+//! transaction directory is created beside the project, and the
+//! commit swap renames within the project's own parent.
 
 use serde::Deserialize;
 use std::fs;
@@ -268,11 +275,18 @@ impl Drop for ProjectLock {
     }
 }
 
-/// Swap a committed transaction project into the cache. The old
-/// project is renamed aside first and restored if the swap fails.
-pub(crate) fn commit_txn(cache_dir: &Path, txn_dir: &Path) -> Result<(), FathomError> {
-    let project_dir = cache_dir.join("project");
-    let backup_dir = cache_dir.join("project.pre-txn");
+/// Swap a committed transaction project into place. The old
+/// project is renamed aside — to a sibling in the project's own
+/// parent, so the swap works wherever the project is hosted —
+/// and restored if the swap fails.
+pub(crate) fn commit_txn(project_dir: &Path, txn_project: &Path) -> Result<(), FathomError> {
+    let parent = project_dir.parent().ok_or_else(|| {
+        FathomError::new(
+            ErrorCode::ExecutionFailure,
+            "the cached project has no parent directory to swap within",
+        )
+    })?;
+    let backup_dir = parent.join("project.pre-txn");
     if backup_dir.exists() {
         fs::remove_dir_all(&backup_dir).map_err(|e| {
             FathomError::new(
@@ -281,14 +295,14 @@ pub(crate) fn commit_txn(cache_dir: &Path, txn_dir: &Path) -> Result<(), FathomE
             )
         })?;
     }
-    fs::rename(&project_dir, &backup_dir).map_err(|e| {
+    fs::rename(project_dir, &backup_dir).map_err(|e| {
         FathomError::new(
             ErrorCode::ExecutionFailure,
             format!("cannot set the cached project aside for commit: {e}"),
         )
     })?;
-    if let Err(e) = fs::rename(txn_dir.join("project"), &project_dir) {
-        let _ = fs::rename(&backup_dir, &project_dir);
+    if let Err(e) = fs::rename(txn_project, project_dir) {
+        let _ = fs::rename(&backup_dir, project_dir);
         return Err(FathomError::new(
             ErrorCode::ExecutionFailure,
             format!("cannot swap the committed project into the cache: {e}"),
@@ -357,7 +371,15 @@ pub(crate) fn run_mutation(
             format!("cannot create Ghidra cache dir: {e}"),
         )
     })?;
-    let project_dir = cache_dir.join("project");
+    // The project resolves through the engine: under the state
+    // dir when Ghidra can host it there, under the relocation
+    // root when it cannot. The transaction directory is created
+    // beside the project — for a native project that is the
+    // cache dir, exactly as before; for a relocated project it
+    // keeps the copy Ghidra runs against under a hostable path
+    // too (a transaction dir inside a dotted cache dir would be
+    // refused by the same locator rule).
+    let project_dir = engine::project_dir_for(config, subject_sha256)?;
     if !project_dir.join("fathom.gpr").exists() {
         // First touch: build the cached project with a read export
         // (the engine's own import path), then mutate its copy.
@@ -371,7 +393,10 @@ pub(crate) fn run_mutation(
         std::process::id(),
         TXN_COUNTER.fetch_add(1, Ordering::SeqCst)
     );
-    let txn_dir = cache_dir.join(&txn_id);
+    let txn_dir = project_dir
+        .parent()
+        .map(|p| p.join(&txn_id))
+        .unwrap_or_else(|| cache_dir.join(&txn_id));
     let txn_project = txn_dir.join("project");
     let outcome = run_txn(
         config,
@@ -384,7 +409,7 @@ pub(crate) fn run_mutation(
     );
     match outcome {
         Ok(verified) => {
-            commit_txn(&cache_dir, &txn_dir)?;
+            commit_txn(&project_dir, &txn_project)?;
             invalidate_exports(&cache_dir)?;
             let hash_after = tree_hash(&project_dir)?;
             let _ = fs::remove_dir_all(&txn_dir);
@@ -616,7 +641,7 @@ mod tests {
         fs::create_dir_all(&txn_project).unwrap();
         fs::write(txn_project.join("fathom.gpr"), b"new").unwrap();
         let before = tree_hash(&project).unwrap();
-        commit_txn(&cache, &txn).unwrap();
+        commit_txn(&project, &txn_project).unwrap();
         let after = tree_hash(&project).unwrap();
         assert_ne!(before, after);
         assert_eq!(fs::read(project.join("fathom.gpr")).unwrap(), b"new");

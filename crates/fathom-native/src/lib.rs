@@ -114,7 +114,7 @@ pub mod zen_schema;
 #[cfg(test)]
 mod zzz_probe;
 
-pub use engine::locate_headless;
+pub use engine::{ghidra_project_root, locate_headless, project_dir_for};
 
 use serde_json::{Value, json};
 use std::sync::Arc;

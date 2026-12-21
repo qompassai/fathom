@@ -6,6 +6,19 @@
 //! project read-only-ish with `-noanalysis` and run only the
 //! export script. The export file's presence is the success
 //! signal — analyzeHeadless exits 0 even when a script fails.
+//!
+//! Ghidra's headless launcher validates the project location's
+//! literal path and aborts on any element starting with '.'
+//! (`Path element starting with '.' is not permitted`), so a
+//! project can never be hosted under the XDG state default
+//! (~/.local/state/fathom) or any ~/.local/share seat. When the
+//! state dir's path is unusable that way, the project — only the
+//! project; exports and retained evidence stay in the state
+//! dir — is hosted under the Ghidra project root instead
+//! ([`ghidra_project_root`]): the `ghidra_project_dir` config
+//! field, else `FATHOM_GHIDRA_PROJECT_DIR`, else
+//! `$HOME/fathom-ghidra-projects`. Dot-free state dirs keep the
+//! historical in-state location exactly.
 
 use serde::Deserialize;
 use std::fs;
@@ -77,13 +90,84 @@ pub(crate) fn locate_script_dir() -> Result<PathBuf, FathomError> {
     ))
 }
 
-/// The per-subject cache directory (not created): where the
-/// project and every cached export for `subject_sha256` live.
+/// The per-subject cache directory (not created): where every
+/// cached export for `subject_sha256` lives, and where the
+/// project lives too when the path is usable for Ghidra.
 pub fn cache_dir_for(config: &Config, subject_sha256: &str) -> PathBuf {
     config
         .state_dir
         .join("ghidra")
         .join(&subject_sha256[..subject_sha256.len().min(32)])
+}
+
+/// Environment variable naming the Ghidra project root, the
+/// relocation target for projects whose state-dir path Ghidra
+/// refuses. Mirrors the `FATHOM_GHIDRA_HEADLESS` pattern.
+pub const GHIDRA_PROJECT_DIR_ENV_VAR: &str = "FATHOM_GHIDRA_PROJECT_DIR";
+
+/// The root under which relocated Ghidra projects are hosted,
+/// one `<subject-sha-32>/project` per subject. Resolution:
+/// the `ghidra_project_dir` config field, then
+/// `FATHOM_GHIDRA_PROJECT_DIR`, then `$HOME/fathom-ghidra-projects`
+/// (a temp-dir fallback when no home is known). The default is
+/// dot-free by construction on any ordinary home path; a root
+/// that itself contains a dot-prefixed element is refused at
+/// project resolution, never silently used.
+pub fn ghidra_project_root(config: &Config) -> PathBuf {
+    if let Some(dir) = &config.ghidra_project_dir {
+        return dir.clone();
+    }
+    if let Ok(dir) = std::env::var(GHIDRA_PROJECT_DIR_ENV_VAR)
+        && !dir.is_empty()
+    {
+        return PathBuf::from(dir);
+    }
+    if let Ok(home) = std::env::var("HOME")
+        && !home.is_empty()
+    {
+        return PathBuf::from(home).join("fathom-ghidra-projects");
+    }
+    std::env::temp_dir().join("fathom-ghidra-projects")
+}
+
+/// Where the Ghidra project for one subject is hosted. The
+/// historical location — the subject's cache dir under the
+/// state dir — is kept whenever Ghidra can host a project
+/// there. When it cannot (the state path carries a
+/// dot-prefixed element, as the XDG default and every
+/// ~/.local/share seat do), the project relocates under
+/// [`ghidra_project_root`]; exports and retained evidence
+/// never move. A relocation root that is itself unusable is a
+/// `configuration_invalid` naming both paths, not a launch
+/// Ghidra would abort.
+pub fn project_dir_for(config: &Config, subject_sha256: &str) -> Result<PathBuf, FathomError> {
+    let native = cache_dir_for(config, subject_sha256).join("project");
+    if ghidra_unusable_path_element(&native).is_none() {
+        return Ok(native);
+    }
+    let relocated = ghidra_project_root(config)
+        .join(&subject_sha256[..subject_sha256.len().min(32)])
+        .join("project");
+    match ghidra_unusable_path_element(&relocated) {
+        None => Ok(relocated),
+        Some(element) => Err(FathomError::new(
+            ErrorCode::ConfigurationInvalid,
+            format!(
+                "Ghidra cannot host its project at {} (path element \
+                 '{}' starts with '.'), and the relocation target {} \
+                 is unusable the same way (element '{element}')",
+                native.display(),
+                ghidra_unusable_path_element(&native).unwrap_or_else(|| ".".to_string()),
+                relocated.display(),
+            ),
+        )
+        .with_remediation(
+            "Set ghidra_project_dir in the fathom config (or \
+             FATHOM_GHIDRA_PROJECT_DIR) to a path with no \
+             dot-prefixed elements; projects relocate there while \
+             exports stay in state_dir.",
+        )),
+    }
 }
 
 /// The first element of `path` that Ghidra's project locator
@@ -187,28 +271,11 @@ pub fn run_export(
             format!("cannot create export dir: {e}"),
         )
     })?;
-    let project_dir = cache_dir.join("project");
-    // Ghidra's project locator rejects any path whose elements
-    // include a dot-prefixed name (`.local`, `.config`, ...), and
-    // the XDG state default (~/.local/state/fathom) always contains
-    // one — so check before paying for a launch whose only symptom
-    // would be the misleading "produced no export" error below.
-    if let Some(element) = ghidra_unusable_path_element(&project_dir) {
-        return Err(FathomError::new(
-            ErrorCode::ConfigurationInvalid,
-            format!(
-                "Ghidra cannot host its project at {}: path element \
-                 '{element}' starts with '.', which Ghidra's project \
-                 locator rejects",
-                project_dir.display()
-            ),
-        )
-        .with_remediation(
-            "Set state_dir in the fathom config to a path with no \
-             dot-prefixed elements (for example ~/fathom-state); the \
-             XDG default ~/.local/state/fathom always contains .local.",
-        ));
-    }
+    // The project location resolves through `project_dir_for`:
+    // under the state dir when Ghidra can host it there, under
+    // the relocation root when the state path carries a
+    // dot-prefixed element (the XDG default always does).
+    let project_dir = project_dir_for(config, subject_sha256)?;
     // analyzeHeadless creates the project inside the location but
     // refuses a location directory that does not exist yet.
     fs::create_dir_all(&project_dir).map_err(|e| {
@@ -246,7 +313,17 @@ pub fn run_export(
     let timeout_secs = provider_timeout_secs(first_import);
     let outcome = run(&ProcessSpec {
         args,
-        cwd: Some(cache_dir.clone()),
+        // The run's working directory sits beside the project:
+        // identical to the cache dir for a native project, and
+        // the (dot-free) relocation parent when relocated, so
+        // the launcher never even starts inside a path shape
+        // Ghidra refuses.
+        cwd: Some(
+            project_dir
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| project_dir.clone()),
+        ),
         env: Vec::new(),
         output_cap: OUTPUT_BYTES_MAX,
         program: headless.display().to_string(),
@@ -254,8 +331,14 @@ pub fn run_export(
     })?;
     let produced = export_dir.join("export.json");
     if outcome.timed_out {
-        let settled =
-            finish_timed_out_run(&cache_dir, &export_file, &produced, subject, timeout_secs);
+        let settled = finish_timed_out_run(
+            &cache_dir,
+            &project_dir,
+            &export_file,
+            &produced,
+            subject,
+            timeout_secs,
+        );
         if settled.is_ok() {
             retain_canonical(&export_file, &retained_file);
         }
@@ -324,6 +407,7 @@ fn retain_canonical(export_file: &Path, retained_file: &Path) {
 /// partial program under `-process -noanalysis`.
 fn finish_timed_out_run(
     cache_dir: &Path,
+    project_dir: &Path,
     export_file: &Path,
     produced: &Path,
     subject: &Path,
@@ -337,8 +421,13 @@ fn finish_timed_out_run(
     }
     // Best-effort cleanup: a removal failure leaves a stale cache
     // dir that the next import attempt reports as its own error;
-    // the timeout is the failure being returned either way.
+    // the timeout is the failure being returned either way. A
+    // relocated project lives outside the cache dir, so it is
+    // discarded explicitly — the same clean-import guarantee.
     fs::remove_dir_all(cache_dir).ok();
+    if !project_dir.starts_with(cache_dir) {
+        fs::remove_dir_all(project_dir).ok();
+    }
     Err(FathomError::new(
         ErrorCode::ProviderTimeout,
         format!(
@@ -651,6 +740,7 @@ mod tests {
         fs::write(&run.produced, b"{\"program\":").unwrap();
         let error = finish_timed_out_run(
             &run.cache_dir,
+            &run.cache_dir.join("project"),
             &run.export_file,
             &run.produced,
             Path::new("/targets/sample"),
@@ -709,6 +799,102 @@ mod tests {
         }
     }
 
+    fn config_at(state_dir: &str, ghidra_project_dir: Option<&str>) -> Config {
+        let mut config =
+            Config::from_file_form(fathom_core::config::ConfigFile::default()).unwrap();
+        config.state_dir = PathBuf::from(state_dir);
+        config.ghidra_project_dir = ghidra_project_dir.map(PathBuf::from);
+        config
+    }
+
+    const SHA32: &str = "3c49379a2283f6009eb33bd57b8c13f0";
+
+    #[test]
+    fn validation_project_dir_stays_native_on_dotfree_state() {
+        // Existing dot-free usage is byte-for-byte the historical
+        // layout: project inside the subject's cache dir.
+        let config = config_at("/tmp/fathom-state", None);
+        let dir = project_dir_for(&config, SHA32).unwrap();
+        assert_eq!(
+            dir,
+            PathBuf::from(format!("/tmp/fathom-state/ghidra/{SHA32}/project"))
+        );
+    }
+
+    #[test]
+    fn validation_project_dir_relocates_from_xdg_default_state() {
+        // The defect of record: the XDG default state dir always
+        // carries `.local`, so the project relocates under the
+        // configured root while the cache dir stays put.
+        let config = config_at(
+            "/home/user/.local/state/fathom",
+            Some("/home/user/fathom-ghidra-projects"),
+        );
+        let dir = project_dir_for(&config, SHA32).unwrap();
+        assert_eq!(
+            dir,
+            PathBuf::from(format!("/home/user/fathom-ghidra-projects/{SHA32}/project"))
+        );
+        assert_eq!(
+            cache_dir_for(&config, SHA32),
+            PathBuf::from(format!("/home/user/.local/state/fathom/ghidra/{SHA32}"))
+        );
+    }
+
+    #[test]
+    fn validation_project_dir_relocates_from_seat_state() {
+        // The estate seat case: ~/.local/share/pax/<seat> state.
+        let config = config_at(
+            "/home/user/.local/share/pax/seat/state",
+            Some("/home/user/fathom-ghidra-projects"),
+        );
+        let dir = project_dir_for(&config, SHA32).unwrap();
+        assert_eq!(
+            dir,
+            PathBuf::from(format!("/home/user/fathom-ghidra-projects/{SHA32}/project"))
+        );
+    }
+
+    #[test]
+    fn adversarial_project_dir_refuses_dotted_relocation_root() {
+        // A relocation root that is itself dotted must be refused
+        // by name, never handed to a launch Ghidra would abort.
+        let config = config_at(
+            "/home/user/.local/state/fathom",
+            Some("/home/user/.hidden/projects"),
+        );
+        let error = project_dir_for(&config, SHA32).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ConfigurationInvalid);
+    }
+
+    #[test]
+    fn adversarial_timed_out_run_discards_relocated_project() {
+        // A relocated project lives outside the cache dir; the
+        // timeout discard must take it too, or a retry would
+        // silently reuse a half-imported program.
+        let run = scratch_run("relocated");
+        let project_dir = run
+            .cache_dir
+            .parent()
+            .unwrap()
+            .join("relocated")
+            .join("project");
+        fs::create_dir_all(&project_dir).unwrap();
+        fs::write(&run.produced, b"{\"program\":").unwrap();
+        let error = finish_timed_out_run(
+            &run.cache_dir,
+            &project_dir,
+            &run.export_file,
+            &run.produced,
+            Path::new("/targets/sample"),
+            GHIDRA_TIMEOUT_SECS,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::ProviderTimeout);
+        assert!(!run.cache_dir.exists());
+        assert!(!project_dir.exists());
+    }
+
     #[test]
     fn validation_dot_inside_a_name_is_fine() {
         // Only a LEADING dot offends; names merely containing one
@@ -725,6 +911,7 @@ mod tests {
         fs::write(&run.produced, SAMPLE).unwrap();
         let export = finish_timed_out_run(
             &run.cache_dir,
+            &run.cache_dir.join("project"),
             &run.export_file,
             &run.produced,
             Path::new("/targets/sample"),
@@ -754,6 +941,7 @@ mod tests {
         fs::write(&run.produced, b"{\"program\":").unwrap();
         let error = finish_timed_out_run(
             &run.cache_dir,
+            &run.cache_dir.join("project"),
             &run.export_file,
             &run.produced,
             Path::new("/targets/sample"),
