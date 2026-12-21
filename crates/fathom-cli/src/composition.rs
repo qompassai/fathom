@@ -732,6 +732,16 @@ mod tests {
         // repacks of a pak of record. The count here is
         // re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 334);
+        // 337 at the seat-harness landing, 2026-12-21:
+        // +3 for seat_launch, seat_status, and seat_dispose
+        // (fathom-observe, provider `process`: the harness
+        // route that launches a target confined to a seat
+        // and issues the seat-session handle the runtime
+        // families take, closing the
+        // seat-harness-unavailable class of rollout batch
+        // 03) over the 334 above. The count here is
+        // re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 337);
     }
 }
