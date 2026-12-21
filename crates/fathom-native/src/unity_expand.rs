@@ -157,8 +157,34 @@ use crate::unity::{
 
 /// Decoded objects whose full values are retained in the
 /// expansion record (digests are computed for every decoded
-/// object regardless).
+/// object regardless). Unfiltered, the cap bounds the whole
+/// run (a decode-order prefix); under a
+/// `value_sample_classes` filter it applies per named
+/// class. Values the caps leave unretained are counted in
+/// the record's `value_samples_omitted` (per class under a
+/// filter), never silently dropped.
 const DECODED_VALUES_RETAINED_MAX: usize = 4096;
+/// The largest per-class sample limit a caller may set
+/// with `value_sample_class_limit` on a filtered run.
+/// The default per-class cap is
+/// DECODED_VALUES_RETAINED_MAX; a recovery run that names
+/// its classes may raise the per-class count cap up to
+/// this ceiling — Delilah's sharedassets2 carries 10,247
+/// PlayMakerFSM payloads in one file, past any per-class
+/// default — but never past it, and the per-class byte
+/// budget (DECODED_VALUES_BYTES_MAX) applies regardless,
+/// with whatever it leaves unretained counted per class.
+const VALUE_SAMPLE_CLASS_LIMIT_MAX: usize = 65_536;
+/// The largest per-class byte budget a caller may set
+/// with `value_sample_class_bytes_limit` on a filtered
+/// run. The default per-class byte budget is
+/// DECODED_VALUES_BYTES_MAX; Delilah's FSM classes run
+/// ~15 KB per decoded sample, so the sharedassets2 class
+/// needs ~161 MB — a count limit alone cannot recover
+/// it. The ceiling stays a hard bound: the byte budget
+/// exists because an unbounded retention once climbed
+/// past 46 GB (game #398, see DECODED_VALUES_BYTES_MAX).
+const VALUE_SAMPLE_CLASS_BYTES_LIMIT_MAX: usize = 268_435_456;
 /// Raw-payload retention (matrix-3 pass, 2026-12-08): a
 /// decoded MonoBehaviour whose values carry a byte array
 /// opening with a known container magic, and any refused
@@ -1050,6 +1076,176 @@ fn parse_layout_variants(args: &Value) -> Result<Vec<SelectedVariant>, FathomErr
         });
     }
     Ok(out)
+}
+
+/// Parse the `value_sample_classes` argument: the classes
+/// whose decoded values the expansion retains, each named
+/// as "Assembly:Namespace.Class", "Namespace.Class", or a
+/// bare class name. Absent argument: the historical
+/// run-wide retention (a decode-order prefix under the
+/// caps). Named here, the caps apply per class instead,
+/// and the report carries per-class retained/omitted
+/// counts and any selector that matched no class —
+/// selection is explicit and never inferred, so an
+/// unfiltered run retains exactly as before.
+fn parse_value_sample_classes(args: &Value) -> Result<Option<ValueSampleFilter>, FathomError> {
+    let Some(raw) = args.get("value_sample_classes") else {
+        return Ok(None);
+    };
+    let invalid = |message: String| FathomError::new(ErrorCode::InvalidRequest, message);
+    let Some(entries) = raw.as_array() else {
+        return Err(invalid(
+            "value_sample_classes must be an array of class-name strings".to_string(),
+        ));
+    };
+    if entries.is_empty() {
+        return Err(invalid(
+            "value_sample_classes names no class; omit the argument for the unfiltered run"
+                .to_string(),
+        ));
+    }
+    let mut selectors = Vec::new();
+    for entry in entries {
+        let Some(text) = entry.as_str() else {
+            return Err(invalid(format!(
+                "value_sample_classes entry {entry} is not a string"
+            )));
+        };
+        if text.is_empty() {
+            return Err(invalid(
+                "value_sample_classes entry is an empty string".to_string(),
+            ));
+        }
+        selectors.push(text.to_string());
+    }
+    let matched = vec![false; selectors.len()];
+    Ok(Some(ValueSampleFilter { selectors, matched }))
+}
+
+/// Parse the `value_sample_class_limit` argument: the
+/// per-class retained-sample cap for a filtered run.
+/// Absent: DECODED_VALUES_RETAINED_MAX per class. The
+/// limit is refused by name without a filter (it would
+/// otherwise be silently ignored), when it is not a
+/// positive integer, and past
+/// VALUE_SAMPLE_CLASS_LIMIT_MAX — a caller's bound is
+/// explicit or it is refused, never clamped.
+fn parse_value_sample_class_limit(args: &Value, filtered: bool) -> Result<usize, FathomError> {
+    let Some(raw) = args.get("value_sample_class_limit") else {
+        return Ok(DECODED_VALUES_RETAINED_MAX);
+    };
+    let invalid = |message: String| FathomError::new(ErrorCode::InvalidRequest, message);
+    if !filtered {
+        return Err(invalid(
+            "value_sample_class_limit bounds a filtered run; name value_sample_classes with it"
+                .to_string(),
+        ));
+    }
+    let Some(limit) = raw.as_u64() else {
+        return Err(invalid(
+            "value_sample_class_limit must be a positive integer".to_string(),
+        ));
+    };
+    if limit == 0 || limit > VALUE_SAMPLE_CLASS_LIMIT_MAX as u64 {
+        return Err(invalid(format!(
+            "value_sample_class_limit {limit} is outside 1..={VALUE_SAMPLE_CLASS_LIMIT_MAX}"
+        )));
+    }
+    Ok(limit as usize)
+}
+
+/// Parse the `value_sample_class_bytes_limit`
+/// argument: the per-class retained-bytes budget for a
+/// filtered run. Absent: DECODED_VALUES_BYTES_MAX per
+/// class. Refused by name under the same rules as
+/// `value_sample_class_limit` — without a filter, when
+/// not a positive integer, and past
+/// VALUE_SAMPLE_CLASS_BYTES_LIMIT_MAX.
+fn parse_value_sample_class_bytes_limit(
+    args: &Value,
+    filtered: bool,
+) -> Result<usize, FathomError> {
+    let Some(raw) = args.get("value_sample_class_bytes_limit") else {
+        return Ok(DECODED_VALUES_BYTES_MAX);
+    };
+    let invalid = |message: String| FathomError::new(ErrorCode::InvalidRequest, message);
+    if !filtered {
+        return Err(invalid(
+            "value_sample_class_bytes_limit bounds a filtered run; name value_sample_classes with it"
+                .to_string(),
+        ));
+    }
+    let Some(limit) = raw.as_u64() else {
+        return Err(invalid(
+            "value_sample_class_bytes_limit must be a positive integer".to_string(),
+        ));
+    };
+    if limit == 0 || limit > VALUE_SAMPLE_CLASS_BYTES_LIMIT_MAX as u64 {
+        return Err(invalid(format!(
+            "value_sample_class_bytes_limit {limit} is outside 1..={VALUE_SAMPLE_CLASS_BYTES_LIMIT_MAX}"
+        )));
+    }
+    Ok(limit as usize)
+}
+
+/// The caller's class filter for value retention: the
+/// selectors as named, and which of them any decoded
+/// object has matched so far.
+struct ValueSampleFilter {
+    selectors: Vec<String>,
+    matched: Vec<bool>,
+}
+
+impl ValueSampleFilter {
+    /// The class string the expansion record carries for
+    /// an identity ("Assembly:Namespace.Class").
+    fn class_key(identity: &ScriptIdentity) -> String {
+        format!(
+            "{}:{}.{}",
+            identity.assembly, identity.namespace, identity.class
+        )
+    }
+
+    /// Whether a decoded object's class is selected, in
+    /// any of the three namings; matching a selector marks
+    /// it, so a selector no class matched is reportable by
+    /// name instead of reading as an empty success.
+    fn matches(&mut self, identity: &ScriptIdentity) -> bool {
+        let full = Self::class_key(identity);
+        let dotted = if identity.namespace.is_empty() {
+            identity.class.clone()
+        } else {
+            format!("{}.{}", identity.namespace, identity.class)
+        };
+        let mut hit = false;
+        for (index, selector) in self.selectors.iter().enumerate() {
+            if selector == &full || selector == &dotted || selector == &identity.class {
+                self.matched[index] = true;
+                hit = true;
+            }
+        }
+        hit
+    }
+
+    /// Selectors no decoded object matched.
+    fn unmatched(&self) -> Vec<String> {
+        self.selectors
+            .iter()
+            .zip(&self.matched)
+            .filter(|(_, matched)| !**matched)
+            .map(|(selector, _)| selector.clone())
+            .collect()
+    }
+}
+
+/// One filtered class's retention state: the run-wide
+/// caps applied to this class alone.
+struct ClassSampleState {
+    decoded: u64,
+    retained: usize,
+    omitted: u64,
+    bytes: usize,
+    open: bool,
 }
 
 /// One class's serialized fields plus its skipped fields
@@ -3159,6 +3355,10 @@ pub fn expand_unity_monobehaviours(
     };
     let index = TypeIndex::new(schemas);
     let selected_variants = parse_layout_variants(args)?;
+    let mut value_filter = parse_value_sample_classes(args)?;
+    let value_sample_class_limit = parse_value_sample_class_limit(args, value_filter.is_some())?;
+    let value_sample_class_bytes_limit =
+        parse_value_sample_class_bytes_limit(args, value_filter.is_some())?;
 
     let (candidates, walk_capped, walk_unreadable) = walk_mb_candidates(&target);
     // Expand candidates into sources (loose files + bundle
@@ -3352,6 +3552,8 @@ pub fn expand_unity_monobehaviours(
     let mut value_samples: Vec<Value> = Vec::new();
     let mut value_samples_bytes: usize = 0;
     let mut value_samples_open = true;
+    let mut value_samples_omitted: u64 = 0;
+    let mut class_samples: BTreeMap<String, ClassSampleState> = BTreeMap::new();
     fn retain_object_row(objects: &mut Vec<Value>, row: Value) {
         if objects.len() < OBJECT_ROWS_RETAINED_MAX {
             objects.push(row);
@@ -3512,19 +3714,68 @@ pub fn expand_unity_monobehaviours(
                     record.insert("status".to_string(), json!("decoded"));
                     record.insert("consumed".to_string(), json!(data.len()));
                     record.insert("digest".to_string(), json!(value_digest(&value)));
-                    if value_samples_open && value_samples.len() < DECODED_VALUES_RETAINED_MAX {
-                        let sample = json!({
-                            "file": source.key,
-                            "path_id": payload.path_id,
-                            "values": value,
-                        });
-                        let sample_bytes =
-                            serde_json::to_string(&sample).map_or(usize::MAX, |text| text.len());
-                        if value_samples_bytes + sample_bytes <= DECODED_VALUES_BYTES_MAX {
-                            value_samples_bytes += sample_bytes;
-                            value_samples.push(sample);
-                        } else {
-                            value_samples_open = false;
+                    match &mut value_filter {
+                        Some(filter) => {
+                            if filter.matches(&identity) {
+                                let state = class_samples
+                                    .entry(ValueSampleFilter::class_key(&identity))
+                                    .or_insert_with(|| ClassSampleState {
+                                        decoded: 0,
+                                        retained: 0,
+                                        omitted: 0,
+                                        bytes: 0,
+                                        open: true,
+                                    });
+                                state.decoded += 1;
+                                let mut retained = false;
+                                if state.open && state.retained < value_sample_class_limit {
+                                    let sample = json!({
+                                        "class": ValueSampleFilter::class_key(&identity),
+                                        "file": source.key,
+                                        "path_id": payload.path_id,
+                                        "values": value,
+                                    });
+                                    let sample_bytes = serde_json::to_string(&sample)
+                                        .map_or(usize::MAX, |text| text.len());
+                                    if state.bytes + sample_bytes <= value_sample_class_bytes_limit
+                                    {
+                                        state.bytes += sample_bytes;
+                                        state.retained += 1;
+                                        value_samples.push(sample);
+                                        retained = true;
+                                    } else {
+                                        state.open = false;
+                                    }
+                                }
+                                if !retained {
+                                    state.omitted += 1;
+                                    value_samples_omitted += 1;
+                                }
+                            }
+                        }
+                        None => {
+                            let mut retained = false;
+                            if value_samples_open
+                                && value_samples.len() < DECODED_VALUES_RETAINED_MAX
+                            {
+                                let sample = json!({
+                                    "file": source.key,
+                                    "path_id": payload.path_id,
+                                    "values": value,
+                                });
+                                let sample_bytes = serde_json::to_string(&sample)
+                                    .map_or(usize::MAX, |text| text.len());
+                                if value_samples_bytes + sample_bytes <= DECODED_VALUES_BYTES_MAX {
+                                    value_samples_bytes += sample_bytes;
+                                    value_samples.push(sample);
+                                    retained = true;
+                                } else {
+                                    value_samples_open = false;
+                                }
+                            }
+                            if !retained {
+                                value_samples_omitted += 1;
+                            }
                         }
                     }
                     if let Some(payload_bytes) = find_magic_payload(&value) {
@@ -3738,7 +3989,29 @@ pub fn expand_unity_monobehaviours(
         "unrecovered_class_count": unrecovered_class_count,
         "unrecovered_classes": unrecovered_classes,
         "value_samples": value_samples,
+        "value_samples_omitted": value_samples_omitted,
     });
+    if let Some(filter) = &value_filter {
+        record["value_samples_filter"] = json!(filter.selectors);
+        record["value_samples_class_limit"] = json!(value_sample_class_limit);
+        record["value_samples_class_bytes_limit"] = json!(value_sample_class_bytes_limit);
+        let by_class: Map<String, Value> = class_samples
+            .iter()
+            .map(|(class, state)| {
+                (
+                    class.clone(),
+                    json!({
+                        "decoded": state.decoded,
+                        "omitted": state.omitted,
+                        "retained": state.retained,
+                        "truncated": state.omitted > 0,
+                    }),
+                )
+            })
+            .collect();
+        record["value_samples_by_class"] = Value::Object(by_class);
+        record["value_samples_filter_unmatched"] = json!(filter.unmatched());
+    }
     if !selected_variants.is_empty() {
         record["layout_variants"] = json!(
             selected_variants

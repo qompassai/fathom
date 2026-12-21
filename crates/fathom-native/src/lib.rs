@@ -1663,10 +1663,27 @@ pub fn register(registry: &mut Registry) {
              registered measured layout variant (a stream layout that \
              departs from the class's shipped DLL declaration) instead \
              of the DLL layout; a variant applies only when named here, \
-             never by inference",
+             never by inference. With the optional \
+             value_sample_classes argument, value retention is \
+             filtered to the named classes and the retention caps \
+             apply per class instead of across the run; per-class \
+             retained and omitted counts are reported, a selector \
+             matching no class is reported unmatched by name, and \
+             a class past its cap is reported truncated by class \
+             — never a silent drop. value_sample_class_limit \
+             raises the per-class cap for a filtered run, up to \
+             a named ceiling; it is refused without a filter. \
+             value_sample_class_bytes_limit does the same for \
+             the per-class byte budget, under its own ceiling",
             target_and(
                 json!({"layout_variants": {"type": "array", "items": {"type": "string"},
-                    "description": "Per-class layout variants to decode under, each \"Namespace.Class=variant-name\"; registered: TMPro.TextMeshProUGUI=2018-count-only-text-info"}}),
+                    "description": "Per-class layout variants to decode under, each \"Namespace.Class=variant-name\"; registered: TMPro.TextMeshProUGUI=2018-count-only-text-info"},
+                "value_sample_classes": {"type": "array", "items": {"type": "string"},
+                    "description": "Classes whose decoded values are retained, each \"Assembly:Namespace.Class\", \"Namespace.Class\", or a bare class name; the retention caps apply per named class and per-class retained/omitted counts are reported"},
+                "value_sample_class_limit": {"type": "integer", "minimum": 1,
+                    "description": "Per-class retained-sample cap for a filtered run (default 4096, ceiling 65536); refused without value_sample_classes, at zero, or past the ceiling"},
+                "value_sample_class_bytes_limit": {"type": "integer", "minimum": 1,
+                    "description": "Per-class retained-bytes budget for a filtered run (default 67108864, ceiling 268435456); refused without value_sample_classes, at zero, or past the ceiling"}}),
                 &[],
             ),
         ),
