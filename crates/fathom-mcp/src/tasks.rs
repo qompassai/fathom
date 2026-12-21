@@ -574,7 +574,7 @@ mod tests {
             TASK_CAPABLE_TOOLS.windows(2).all(|pair| pair[0] < pair[1]),
             "the set must be strictly sorted"
         );
-        assert_eq!(TASK_CAPABLE_TOOLS.len(), 40);
+        assert_eq!(TASK_CAPABLE_TOOLS.len(), 41); // 40 -> 41 at the P1 MZ landing 2026-12-20 (extract_rpgmaker_mz_data)
         // Members across every family the rule names.
         for name in [
             "extract_zip_archive",
