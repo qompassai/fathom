@@ -67,6 +67,7 @@ pub mod mpab;
 pub mod mvconvert;
 pub mod mvmz;
 pub mod nwjs;
+pub mod pgmmv_enc;
 pub mod pe_exception;
 pub mod pgmmv;
 pub mod protected_metadata;
