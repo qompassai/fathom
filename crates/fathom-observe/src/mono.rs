@@ -40,7 +40,7 @@ use std::time::Duration;
 
 use fathom_core::config::Config;
 use fathom_core::error::{ErrorCode, FathomError};
-use fathom_core::evidence::{Confidence, Finding, sha256_hex};
+use fathom_core::evidence::{Confidence, Evidence, Finding, sha256_hex};
 use fathom_core::limits::{MONO_ATTACH_ATTEMPTS, MONO_CLASS_NAME_MAX, MONO_RESPONSE_BYTES_MAX};
 use fathom_core::policy::ToolClass;
 use fathom_core::registry::{Registry, descriptor, optional_str, require_str};
@@ -260,6 +260,37 @@ fn parse_class(args: &Value) -> Result<String, FathomError> {
 // ---------------------------------------------------------------------------
 
 fn mono_attach(_: &Registry, config: &Config, args: &Value) -> Result<Value, FathomError> {
+    let seat_session = require_str(args, "target")?.to_string();
+    let mut evidence = match attach_and_handshake(config, args) {
+        Ok(evidence) => evidence,
+        Err(e) => {
+            // A refused attach against a harness handle is
+            // part of the harness audit (the core lifecycle
+            // journals it); the refusal itself is the
+            // result either way.
+            let _ = crate::harness::journal_attach(
+                config,
+                &seat_session,
+                &format!("refused: {}", e.message),
+            );
+            return Err(e);
+        }
+    };
+    // Journal the attach against a harness-issued handle
+    // (operator-issued handles are not the harness's to
+    // journal). A journal failure on this observation
+    // path rides as an unknown on the completed attach,
+    // never over it.
+    if let Err(e) = crate::harness::journal_attach(config, &seat_session, "attached") {
+        evidence.unknowns.push(fathom_core::evidence::Unknown {
+            aspect: "attach journal".to_string(),
+            reason: format!("attach_journal_failed: {}", e.message),
+        });
+    }
+    Ok(evidence.to_value())
+}
+
+fn attach_and_handshake(config: &Config, args: &Value) -> Result<Evidence, FathomError> {
     let (target, socket) = attach(config, args)?;
     let reply = handshake(&socket)?;
     let mut evidence = evidence_for("mono_attach", &target);
@@ -275,7 +306,7 @@ fn mono_attach(_: &Registry, config: &Config, args: &Value) -> Result<Value, Fat
             "assemblies": reply.get("assemblies"),
         }),
     ));
-    Ok(evidence.to_value())
+    Ok(evidence)
 }
 
 fn mono_enum(_: &Registry, config: &Config, args: &Value) -> Result<Value, FathomError> {

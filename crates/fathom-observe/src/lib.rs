@@ -18,6 +18,7 @@ mod fingerprint;
 mod firmware;
 mod firmware_regions;
 mod har;
+mod harness;
 pub mod memscan;
 pub mod mono;
 pub mod patch;
@@ -46,6 +47,7 @@ pub fn register(registry: &mut Registry) {
     watchpoint::register_watchpoint(registry);
     dissect::register_dissect(registry);
     mono::register_mono_runtime(registry);
+    harness::register_harness(registry);
     patch::register_patchscript(registry);
     registry.register(
         descriptor(

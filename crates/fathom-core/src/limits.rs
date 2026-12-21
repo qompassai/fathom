@@ -493,6 +493,35 @@ pub const POINTER_SCAN_CHAINS_MAX: usize = 100_000;
 /// Ceiling on the pointer_scan max_offset argument.
 pub const POINTER_SCAN_OFFSET_LIMIT: u64 = 16_777_216;
 
+/// Grace a seat-harness dispose grants a target between
+/// TERM and KILL, milliseconds.
+pub const SEAT_DISPOSE_GRACE_MS: u64 = 2_000;
+
+/// Arguments one seat launch carries at most.
+pub const SEAT_LAUNCH_ARGS_MAX: usize = 64;
+
+/// Environment pairs one seat launch carries at most.
+pub const SEAT_LAUNCH_ENV_PAIRS_MAX: usize = 32;
+
+/// Settle window after a seat launch spawns, milliseconds:
+/// a target that exits inside it never receives a handle.
+pub const SEAT_LAUNCH_SETTLE_MS: u64 = 150;
+
+/// Harness ledger records one seat_status listing returns
+/// at most.
+pub const SEAT_SESSIONS_LIST_MAX: usize = 256;
+
+/// Default seat-handle time-to-live, seconds.
+pub const SEAT_TTL_SECS_DEFAULT: u64 = 3_600;
+
+/// Longest seat-handle time-to-live a launch may ask
+/// for, seconds (one day).
+pub const SEAT_TTL_SECS_MAX: u64 = 86_400;
+
+/// Shortest seat-handle time-to-live a launch may ask
+/// for, seconds.
+pub const SEAT_TTL_SECS_MIN: u64 = 5;
+
 /// Entries one session-table section carries at most.
 pub const SESSION_TABLE_ENTRIES_MAX: usize = 10_000;
 

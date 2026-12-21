@@ -232,6 +232,27 @@ pub fn issue_seat_session(
     Ok(record)
 }
 
+/// Remove a seat-session record by handle. Removing a
+/// record that does not exist is not an error (the close
+/// paths are idempotent); a malformed handle is refused.
+pub fn remove_seat_session(config: &Config, session_id: &str) -> Result<(), FathomError> {
+    if !is_seat_session_id(session_id) {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!("'{session_id}' is not a seat-session handle (seat-<16 hex>)"),
+        ));
+    }
+    let path = seat_sessions_dir(config).join(format!("{session_id}.json"));
+    match fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(FathomError::new(
+            ErrorCode::ArtifactOperationFailed,
+            format!("cannot remove seat session {} ({e})", path.display()),
+        )),
+    }
+}
+
 /// Load a seat-session record by handle, without live
 /// validation. Refuses malformed handles, missing records,
 /// wrong format tags, and records whose stored handle does
@@ -282,6 +303,12 @@ pub fn load_seat_session(
 /// the full spine every runtime tool runs before touching a
 /// target. Any divergence refuses, fail closed.
 pub fn validate_seat_target(config: &Config, session_id: &str) -> Result<SeatTarget, FathomError> {
+    // Harness-issued handles carry a TTL the seat spine
+    // itself does not know: an expired (or already
+    // closed) harness handle is refused here, for every
+    // tool, before any live check. Operator-issued
+    // sessions have no harness record and pass untouched.
+    crate::harness::enforce_harness_expiry(config, session_id)?;
     let record = load_seat_session(config, session_id)?;
     let live_exe = proc_exe_path(record.pid)?;
     if live_exe.display().to_string() != record.exe_path {

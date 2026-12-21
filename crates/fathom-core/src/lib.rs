@@ -12,6 +12,7 @@ pub mod checkstage;
 pub mod config;
 pub mod error;
 pub mod evidence;
+pub mod harness;
 pub mod limits;
 pub mod patchscript;
 pub mod paths;
