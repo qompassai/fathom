@@ -695,6 +695,11 @@ mod tests {
         // The count here is re-measured mechanically by this
         // test at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 328);
+        // 329 at the P1 pgmmv-decrypt landing, 2026-12-20:
+        // +1 for decrypt_pgmmv_resources (fathom-native
+        // pgmmv_decrypt verb, SK-0670) over the 328 above.
+        // Re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 329);
     }
 }
