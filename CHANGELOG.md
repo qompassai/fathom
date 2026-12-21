@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.9.13 — 2026-12-20
+
+- Opt-deploy round: Unity shader capability rungs (da84dcf: `resolve_unity_shaders` / `census_unity_shaders` / `extract_unity_shaders` / `disassemble_shader_bytecode`; catalog 324 → 328) plus the unity-shader fix (2d3495f: u32 platform table, name recovery, spirv-cross probe); P1 merges — `decrypt_pgmmv_resources` verb (bfb5664; composition pin 328 → 329), fathom-crypto Rijndael-256 bundle decryptor (9f2873b), Yusha Cryp/MB tools fold (ec0a289), `extract_rpgmaker_mz_data` (d299a5d; composition pin 329 → 330; task-capable pin 40 → 41, b58208d); moc3 versions 2–5 core census with the stale version-refusal test cured in the test (249b89e); pgmmv_enc Twofish `wrapping_mul` cure (0067f42, KAT-verified against libgcrypt). Full catalog 330.
+
 ## 0.9.12 — 2026-12-20
 
 - Opt-deploy round: G-23 protected-metadata dispatch-note cure (793d3da), G-24 Godot audio sentinel tests (83bc20a), G-36 HM-T3/HM-T4 cures (19c4c1f, f3e0fcc), the 0.9.11 version-bump + agent-card lineage landed on main (bf79c88, 5a9595d), and the cue_id normalization cure (36ad153: `cue_id` now hashes the path-free payload, so twin-run eval grading compares stable across sandboxes). No tool-surface change; full catalog unchanged at 324.
