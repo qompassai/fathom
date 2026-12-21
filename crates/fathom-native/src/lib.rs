@@ -1707,6 +1707,44 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "census_gamemaker_shaders",
+            ToolClass::Observe,
+            "gamemaker",
+            "Census the SHDR shader chunk of a GameMaker data.win: the \
+             pointer table walked with its null slots named, and per live \
+             shader the name, the type word verbatim, the six per-target \
+             source texts dereferenced verbatim from STRG (GLSL ES, GLSL, \
+             and HLSL9, vertex and fragment), and the compiled HLSL11 \
+             blob inventory — DXBC containers carved from the entry's \
+             compiled records and validated by the disassembly rung's \
+             header check. Malformed entries are named per entry; a \
+             malformed table is refused by name",
+            target_schema(),
+        ),
+        Arc::new(gamemaker::census_gamemaker_shaders),
+    );
+    registry.register(
+        descriptor(
+            "extract_gamemaker_shaders",
+            ToolClass::Observe,
+            "gamemaker",
+            "Extract the SHDR shaders of a GameMaker data.win into an \
+             output directory under a target root, with a manifest: per \
+             live shader, each per-target source text written verbatim \
+             and each validated DXBC container carved as a .dxbc file \
+             that feeds disassemble_shader_bytecode directly. Empty \
+             slots and malformed entries are recorded in the manifest, \
+             never written; writes ride the shared \
+             GAME_EXTRACT_BYTES_MAX budget",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(gamemaker::extract_gamemaker_shaders),
+    );
+    registry.register(
+        descriptor(
             "extract_iostore_chunks",
             ToolClass::Observe,
             "unreal",

@@ -683,6 +683,15 @@ mod tests {
         // The count here is re-measured mechanically by this
         // test at this landing, not carried forward by
         // arithmetic.
+        // 330 at the GameMaker SHDR carve landing,
+        // 2026-12-20: +2 for census_gamemaker_shaders and
+        // extract_gamemaker_shaders (fathom-native, provider
+        // `gamemaker`: the SHDR pointer-table walk, STRG
+        // source dereference, and validated DXBC carving —
+        // the one corpus class where original shader source
+        // survives shipping). The count here is re-measured
+        // mechanically by this test at this landing, not
+        // carried forward by arithmetic.
         // 328 at the shader-capability landing, 2026-12-20:
         // +3 for census_unity_shaders, extract_unity_shaders
         // (fathom-native, provider `unity`: the class-48
@@ -705,6 +714,15 @@ mod tests {
         // mz_data verb, SK-0671) over the 329 above.
         // Re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 330);
+        // 332 at the GameMaker SHDR carve landing,
+        // 2026-12-21: +2 for census_gamemaker_shaders and
+        // extract_gamemaker_shaders (fathom-native, provider
+        // `gamemaker`: the SHDR pointer-table walk, STRG
+        // source dereference, and validated DXBC carving —
+        // the one corpus class where original shader source
+        // survives shipping) over the 330 above. The count
+        // here is re-measured mechanically by this test at
+        // this landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 332);
     }
 }

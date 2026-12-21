@@ -92,6 +92,7 @@ pub const TASK_CAPABLE_TOOLS: &[&str] = &[
     "extract_firmware_regions",
     "extract_fsb5_audio",
     "extract_gamemaker_audio",
+    "extract_gamemaker_shaders",
     "extract_godot_pck",
     "extract_iostore_chunks",
     "extract_rar_archive",
@@ -574,7 +575,7 @@ mod tests {
             TASK_CAPABLE_TOOLS.windows(2).all(|pair| pair[0] < pair[1]),
             "the set must be strictly sorted"
         );
-        assert_eq!(TASK_CAPABLE_TOOLS.len(), 41); // 40 -> 41 at the P1 MZ landing 2026-12-20 (extract_rpgmaker_mz_data)
+        assert_eq!(TASK_CAPABLE_TOOLS.len(), 42); // 40 -> 41 at the P1 MZ landing 2026-12-20 (extract_rpgmaker_mz_data); 41 -> 42 at the GameMaker SHDR carve landing 2026-12-21 (extract_gamemaker_shaders)
         // Members across every family the rule names.
         for name in [
             "extract_zip_archive",

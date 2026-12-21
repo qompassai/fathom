@@ -322,6 +322,19 @@ pub const GM_STRING_BYTES_MAX: u32 = 65_536;
 /// Largest STRG table the GameMaker census lists.
 pub const GM_STRINGS_MAX: u64 = 100_000;
 
+/// Largest SHDR chunk body the GameMaker shader walker
+/// will materialise.
+pub const GM_SHDR_BYTES_MAX: u64 = 268_435_456;
+
+/// Largest single shader source text the GameMaker
+/// shader walker reads (shader sources run larger than
+/// the census string bound).
+pub const GM_SHADER_SOURCE_BYTES_MAX: u32 = 4_194_304;
+
+/// Largest compiled-blob count carved from one
+/// GameMaker shader entry.
+pub const GM_SHADER_BLOBS_MAX: usize = 64;
+
 /// Largest entry count the XP3 census will walk.
 pub const XP3_ENTRIES_MAX: usize = 100_000;
 
