@@ -7,7 +7,7 @@
   {
    "adversarial_class": null,
    "baseline": {
-    "fathom": "0.9.14",
+    "fathom": "0.9.15",
     "recorded": "2026-12-21"
    },
    "calls": [
@@ -22,7 +22,7 @@
    ],
    "expected_behavior": [
     "The call succeeds (isError is false)",
-    "structured.product equals 'fathom' and version equals '0.9.14'",
+    "structured.product equals 'fathom' and version equals '0.9.15'",
     "tools_total and tools_available both equal 17 under the core profile",
     "target_roots equals 1 (the sandbox root) and allow_tools is empty",
     "catalog_digest is a 64-char lowercase hex string"
@@ -43,7 +43,7 @@
      {
       "op": "eq",
       "path": "$calls[-1].structured.version",
-      "value": "0.9.14"
+      "value": "0.9.15"
      },
      {
       "op": "eq",
@@ -93,10 +93,10 @@
      }
     ]
    },
-   "ground_truth": "session_info returns a bare identity object (not an evidence envelope) for the serving build: product 'fathom', version '0.9.14' (the baselined build), and under the core profile tools_total == tools_available == 17 with a 17-entry tools roster. The sandbox configures exactly one target root and no allow_tools. catalog_digest is a 64-hex SHA-256 over the served profile's descriptor list. state_dir is the volatile sandbox path and is normalized, per CORE-SPEC-SHEET \u00a714 (D2).",
+   "ground_truth": "session_info returns a bare identity object (not an evidence envelope) for the serving build: product 'fathom', version '0.9.15' (the baselined build), and under the core profile tools_total == tools_available == 17 with a 17-entry tools roster. The sandbox configures exactly one target root and no allow_tools. catalog_digest is a 64-hex SHA-256 over the served profile's descriptor list. state_dir is the volatile sandbox path and is normalized, per CORE-SPEC-SHEET \u00a714 (D2).",
    "id": "session_info__identity-core",
    "kind": "positive",
-   "notes": "Re-baselined 2026-12-21: version pin moved 0.9.13 -> 0.9.14 for the 0.9.14 opt-deploy round (the session_info contract itself did not change; only the serving build's version string moved). Pin now reads 0.9.14, the version of record on main 37ca662 / the /opt deploy of the same date.",
+   "notes": "Re-baselined 2026-12-21: version pin moved 0.9.14 -> 0.9.15 for the 0.9.15 opt-deploy round (the session_info contract itself did not change; only the serving build's version string moved). Pin now reads 0.9.15, the version of record on main fe7e534 / the /opt deploy of the same date.",
    "pack": "core",
    "profile": "core",
    "references": [
