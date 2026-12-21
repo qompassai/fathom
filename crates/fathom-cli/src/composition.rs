@@ -683,6 +683,18 @@ mod tests {
         // The count here is re-measured mechanically by this
         // test at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 324);
+        // 328 at the shader-capability landing, 2026-12-20:
+        // +3 for census_unity_shaders, extract_unity_shaders
+        // (fathom-native, provider `unity`: the class-48
+        // parsed-form property walk, program-marker census,
+        // Material -> Shader binding join, and payload
+        // extraction with validated-container carving) and
+        // disassemble_shader_bytecode (the standalone DXBC /
+        // SPIR-V disassembly census), over the
+        // resolve_unity_shaders rung landed the same day.
+        // The count here is re-measured mechanically by this
+        // test at this landing, not carried forward by
+        // arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 328);
     }
 }

@@ -78,6 +78,7 @@ pub mod rijndael;
 pub mod rpgmaker;
 pub mod rpyc;
 pub mod sections;
+pub mod shader_bytecode;
 pub mod spec;
 pub mod spine;
 pub mod spine_grammar;
@@ -96,6 +97,8 @@ pub mod unity_clip_census;
 pub mod unity_expand;
 pub mod unity_odin;
 pub mod unity_payload;
+pub mod unity_shader;
+pub mod unity_shader_census;
 pub mod unreal;
 pub mod usmap;
 pub mod vp9;
@@ -1430,6 +1433,97 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(unity::extract_unity_media_objects),
+    );
+    registry.register(
+        descriptor(
+            "resolve_unity_shaders",
+            ToolClass::Observe,
+            "unity",
+            "Resolve the compiled shader programs of the Shader objects \
+             (class 48) inside the SerializedFiles of a Unity *_Data \
+             directory: locate each payload's compiled-blob tail by \
+             validated scan (compiler-platform table plus LZ4 segments, \
+             every segment's decompression proven against its declared \
+             length), carve the D3D11 platform's DXBC containers, census \
+             every program (stage, shader model, chunk directory, \
+             signature semantics, SHA-256), and decompile each program \
+             to readable shader mathematics through the system \
+             vkd3d-compiler / spirv-cross route (HLSL, then GLSL, then \
+             D3D assembly; route and output hash recorded per program). \
+             Decompilation recovers the compiled programs' mathematics, \
+             NOT the original ShaderLab source text, names, or comments. \
+             Shaders whose blob tail does not validate are reported \
+             metadata-only, never guessed at; carved programs and \
+             decompiled texts land in output_dir when supplied",
+            target_and(
+                json!({
+                    "decompile": {"type": "boolean", "description": "Decompile carved DXBC programs through the system vkd3d-compiler/spirv-cross route (default true; extraction and census proceed without it)"},
+                    "output_dir": {"type": "string", "description": "Optional output directory under a configured target root; carved .dxbc programs and decompiled texts are written there"}
+                }),
+                &[],
+            ),
+        ),
+        Arc::new(unity::resolve_unity_shaders),
+    );
+    registry.register(
+        descriptor(
+            "census_unity_shaders",
+            ToolClass::Observe,
+            "unity",
+            "Census the Shader objects (class 48) inside the SerializedFiles \
+             of a Unity *_Data directory: per shader, the payload's size and \
+             SHA-256, the parsed-form property walk (names, types, defaults, \
+             attributes) for the Unity 6000 serialized layout — other \
+             generations are reported payload-only with the version named, \
+             never guessed — the compiled-program marker census (DXBC / \
+             SPIR-V magics, DXBC chunk fourccs, validated standalone \
+             containers), a program_format verdict, and the Material -> \
+             Shader bindings the same file's Material parse proves. The \
+             Unity-wrapped program storage itself is resolved by \
+             resolve_unity_shaders; this census never decompiles",
+            target_schema(),
+        ),
+        Arc::new(unity_shader_census::census_unity_shaders),
+    );
+    registry.register(
+        descriptor(
+            "extract_unity_shaders",
+            ToolClass::Observe,
+            "unity",
+            "Extract the Shader objects (class 48) inside the SerializedFiles \
+             of a Unity *_Data directory into output_dir: each payload \
+             verbatim as a .bin, its census record as a .json document (the \
+             census_unity_shaders record for that shader), and a .dxbc file \
+             for every program region that validates as a standalone DXBC \
+             container — wrapped regions are never carved. Writes ride the \
+             shared UNITY_EXTRACT_BYTES_MAX budget; entries past it are \
+             recorded skipped_budget, never silently dropped",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(unity_shader_census::extract_unity_shaders),
+    );
+    registry.register(
+        descriptor(
+            "disassemble_shader_bytecode",
+            ToolClass::Observe,
+            "unity",
+            "Disassembly census of compiled shader bytecode — a target file, \
+             or every file under a target directory: standard DXBC \
+             containers decode to their chunk directory, RDEF reflection \
+             (creator, constant buffers with variables and types, bound \
+             resources), ISGN / OSGN signature tables, and the SHEX / SHDR \
+             token-stream census (stage, shader model, opcode histogram); \
+             SPIR-V modules decode to header, entry points, debug names, \
+             and opcode histogram. Files that are neither are refused by \
+             name in their own entry — Unity-wrapped program storage (a \
+             DXBC magic inside a payload wrapper, not a container) is \
+             refused by name, never misread",
+            target_schema(),
+        ),
+        Arc::new(shader_bytecode::disassemble_shader_bytecode),
     );
     registry.register(
         descriptor(

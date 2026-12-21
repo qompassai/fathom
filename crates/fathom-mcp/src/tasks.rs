@@ -85,6 +85,7 @@ pub const TASK_CAPABLE_TOOLS: &[&str] = &[
     "decode_fsb5",
     "decompile_rpyc",
     "decrypt_blob_set",
+    "disassemble_shader_bytecode",
     "expand_unity_monobehaviours",
     "extract_asar",
     "extract_cri_acb",
@@ -104,6 +105,7 @@ pub const TASK_CAPABLE_TOOLS: &[&str] = &[
     "extract_unity_bundle",
     "extract_unity_media_objects",
     "extract_unity_payloads",
+    "extract_unity_shaders",
     "extract_unreal_cooked_values",
     "extract_unreal_pak",
     "extract_xp3_archive",
@@ -571,7 +573,7 @@ mod tests {
             TASK_CAPABLE_TOOLS.windows(2).all(|pair| pair[0] < pair[1]),
             "the set must be strictly sorted"
         );
-        assert_eq!(TASK_CAPABLE_TOOLS.len(), 38);
+        assert_eq!(TASK_CAPABLE_TOOLS.len(), 40);
         // Members across every family the rule names.
         for name in [
             "extract_zip_archive",

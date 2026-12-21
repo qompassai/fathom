@@ -2425,7 +2425,7 @@ fn emit_mesh_obj(
 // ---------------------------------------------------------------------
 
 /// One serialized PPtr: i32 file id + i64 path id.
-type PPtr = (i32, i64);
+pub(crate) type PPtr = (i32, i64);
 
 fn read_pptr(cursor: &mut MediaCursor) -> Option<PPtr> {
     Some((cursor.i32()?, cursor.i64()?))
@@ -2944,23 +2944,23 @@ struct TexEnvData {
 }
 
 #[derive(Clone, Debug)]
-struct MaterialData {
-    name: String,
-    shader: PPtr,
-    valid_keywords: Vec<String>,
-    invalid_keywords: Vec<String>,
-    shader_keywords: Option<String>,
-    lightmap_flags: u32,
-    enable_instancing_variants: bool,
-    double_sided_gi: bool,
-    custom_render_queue: i32,
-    string_tag_map: Vec<(String, String)>,
-    disabled_shader_passes: Vec<String>,
-    tex_envs: Vec<TexEnvData>,
-    ints: Vec<(String, i32)>,
-    floats: Vec<(String, f32)>,
-    colors: Vec<(String, [f32; 4])>,
-    layout: &'static str,
+pub(crate) struct MaterialData {
+    pub(crate) name: String,
+    pub(crate) shader: PPtr,
+    pub(crate) valid_keywords: Vec<String>,
+    pub(crate) invalid_keywords: Vec<String>,
+    pub(crate) shader_keywords: Option<String>,
+    pub(crate) lightmap_flags: u32,
+    pub(crate) enable_instancing_variants: bool,
+    pub(crate) double_sided_gi: bool,
+    pub(crate) custom_render_queue: i32,
+    pub(crate) string_tag_map: Vec<(String, String)>,
+    pub(crate) disabled_shader_passes: Vec<String>,
+    pub(crate) tex_envs: Vec<TexEnvData>,
+    pub(crate) ints: Vec<(String, i32)>,
+    pub(crate) floats: Vec<(String, f32)>,
+    pub(crate) colors: Vec<(String, [f32; 4])>,
+    pub(crate) layout: &'static str,
 }
 
 /// One serialized string array (count + strings).
@@ -3127,7 +3127,7 @@ fn try_parse_material(payload: &[u8], little: bool, generation_6000: bool) -> Op
 /// sharedassets0, lives outside that file's table —
 /// measured 2026-12-19, FR-01 proof run: the strict
 /// form refused 20 of 30 genuine materials).
-fn parse_material(
+pub(crate) fn parse_material(
     payload: &[u8],
     little: bool,
     class_of: &std::collections::HashMap<i64, i64>,

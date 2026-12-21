@@ -74,7 +74,8 @@ use fathom_core::limits::{
     UNITY_BLOCKS_INFO_BYTES_MAX, UNITY_BUNDLE_TARGET_BYTES_MAX, UNITY_EXTERNALS_MAX,
     UNITY_EXTRACT_BYTES_MAX, UNITY_EXTRACT_CARVES_MAX, UNITY_MB_FILES_MAX, UNITY_MB_OBJECTS_MAX,
     UNITY_MB_WALK_DEPTH_MAX, UNITY_MEDIA_OBJECTS_MAX, UNITY_METADATA_BYTES_MAX,
-    UNITY_NODE_BYTES_MAX, UNITY_NODES_MAX, UNITY_OBJECTS_MAX, UNITY_TYPES_MAX,
+    UNITY_NODE_BYTES_MAX, UNITY_NODES_MAX, UNITY_OBJECTS_MAX, UNITY_SHADER_PROGRAMS_MAX,
+    UNITY_TYPES_MAX,
 };
 use fathom_core::paths;
 use fathom_core::proof;
@@ -4009,6 +4010,7 @@ pub fn extract_unity_bundle(
 // unparsed with the reason — never guessed.
 
 const CLASS_ANIMATION_CLIP: i64 = 74;
+const CLASS_SHADER: i64 = 48;
 const CLASS_AUDIO_CLIP: i64 = 83;
 const CLASS_SPRITE: i64 = 213;
 const CLASS_VIDEO_CLIP: i64 = 329;
@@ -5160,7 +5162,7 @@ pub(crate) struct MediaSource {
     pub(crate) display: String,
 }
 
-fn media_sources(target: &Path) -> Result<(Vec<MediaSource>, Vec<Value>), FathomError> {
+pub(crate) fn media_sources(target: &Path) -> Result<(Vec<MediaSource>, Vec<Value>), FathomError> {
     let (candidates, _capped, _unreadable) = walk_mb_candidates(target);
     let mut sources = Vec::new();
     let mut failed = Vec::new();
@@ -6668,6 +6670,350 @@ pub fn extract_unity_audio_clips(
         && subsounds_total == subsounds_decoded;
     Ok(evidence.to_value())
 }
+/// Resolve the compiled shader programs of every Shader
+/// object (class 48) under a Unity data directory: locate
+/// each payload's compiled-blob tail by validated scan,
+/// carve the D3D11 platform's DXBC containers, census
+/// every program, and decompile each to readable shader
+/// mathematics through the system vkd3d-compiler /
+/// spirv-cross route (see `unity_shader`). Decompilation
+/// recovers the compiled programs' mathematics, NOT the
+/// original ShaderLab source text, names, or comments.
+/// Shaders whose blob tail does not validate are reported
+/// metadata-only, never guessed at. Carved programs and
+/// decompiled texts land in `output_dir` when supplied.
+#[allow(clippy::too_many_lines)]
+pub fn resolve_unity_shaders(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let target_raw = require_str(args, "target")?;
+    let target = paths::validate_target(config, Path::new(target_raw))?;
+    let metadata = std::fs::metadata(&target).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot stat target {}: {error}", target.display()),
+        )
+    })?;
+    if !metadata.is_dir() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "resolve_unity_shaders target {} is not a directory",
+                target.display()
+            ),
+        ));
+    }
+    let out_dir = match args.get("output_dir").and_then(Value::as_str) {
+        Some(raw) => Some(paths::validate_output_dir(config, Path::new(raw))?),
+        None => None,
+    };
+    if let Some(dir) = &out_dir {
+        std::fs::create_dir_all(dir).map_err(|error| {
+            FathomError::new(
+                ErrorCode::TargetUnavailable,
+                format!("cannot create output_dir {}: {error}", dir.display()),
+            )
+        })?;
+    }
+    let want_decompile = args
+        .get("decompile")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let (sources, mut failed) = media_sources(&target)?;
+    if sources.is_empty() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "no readable SerializedFiles under {} ({} failed)",
+                target.display(),
+                failed.len()
+            ),
+        ));
+    }
+    let versions = if want_decompile {
+        crate::unity_shader::decompiler_versions()
+    } else {
+        json!({"available": false, "spirv_cross": null, "vkd3d_compiler": null})
+    };
+    let decompiler_available = versions["available"].as_bool().unwrap_or(false);
+    let scratch =
+        std::env::temp_dir().join(format!("fathom-shader-resolve-{}", std::process::id()));
+    if want_decompile && decompiler_available {
+        let _ = std::fs::create_dir_all(&scratch);
+    }
+    let sanitize = |name: &str| -> String {
+        name.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect()
+    };
+    let mut shader_rows: Vec<Value> = Vec::new();
+    let mut per_file: Vec<Value> = Vec::new();
+    let mut totals: BTreeMap<String, u64> = BTreeMap::new();
+    let mut programs_seen = 0_usize;
+    let mut programs_capped = false;
+    for source in &sources {
+        let summary = match source.source.parse_capped(UNITY_MB_OBJECTS_MAX) {
+            Ok(summary) => summary,
+            Err(error) => {
+                failed.push(json!({"error": error.message, "source": source.display}));
+                continue;
+            }
+        };
+        let mut file_shaders = 0_u64;
+        for payload in &summary.payloads {
+            if payload.class_id != CLASS_SHADER {
+                continue;
+            }
+            file_shaders += 1;
+            *totals.entry("shaders".to_string()).or_insert(0) += 1;
+            let slice = source
+                .source
+                .payload(&summary, payload)
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let mut row = json!({
+                "file": source.display,
+                "path_id": payload.path_id,
+                "payload_bytes": payload.byte_size,
+            });
+            let Some(tail) = crate::unity_shader::parse_shader_tail(&slice, summary.little) else {
+                row["name"] = Value::Null;
+                row["verdict"] = json!("metadata_only_no_blob");
+                *totals
+                    .entry("metadata_only_no_blob".to_string())
+                    .or_insert(0) += 1;
+                shader_rows.push(row);
+                continue;
+            };
+            row["name"] = match &tail.name {
+                Some(name) => json!(name),
+                None => Value::Null,
+            };
+            let display_name = tail
+                .name
+                .clone()
+                .unwrap_or_else(|| format!("shader_{}", payload.path_id));
+            let blob = &slice[tail.blob_range.clone()];
+            let mut platform_rows: Vec<Value> = Vec::new();
+            let mut d3d_programs = 0_u64;
+            let mut resolved = 0_u64;
+            let mut asm_only = 0_u64;
+            let mut program_failed = 0_u64;
+            let mut has_d3d = false;
+            for platform in &tail.platforms {
+                let mut segment_rows: Vec<Value> = Vec::new();
+                for (seg_index, segment) in platform.segments.iter().enumerate() {
+                    let seg_bytes = &blob[segment.offset as usize
+                        ..(segment.offset + segment.compressed_len) as usize];
+                    let Some(stream) = crate::unity_shader::decompress_segment(
+                        seg_bytes,
+                        segment.compressed_len,
+                        segment.decompressed_len,
+                    ) else {
+                        segment_rows.push(json!({
+                            "segment": seg_index,
+                            "verdict": "decompress_failed",
+                        }));
+                        continue;
+                    };
+                    let mut segment_row = json!({
+                        "segment": seg_index,
+                        "compressed_bytes": segment.compressed_len,
+                        "stream_bytes": stream.len(),
+                        "stream_sha256": sha256_hex(&stream),
+                    });
+                    if platform.platform_id == 4 {
+                        has_d3d = true;
+                        let mut program_rows: Vec<Value> = Vec::new();
+                        for (pos, info) in crate::unity_shader::carve_dxbc(&stream) {
+                            let program = &stream[pos..pos + info.total_size];
+                            d3d_programs += 1;
+                            *totals.entry("programs".to_string()).or_insert(0) += 1;
+                            let base = format!(
+                                "{}__pid{}__p{}s{}i{}",
+                                sanitize(&display_name),
+                                payload.path_id,
+                                platform.platform_id,
+                                seg_index,
+                                program_rows.len(),
+                            );
+                            let mut program_row = json!({
+                                "index": program_rows.len(),
+                                "offset_in_stream": pos,
+                                "stage": info.stage,
+                                "model": info.model,
+                                "bytes": info.total_size,
+                                "sha256": sha256_hex(program),
+                                "chunks": info.chunks,
+                                "inputs": info.inputs,
+                                "outputs": info.outputs,
+                            });
+                            if let Some(dir) = &out_dir {
+                                let dxbc_name = format!("{base}.dxbc");
+                                if std::fs::write(dir.join(&dxbc_name), program).is_ok() {
+                                    program_row["file"] = json!(dxbc_name);
+                                }
+                            }
+                            if programs_seen >= UNITY_SHADER_PROGRAMS_MAX {
+                                programs_capped = true;
+                                program_row["verdict"] = json!("skipped_cap");
+                            } else if !want_decompile {
+                                program_row["verdict"] = json!("extracted");
+                            } else if !decompiler_available {
+                                program_row["verdict"] = json!("extracted_decompiler_unavailable");
+                            } else {
+                                programs_seen += 1;
+                                match crate::unity_shader::decompile_dxbc(
+                                    program,
+                                    info.model.as_deref(),
+                                    &scratch,
+                                ) {
+                                    Ok(decompiled) => {
+                                        resolved += 1;
+                                        if decompiled.route() == "d3d-asm" {
+                                            asm_only += 1;
+                                        }
+                                        *totals
+                                            .entry(format!("route_{}", decompiled.route()))
+                                            .or_insert(0) += 1;
+                                        program_row["verdict"] = json!("resolved");
+                                        program_row["route"] = json!(decompiled.route());
+                                        program_row["decompiled_bytes"] =
+                                            json!(decompiled.text().len());
+                                        program_row["decompiled_sha256"] =
+                                            json!(sha256_hex(decompiled.text().as_bytes()));
+                                        if let Some(dir) = &out_dir {
+                                            let out_name =
+                                                format!("{base}.{}.txt", decompiled.route());
+                                            if std::fs::write(
+                                                dir.join(&out_name),
+                                                decompiled.text(),
+                                            )
+                                            .is_ok()
+                                            {
+                                                program_row["decompiled_file"] = json!(out_name);
+                                            }
+                                        }
+                                    }
+                                    Err(error) => {
+                                        program_failed += 1;
+                                        program_row["verdict"] = json!("failed");
+                                        program_row["error"] = json!(error);
+                                    }
+                                }
+                            }
+                            program_rows.push(program_row);
+                        }
+                        segment_row["programs"] = json!(program_rows);
+                    }
+                    segment_rows.push(segment_row);
+                }
+                platform_rows.push(json!({
+                    "platform_id": platform.platform_id,
+                    "platform": crate::unity_shader::platform_name(platform.platform_id),
+                    "segments": segment_rows,
+                }));
+            }
+            row["platforms"] = json!(platform_rows);
+            let verdict = if !has_d3d {
+                "extracted_no_d3d_programs"
+            } else if !want_decompile {
+                "extracted"
+            } else if !decompiler_available {
+                "extracted_decompiler_unavailable"
+            } else if program_failed > 0 && resolved == 0 {
+                "unresolved"
+            } else if program_failed > 0 {
+                "partially_resolved"
+            } else if asm_only > 0 {
+                "resolved_with_asm_fallback"
+            } else {
+                "resolved"
+            };
+            row["verdict"] = json!(verdict);
+            row["d3d_programs"] = json!(d3d_programs);
+            row["programs_resolved"] = json!(resolved);
+            *totals.entry(verdict.to_string()).or_insert(0) += 1;
+            shader_rows.push(row);
+        }
+        source.source.release();
+        per_file.push(json!({
+            "file": source.display,
+            "object_count": summary.object_count,
+            "shader_count": file_shaders,
+            "unity_version": summary.unity_version,
+        }));
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    let record = json!({
+        "decompiler": versions,
+        "files": per_file,
+        "output_dir": out_dir.map(|dir| dir.display().to_string()),
+        "shaders": shader_rows,
+        "target": target.display().to_string(),
+        "totals": totals,
+    });
+    let canonical = serde_json::to_string(&record).unwrap_or_default();
+    let key = sha256_hex(canonical.as_bytes());
+    let (digest, retention_note) =
+        match proof::retain_export(config, &key, "unity_shader_resolution", &record) {
+            Ok(digest) => (Some(digest), None),
+            Err(error) => (None, Some(error.message)),
+        };
+    let mut facts = record.clone();
+    facts["export_digest"] = match &digest {
+        Some(digest) => json!(digest),
+        None => Value::Null,
+    };
+    let mut evidence = Evidence::new("resolve_unity_shaders", "unity");
+    evidence.add_finding(Finding::new(
+        "unity_shader_resolution",
+        Confidence::Observed,
+        facts,
+    ));
+    if let Some(note) = retention_note {
+        evidence.add_unknown(
+            "retention",
+            format!("resolution retention failed ({note}); the resolution facts stand, but no proof can bind this run"),
+        );
+    }
+    if !failed.is_empty() {
+        evidence.add_unknown(
+            "sources",
+            format!(
+                "{} source(s) could not be resolved: {}",
+                failed.len(),
+                failed
+                    .iter()
+                    .map(|row| format!("{} ({})", row["source"], row["error"]))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
+        );
+    }
+    if programs_capped {
+        evidence.add_unknown(
+            "programs",
+            format!(
+                "decompilation stopped at UNITY_SHADER_PROGRAMS_MAX ({UNITY_SHADER_PROGRAMS_MAX}); further programs are recorded as skipped_cap, never dropped"
+            ),
+        );
+    }
+    evidence.coverage.examined = sources.len() as u64;
+    evidence.coverage.total = sources.len() as u64;
+    evidence.coverage.exhaustive = evidence.unknowns.is_empty();
+    Ok(evidence.to_value())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
