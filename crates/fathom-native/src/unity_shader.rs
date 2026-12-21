@@ -111,10 +111,6 @@ fn read_u32(bytes: &[u8], at: usize, little: bool) -> Option<u32> {
     })
 }
 
-fn align4(at: usize) -> usize {
-    at.div_ceil(4) * 4
-}
-
 /// Try to parse and fully validate a blob tail beginning
 /// at `start`. Returns the tail on success.
 fn try_tail(payload: &[u8], start: usize, little: bool) -> Option<ShaderTail> {
@@ -124,16 +120,18 @@ fn try_tail(payload: &[u8], start: usize, little: bool) -> Option<ShaderTail> {
     if !(1..=32).contains(&platform_count) {
         return None;
     }
+    // The platform ids are a u32 array (the single-platform
+    // case reads identically to a byte plus padding, which
+    // is how the layout hides in small payloads).
     let mut platform_ids: Vec<u8> = Vec::new();
     for _ in 0..platform_count {
-        let id = *payload.get(at)?;
-        at += 1;
-        if id > 64 || platform_ids.contains(&id) {
+        let id = read_u32(payload, at, little)?;
+        at += 4;
+        if id > 64 || platform_ids.contains(&(id as u8)) {
             return None;
         }
-        platform_ids.push(id);
+        platform_ids.push(id as u8);
     }
-    at = align4(at);
     // Three tables in order: offsets, compressed lengths,
     // decompressed lengths. Each is an outer array with one
     // inner array per platform.
@@ -213,43 +211,11 @@ fn try_tail(payload: &[u8], start: usize, little: bool) -> Option<ShaderTail> {
             segments,
         });
     }
-    // The shader name is the length-prefixed string whose
-    // bytes end (modulo zeroed 4-alignment padding) exactly
-    // where the tail begins: [u32 length][bytes][0..3 pad].
-    // The length word precedes the bytes, so candidate
-    // length words are scanned backwards from the tail
-    // start and the first whose string lands exactly on
-    // the boundary wins. (Fix, shader-capability lane
-    // 2026-12-20: the first form read the string BEFORE
-    // its length word and never matched a real name.)
-    let mut name = None;
-    let scan_floor = start.saturating_sub(4 + 256 + 4);
-    for len_at in (scan_floor..start.saturating_sub(4)).rev() {
-        let Some(len) = read_u32(payload, len_at, little) else {
-            continue;
-        };
-        let len = len as usize;
-        if !(1..=256).contains(&len) {
-            continue;
-        }
-        let str_start = len_at + 4;
-        let str_end = str_start + len;
-        if str_end > start || start - str_end >= 4 {
-            continue;
-        }
-        if !payload[str_end..start].iter().all(|byte| *byte == 0) {
-            continue;
-        }
-        if let Ok(text) = std::str::from_utf8(&payload[str_start..str_end])
-            && text.chars().all(|c| c.is_ascii_graphic() || c == ' ')
-            && !text.is_empty()
-        {
-            name = Some(text.to_string());
-            break;
-        }
-    }
+    // The shader name is recovered by the caller, which
+    // knows where the tail begins (see parse_shader_tail).
+    let _ = start;
     Some(ShaderTail {
-        name,
+        name: None,
         platforms,
         blob_range: at..blob_end,
     })
@@ -263,11 +229,45 @@ pub fn parse_shader_tail(payload: &[u8], little: bool) -> Option<ShaderTail> {
         return None;
     }
     for start in 0..payload.len() - 4 {
-        if let Some(tail) = try_tail(payload, start, little) {
+        if let Some(mut tail) = try_tail(payload, start, little) {
+            tail.name = recover_name(payload, start, little);
             return Some(tail);
         }
     }
     None
+}
+
+/// Recover the shader's name: the parsed form stores it
+/// (SerializedShader.m_Name) as a length-prefixed string a
+/// short run of mostly-empty trailer fields before the
+/// blob tail. The name of record is the LAST length-
+/// prefixed printable string ending before the tail
+/// begins; trailing fields after it (custom-editor and
+/// fallback names) are empty in shipped builds, so the
+/// last string is the name. Advisory only: a payload
+/// whose name does not recover still resolves.
+fn recover_name(payload: &[u8], tail_start: usize, little: bool) -> Option<String> {
+    let mut best: Option<(usize, String)> = None;
+    let mut at = 0_usize;
+    while at + 4 <= tail_start {
+        let Some(len) = read_u32(payload, at, little) else {
+            break;
+        };
+        let len = len as usize;
+        if (2..=128).contains(&len) && at + 4 + len <= tail_start {
+            let bytes = &payload[at + 4..at + 4 + len];
+            if let Ok(text) = std::str::from_utf8(bytes) {
+                if !text.is_empty() && text.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
+                    let end = at + 4 + len;
+                    if best.as_ref().is_none_or(|(prev, _)| end > *prev) {
+                        best = Some((end, text.to_string()));
+                    }
+                }
+            }
+        }
+        at += 1;
+    }
+    best.map(|(_, name)| name)
 }
 
 /// Decompress one blob segment: stored verbatim when the
@@ -451,9 +451,20 @@ fn run_capture(program: &str, args: &[&str]) -> Result<std::process::Output, Str
 /// record. `available` is true when both binaries answer.
 pub fn decompiler_versions() -> Value {
     let probe = |program: &str| -> Option<String> {
+        // spirv-cross answers --version on stderr with a
+        // non-zero exit; vkd3d-compiler answers on stdout.
+        // Either stream's first line is the version of
+        // record; a binary that cannot be spawned at all
+        // is the unavailable case.
         let output = run_capture(program, &["--version"]).ok()?;
-        let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if text.is_empty() { None } else { Some(text) }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let text = if stdout.trim().is_empty() {
+            stderr.trim()
+        } else {
+            stdout.trim()
+        };
+        text.lines().next().map(str::to_string)
     };
     let vkd3d = probe("vkd3d-compiler");
     let spirv_cross = probe("spirv-cross");
@@ -620,12 +631,9 @@ mod tests {
         while payload.len() % 4 != 0 {
             payload.push(0);
         }
-        // Platforms: count 1, id 4 (D3D11), aligned.
+        // Platforms: count 1, then the id as a u32 (D3D11).
         payload.extend_from_slice(&1_u32.to_le_bytes());
-        payload.push(4);
-        while payload.len() % 4 != 0 {
-            payload.push(0);
-        }
+        payload.extend_from_slice(&4_u32.to_le_bytes());
         // Three tables.
         for values in [
             &[0_u32][..],
