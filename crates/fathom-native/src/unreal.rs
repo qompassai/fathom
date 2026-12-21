@@ -3100,7 +3100,7 @@ fn encode_entry_segment(entry: &PakWriteEntry, offset: u64) -> Result<Vec<u8>, F
 /// at `version` (11 or 12 — the reader's supported pair,
 /// whose layouts are identical): data area, primary index,
 /// full directory index, the 17 zero bytes (encryption GUID
-/// + encrypted-index flag) UE's writer leaves ahead of the
+/// and encrypted-index flag) UE's writer leaves ahead of the
 /// footer, and the footer. The path-hash index is NOT
 /// emitted (present flag 0): the hash function UE's writer
 /// seeds into it matched no standard candidate in the
@@ -3315,14 +3315,23 @@ fn build_pak(
 /// The writer's report document: the same evidence shape
 /// the reader returns, carrying the output's own subject
 /// facts and one row per written entry.
+/// The layout facts of the pak being written, grouped so
+/// the writer's report builder takes them as one value:
+/// the footer version, the mount point, and the path-hash
+/// seed (carried into the report verbatim; the writer
+/// emits no path-hash index -- see `build_pak`).
+struct PakLayout<'a> {
+    version: u32,
+    mount_point: &'a str,
+    path_hash_seed: u64,
+}
+
 fn pak_write_report(
     tool: &str,
     config: &Config,
     source_path: &Path,
     output_path: &Path,
-    version: u32,
-    mount_point: &str,
-    path_hash_seed: u64,
+    layout: PakLayout<'_>,
     entries: &[PakWriteEntry],
     extra_facts: Value,
 ) -> Result<Value, FathomError> {
@@ -3342,13 +3351,13 @@ fn pak_write_report(
         .collect();
     let mut record = json!({
         "declared_entries": entries.len(),
-        "mount_point": mount_point,
+        "mount_point": layout.mount_point,
         "output_path": output_path.display().to_string(),
         "output_sha256": output.sha256,
         "output_size": output.size_bytes,
         "path_hash_index_present": false,
-        "path_hash_seed": path_hash_seed,
-        "version": version,
+        "path_hash_seed": layout.path_hash_seed,
+        "version": layout.version,
     });
     if let (Some(target), Some(extra)) = (record.as_object_mut(), extra_facts.as_object()) {
         for (key, value) in extra {
@@ -3526,9 +3535,11 @@ pub fn write_unreal_pak(
         config,
         &spec_path,
         &output_path,
-        version,
-        mount_point,
-        path_hash_seed,
+        PakLayout {
+            version,
+            mount_point,
+            path_hash_seed,
+        },
         &entries,
         json!({"mode": "build_spec"}),
     )
@@ -3767,9 +3778,11 @@ pub fn repack_unreal_pak(
         config,
         &path,
         &output_path,
-        version,
-        &index.mount_point,
-        index.path_hash_seed,
+        PakLayout {
+            version,
+            mount_point: index.mount_point.as_str(),
+            path_hash_seed: index.path_hash_seed,
+        },
         &entries,
         json!({
             "mode": "repack",
