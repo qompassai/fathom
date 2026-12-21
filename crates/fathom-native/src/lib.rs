@@ -613,8 +613,10 @@ pub fn register(registry: &mut Registry) {
             "census_fsb5_container",
             ToolClass::Read,
             "fmod",
-            "Census one FMOD FSB5 container (a standalone bank or a Unity \
-             .resource holding several banks concatenated): per bank and \
+            "Census one FMOD FSB5 container (a standalone bank, a Unity \
+             .resource holding several banks concatenated, or an FMOD \
+             .bank RIFF/FEV wrapper whose FSB5 payload is located and \
+             carved automatically): per bank and \
              subsound — codec, channels, sample rate, sample count, \
              duration, data offset/size, name-table name, and loop points \
              when the header carries them. Nothing is decoded or played",

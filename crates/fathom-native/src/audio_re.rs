@@ -1,7 +1,10 @@
 //! Containerised-audio reverse engineering (D-989):
-//! FMOD FSB5 banks (standalone or embedded as Unity
+//! FMOD FSB5 banks (standalone, embedded as Unity
 //! `.resource` files, which are one or more FSB5 banks
-//! concatenated back to back), CRI Atom ACB cue sheets
+//! concatenated back to back, or carried inside an FMOD
+//! Studio `.bank` file — a RIFF/FEV wrapper whose FSB5
+//! payload the parser locates and carves automatically,
+//! TOOLING-GAP-250-1's second rung), CRI Atom ACB cue sheets
 //! with their embedded AFS2 wave archive, RPG Maker MV
 //! encrypted audio, and measured analysis of single
 //! audio files.
@@ -380,12 +383,111 @@ fn parse_fsb5_sample_headers(
     subsounds
 }
 
+/// Bound on FSB5-magic candidates examined while
+/// carving an FMOD `.bank` wrapper: a real wrapper
+/// carries its payload at the first validated candidate;
+/// the bound keeps a hostile wrapper's scan finite.
+const FSB5_CARVE_CANDIDATES_MAX: usize = 1024;
+
+/// Bound on the chunk size used by the wrapper scan.
+const FSB5_CARVE_CHUNK_BYTES: usize = 64 * 1024;
+
+/// Whether the file opens with the FMOD Studio `.bank`
+/// wrapper signature: a RIFF header whose form type is
+/// `FEV ` (FMOD's event/bank container).
+fn is_fmod_bank_wrapper(file: &mut File) -> Result<bool> {
+    let head = read_at(file, 0, 12)?;
+    Ok(head.len() == 12 && &head[0..4] == b"RIFF" && &head[8..12] == b"FEV ")
+}
+
+/// Validate one FSB5-magic candidate inside a wrapper:
+/// the header must declare a published version, a
+/// subsound count inside the census bound, and a total
+/// bank size that fits in the bytes remaining. Returns
+/// the declared bank size when the candidate validates.
+fn fsb5_candidate_bank_size(file: &mut File, file_len: u64, at: u64) -> Result<Option<u64>> {
+    if at + 28 > file_len {
+        return Ok(None);
+    }
+    let head = read_at(file, at, 28)?;
+    let version = u32_le(&head, 4).unwrap_or(0);
+    let base_header_size: u64 = match version {
+        0 => 0x40,
+        1 => 0x3C,
+        _ => return Ok(None),
+    };
+    let declared_subsounds = u32_le(&head, 8).unwrap_or(0) as usize;
+    if declared_subsounds == 0 || declared_subsounds > FSB5_SUBSOUNDS_MAX {
+        return Ok(None);
+    }
+    let bank_size = base_header_size
+        + u64::from(u32_le(&head, 12).unwrap_or(0))
+        + u64::from(u32_le(&head, 16).unwrap_or(0))
+        + u64::from(u32_le(&head, 20).unwrap_or(0));
+    if bank_size < base_header_size || at + bank_size > file_len {
+        return Ok(None);
+    }
+    Ok(Some(bank_size))
+}
+
+/// Locate the FSB5 payload inside an FMOD `.bank`
+/// (RIFF/FEV) wrapper: a deterministic scan for the
+/// FSB5 magic, each candidate validated against the
+/// published header layout (see
+/// `fsb5_candidate_bank_size`). The first validated
+/// candidate is the payload offset; nothing is
+/// hard-coded per title. `Ok(None)` means the wrapper
+/// carries no valid FSB5 payload.
+fn find_fsb5_payload_offset(file: &mut File, file_len: u64) -> Result<Option<u64>> {
+    let mut candidates = 0usize;
+    let mut base = 0u64;
+    let mut carry: Vec<u8> = Vec::new();
+    while base < file_len {
+        let want = FSB5_CARVE_CHUNK_BYTES.min((file_len - base) as usize);
+        let chunk = read_at(file, base, want)?;
+        if chunk.is_empty() {
+            break;
+        }
+        let mut window = carry.clone();
+        window.extend_from_slice(&chunk);
+        let window_base = base - carry.len() as u64;
+        let mut search_from = 0usize;
+        while let Some(found) = window[search_from..]
+            .windows(4)
+            .position(|w| w == b"FSB5")
+            .map(|pos| search_from + pos)
+        {
+            let at = window_base + found as u64;
+            search_from = found + 1;
+            if at == 0 {
+                continue;
+            }
+            candidates += 1;
+            if candidates > FSB5_CARVE_CANDIDATES_MAX {
+                return Err(unsupported(format!(
+                    "FMOD .bank wrapper scan examined {FSB5_CARVE_CANDIDATES_MAX} FSB5-magic candidates without a valid payload; scan stops at the bound"
+                )));
+            }
+            if fsb5_candidate_bank_size(file, file_len, at)?.is_some() {
+                return Ok(Some(at));
+            }
+        }
+        let keep = window.len().min(3);
+        carry = window[window.len() - keep..].to_vec();
+        base += chunk.len() as u64;
+    }
+    Ok(None)
+}
+
 /// Parse every FSB5 bank in a file (a Unity `.resource`
 /// is several banks concatenated; bank N+1 starts
-/// exactly where bank N's declared size ends). Returns
-/// the banks plus file-level limitations; a file whose
-/// first bank does not parse is an error, a later
-/// inconsistency is Partial evidence.
+/// exactly where bank N's declared size ends). An FMOD
+/// Studio `.bank` file (RIFF/FEV wrapper) is carved
+/// first: bank iteration starts at the located FSB5
+/// payload, whose offset the returned banks carry.
+/// Returns the banks plus file-level limitations; a
+/// file whose first bank does not parse is an error, a
+/// later inconsistency is Partial evidence.
 pub(crate) fn parse_fsb5_banks(
     file: &mut File,
     file_len: u64,
@@ -393,6 +495,16 @@ pub(crate) fn parse_fsb5_banks(
     let mut banks: Vec<Fsb5Bank> = Vec::new();
     let mut file_limitations: Vec<String> = Vec::new();
     let mut offset = 0u64;
+    if file_len >= 12 && is_fmod_bank_wrapper(file)? {
+        match find_fsb5_payload_offset(file, file_len)? {
+            Some(at) => offset = at,
+            None => {
+                return Err(unsupported(
+                    "FMOD .bank (RIFF/FEV) wrapper contains no valid FSB5 payload".into(),
+                ));
+            }
+        }
+    }
     while offset < file_len {
         if banks.len() >= FSB5_BANKS_MAX {
             file_limitations.push(format!(
@@ -626,6 +738,12 @@ pub fn census_fsb5_container(_registry: &Registry, config: &Config, args: &Value
     evidence.coverage.examined = total_subsounds;
     evidence.coverage.total = total_subsounds;
     evidence.coverage.exhaustive = evidence.unknowns.is_empty();
+    let wrapper_prefix_bytes = banks.first().map(|bank| bank.bank_offset).unwrap_or(0);
+    let format = if wrapper_prefix_bytes > 0 {
+        "FMOD FSB5 inside an FMOD .bank (RIFF/FEV) wrapper; the payload was located and carved automatically"
+    } else {
+        "FMOD FSB5 (one or more banks concatenated; a Unity .resource is this form)"
+    };
     evidence.add_finding(
         Finding::new(
             "fsb5_census",
@@ -634,9 +752,10 @@ pub fn census_fsb5_container(_registry: &Registry, config: &Config, args: &Value
                 "bank_count": banks.len(),
                 "banks": bank_rows,
                 "export_digest": digest,
-                "format": "FMOD FSB5 (one or more banks concatenated; a Unity .resource is this form)",
+                "format": format,
                 "subsound_count": total_subsounds,
                 "target_sha256": sha256,
+                "wrapper_prefix_bytes": wrapper_prefix_bytes,
             }),
         )
         .with_limitation(
@@ -3596,6 +3715,100 @@ mod tests {
         let parsed = &banks[0].subsounds[0];
         assert_eq!(parsed.name.as_deref(), Some("theme_main"));
         assert_eq!(parsed.channels, Some(6));
+    }
+
+    /// Wrap an FSB5 payload in a minimal FMOD `.bank`
+    /// (RIFF/FEV) wrapper with a junk prefix chunk.
+    fn fsb5_bank_wrapper_bytes(payload: &[u8]) -> Vec<u8> {
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(b"FEV ");
+        out.extend_from_slice(b"LIST");
+        out.extend_from_slice(&[0xABu8; 37]);
+        out.extend_from_slice(payload);
+        out
+    }
+
+    #[test]
+    fn validation_fsb5_bank_wrapper_is_carved() {
+        let payload = fsb5_bank_bytes(15, &[fixture_sub(10_164, 96)], Some(&["theme_main"]));
+        let wrapped = fsb5_bank_wrapper_bytes(&payload);
+        let prefix = (wrapped.len() - payload.len()) as u64;
+        let (banks, limitations) = parse_bytes(&wrapped, "fsb-bank-carve");
+        assert!(limitations.is_empty(), "{limitations:?}");
+        assert_eq!(banks.len(), 1);
+        assert_eq!(banks[0].bank_offset, prefix);
+        assert_eq!(banks[0].subsounds.len(), 1);
+        assert_eq!(banks[0].subsounds[0].name.as_deref(), Some("theme_main"));
+        assert_eq!(banks[0].subsounds[0].num_samples, 10_164);
+    }
+
+    #[test]
+    fn validation_fsb5_bank_wrapper_skips_decoy_magic() {
+        let payload = fsb5_bank_bytes(2, &[fixture_sub(100, 64)], None);
+        let mut wrapped = fsb5_bank_wrapper_bytes(&payload);
+        // Plant a decoy FSB5 magic with an unpublished
+        // version in the wrapper prefix; the scan must
+        // reject it and find the real payload.
+        let decoy_at = 16usize;
+        wrapped[decoy_at..decoy_at + 4].copy_from_slice(b"FSB5");
+        wrapped[decoy_at + 4..decoy_at + 8].copy_from_slice(&9u32.to_le_bytes());
+        let prefix = (wrapped.len() - payload.len()) as u64;
+        let (banks, _) = parse_bytes(&wrapped, "fsb-bank-decoy");
+        assert_eq!(banks.len(), 1);
+        assert_eq!(banks[0].bank_offset, prefix);
+        assert_eq!(banks[0].subsounds.len(), 1);
+    }
+
+    #[test]
+    fn adversarial_fsb5_bank_wrapper_without_payload_is_refused() {
+        let dir = scratch("fsb-bank-empty");
+        let path = write_temp(&dir, "in.bank", b"RIFF\x00\x00\x00\x00FEV no payload here");
+        let mut file = File::open(&path).unwrap();
+        let len = std::fs::metadata(&path).unwrap().len();
+        let err = match parse_fsb5_banks(&mut file, len) {
+            Ok(_) => panic!("must refuse"),
+            Err(error) => error,
+        };
+        assert!(
+            err.message.contains("no valid FSB5 payload"),
+            "{}",
+            err.message
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn adversarial_fsb5_bank_wrapper_decoy_only_is_refused() {
+        let mut wrapped: Vec<u8> = Vec::new();
+        wrapped.extend_from_slice(b"RIFF");
+        wrapped.extend_from_slice(&0u32.to_le_bytes());
+        wrapped.extend_from_slice(b"FEV ");
+        wrapped.extend_from_slice(b"FSB5");
+        wrapped.extend_from_slice(&9u32.to_le_bytes()); // unpublished version
+        wrapped.extend_from_slice(&[0u8; 64]);
+        let dir = scratch("fsb-bank-decoy-only");
+        let path = write_temp(&dir, "in.bank", &wrapped);
+        let mut file = File::open(&path).unwrap();
+        let len = wrapped.len() as u64;
+        assert!(parse_fsb5_banks(&mut file, len).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn adversarial_fsb5_embedded_in_non_wrapper_is_refused() {
+        // Raw behaviour unchanged: an FSB5 payload behind
+        // a non-RIFF/FEV prefix is not carved.
+        let payload = fsb5_bank_bytes(2, &[fixture_sub(100, 64)], None);
+        let mut bytes = b"JUNKJUNK".to_vec();
+        bytes.extend_from_slice(&payload);
+        let dir = scratch("fsb-nonwrapper");
+        let path = write_temp(&dir, "in.bin", &bytes);
+        let mut file = File::open(&path).unwrap();
+        let len = bytes.len() as u64;
+        assert!(parse_fsb5_banks(&mut file, len).is_err());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
