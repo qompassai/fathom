@@ -11,10 +11,12 @@
 [workspace]
 members = [
     "crates/chainloader-core",
+    "crates/edi-player",
     "crates/fathom-a2a",
     "crates/fathom-art",
     "crates/fathom-cli",
     "crates/fathom-core",
+    "crates/fathom-crypto",
     "crates/fathom-intake",
     "crates/fathom-js",
     "crates/fathom-managed",
@@ -34,7 +36,7 @@ resolver = "2"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.88"
-version = "0.9.9"
+version = "0.9.12"
 
 [workspace.dependencies]
 axum = "0.8"

@@ -1,0 +1,12 @@
+[package]
+name = "fathom-crypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Rijndael-256-CBC-PKCS7 protected Unity bundle-store decryption with runtime-assembled keys (SiNiSistar 2 RE landing, 2026-12-20)"
+
+[dependencies]
+
+[dev-dependencies]
+serde_json.workspace = true

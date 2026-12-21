@@ -69,6 +69,7 @@ pub mod mvmz;
 pub mod nwjs;
 pub mod pe_exception;
 pub mod pgmmv;
+pub mod pgmmv_decrypt;
 pub mod protected_metadata;
 pub mod pycensus;
 pub mod python;
@@ -78,10 +79,12 @@ pub mod rijndael;
 pub mod rpgmaker;
 pub mod rpyc;
 pub mod sections;
+pub mod shader_bytecode;
 pub mod spec;
 pub mod spine;
 pub mod spine_grammar;
 pub mod spine_skel;
+pub mod mz_data;
 pub mod srd_data;
 pub mod swift_demangle;
 pub mod system4;
@@ -96,6 +99,8 @@ pub mod unity_clip_census;
 pub mod unity_expand;
 pub mod unity_odin;
 pub mod unity_payload;
+pub mod unity_shader;
+pub mod unity_shader_census;
 pub mod unreal;
 pub mod usmap;
 pub mod vp9;
@@ -930,10 +935,18 @@ pub fn register(registry: &mut Registry) {
              override pairs. A controller whose packed form does \
              not decode is refused by name, and every clip pointer \
              that resolves to nothing (or to a non-clip) is named \
-             in the reconciliation — never silently emptied",
+             in the reconciliation — never silently emptied. \
+             Controllers in typetree-stripped files (type trees \
+             disabled) refuse by name unless typetree_source \
+             names an external source carrying trees for the \
+             same (class, type-hash) types, in which case the \
+             decode borrows that tree and the entry is marked \
+             typetree_source: external",
             target_and(
                 json!({"output_dir": {"type": "string",
-                    "description": "Directory the census document is written to as animator-state-census.json; omit to receive the document inline"}}),
+                    "description": "Directory the census document is written to as animator-state-census.json; omit to receive the document inline"},
+                    "typetree_source": {"type": "string",
+                    "description": "External typetree source (a non-stripped sibling build, recovered typetree artefact, file, bundle or directory) whose type trees stripped files borrow by (class_id, type_hash); omit to refuse stripped controllers by name"}}),
                 &[],
             ),
         ),
@@ -1425,6 +1438,97 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "resolve_unity_shaders",
+            ToolClass::Observe,
+            "unity",
+            "Resolve the compiled shader programs of the Shader objects \
+             (class 48) inside the SerializedFiles of a Unity *_Data \
+             directory: locate each payload's compiled-blob tail by \
+             validated scan (compiler-platform table plus LZ4 segments, \
+             every segment's decompression proven against its declared \
+             length), carve the D3D11 platform's DXBC containers, census \
+             every program (stage, shader model, chunk directory, \
+             signature semantics, SHA-256), and decompile each program \
+             to readable shader mathematics through the system \
+             vkd3d-compiler / spirv-cross route (HLSL, then GLSL, then \
+             D3D assembly; route and output hash recorded per program). \
+             Decompilation recovers the compiled programs' mathematics, \
+             NOT the original ShaderLab source text, names, or comments. \
+             Shaders whose blob tail does not validate are reported \
+             metadata-only, never guessed at; carved programs and \
+             decompiled texts land in output_dir when supplied",
+            target_and(
+                json!({
+                    "decompile": {"type": "boolean", "description": "Decompile carved DXBC programs through the system vkd3d-compiler/spirv-cross route (default true; extraction and census proceed without it)"},
+                    "output_dir": {"type": "string", "description": "Optional output directory under a configured target root; carved .dxbc programs and decompiled texts are written there"}
+                }),
+                &[],
+            ),
+        ),
+        Arc::new(unity::resolve_unity_shaders),
+    );
+    registry.register(
+        descriptor(
+            "census_unity_shaders",
+            ToolClass::Observe,
+            "unity",
+            "Census the Shader objects (class 48) inside the SerializedFiles \
+             of a Unity *_Data directory: per shader, the payload's size and \
+             SHA-256, the parsed-form property walk (names, types, defaults, \
+             attributes) for the Unity 6000 serialized layout — other \
+             generations are reported payload-only with the version named, \
+             never guessed — the compiled-program marker census (DXBC / \
+             SPIR-V magics, DXBC chunk fourccs, validated standalone \
+             containers), a program_format verdict, and the Material -> \
+             Shader bindings the same file's Material parse proves. The \
+             Unity-wrapped program storage itself is resolved by \
+             resolve_unity_shaders; this census never decompiles",
+            target_schema(),
+        ),
+        Arc::new(unity_shader_census::census_unity_shaders),
+    );
+    registry.register(
+        descriptor(
+            "extract_unity_shaders",
+            ToolClass::Observe,
+            "unity",
+            "Extract the Shader objects (class 48) inside the SerializedFiles \
+             of a Unity *_Data directory into output_dir: each payload \
+             verbatim as a .bin, its census record as a .json document (the \
+             census_unity_shaders record for that shader), and a .dxbc file \
+             for every program region that validates as a standalone DXBC \
+             container — wrapped regions are never carved. Writes ride the \
+             shared UNITY_EXTRACT_BYTES_MAX budget; entries past it are \
+             recorded skipped_budget, never silently dropped",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(unity_shader_census::extract_unity_shaders),
+    );
+    registry.register(
+        descriptor(
+            "disassemble_shader_bytecode",
+            ToolClass::Observe,
+            "unity",
+            "Disassembly census of compiled shader bytecode — a target file, \
+             or every file under a target directory: standard DXBC \
+             containers decode to their chunk directory, RDEF reflection \
+             (creator, constant buffers with variables and types, bound \
+             resources), ISGN / OSGN signature tables, and the SHEX / SHDR \
+             token-stream census (stage, shader model, opcode histogram); \
+             SPIR-V modules decode to header, entry points, debug names, \
+             and opcode histogram. Files that are neither are refused by \
+             name in their own entry — Unity-wrapped program storage (a \
+             DXBC magic inside a payload wrapper, not a container) is \
+             refused by name, never misread",
+            target_schema(),
+        ),
+        Arc::new(shader_bytecode::disassemble_shader_bytecode),
+    );
+    registry.register(
+        descriptor(
             "extract_unity_audio_clips",
             ToolClass::Observe,
             "unity",
@@ -1896,6 +2000,28 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(srd_data::extract_rpgmaker_mv_data),
+    );
+    registry.register(
+        descriptor(
+            "extract_rpgmaker_mz_data",
+            ToolClass::Observe,
+            "rpgmaker",
+            "Extract and census a RPG Maker MZ game's plain data tree \
+             (data/*.json at the game root, no compression) into an \
+             output directory under a target root: every file that \
+             parses as JSON is copied verbatim with a manifest \
+             carrying SHA-256 digests, the System summary, the \
+             map/event census with the event-command histogram, and \
+             dialogue counts reconciled against the raw 101 command \
+             count; files that do not parse are recorded, never \
+             written. Serves the plain MZ layout the SRD rung \
+             (extract_rpgmaker_mv_data) refuses",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(mz_data::extract_rpgmaker_mz_data),
     );
     registry.register(
         descriptor(
@@ -2508,6 +2634,19 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(pgmmv::census_pgmmv_project),
+    );
+    registry.register(
+        descriptor(
+            "decrypt_pgmmv_resources",
+            ToolClass::Observe,
+            "game",
+            "Decrypt a whole Pixel Game Maker MV (AGTK) Resources tree (the stock PGMMV 'enc' resource scheme): the operative key is unwrapped from the tree's own data/info.json (Weakfish-CBC unwrap under the scheme's fixed IV, NUL padding stripped; the key itself is never written anywhere — the manifest carries its length and SHA-256 only), then every 'enc'-framed file is decrypted with its per-file length-mutated subkey (Weakfish-CBC for operative keys of 8 bytes or fewer, Twofish-CBC for longer keys) and verified mechanically by class (PNG/GIF/Ogg/RIFF magic, a full JSON parse for .json, UTF-8 for .js). Unframed files carry through byte-identical. A file failing decryption or verification is refused by name, written nowhere, and named in the deterministic pgmmv-decryption-manifest.json at the output root, which is also the verb's evidence finding. A target without a readable data/info.json key refuses the whole call before any file is touched; originals are never modified",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(pgmmv_decrypt::decrypt_pgmmv_resources),
     );
     registry.register(
         descriptor(

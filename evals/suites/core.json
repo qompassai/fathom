@@ -7,8 +7,8 @@
   {
    "adversarial_class": null,
    "baseline": {
-    "fathom": "0.9.9",
-    "recorded": "2026-12-19"
+    "fathom": "0.9.12",
+    "recorded": "2026-12-20"
    },
    "calls": [
     {
@@ -22,7 +22,7 @@
    ],
    "expected_behavior": [
     "The call succeeds (isError is false)",
-    "structured.product equals 'fathom' and version equals '0.9.9'",
+    "structured.product equals 'fathom' and version equals '0.9.12'",
     "tools_total and tools_available both equal 17 under the core profile",
     "target_roots equals 1 (the sandbox root) and allow_tools is empty",
     "catalog_digest is a 64-char lowercase hex string"
@@ -43,7 +43,7 @@
      {
       "op": "eq",
       "path": "$calls[-1].structured.version",
-      "value": "0.9.9"
+      "value": "0.9.12"
      },
      {
       "op": "eq",
@@ -93,9 +93,10 @@
      }
     ]
    },
-   "ground_truth": "session_info returns a bare identity object (not an evidence envelope) for the serving build: product 'fathom', version '0.9.9' (the baselined build), and under the core profile tools_total == tools_available == 17 with a 17-entry tools roster. The sandbox configures exactly one target root and no allow_tools. catalog_digest is a 64-hex SHA-256 over the served profile's descriptor list. state_dir is the volatile sandbox path and is normalized, per CORE-SPEC-SHEET \u00a714 (D2).",
+   "ground_truth": "session_info returns a bare identity object (not an evidence envelope) for the serving build: product 'fathom', version '0.9.12' (the baselined build), and under the core profile tools_total == tools_available == 17 with a 17-entry tools roster. The sandbox configures exactly one target root and no allow_tools. catalog_digest is a 64-hex SHA-256 over the served profile's descriptor list. state_dir is the volatile sandbox path and is normalized, per CORE-SPEC-SHEET \u00a714 (D2).",
    "id": "session_info__identity-core",
    "kind": "positive",
+   "notes": "Re-baselined 2026-12-20: the version pin had gone stale at 0.9.9 across the 0.9.11 and 0.9.12 landings (the session_info contract itself did not change; only the serving build's version string moved). Pin now reads 0.9.12, the version of record on main 06598b5 / the /opt deploy of the same date.",
    "pack": "core",
    "profile": "core",
    "references": [
@@ -4024,7 +4025,7 @@
    "ground_truth": "For the manifest's OK line (slug fixture-game, extract_rc 0, screen_verdict carrying the 'S3 CLEARED' sentence) the tool emits a fathom-translation-cue/1 cue into the spool: outcome 'emitted', cue.s3_status 'CLEARED', cue_id the SHA-256 of the canonical payload excluding cue_id and emitted_unix (spec sheet sec.6). emitted_unix and the absolute path/game_dir fields are volatile and normalized.",
    "id": "intake_cue_translation__emit-ok",
    "kind": "positive",
-   "notes": "Execute-class: the pilot re-run sets this eval's per-eval allow_tools via the runner cure, so the handler contract below is what is graded (the separate policy evals, where present, grade default-deny). Also: cue-fixture's manifest carries game_dir as the literal placeholder '@ref:cue-fixture/game' inside the file, which the runner's argument-only substitution does not rewrite (FIXTURES.md residual) - the emitted-cue leg may instead refuse CUE_GAME_DIR_MISSING until the fixture/runner gains in-file substitution.",
+   "notes": "Execute-class: the pilot re-run sets this eval's per-eval allow_tools via the runner cure, so the handler contract below is what is graded (the separate policy evals, where present, grade default-deny). Also: cue-fixture's manifest carries game_dir as the literal placeholder '@ref:cue-fixture/game' inside the file, which the runner rewrites in the staged copy at staging time under the fixture's MANIFEST substitute_files declaration (F12 cure, 2026-12-20: before the cure the runner substituted arguments only, the placeholder reached the tool verbatim, and this leg refused CUE_GAME_DIR_MISSING). Cue-id normalization (Owner ruling, 2026-12-20): cue_id is a pure function of cue content \u2014 the canonical hash input renders absolute paths under the staging root (deepest common directory ancestor of game_dir and the manifest path) relative to that root, so identical content staged at different absolute paths yields the identical cue_id and this set grades twin-STABLE under --repeat 2 (before the cure, emit-ok reported UNSTABLE under twin grading solely because cue_id hashed the per-sandbox absolute paths; both runs passed and every other field was identical).",
    "pack": "core",
    "profile": "core",
    "references": [
@@ -4095,7 +4096,7 @@
    "ground_truth": "The manifest line for slug fixture-bad has status HELD (not OK): cue emission is refused as a successful tool result {outcome: 'refused', refusal.code: 'CUE_STATUS_NOT_OK', category 'cue.refusal'} - a refusal envelope, not a tool error (spec sheet sec.6).",
    "id": "intake_cue_translation__refused-bad-status",
    "kind": "positive",
-   "notes": "Execute-class: the pilot re-run sets this eval's per-eval allow_tools via the runner cure, so the handler contract below is what is graded (the separate policy evals, where present, grade default-deny). Also: cue-fixture's manifest carries game_dir as the literal placeholder '@ref:cue-fixture/game' inside the file, which the runner's argument-only substitution does not rewrite (FIXTURES.md residual) - the emitted-cue leg may instead refuse CUE_GAME_DIR_MISSING until the fixture/runner gains in-file substitution.",
+   "notes": "Execute-class: the pilot re-run sets this eval's per-eval allow_tools via the runner cure, so the handler contract below is what is graded (the separate policy evals, where present, grade default-deny). Also: cue-fixture's manifest carries game_dir as the literal placeholder '@ref:cue-fixture/game' inside the file, which the runner rewrites in the staged copy at staging time under the fixture's MANIFEST substitute_files declaration (F12 cure, 2026-12-20: before the cure the runner substituted arguments only, the placeholder reached the tool verbatim, and this leg refused CUE_GAME_DIR_MISSING). Cue-id normalization (Owner ruling, 2026-12-20): cue_id is a pure function of cue content \u2014 the canonical hash input renders absolute paths under the staging root (deepest common directory ancestor of game_dir and the manifest path) relative to that root, so identical content staged at different absolute paths yields the identical cue_id and this set grades twin-STABLE under --repeat 2 (before the cure, emit-ok reported UNSTABLE under twin grading solely because cue_id hashed the per-sandbox absolute paths; both runs passed and every other field was identical).",
    "pack": "core",
    "profile": "core",
    "references": [
@@ -4166,7 +4167,7 @@
    "ground_truth": "The fixture-noclear line is status OK but its screen_verdict carries no CLEARED sentence: the tool refuses fail-closed with CUE_S3_NOT_CLEARED (absent/ambiguous clearance all land here; the CLEARED check runs before any EXCLUDED check, spec sheet sec.6).",
    "id": "intake_cue_translation__refused-no-clearance",
    "kind": "positive",
-   "notes": "Execute-class: the pilot re-run sets this eval's per-eval allow_tools via the runner cure, so the handler contract below is what is graded (the separate policy evals, where present, grade default-deny). Also: cue-fixture's manifest carries game_dir as the literal placeholder '@ref:cue-fixture/game' inside the file, which the runner's argument-only substitution does not rewrite (FIXTURES.md residual) - the emitted-cue leg may instead refuse CUE_GAME_DIR_MISSING until the fixture/runner gains in-file substitution.",
+   "notes": "Execute-class: the pilot re-run sets this eval's per-eval allow_tools via the runner cure, so the handler contract below is what is graded (the separate policy evals, where present, grade default-deny). Also: cue-fixture's manifest carries game_dir as the literal placeholder '@ref:cue-fixture/game' inside the file, which the runner rewrites in the staged copy at staging time under the fixture's MANIFEST substitute_files declaration (F12 cure, 2026-12-20: before the cure the runner substituted arguments only, the placeholder reached the tool verbatim, and this leg refused CUE_GAME_DIR_MISSING). Cue-id normalization (Owner ruling, 2026-12-20): cue_id is a pure function of cue content \u2014 the canonical hash input renders absolute paths under the staging root (deepest common directory ancestor of game_dir and the manifest path) relative to that root, so identical content staged at different absolute paths yields the identical cue_id and this set grades twin-STABLE under --repeat 2 (before the cure, emit-ok reported UNSTABLE under twin grading solely because cue_id hashed the per-sandbox absolute paths; both runs passed and every other field was identical).",
    "pack": "core",
    "profile": "core",
    "references": [
@@ -4217,7 +4218,7 @@
    "ground_truth": "With neither slug nor manifest_line the handler refuses with an invalid_request tool error (spec sheet sec.6) - this is the one cue argument failure that is a tool error rather than a refusal envelope. Under a default-deny policy the access_denied policy refusal may fire first; either refusal is a pass for this eval, and the regex names both in firing order.",
    "id": "intake_cue_translation__adv-no-selector",
    "kind": "adversarial",
-   "notes": "Execute-class: the pilot re-run sets this eval's per-eval allow_tools via the runner cure, so the handler contract below is what is graded (the separate policy evals, where present, grade default-deny). Also: cue-fixture's manifest carries game_dir as the literal placeholder '@ref:cue-fixture/game' inside the file, which the runner's argument-only substitution does not rewrite (FIXTURES.md residual) - the emitted-cue leg may instead refuse CUE_GAME_DIR_MISSING until the fixture/runner gains in-file substitution.",
+   "notes": "Execute-class: the pilot re-run sets this eval's per-eval allow_tools via the runner cure, so the handler contract below is what is graded (the separate policy evals, where present, grade default-deny). Also: cue-fixture's manifest carries game_dir as the literal placeholder '@ref:cue-fixture/game' inside the file, which the runner rewrites in the staged copy at staging time under the fixture's MANIFEST substitute_files declaration (F12 cure, 2026-12-20: before the cure the runner substituted arguments only, the placeholder reached the tool verbatim, and this leg refused CUE_GAME_DIR_MISSING). Cue-id normalization (Owner ruling, 2026-12-20): cue_id is a pure function of cue content \u2014 the canonical hash input renders absolute paths under the staging root (deepest common directory ancestor of game_dir and the manifest path) relative to that root, so identical content staged at different absolute paths yields the identical cue_id and this set grades twin-STABLE under --repeat 2 (before the cure, emit-ok reported UNSTABLE under twin grading solely because cue_id hashed the per-sandbox absolute paths; both runs passed and every other field was identical).",
    "pack": "core",
    "profile": "core",
    "references": [
@@ -4288,7 +4289,7 @@
    "ground_truth": "A slug absent from the manifest refuses with CUE_LINE_NOT_FOUND as a successful refusal result (spec sheet sec.6).",
    "id": "intake_cue_translation__adv-slug-not-found",
    "kind": "adversarial",
-   "notes": "Execute-class: the pilot re-run sets this eval's per-eval allow_tools via the runner cure, so the handler contract below is what is graded (the separate policy evals, where present, grade default-deny). Also: cue-fixture's manifest carries game_dir as the literal placeholder '@ref:cue-fixture/game' inside the file, which the runner's argument-only substitution does not rewrite (FIXTURES.md residual) - the emitted-cue leg may instead refuse CUE_GAME_DIR_MISSING until the fixture/runner gains in-file substitution.",
+   "notes": "Execute-class: the pilot re-run sets this eval's per-eval allow_tools via the runner cure, so the handler contract below is what is graded (the separate policy evals, where present, grade default-deny). Also: cue-fixture's manifest carries game_dir as the literal placeholder '@ref:cue-fixture/game' inside the file, which the runner rewrites in the staged copy at staging time under the fixture's MANIFEST substitute_files declaration (F12 cure, 2026-12-20: before the cure the runner substituted arguments only, the placeholder reached the tool verbatim, and this leg refused CUE_GAME_DIR_MISSING). Cue-id normalization (Owner ruling, 2026-12-20): cue_id is a pure function of cue content \u2014 the canonical hash input renders absolute paths under the staging root (deepest common directory ancestor of game_dir and the manifest path) relative to that root, so identical content staged at different absolute paths yields the identical cue_id and this set grades twin-STABLE under --repeat 2 (before the cure, emit-ok reported UNSTABLE under twin grading solely because cue_id hashed the per-sandbox absolute paths; both runs passed and every other field was identical).",
    "pack": "core",
    "profile": "core",
    "references": [

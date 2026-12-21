@@ -842,6 +842,52 @@ pub const UNITY_ARM_EXTRACT_BYTES_MAX: u64 = 17_179_869_184;
 /// ③, 2026-12-05).
 pub const UNITY_MEDIA_OBJECTS_MAX: usize = 100_000;
 
+/// DXBC programs one `resolve_unity_shaders` call
+/// decompiles; carved programs past the bound are
+/// recorded as skipped_cap with the census facts intact,
+/// never silently dropped (shader resolution rung,
+/// 2026-12-20). Sized from the first title of record:
+/// Maji_Iki 0.551 carries 518 D3D11 programs across 66
+/// shaders; the bound leaves an order of magnitude of
+/// headroom for larger titles while keeping one call's
+/// external-decompiler work bounded.
+pub const UNITY_SHADER_PROGRAMS_MAX: usize = 8_192;
+
+/// Shader objects (class 48) one `census_unity_shaders` or
+/// `extract_unity_shaders` call retains per SerializedFile
+/// (shader census rung, 2026-12-20): totals stay exact
+/// past the cap, in the media-census convention.
+pub const UNITY_SHADER_OBJECTS_MAX: usize = 100_000;
+
+/// Parsed-form properties one Shader payload's walk
+/// retains (shader census rung, 2026-12-20); a payload
+/// declaring more is refused by name, never truncated
+/// silently.
+pub const UNITY_SHADER_PROPS_MAX: usize = 4_096;
+
+/// Bytes of one aligned string in a Shader parsed-form
+/// walk (shader census rung, 2026-12-20).
+pub const UNITY_SHADER_STRING_BYTES_MAX: usize = 65_536;
+
+/// Program-marker occurrences (bytecode magics and DXBC
+/// fourccs) retained per Shader payload (shader census
+/// rung, 2026-12-20); counts past the bound are reported
+/// via the record's truncation flag.
+pub const UNITY_SHADER_MARKERS_MAX: usize = 4_096;
+
+/// Token-stream instructions one DXBC SHEX/SHDR census
+/// walk counts (shader bytecode rung, 2026-12-20).
+pub const DXBC_TOKENS_MAX: usize = 1_000_000;
+
+/// Instructions one SPIR-V census walk counts (shader
+/// bytecode rung, 2026-12-20).
+pub const SPIRV_INSTRUCTIONS_MAX: usize = 1_000_000;
+
+/// Files one `disassemble_shader_bytecode` call examines
+/// under a directory target (shader bytecode rung,
+/// 2026-12-20).
+pub const SHADER_BYTECODE_FILES_MAX: usize = 4_096;
+
 /// Directory depth one `census_unity_monobehaviours` call
 /// descends under its target directory (BQ-2).
 pub const UNITY_MB_WALK_DEPTH_MAX: usize = 6;

@@ -7,6 +7,7 @@ Modes:
                    [--timeout SECONDS]
   run_evals.py census --fathom <path>
   run_evals.py fixtures verify
+  run_evals.py fixtures setup
 
 Wire protocol: modern stateless era (2026-07-28). No initialize handshake.
 Every request carries _meta both at top level and inside params, exactly as
@@ -514,13 +515,42 @@ def stage_fixtures(sb, ev, manifest):
             raise KeyError("eval %s references unknown fixture %r" % (ev["id"], fid))
         src = os.path.join(EVALS_DIR, "references", entry["path"])
         dst = os.path.join(sb.refs, fid)
+        empty_dirs = entry.get("empty_dirs") or []
         if os.path.isdir(src):
             shutil.copytree(src, dst)
         elif os.path.isfile(src):
             os.makedirs(dst, exist_ok=True)
             shutil.copy2(src, os.path.join(dst, os.path.basename(src)))
+        elif "." in empty_dirs:
+            # The fixture's payload is an empty directory (MANIFEST
+            # empty_dirs entry "."): git cannot carry empty directories,
+            # so a fresh checkout has no src at all. Stage the empty dir.
+            os.makedirs(dst, exist_ok=True)
         else:
             raise FileNotFoundError("fixture %s payload missing at %s" % (fid, src))
+        # Declared empty subdirectories (MANIFEST empty_dirs) are part of
+        # the fixture's shape but invisible to git; materialise them in
+        # the staged copy so the tree under test is the specified one.
+        for d in empty_dirs:
+            if d != ".":
+                os.makedirs(os.path.join(dst, d), exist_ok=True)
+
+        # Declared content substitution (MANIFEST substitute_files):
+        # the fixture's text files named here carry @ref:/@state:/@work:
+        # placeholders in their CONTENTS, written for the runner to
+        # substitute at staging time - the same substitution applied to
+        # call arguments (cue-fixture's manifest.jsonl names its
+        # game_dir as "@ref:cue-fixture/game"). Only declared files are
+        # rewritten: fixture payloads otherwise stage byte-identical,
+        # even when their contents are placeholder-shaped data. A
+        # declared file that is missing or not UTF-8 text is a fixture
+        # defect and fails the staging loudly.
+        for rel in entry.get("substitute_files") or []:
+            target = os.path.join(dst, rel)
+            with open(target, encoding="utf-8") as f:
+                text = f.read()
+            with open(target, "w", encoding="utf-8") as f:
+                f.write(substitute(text, sb, manifest))
 
 
 def run_eval_once(fathom, ev, transport, timeout):
@@ -891,6 +921,11 @@ def manifest_digest(files):
 def fixture_hash(entry, base):
     """Recompute a fixture's per-file map + manifest-law digest from disk."""
     path = os.path.join(base, entry["path"])
+    if not os.path.exists(path) and "." in (entry.get("empty_dirs") or []):
+        # Declared empty-directory fixture (see stage_fixtures): absent
+        # from a fresh checkout by construction; its digest is the
+        # manifest-law digest of the empty per-file map.
+        return manifest_digest({}), {}
     if os.path.isdir(path):
         _, files = hash_tree(path)
         return manifest_digest(files), files
@@ -972,6 +1007,38 @@ def cmd_fixtures_verify(args):
     return 1 if failures else 0
 
 
+def declared_empty_dirs(manifest):
+    """(fixture id, entry, relpath) for every MANIFEST empty_dirs entry."""
+    for fid, entry in sorted(manifest.items()):
+        for d in entry.get("empty_dirs") or []:
+            yield fid, entry, d
+
+
+def cmd_fixtures_setup(args):
+    """Materialise MANIFEST-declared empty dirs in the checkout tree.
+
+    Git cannot carry empty directories, so the empty parts of a fixture's
+    shape (corpus-empty itself, cue-fixture's spool, renpy-tree's audio/
+    and images/) exist in a fresh checkout only after this step. `run`
+    does not need it - staging materialises the declared dirs in the
+    sandbox copy - but direct consumers of references/files do.
+    Idempotent; creates nothing else.
+    """
+    manifest = load_manifest()
+    base = os.path.join(EVALS_DIR, "references")
+    made = 0
+    for fid, entry, d in declared_empty_dirs(manifest):
+        p = os.path.join(base, entry["path"])
+        if d != ".":
+            p = os.path.join(p, d)
+        if not os.path.isdir(p):
+            os.makedirs(p, exist_ok=True)
+            made += 1
+            print("made %s (%s)" % (os.path.relpath(p, EVALS_DIR), fid))
+    print("fixtures setup: %d director%s created" % (made, "y" if made == 1 else "ies"))
+    return 0
+
+
 # ----------------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser(prog="run_evals.py")
@@ -990,6 +1057,7 @@ def main():
     pf = sub.add_parser("fixtures")
     pfsub = pf.add_subparsers(dest="fixtures_mode", required=True)
     pfv = pfsub.add_parser("verify")
+    pfsub.add_parser("setup")
     args = ap.parse_args()
     if args.mode == "run":
         return cmd_run(args)
@@ -997,6 +1065,8 @@ def main():
         return cmd_census(args)
     if args.mode == "fixtures" and args.fixtures_mode == "verify":
         return cmd_fixtures_verify(args)
+    if args.mode == "fixtures" and args.fixtures_mode == "setup":
+        return cmd_fixtures_setup(args)
     ap.error("unknown mode")
 
 

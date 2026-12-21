@@ -655,7 +655,7 @@ fn identify(head: &[u8], file_len: u64, file_name: &str, pe: &PeCheck) -> Identi
             confidence: 0.30,
             reader: Some("decode_protected_metadata"),
             pending_note: Some(
-                "decode_protected_metadata is in flight on its own lane and is not registered in this build until Pax lands it",
+                "decode_protected_metadata is registered (landed on main 2026-12-16); the claim stays name-assisted because the protection strips the standard magic, and the decoder fits or refuses the file at decode time",
             ),
             wraps: None,
             evidence: json!({

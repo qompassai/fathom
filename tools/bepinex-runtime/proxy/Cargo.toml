@@ -1,0 +1,18 @@
+[package]
+name = "estate-doorstop-proxy"
+version = "0.1.0"
+edition = "2024"
+description = "Estate clean-room Doorstop-class proxy (winhttp.dll): forwards the host library surface, reads doorstop_config.ini, hooks the Mono JIT-init exports and invokes the estate preloader entrypoint. Implements SPEC.md S1/S10.1 from the design only; no upstream code."
+license = "Apache-2.0"
+
+# Standalone crate: this empty [workspace] table keeps the package out of
+# the enclosing fathom workspace (it is a tools/ artefact, not a member).
+[workspace]
+
+[lib]
+name = "winhttp"
+crate-type = ["cdylib"]
+
+[profile.release]
+panic = "abort"
+lto = true
