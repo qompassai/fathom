@@ -259,10 +259,10 @@ impl Twofish {
             // two rounds per cycle, with the half-swap between them
             let (t0, t1) = (self.g0(a), self.g1(b));
             c = (c ^ t0.wrapping_add(t1).wrapping_add(self.k[8 + 4 * r])).rotate_right(1);
-            d = d.rotate_left(1) ^ t0.wrapping_add(2 * t1).wrapping_add(self.k[8 + 4 * r + 1]);
+            d = d.rotate_left(1) ^ t0.wrapping_add(t1.wrapping_mul(2)).wrapping_add(self.k[8 + 4 * r + 1]);
             let (t0, t1) = (self.g0(c), self.g1(d));
             a = (a ^ t0.wrapping_add(t1).wrapping_add(self.k[8 + 4 * r + 2])).rotate_right(1);
-            b = b.rotate_left(1) ^ t0.wrapping_add(2 * t1).wrapping_add(self.k[8 + 4 * r + 3]);
+            b = b.rotate_left(1) ^ t0.wrapping_add(t1.wrapping_mul(2)).wrapping_add(self.k[8 + 4 * r + 3]);
         }
         let mut out = [0u8; 16];
         out[0..4].copy_from_slice(&(c ^ self.k[4]).to_le_bytes());
@@ -281,11 +281,11 @@ impl Twofish {
             // DECRYPT_RND on (a,b,c,d) with round 2r+1
             let (t0, t1) = (self.g0(a), self.g1(b));
             c = c.rotate_left(1) ^ t0.wrapping_add(t1).wrapping_add(self.k[8 + 4 * r + 2]);
-            d = (d ^ t0.wrapping_add(2 * t1).wrapping_add(self.k[8 + 4 * r + 3])).rotate_right(1);
+            d = (d ^ t0.wrapping_add(t1.wrapping_mul(2)).wrapping_add(self.k[8 + 4 * r + 3])).rotate_right(1);
             // DECRYPT_RND on (c,d,a,b) with round 2r
             let (t0, t1) = (self.g0(c), self.g1(d));
             a = a.rotate_left(1) ^ t0.wrapping_add(t1).wrapping_add(self.k[8 + 4 * r]);
-            b = (b ^ t0.wrapping_add(2 * t1).wrapping_add(self.k[8 + 4 * r + 1])).rotate_right(1);
+            b = (b ^ t0.wrapping_add(t1.wrapping_mul(2)).wrapping_add(self.k[8 + 4 * r + 1])).rotate_right(1);
         }
         let mut out = [0u8; 16];
         out[0..4].copy_from_slice(&(c ^ self.k[0]).to_le_bytes());
