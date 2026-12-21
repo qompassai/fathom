@@ -90,6 +90,20 @@
 //! 204-byte footer, other than 5 in the 45-byte
 //! footer, and other than 9 in the 222-byte footer
 //! refuse by name (readers SPEC §4.8).
+//!
+//! The write half (G-27) mirrors the reader for the
+//! 204-byte layouts: `write_unreal_pak` builds a pak at
+//! version 11 or 12 from a JSON build spec (stored
+//! entries — the ini/config-class surface), and
+//! `repack_unreal_pak` rebuilds a verified pak of record
+//! at a chosen version with every stored payload carried
+//! verbatim. The writer emits no path-hash index: the
+//! hash function UE's writer seeds into it matched no
+//! standard candidate in the G-27 census, so written paks
+//! carry the full directory index only, and every report
+//! names the omission. Runtime mount acceptance of a
+//! written pak is an Owner-session check, never claimed
+//! by these tools.
 
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
@@ -2882,6 +2896,889 @@ pub fn extract_unreal_pak(
     Ok(evidence.to_value())
 }
 
+/// One entry the pak writer emits, in FDI order. The
+/// stored bytes are the entry's on-disk (compressed-form)
+/// payload; the writer never transforms them — compression
+/// is the caller's act, and the SHA-1 chain the reader
+/// enforces is over exactly these bytes.
+struct PakWriteEntry {
+    /// Data-area block table for a compressed entry
+    /// (start, end) spans, copied in the source header's own
+    /// convention on a repack; empty for a stored entry.
+    block_spans: Vec<(u64, u64)>,
+    /// The encoded segment's block count (0 for a stored
+    /// entry).
+    blocks: u64,
+    /// The encoded segment's coded block size (the escape
+    /// value when the code is 0x3F); `None` for a stored
+    /// entry, whose segment carries no block size.
+    encoded_block_size: Option<u64>,
+    /// The data-area header's trailing block-size field;
+    /// 0 for a stored entry.
+    header_block_size: u32,
+    /// The data-area header's offset field: `None` writes
+    /// the entry's true offset; a repack preserves the
+    /// source header's field verbatim (the shipping
+    /// writer's zero included — the reader tolerates zero
+    /// by ruling D-176 and cross-checks any nonzero value).
+    header_offset_field: Option<u64>,
+    method_index: u32,
+    /// Full FDI path (directory + name, '/'-separated).
+    path: String,
+    /// The encoded segment's stored block-size list,
+    /// present exactly when the block count is over one.
+    segment_block_sizes: Vec<u64>,
+    /// True when the segment takes the single-block
+    /// escaped layout (Layout P).
+    single_block_layout: bool,
+    stored: Vec<u8>,
+    uncompressed_size: u64,
+}
+
+/// Write one FString in the reader's own grammar: a
+/// positive i32 length (bytes + NUL) for ASCII text, a
+/// negative i32 (units + NUL) in UTF-16LE otherwise.
+fn write_fstring(out: &mut Vec<u8>, text: &str) {
+    if text.is_ascii() {
+        let len = i32::try_from(text.len() + 1).unwrap_or(i32::MAX);
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(text.as_bytes());
+        out.push(0);
+    } else {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let len = i32::try_from(units.len() + 1).unwrap_or(i32::MAX);
+        out.extend_from_slice(&(-len).to_le_bytes());
+        for unit in &units {
+            out.extend_from_slice(&unit.to_le_bytes());
+        }
+        out.extend_from_slice(&0_u16.to_le_bytes());
+    }
+}
+
+fn fstring_len(text: &str) -> usize {
+    if text.is_ascii() {
+        4 + text.len() + 1
+    } else {
+        4 + (text.encode_utf16().count() + 1) * 2
+    }
+}
+
+/// Encode one entry's encoded-blob segment, the mirror of
+/// [`decode_entry`]: bitfield, the 0x3F escape when the
+/// block-size code demands it, offset, uncompressed size,
+/// compressed size for a compressed method, then the
+/// stored block-size list when the block count is over
+/// one. A field takes its u32 form (flag bit set) when it
+/// fits, the u64 form (flag clear) otherwise.
+fn encode_entry_segment(entry: &PakWriteEntry, offset: u64) -> Result<Vec<u8>, FathomError> {
+    let compressed_size = entry.stored.len() as u64;
+    let fits32 = |value: u64| value <= u64::from(u32::MAX);
+    let mut segment = Vec::new();
+    if entry.method_index == 0 {
+        let mut bitfield = 0_u32;
+        if fits32(offset) {
+            bitfield |= 1 << 31;
+        }
+        if fits32(entry.uncompressed_size) {
+            bitfield |= 1 << 30;
+        }
+        segment.extend_from_slice(&bitfield.to_le_bytes());
+        if fits32(offset) {
+            segment.extend_from_slice(&(offset as u32).to_le_bytes());
+        } else {
+            segment.extend_from_slice(&offset.to_le_bytes());
+        }
+        if fits32(entry.uncompressed_size) {
+            segment.extend_from_slice(&(entry.uncompressed_size as u32).to_le_bytes());
+        } else {
+            segment.extend_from_slice(&entry.uncompressed_size.to_le_bytes());
+        }
+        return Ok(segment);
+    }
+    let block_size = entry.encoded_block_size.ok_or_else(|| {
+        mismatch(format!(
+            "pak writer: entry {} uses method {} but carries no coded block size",
+            entry.path, entry.method_index
+        ))
+    })?;
+    if entry.single_block_layout {
+        if entry.blocks != 1
+            || !fits32(block_size)
+            || !fits32(offset)
+            || !fits32(entry.uncompressed_size)
+            || !fits32(compressed_size)
+        {
+            return Err(mismatch(format!(
+                "pak writer: entry {} does not fit the single-block escaped segment layout",
+                entry.path
+            )));
+        }
+        let bitfield = 0x3F_u32
+            | (1 << 6)
+            | (entry.method_index << 23)
+            | (1 << 31)
+            | (1 << 30)
+            | (1 << 29);
+        segment.extend_from_slice(&bitfield.to_le_bytes());
+        segment.extend_from_slice(&(block_size as u32).to_le_bytes());
+        segment.extend_from_slice(&(offset as u32).to_le_bytes());
+        segment.extend_from_slice(&(entry.uncompressed_size as u32).to_le_bytes());
+        segment.extend_from_slice(&(compressed_size as u32).to_le_bytes());
+        return Ok(segment);
+    }
+    // Standard layout: the block-size code names the size
+    // shifted down by 11 when that form round-trips,
+    // otherwise the 0x3F escape carries the full u32.
+    let (code, escape) = if block_size % 2048 == 0 && (block_size >> 11) < 0x3F {
+        ((block_size >> 11) as u32, None)
+    } else if fits32(block_size) {
+        (0x3F_u32, Some(block_size as u32))
+    } else {
+        return Err(mismatch(format!(
+            "pak writer: entry {} block size {block_size} fits neither segment block-size form",
+            entry.path
+        )));
+    };
+    if entry.blocks > 0xFFFF {
+        return Err(mismatch(format!(
+            "pak writer: entry {} declares {} blocks, over the segment's 16-bit count",
+            entry.path, entry.blocks
+        )));
+    }
+    let mut bitfield = code | ((entry.blocks as u32) << 6) | (entry.method_index << 23);
+    if fits32(compressed_size) {
+        bitfield |= 1 << 29;
+    }
+    if fits32(entry.uncompressed_size) {
+        bitfield |= 1 << 30;
+    }
+    if fits32(offset) {
+        bitfield |= 1 << 31;
+    }
+    segment.extend_from_slice(&bitfield.to_le_bytes());
+    if let Some(escape) = escape {
+        segment.extend_from_slice(&escape.to_le_bytes());
+    }
+    if fits32(offset) {
+        segment.extend_from_slice(&(offset as u32).to_le_bytes());
+    } else {
+        segment.extend_from_slice(&offset.to_le_bytes());
+    }
+    if fits32(entry.uncompressed_size) {
+        segment.extend_from_slice(&(entry.uncompressed_size as u32).to_le_bytes());
+    } else {
+        segment.extend_from_slice(&entry.uncompressed_size.to_le_bytes());
+    }
+    if fits32(compressed_size) {
+        segment.extend_from_slice(&(compressed_size as u32).to_le_bytes());
+    } else {
+        segment.extend_from_slice(&compressed_size.to_le_bytes());
+    }
+    if entry.blocks > 1 {
+        if entry.segment_block_sizes.len() as u64 != entry.blocks {
+            return Err(mismatch(format!(
+                "pak writer: entry {} declares {} blocks but carries {} stored block sizes",
+                entry.path,
+                entry.blocks,
+                entry.segment_block_sizes.len()
+            )));
+        }
+        for size in &entry.segment_block_sizes {
+            if !fits32(*size) {
+                return Err(mismatch(format!(
+                    "pak writer: entry {} block size {size} does not fit the segment's u32 list",
+                    entry.path
+                )));
+            }
+            segment.extend_from_slice(&(*size as u32).to_le_bytes());
+        }
+    }
+    Ok(segment)
+}
+
+/// Assemble a complete pak in the 204-byte-footer layout
+/// at `version` (11 or 12 — the reader's supported pair,
+/// whose layouts are identical): data area, primary index,
+/// full directory index, the 17 zero bytes (encryption GUID
+/// + encrypted-index flag) UE's writer leaves ahead of the
+/// footer, and the footer. The path-hash index is NOT
+/// emitted (present flag 0): the hash function UE's writer
+/// seeds into it matched no standard candidate in the
+/// G-27 census (CityHash64 and xxHash families, seeded and
+/// plain, over twenty input forms, zero of five known
+/// pairs), so the writer emits the FDI-only shape UE's
+/// loader serves through the directory index, and names
+/// the omission in every report rather than writing hashes
+/// it cannot prove. Every hash the file does carry — the
+/// per-entry header SHA-1s, the FDI SHA-1, the index
+/// SHA-1 — is computed over the bytes actually written,
+/// so the reader's verification chain holds end to end.
+fn build_pak(
+    entries: &[PakWriteEntry],
+    version: u32,
+    mount_point: &str,
+    path_hash_seed: u64,
+    method_slots: &[String],
+) -> Result<Vec<u8>, FathomError> {
+    if !PAK_VERSIONS_SUPPORTED.contains(&version) {
+        return Err(unsupported(format!(
+            "pak version {version} is not implemented (supported: 11, 12)"
+        )));
+    }
+    if entries.len() > PAK_ENTRIES_MAX {
+        return Err(FathomError::new(
+            ErrorCode::ResourceConstraint,
+            format!(
+                "pak writer: {} entries, over PAK_ENTRIES_MAX ({PAK_ENTRIES_MAX})",
+                entries.len()
+            ),
+        )
+        .with_target("unreal pak archive"));
+    }
+    if method_slots.len() > 5 {
+        return Err(mismatch(
+            "pak writer: the footer carries five compression-method name slots",
+        ));
+    }
+    for slot in method_slots {
+        if slot.len() > 31 || !slot.is_ascii() {
+            return Err(mismatch(format!(
+                "pak writer: method name '{slot}' does not fit a 32-byte footer slot"
+            )));
+        }
+    }
+    if mount_point.is_empty() {
+        return Err(mismatch("pak writer: the mount point is empty"));
+    }
+    let mut seen: std::collections::BTreeSet<&str> = Default::default();
+    for entry in entries {
+        let Some(split) = entry.path.rfind('/') else {
+            return Err(mismatch(format!(
+                "pak writer: entry path {} names no directory",
+                entry.path
+            )));
+        };
+        let (dir, name) = entry.path.split_at(split + 1);
+        if name.is_empty()
+            || entry.path.starts_with('/')
+            || entry.path.contains('\\')
+            || dir
+                .split('/')
+                .any(|part| part == ".." || part == ".")
+        {
+            return Err(mismatch(format!(
+                "pak writer: entry path {} is not a plain pak path",
+                entry.path
+            )));
+        }
+        if !seen.insert(entry.path.as_str()) {
+            return Err(mismatch(format!(
+                "pak writer: duplicate entry path {}",
+                entry.path
+            )));
+        }
+        if entry.method_index > 5 {
+            return Err(mismatch(format!(
+                "pak writer: entry {} method index {} has no footer name slot",
+                entry.path, entry.method_index
+            )));
+        }
+    }
+    // Data area: one header + stored span per entry, in
+    // the caller's order (the FDI order).
+    let mut data: Vec<u8> = Vec::new();
+    let mut offsets: Vec<u64> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let offset = data.len() as u64;
+        offsets.push(offset);
+        let header_offset = entry.header_offset_field.unwrap_or(offset);
+        data.extend_from_slice(&(header_offset as i64).to_le_bytes());
+        data.extend_from_slice(&(entry.stored.len() as i64).to_le_bytes());
+        data.extend_from_slice(&(entry.uncompressed_size as i64).to_le_bytes());
+        data.extend_from_slice(&entry.method_index.to_le_bytes());
+        data.extend_from_slice(&Sha1::digest(&entry.stored));
+        if entry.method_index != 0 {
+            if entry.block_spans.len() as u64 != entry.blocks {
+                return Err(mismatch(format!(
+                    "pak writer: entry {} declares {} blocks but carries {} header block spans",
+                    entry.path,
+                    entry.blocks,
+                    entry.block_spans.len()
+                )));
+            }
+            let count = i32::try_from(entry.block_spans.len()).map_err(|_| {
+                mismatch("pak writer: header block count does not fit this platform")
+            })?;
+            data.extend_from_slice(&count.to_le_bytes());
+            for (start, end) in &entry.block_spans {
+                data.extend_from_slice(&(*start as i64).to_le_bytes());
+                data.extend_from_slice(&(*end as i64).to_le_bytes());
+            }
+        }
+        data.push(0);
+        data.extend_from_slice(&entry.header_block_size.to_le_bytes());
+        data.extend_from_slice(&entry.stored);
+    }
+    // Encoded-entries blob, same order.
+    let mut blob: Vec<u8> = Vec::new();
+    let mut blob_offsets: Vec<u32> = Vec::with_capacity(entries.len());
+    for (entry, offset) in entries.iter().zip(&offsets) {
+        let at = u32::try_from(blob.len()).map_err(|_| {
+            mismatch("pak writer: encoded-entries blob overruns the FDI's i32 offsets")
+        })?;
+        blob_offsets.push(at);
+        blob.extend_from_slice(&encode_entry_segment(entry, *offset)?);
+    }
+    // Full directory index: directories in first-appearance
+    // order, files in entry order within each directory.
+    let mut dirs: Vec<&str> = Vec::new();
+    for entry in entries {
+        let dir = &entry.path[..entry.path.rfind('/').unwrap() + 1];
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    let mut fdi: Vec<u8> = Vec::new();
+    let dir_count = i32::try_from(dirs.len())
+        .map_err(|_| mismatch("pak writer: directory count does not fit this platform"))?;
+    fdi.extend_from_slice(&dir_count.to_le_bytes());
+    for dir in &dirs {
+        write_fstring(&mut fdi, dir);
+        let members: Vec<usize> = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| &entry.path[..entry.path.rfind('/').unwrap() + 1] == *dir)
+            .map(|(index, _)| index)
+            .collect();
+        let count = i32::try_from(members.len())
+            .map_err(|_| mismatch("pak writer: directory file count does not fit"))?;
+        fdi.extend_from_slice(&count.to_le_bytes());
+        for index in members {
+            let entry = &entries[index];
+            write_fstring(&mut fdi, &entry.path[entry.path.rfind('/').unwrap() + 1..]);
+            fdi.extend_from_slice(&(blob_offsets[index] as i32).to_le_bytes());
+        }
+    }
+    // Primary index. Its length is fixed once the blob is
+    // known, so the FDI offset is computable before the
+    // index itself is written.
+    let index_len = fstring_len(mount_point)
+        + 4
+        + 8
+        + 4
+        + (4 + 8 + 8 + 20)
+        + 4
+        + blob.len()
+        + 4;
+    let index_offset = data.len() as u64;
+    let fdi_offset = index_offset + index_len as u64;
+    let mut index: Vec<u8> = Vec::with_capacity(index_len);
+    write_fstring(&mut index, mount_point);
+    let file_count = i32::try_from(entries.len())
+        .map_err(|_| mismatch("pak writer: file count does not fit this platform"))?;
+    index.extend_from_slice(&file_count.to_le_bytes());
+    index.extend_from_slice(&path_hash_seed.to_le_bytes());
+    index.extend_from_slice(&0_u32.to_le_bytes());
+    index.extend_from_slice(&1_u32.to_le_bytes());
+    index.extend_from_slice(&(fdi_offset as i64).to_le_bytes());
+    index.extend_from_slice(&(fdi.len() as i64).to_le_bytes());
+    index.extend_from_slice(&Sha1::digest(&fdi));
+    let blob_len = i32::try_from(blob.len())
+        .map_err(|_| mismatch("pak writer: encoded-entries length does not fit"))?;
+    index.extend_from_slice(&blob_len.to_le_bytes());
+    index.extend_from_slice(&blob);
+    index.extend_from_slice(&0_i32.to_le_bytes());
+    debug_assert_eq!(index.len(), index_len);
+    let index_sha1 = Sha1::digest(&index);
+    // Assemble: data, index, FDI, the 17 pre-footer bytes
+    // (zero GUID, unencrypted flag), and the 204-byte
+    // footer.
+    let mut out = data;
+    out.extend_from_slice(&index);
+    out.extend_from_slice(&fdi);
+    out.extend_from_slice(&[0_u8; 17]);
+    out.extend_from_slice(&PAK_MAGIC);
+    out.extend_from_slice(&version.to_le_bytes());
+    out.extend_from_slice(&(index_offset as i64).to_le_bytes());
+    out.extend_from_slice(&(index_len as i64).to_le_bytes());
+    out.extend_from_slice(&index_sha1);
+    for slot in 0..5 {
+        let mut raw = [0_u8; 32];
+        if let Some(name) = method_slots.get(slot) {
+            raw[..name.len()].copy_from_slice(name.as_bytes());
+        }
+        out.extend_from_slice(&raw);
+    }
+    Ok(out)
+}
+
+/// The writer's report document: the same evidence shape
+/// the reader returns, carrying the output's own subject
+/// facts and one row per written entry.
+fn pak_write_report(
+    tool: &str,
+    config: &Config,
+    source_path: &Path,
+    output_path: &Path,
+    version: u32,
+    mount_point: &str,
+    path_hash_seed: u64,
+    entries: &[PakWriteEntry],
+    extra_facts: Value,
+) -> Result<Value, FathomError> {
+    let subject = subject_for_file_with_bound(source_path, PAK_TARGET_BYTES_MAX)?;
+    let output = subject_for_file_with_bound(output_path, PAK_TARGET_BYTES_MAX)?;
+    let rows: Vec<Value> = entries
+        .iter()
+        .map(|entry| {
+            json!({
+                "method_index": entry.method_index,
+                "path": entry.path,
+                "sha1": hex_bytes(&Sha1::digest(&entry.stored)),
+                "stored_size": entry.stored.len(),
+                "uncompressed_size": entry.uncompressed_size,
+            })
+        })
+        .collect();
+    let mut record = json!({
+        "declared_entries": entries.len(),
+        "mount_point": mount_point,
+        "output_path": output_path.display().to_string(),
+        "output_sha256": output.sha256,
+        "output_size": output.size_bytes,
+        "path_hash_index_present": false,
+        "path_hash_seed": path_hash_seed,
+        "version": version,
+    });
+    if let (Some(target), Some(extra)) = (record.as_object_mut(), extra_facts.as_object()) {
+        for (key, value) in extra {
+            target.insert(key.clone(), value.clone());
+        }
+    }
+    let document = json!({
+        "unreal_pak_write": record.clone(),
+        "unreal_pak_write_entries": rows,
+    });
+    let mut evidence = Evidence::new(tool, "unreal");
+    evidence.subject = Some(subject);
+    let (digest, retention_note) =
+        match proof::retain_export(config, &output.sha256, "pak_write", &document) {
+            Ok(digest) => (Some(digest), None),
+            Err(error) => (None, Some(error.message)),
+        };
+    record["export_digest"] = match &digest {
+        Some(digest) => json!(digest),
+        None => Value::Null,
+    };
+    evidence.add_finding(Finding::new("unreal_pak_write", Confidence::Observed, record));
+    evidence.add_finding(Finding::new(
+        "entries",
+        Confidence::Observed,
+        json!({"entries": rows, "returned": rows.len(), "total": rows.len()}),
+    ));
+    evidence.add_unknown(
+        "path-hash index",
+        "the written pak carries no path-hash index (present flag 0): the hash \
+         function UE's writer seeds into it matched no standard candidate in the \
+         G-27 census, so lookups fall back to the full directory index; runtime \
+         mount acceptance is an Owner-session check and is not claimed here",
+    );
+    if let Some(ref note) = retention_note {
+        evidence.add_unknown(
+            "retention",
+            format!(
+                "write retention failed ({note}); the pak stands on disk, but no proof can bind this run"
+            ),
+        );
+    }
+    evidence.coverage.examined = entries.len() as u64;
+    evidence.coverage.total = entries.len() as u64;
+    evidence.coverage.exhaustive = evidence.unknowns.is_empty() && retention_note.is_none();
+    Ok(evidence.to_value())
+}
+
+/// Build a pak from a JSON build spec: the spec (the
+/// tool's `target`) names the version, mount point,
+/// path-hash seed, method slots, output filename, and the
+/// files to store — each stored uncompressed (method
+/// None), the ini/config-class surface the G-27 brief
+/// commissions. A compressed patch entry is a repack act,
+/// not a build-spec act.
+pub fn write_unreal_pak(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let spec_path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let output_dir =
+        paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
+    let spec_bytes = std::fs::read(&spec_path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot read pak build spec: {error}"),
+        )
+    })?;
+    let spec: Value = serde_json::from_slice(&spec_bytes).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactIntegrityMismatch,
+            format!("pak build spec is not valid JSON: {error}"),
+        )
+        .with_target("unreal pak build spec")
+    })?;
+    let version = spec["version"].as_u64().ok_or_else(|| {
+        mismatch("pak build spec carries no integer 'version' (11 or 12)")
+    })?;
+    let version = u32::try_from(version)
+        .map_err(|_| mismatch("pak build spec version does not fit a u32"))?;
+    let output_filename = spec["output_filename"].as_str().ok_or_else(|| {
+        mismatch("pak build spec carries no 'output_filename'")
+    })?;
+    if output_filename.is_empty()
+        || output_filename.contains('/')
+        || output_filename.contains('\\')
+        || output_filename == ".."
+    {
+        return Err(mismatch(format!(
+            "pak build spec output_filename '{output_filename}' is not a plain file name"
+        )));
+    }
+    let mount_point = spec["mount_point"].as_str().unwrap_or("../../../");
+    let path_hash_seed = spec["path_hash_seed"].as_u64().unwrap_or(0);
+    let method_slots: Vec<String> = match spec["method_slots"].as_array() {
+        Some(slots) => slots
+            .iter()
+            .map(|slot| {
+                slot.as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| mismatch("pak build spec method_slots carries a non-string"))
+            })
+            .collect::<Result<_, _>>()?,
+        None => Vec::new(),
+    };
+    let files = spec["files"].as_array().ok_or_else(|| {
+        mismatch("pak build spec carries no 'files' array")
+    })?;
+    if files.is_empty() {
+        return Err(mismatch("pak build spec names no files to store"));
+    }
+    let mut entries: Vec<PakWriteEntry> = Vec::with_capacity(files.len());
+    for file in files {
+        let pak_path = file["path"].as_str().ok_or_else(|| {
+            mismatch("pak build spec file entry carries no 'path'")
+        })?;
+        let source = file["source"].as_str().ok_or_else(|| {
+            mismatch("pak build spec file entry carries no 'source'")
+        })?;
+        let source_path = paths::validate_target(config, Path::new(source))?;
+        let stored = std::fs::read(&source_path).map_err(|error| {
+            FathomError::new(
+                ErrorCode::TargetUnavailable,
+                format!("cannot read pak source file {source}: {error}"),
+            )
+        })?;
+        if stored.len() as u64 > GAME_EXTRACT_BYTES_MAX {
+            return Err(FathomError::new(
+                ErrorCode::ResourceConstraint,
+                format!(
+                    "pak source file {source} is {} bytes, over the writer's per-file bound ({GAME_EXTRACT_BYTES_MAX})",
+                    stored.len()
+                ),
+            )
+            .with_target("unreal pak archive"));
+        }
+        let size = stored.len() as u64;
+        entries.push(PakWriteEntry {
+            block_spans: Vec::new(),
+            blocks: 0,
+            encoded_block_size: None,
+            header_block_size: 0,
+            header_offset_field: None,
+            method_index: 0,
+            path: pak_path.to_string(),
+            segment_block_sizes: Vec::new(),
+            single_block_layout: false,
+            stored,
+            uncompressed_size: size,
+        });
+    }
+    let bytes = build_pak(&entries, version, mount_point, path_hash_seed, &method_slots)?;
+    std::fs::create_dir_all(&output_dir).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactIntegrityMismatch,
+            format!("cannot create output directory: {error}"),
+        )
+    })?;
+    let output_path = output_dir.join(output_filename);
+    if output_path.exists() {
+        return Err(mismatch(format!(
+            "pak writer: output {} already exists; refusing to overwrite",
+            output_path.display()
+        )));
+    }
+    std::fs::write(&output_path, &bytes).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactIntegrityMismatch,
+            format!("cannot write pak: {error}"),
+        )
+    })?;
+    pak_write_report(
+        "write_unreal_pak",
+        config,
+        &spec_path,
+        &output_path,
+        version,
+        mount_point,
+        path_hash_seed,
+        &entries,
+        json!({"mode": "build_spec"}),
+    )
+}
+
+/// Load a source pak's entries for a repack, held to the
+/// census's full verification discipline: an entry joins
+/// the repack only when its segment decodes consistently,
+/// its data-area header agrees with the decode, and its
+/// stored bytes SHA-1-verify. Anything less refuses the
+/// repack by name rather than writing a pak that carries
+/// an unverified entry forward.
+fn load_repack_entries(
+    reader: &mut RegionReader,
+    index: &Index,
+    key: Option<&[u8; 32]>,
+    index_encrypted: bool,
+) -> Result<Vec<PakWriteEntry>, FathomError> {
+    let Some(fdi) = &index.fdi else {
+        return Err(unsupported(
+            "pak carries no full directory index; entry paths cannot be established",
+        ));
+    };
+    let Some(fdi_bytes) = verified_aux_region(reader, fdi, key, index_encrypted)? else {
+        return Err(mismatch(
+            "pak full directory index SHA-1 does not match the index; nothing is repacked",
+        ));
+    };
+    let (files, _directory_count, deleted_paths) = parse_fdi(&fdi_bytes, index)?;
+    if !deleted_paths.is_empty() {
+        return Err(unsupported(format!(
+            "pak carries {} deleted-entry markers; a repack cannot carry a deletion forward",
+            deleted_paths.len()
+        )));
+    }
+    let mut boundaries: Vec<u32> = files.iter().map(|(_, offset)| *offset).collect();
+    boundaries.sort_unstable();
+    boundaries.dedup();
+    let mut entries = Vec::with_capacity(files.len());
+    for (path_entry, blob_offset) in &files {
+        let start = *blob_offset as usize;
+        let next = boundaries
+            .iter()
+            .copied()
+            .find(|bound| *bound > *blob_offset)
+            .map(|bound| bound as usize)
+            .unwrap_or(index.encoded_entries.len());
+        let segment = &index.encoded_entries[start..next];
+        let decoded = decode_entry(segment)?;
+        if decoded.inconsistent {
+            return Err(mismatch(format!(
+                "pak entry {path_entry} is index-inconsistent; refusing to repack it"
+            )));
+        }
+        let header = parse_data_header(reader, decoded.offset)?;
+        if header.encrypted || decoded.encrypted {
+            return Err(unsupported(format!(
+                "pak entry {path_entry} is encrypted; repack of encrypted entries is not implemented"
+            )));
+        }
+        if (header.offset != 0 && header.offset != decoded.offset)
+            || header.compressed_size != decoded.compressed_size
+            || header.uncompressed_size != decoded.uncompressed_size
+            || header.method_index != decoded.method_index
+        {
+            return Err(mismatch(format!(
+                "pak entry {path_entry} data-area header disagrees with the index decode; refusing to repack it"
+            )));
+        }
+        let data_start = decoded.offset + header.header_size;
+        let digest = reader.sha1_range(data_start, decoded.compressed_size)?;
+        if digest != header.sha1 {
+            return Err(mismatch(format!(
+                "pak entry {path_entry} stored bytes do not match the header SHA-1; refusing to repack it"
+            )));
+        }
+        let stored = reader.read_range(data_start, decoded.compressed_size)?;
+        // The header's block table and trailing block-size
+        // field, copied verbatim: the reader does not
+        // interpret the spans on the encoded path, and the
+        // repack does not invent an interpretation.
+        let (block_spans, header_block_size) = if decoded.method_index != 0 {
+            let count_bytes = reader.read_range(decoded.offset + 48, 4)?;
+            let block_count = i32::from_le_bytes(count_bytes.try_into().unwrap());
+            if !(0..=HEADER_BLOCKS_MAX).contains(&block_count) {
+                return Err(mismatch(format!(
+                    "pak entry {path_entry} header declares an implausible block count {block_count}"
+                )));
+            }
+            let mut spans = Vec::with_capacity(block_count as usize);
+            let mut at = decoded.offset + 52;
+            for _ in 0..block_count {
+                let pair = reader.read_range(at, 16)?;
+                spans.push((
+                    i64::from_le_bytes(pair[0..8].try_into().unwrap()) as u64,
+                    i64::from_le_bytes(pair[8..16].try_into().unwrap()) as u64,
+                ));
+                at += 16;
+            }
+            let tail = reader.read_range(at + 1, 4)?;
+            (
+                spans,
+                u32::from_le_bytes(tail.try_into().unwrap()),
+            )
+        } else {
+            // A stored entry's header still carries the
+            // trailing block-size field (positionally the
+            // header's 53rd byte); preserve it verbatim.
+            let tail = reader.read_range(decoded.offset + 49, 4)?;
+            (
+                Vec::new(),
+                u32::from_le_bytes(tail.try_into().unwrap()),
+            )
+        };
+        entries.push(PakWriteEntry {
+            block_spans,
+            blocks: decoded.blocks,
+            encoded_block_size: decoded.block_size,
+            header_block_size,
+            header_offset_field: Some(header.offset),
+            method_index: decoded.method_index,
+            path: path_entry.clone(),
+            segment_block_sizes: if decoded.layout == "encoded_single_block" {
+                Vec::new()
+            } else {
+                decoded.block_sizes.clone()
+            },
+            single_block_layout: decoded.layout == "encoded_single_block",
+            stored,
+            uncompressed_size: decoded.uncompressed_size,
+        });
+    }
+    Ok(entries)
+}
+
+/// Repack a pak of record at a chosen version: every
+/// entry's stored payload is carried verbatim (compressed
+/// entries stay compressed under their recorded method —
+/// the writer holds no codec and invents none), and the
+/// container is rebuilt around them: fresh data-area
+/// headers, encoded segments, directory index, and footer,
+/// with every SHA-1 recomputed over the written bytes.
+/// The one named divergence from the source container is
+/// the path-hash index, which is not carried (see
+/// [`build_pak`]). Legacy layouts (45-byte and version 9
+/// footers) and encrypted paks refuse by name.
+pub fn repack_unreal_pak(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let output_dir =
+        paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
+    if optional_str(args, "encryption_key").is_some() {
+        return Err(unsupported(
+            "repack of an encrypted pak is not implemented; no key is accepted",
+        ));
+    }
+    let subject = subject_for_file_with_bound(&path, PAK_TARGET_BYTES_MAX)?;
+    let file = File::open(&path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot open target: {error}"),
+        )
+    })?;
+    let mut reader = RegionReader {
+        file,
+        len: subject.size_bytes,
+    };
+    let footer = load_footer(&mut reader)?;
+    if footer.footer45 || footer.footer9 {
+        return Err(unsupported(
+            "repack covers the 204-byte footer layouts (versions 11 and 12); legacy layouts refuse",
+        ));
+    }
+    let (index, index_encrypted) = load_index(&mut reader, &footer, None)?;
+    if index_encrypted {
+        return Err(unsupported(
+            "pak index is encrypted; repack of an encrypted pak is not implemented",
+        ));
+    }
+    if index.legacy_layout {
+        return Err(unsupported(
+            "pak index is the legacy record layout; repack covers the encoded-entries layout",
+        ));
+    }
+    let version = match args.get("version").and_then(Value::as_u64) {
+        Some(version) => u32::try_from(version)
+            .map_err(|_| mismatch("repack version does not fit a u32"))?,
+        None => footer.version,
+    };
+    let entries = load_repack_entries(&mut reader, &index, None, false)?;
+    let bytes = build_pak(
+        &entries,
+        version,
+        &index.mount_point,
+        index.path_hash_seed,
+        &footer.method_slots,
+    )?;
+    let filename = match optional_str(args, "filename") {
+        Some(name) => {
+            if name.is_empty() || name.contains('/') || name.contains('\\') || name == ".." {
+                return Err(mismatch(format!(
+                    "repack filename '{name}' is not a plain file name"
+                )));
+            }
+            name.to_string()
+        }
+        None => path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "repacked.pak".to_string()),
+    };
+    std::fs::create_dir_all(&output_dir).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactIntegrityMismatch,
+            format!("cannot create output directory: {error}"),
+        )
+    })?;
+    let output_path = output_dir.join(&filename);
+    if output_path.exists() {
+        return Err(mismatch(format!(
+            "pak writer: output {} already exists; refusing to overwrite",
+            output_path.display()
+        )));
+    }
+    std::fs::write(&output_path, &bytes).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactIntegrityMismatch,
+            format!("cannot write pak: {error}"),
+        )
+    })?;
+    pak_write_report(
+        "repack_unreal_pak",
+        config,
+        &path,
+        &output_path,
+        version,
+        &index.mount_point,
+        index.path_hash_seed,
+        &entries,
+        json!({
+            "mode": "repack",
+            "source_version": footer.version,
+            "source_size": subject.size_bytes,
+        }),
+    )
+}
+
 fn rows_len(rows: &[Value]) -> usize {
     rows.len()
 }
@@ -5230,4 +6127,211 @@ mod tests {
         assert!(!out.join("Game/Content/secret.txt").exists());
         fs::remove_dir_all(&root).ok();
     }
+
+    // --------------------------------------------------------
+    // The write half (G-27): the writer is held to the
+    // reader's own gates — a written pak must census
+    // verified under inspect_unreal_pak, and a repack must
+    // reproduce the source's entry rows.
+    // --------------------------------------------------------
+
+    fn stored_write_entry(path: &str, content: &[u8]) -> PakWriteEntry {
+        PakWriteEntry {
+            block_spans: Vec::new(),
+            blocks: 0,
+            encoded_block_size: None,
+            header_block_size: 0,
+            header_offset_field: None,
+            method_index: 0,
+            path: path.to_string(),
+            segment_block_sizes: Vec::new(),
+            single_block_layout: false,
+            stored: content.to_vec(),
+            uncompressed_size: content.len() as u64,
+        }
+    }
+
+    #[test]
+    fn validation_writer_stored_entries_census_verified() {
+        let ini: &[u8] = b"[/Script/EngineSettings.GeneralProjectSettings]\nProjectName=Ikisaw\n";
+        let note: &[u8] = b"plain stored bytes in a second directory";
+        let entries = vec![
+            stored_write_entry("StoryFramework/Config/DefaultGame.ini", ini),
+            stored_write_entry("Engine/Config/Base.ini", note),
+        ];
+        let bytes = build_pak(&entries, 11, "../../../", 0xf3c3_5c18, &["Oodle".to_string()])
+            .unwrap();
+        let (root, value) = run_inspect("pak-writer-stored", &bytes);
+        let facts = pak_facts(&value);
+        assert_eq!(facts["version"], 11);
+        assert_eq!(facts["declared_entries"], 2);
+        assert_eq!(facts["index_sha1_verified"], true);
+        assert_eq!(facts["fdi_sha1_verified"], true);
+        // The named divergence: no path-hash index is
+        // emitted, and the census records its absence.
+        assert_eq!(facts["phi_present"], false);
+        assert_eq!(facts["path_hash_seed"], 0xf3c3_5c18_u64);
+        let rows = entry_rows(&value);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["path"], "StoryFramework/Config/DefaultGame.ini");
+        assert_eq!(rows[0]["status"], "verified");
+        assert_eq!(rows[0]["content_verified"], true);
+        assert_eq!(rows[0]["sha1"], hex_bytes(&Sha1::digest(ini)));
+        assert_eq!(rows[1]["status"], "verified");
+        assert_eq!(rows[1]["sha1"], hex_bytes(&Sha1::digest(note)));
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn validation_writer_version_12_census_verified() {
+        let entries = vec![stored_write_entry("Game/Config/a.ini", b"x=1\n")];
+        let bytes = build_pak(&entries, 12, "../../../", 0, &[]).unwrap();
+        let (root, value) = run_inspect("pak-writer-v12", &bytes);
+        assert_eq!(pak_facts(&value)["version"], 12);
+        assert_eq!(entry_rows(&value)[0]["status"], "verified");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adversarial_writer_refuses_unsupported_version_by_name() {
+        let entries = vec![stored_write_entry("Game/Config/a.ini", b"x=1\n")];
+        let error = build_pak(&entries, 10, "../../../", 0, &[]).unwrap_err();
+        assert_eq!(error.code, ErrorCode::UnsupportedTarget);
+        assert!(error.message.contains("version 10"), "{}", error.message);
+    }
+
+    #[test]
+    fn adversarial_writer_refuses_duplicate_and_dirless_paths() {
+        let entries = vec![
+            stored_write_entry("Game/a.bin", b"1"),
+            stored_write_entry("Game/a.bin", b"2"),
+        ];
+        assert!(build_pak(&entries, 11, "../../../", 0, &[]).is_err());
+        let entries = vec![stored_write_entry("a.bin", b"1")];
+        assert!(build_pak(&entries, 11, "../../../", 0, &[]).is_err());
+    }
+
+    #[test]
+    fn validation_repack_reproduces_entry_rows() {
+        // A source pak in the reader's own fixture shapes:
+        // a stored entry, a single-block Zlib entry, a
+        // multi-block Zlib entry, and a Layout P entry.
+        let content_a: Vec<u8> = (0..5000_u32).map(|i| (i % 251) as u8).collect();
+        let content_b: &[u8] = b"stored entry payload, carried verbatim";
+        let content_c: Vec<u8> = (0..9000_u32).map(|i| (i % 31) as u8).collect();
+        let content_d: Vec<u8> = (0..3000_u32).map(|i| (i % 17) as u8).collect();
+        let mut layout_p = spec("Game/", "p.bin", &content_d, 1);
+        layout_p.layout_p = true;
+        let mut multi = spec("Game/", "multi.bin", &content_c, 1);
+        multi.blocks = Some(vec![4000, 5000]);
+        let specs = vec![
+            spec("Game/", "a.uasset", &content_a, 1),
+            spec("Game/", "b.txt", content_b, 0),
+            multi,
+            layout_p,
+        ];
+        let built = build(&specs, &Options::default());
+        let root =
+            std::env::temp_dir().join(format!("fathom-native-test-{}-pak-repack", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let target = root.join("game.pak");
+        fs::write(&target, &built.bytes).unwrap();
+        let config = Config::from_toml_str(&format!(
+            "state_dir = {:?}\ntarget_roots = [{:?}]\n",
+            root.join("state"),
+            root,
+        ))
+        .unwrap();
+        let out_dir = root.join("out");
+        let args = json!({
+            "target": target.display().to_string(),
+            "output_dir": out_dir.display().to_string(),
+        });
+        let report = repack_unreal_pak(&Registry::new(), &config, &args).unwrap();
+        let report_facts = report["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|finding| finding["kind"] == "unreal_pak_write")
+            .map(|finding| &finding["facts"])
+            .unwrap()
+            .clone();
+        assert_eq!(report_facts["declared_entries"], 4);
+        assert_eq!(report_facts["version"], 11);
+        assert_eq!(report_facts["path_hash_index_present"], false);
+        let repacked = fs::read(out_dir.join("game.pak")).unwrap();
+        // The repack is a different container (its own
+        // layout, no PHI region) carrying the same entries:
+        // the census rows must agree field for field on
+        // every entry fact the reader verifies.
+        let (_root_src, source_value) = run_inspect("pak-repack-source", &built.bytes);
+        let (_root_out, out_value) = run_inspect("pak-repack-output", &repacked);
+        let source_rows = entry_rows(&source_value).clone();
+        let out_rows = entry_rows(&out_value).clone();
+        assert_eq!(source_rows.len(), out_rows.len());
+        for (source_row, out_row) in source_rows.iter().zip(&out_rows) {
+            for field in [
+                "path",
+                "status",
+                "sha1",
+                "sha1_verified",
+                "content_verified",
+                "method_index",
+                "compressed_size",
+                "uncompressed_size",
+                "blocks",
+                "block_size",
+                "layout",
+            ] {
+                assert_eq!(source_row[field], out_row[field], "field {field} for {}", source_row["path"]);
+            }
+        }
+        assert_eq!(pak_facts(&out_value)["phi_present"], false);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn validation_write_tool_builds_patch_pak_from_spec() {
+        let root = std::env::temp_dir().join(format!(
+            "fathom-native-test-{}-pak-write-tool",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let ini = b"[/Script/EngineSettings.GeneralProjectSettings]\nProjectName=Ikisaw ~The Big-Breasted Twintail and the Endurance Room~\n";
+        fs::write(root.join("DefaultGame.ini"), ini).unwrap();
+        let spec = json!({
+            "version": 11,
+            "mount_point": "../../../",
+            "path_hash_seed": 0xf3c3_5c18_u64,
+            "method_slots": ["Oodle"],
+            "output_filename": "IkisawPatch.pak",
+            "files": [
+                {"path": "StoryFramework/Config/DefaultGame.ini", "source": root.join("DefaultGame.ini").display().to_string()},
+            ],
+        });
+        let spec_path = root.join("spec.json");
+        fs::write(&spec_path, serde_json::to_vec(&spec).unwrap()).unwrap();
+        let config = Config::from_toml_str(&format!(
+            "state_dir = {:?}\ntarget_roots = [{:?}]\n",
+            root.join("state"),
+            root,
+        ))
+        .unwrap();
+        let out_dir = root.join("out");
+        let args = json!({
+            "target": spec_path.display().to_string(),
+            "output_dir": out_dir.display().to_string(),
+        });
+        write_unreal_pak(&Registry::new(), &config, &args).unwrap();
+        let bytes = fs::read(out_dir.join("IkisawPatch.pak")).unwrap();
+        let (_inspect_root, value) = run_inspect("pak-write-tool-output", &bytes);
+        let rows = entry_rows(&value);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["path"], "StoryFramework/Config/DefaultGame.ini");
+        assert_eq!(rows[0]["status"], "verified");
+        assert_eq!(rows[0]["sha1"], hex_bytes(&Sha1::digest(ini)));
+        assert_eq!(pak_facts(&value)["version"], 11);
+        fs::remove_dir_all(&root).ok();
+    }
+
 }

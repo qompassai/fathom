@@ -2202,6 +2202,55 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "write_unreal_pak",
+            ToolClass::Observe,
+            "unreal",
+            "Build an Unreal Engine pak at a caller-chosen version (11 or 12, \
+             the target runtime's era — not the host tool's) from a JSON build \
+             spec named by target: version, mount point, path-hash seed, \
+             compression-method name slots, output filename, and the files to \
+             store, each stored uncompressed (method None), the ini/config \
+             class. The output pak is written under output_dir and refused if \
+             it already exists. No path-hash index is emitted (the hash \
+             function matched no standard candidate in the G-27 census); the \
+             full directory index is authoritative, and runtime mount \
+             acceptance is an Owner-session check, never claimed",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(unreal::write_unreal_pak),
+    );
+    registry.register(
+        descriptor(
+            "repack_unreal_pak",
+            ToolClass::Observe,
+            "unreal",
+            "Rebuild a verified Unreal Engine pak (204-byte footer, versions \
+             11 and 12) into output_dir at the source's version, or at the \
+             optional version override: every entry's stored payload is \
+             carried verbatim (compressed entries stay compressed under \
+             their recorded method — no codec is held or invented) after the \
+             census's full verification (segment decode, data-area header \
+             agreement, stored-byte SHA-1); any entry failing verification, \
+             any encrypted entry or index, and any deleted-entry marker \
+             refuses the repack by name. The rebuilt container recomputes \
+             every SHA-1 over the written bytes; the path-hash index is not \
+             carried (see write_unreal_pak)",
+            target_and(
+                json!({
+                    "filename": {"type": "string", "description": "Optional output file name (default: the source pak's file name)"},
+                    "output_dir": {"type": "string", "description": "Output directory under a configured target root"},
+                    "version": {"type": "integer", "description": "Optional pak version override (11 or 12); default: the source pak's version"},
+                }),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(unreal::repack_unreal_pak),
+    );
+    registry.register(
+        descriptor(
             "extract_xp3_archive",
             ToolClass::Observe,
             "kirikiri",
