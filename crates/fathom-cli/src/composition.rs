@@ -700,6 +700,11 @@ mod tests {
         // pgmmv_decrypt verb, SK-0670) over the 328 above.
         // Re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 329);
+        // 330 at the P1 MZ-data landing, 2026-12-20:
+        // +1 for extract_rpgmaker_mz_data (fathom-native
+        // mz_data verb, SK-0671) over the 329 above.
+        // Re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 330);
     }
 }

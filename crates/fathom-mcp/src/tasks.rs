@@ -101,6 +101,7 @@ pub const TASK_CAPABLE_TOOLS: &[&str] = &[
     "extract_rpgmaker_mv_audio",
     "extract_rpgmaker_mv_data",
     "extract_rpgmaker_mv_images",
+    "extract_rpgmaker_mz_data",
     "extract_unity_audio_clips",
     "extract_unity_bundle",
     "extract_unity_media_objects",

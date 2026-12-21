@@ -84,6 +84,7 @@ pub mod spec;
 pub mod spine;
 pub mod spine_grammar;
 pub mod spine_skel;
+pub mod mz_data;
 pub mod srd_data;
 pub mod swift_demangle;
 pub mod system4;
@@ -1999,6 +2000,28 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(srd_data::extract_rpgmaker_mv_data),
+    );
+    registry.register(
+        descriptor(
+            "extract_rpgmaker_mz_data",
+            ToolClass::Observe,
+            "rpgmaker",
+            "Extract and census a RPG Maker MZ game's plain data tree \
+             (data/*.json at the game root, no compression) into an \
+             output directory under a target root: every file that \
+             parses as JSON is copied verbatim with a manifest \
+             carrying SHA-256 digests, the System summary, the \
+             map/event census with the event-command histogram, and \
+             dialogue counts reconciled against the raw 101 command \
+             count; files that do not parse are recorded, never \
+             written. Serves the plain MZ layout the SRD rung \
+             (extract_rpgmaker_mv_data) refuses",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(mz_data::extract_rpgmaker_mz_data),
     );
     registry.register(
         descriptor(
