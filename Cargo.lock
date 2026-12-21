@@ -786,6 +786,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-crypto"
+version = "0.9.9"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "fathom-intake"
 version = "0.9.12"
 dependencies = [
