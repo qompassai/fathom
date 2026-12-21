@@ -683,6 +683,6 @@ mod tests {
         // The count here is re-measured mechanically by this
         // test at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 324);
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 325);
     }
 }

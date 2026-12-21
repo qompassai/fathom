@@ -69,6 +69,7 @@ pub mod mvmz;
 pub mod nwjs;
 pub mod pe_exception;
 pub mod pgmmv;
+pub mod pgmmv_decrypt;
 pub mod protected_metadata;
 pub mod pycensus;
 pub mod python;
@@ -2508,6 +2509,19 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(pgmmv::census_pgmmv_project),
+    );
+    registry.register(
+        descriptor(
+            "decrypt_pgmmv_resources",
+            ToolClass::Observe,
+            "game",
+            "Decrypt a whole Pixel Game Maker MV (AGTK) Resources tree (the stock PGMMV 'enc' resource scheme): the operative key is unwrapped from the tree's own data/info.json (Weakfish-CBC unwrap under the scheme's fixed IV, NUL padding stripped; the key itself is never written anywhere — the manifest carries its length and SHA-256 only), then every 'enc'-framed file is decrypted with its per-file length-mutated subkey (Weakfish-CBC for operative keys of 8 bytes or fewer, Twofish-CBC for longer keys) and verified mechanically by class (PNG/GIF/Ogg/RIFF magic, a full JSON parse for .json, UTF-8 for .js). Unframed files carry through byte-identical. A file failing decryption or verification is refused by name, written nowhere, and named in the deterministic pgmmv-decryption-manifest.json at the output root, which is also the verb's evidence finding. A target without a readable data/info.json key refuses the whole call before any file is touched; originals are never modified",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(pgmmv_decrypt::decrypt_pgmmv_resources),
     );
     registry.register(
         descriptor(
