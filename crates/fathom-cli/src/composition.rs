@@ -723,6 +723,15 @@ mod tests {
         // survives shipping) over the 330 above. The count
         // here is re-measured mechanically by this test at
         // this landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 332);
+        // 334 at the G-27 pak-writer landing, 2026-12-21:
+        // +2 for write_unreal_pak and repack_unreal_pak
+        // (fathom-native, provider `unreal`, observe
+        // class) over the 332 above -- the pak reader's
+        // write half: version-matched (11/12) pak builds
+        // from a JSON build spec, and verified-payload
+        // repacks of a pak of record. The count here is
+        // re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 334);
     }
 }
