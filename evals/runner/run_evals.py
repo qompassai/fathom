@@ -535,6 +535,23 @@ def stage_fixtures(sb, ev, manifest):
             if d != ".":
                 os.makedirs(os.path.join(dst, d), exist_ok=True)
 
+        # Declared content substitution (MANIFEST substitute_files):
+        # the fixture's text files named here carry @ref:/@state:/@work:
+        # placeholders in their CONTENTS, written for the runner to
+        # substitute at staging time - the same substitution applied to
+        # call arguments (cue-fixture's manifest.jsonl names its
+        # game_dir as "@ref:cue-fixture/game"). Only declared files are
+        # rewritten: fixture payloads otherwise stage byte-identical,
+        # even when their contents are placeholder-shaped data. A
+        # declared file that is missing or not UTF-8 text is a fixture
+        # defect and fails the staging loudly.
+        for rel in entry.get("substitute_files") or []:
+            target = os.path.join(dst, rel)
+            with open(target, encoding="utf-8") as f:
+                text = f.read()
+            with open(target, "w", encoding="utf-8") as f:
+                f.write(substitute(text, sb, manifest))
+
 
 def run_eval_once(fathom, ev, transport, timeout):
     """One full eval execution in a fresh sandbox. Returns a result dict."""

@@ -239,7 +239,10 @@
    "generator": "gen/gen_json_docs.py",
    "id": "cue-fixture",
    "path": "files/cue-fixture",
-   "sha256": "d7a8731416ec4ab7f322067f2f5338b1366b8129bab65300e085df25d2c1a795"
+   "sha256": "d7a8731416ec4ab7f322067f2f5338b1366b8129bab65300e085df25d2c1a795",
+   "substitute_files": [
+    "manifest.jsonl"
+   ]
   },
   {
    "bytes": 386,
