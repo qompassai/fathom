@@ -1,0 +1,123 @@
+{
+ "fixture": "Default-enter",
+ "resource": "Default",
+ "title": "enter",
+ "source": "Post-intro connection scene. Dispatch: GameOrchestration RunIntro plays the Intro resource, then the TFApp's Default node (StoryFlow INTRO -> Default, minigame 'Setup') ends via EndMinigame('Default', endState != 0) -> StartDialogue('Default', 'enter') (no minigame_transition title in Default, so the success branch names 'enter'). Expectations from the Default dialogue source: title enter is linear, 23 dialogue lines, then => inital_setup (0 dialogue lines: save_manager.NewGameSave, ChangeNodeVisibility, HideArt, PlayMusic, END). The one applied mutation is the direct set Mia.CurrentTF = 'Default' (a field write, not SetCurrentTF: no timeline/seen-TF append). NOTE (D-13): the title calls Specials['INTRO'].ShowLogo() with the INTRO special honestly in the bag; the rebuild's special-method surface implements only EnableMinigame for INTRO, so the run is refused at that call -- declared known below; the remaining expectations describe the source's walk.",
+ "seed": {
+  "start": {
+   "current_tf": "INTRO",
+   "current_room": 5,
+   "current_time": 0,
+   "current_day": 0,
+   "points": 0,
+   "pronoun": 0,
+   "seen_events": [],
+   "specials": {
+    "INTRO": {
+     "state": 1
+    }
+   }
+  },
+  "basis": "State the shipped dispatch delivers after the Intro sequence: intro_0's walk of record leaves CurrentTF 'INTRO', the INTRO special at {state: 1}, Mia in the Kitchen (room 5, her schedule slot at time 0) where the intro plays, no events seen (no Intro or Default title calls the RepeatedScene snippet).",
+  "requires": [
+   {
+    "field": "current_tf",
+    "equals": "INTRO"
+   },
+   {
+    "field": "current_room",
+    "equals": 5
+   },
+   {
+    "field": "current_time",
+    "equals": 0
+   },
+   {
+    "field": "specials",
+    "has": "INTRO"
+   },
+   {
+    "field": "seen_events",
+    "excludes": "RepeatedScene"
+   }
+  ]
+ },
+ "inputs": {
+  "start": {
+   "current_tf": "INTRO",
+   "current_room": 5,
+   "current_time": 0,
+   "current_day": 0,
+   "points": 0,
+   "pronoun": 0,
+   "seen_events": [],
+   "specials": {
+    "INTRO": {
+     "state": 1
+    }
+   }
+  }
+ },
+ "expect": {
+  "summary": {
+   "lines_emitted": 23,
+   "mutations_applied": 1
+  },
+  "first_line": {
+   "character": "Player",
+   "text": "..."
+  },
+  "end_state": {
+   "CurrentDay": 0,
+   "CurrentRoom": 5,
+   "CurrentTime": 0,
+   "Mia": {
+    "CurrentBody": "DEFAULT",
+    "CurrentExtras": "",
+    "CurrentFace": "DEFAULT;DEFAULT;SMILE",
+    "CurrentTF": "Default",
+    "Name": "Mia",
+    "Schedule": [
+     5,
+     4,
+     2,
+     1
+    ]
+   },
+   "Player": {
+    "CurrentTimeline": [],
+    "Inventory": {},
+    "Name": "John",
+    "Points": 0,
+    "Pronoun": 0,
+    "SeenEvents": [],
+    "SeenTFs": []
+   },
+   "Specials": {
+    "INTRO": {
+     "state": 1
+    }
+   }
+  },
+  "surface_state": {
+   "cafe_count": null,
+   "cafe_open": false,
+   "map_forced": false,
+   "minigame_allow_input": false,
+   "phone_active": false,
+   "receipts": [],
+   "sexy_count": null,
+   "sexy_open": false,
+   "sexy_selected": null
+  },
+  "reached_end": true,
+  "save_roundtrip": "OK"
+ },
+ "known_divergences": [
+  {
+   "field": "run.completion",
+   "cause_class": "missing-surface",
+   "note": "D-13 proposal: Specials['INTRO'].ShowLogo() -- the Intro special's own method in the shipped code -- is not implemented in the rebuild's special-method surface (only EnableMinigame is). With INTRO honestly seeded, the call is a typed refusal and the run stops one dialogue line short of the title's end; with INTRO absent the call would be recorded as a null call and the walk would complete. The source's walk completes: 23 lines, => inital_setup, END."
+  }
+ ]
+}

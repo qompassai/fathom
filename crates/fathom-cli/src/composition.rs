@@ -683,6 +683,28 @@ mod tests {
         // The count here is re-measured mechanically by this
         // test at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 324);
+        // 328 at the shader-capability landing, 2026-12-20:
+        // +3 for census_unity_shaders, extract_unity_shaders
+        // (fathom-native, provider `unity`: the class-48
+        // parsed-form property walk, program-marker census,
+        // Material -> Shader binding join, and payload
+        // extraction with validated-container carving) and
+        // disassemble_shader_bytecode (the standalone DXBC /
+        // SPIR-V disassembly census), over the
+        // resolve_unity_shaders rung landed the same day.
+        // The count here is re-measured mechanically by this
+        // test at this landing, not carried forward by
+        // arithmetic.
+        // 329 at the P1 pgmmv-decrypt landing, 2026-12-20:
+        // +1 for decrypt_pgmmv_resources (fathom-native
+        // pgmmv_decrypt verb, SK-0670) over the 328 above.
+        // Re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        // 330 at the P1 MZ-data landing, 2026-12-20:
+        // +1 for extract_rpgmaker_mz_data (fathom-native
+        // mz_data verb, SK-0671) over the 329 above.
+        // Re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 330);
     }
 }

@@ -1,0 +1,137 @@
+{
+ "fixture": "Growth-2-enter",
+ "resource": "Growth-2",
+ "title": "enter",
+ "source": "Chain Growth-1 -> Growth-2 (requiredTime '1'), success branch. Prompt path: 41 lines. State writes: set Mia.CurrentBody = 'GROWTH2' (one applied mutation), SetCurrentTF('Growth-2'), AddTime. NOTE: the run is refused mid-walk -- see the known_divergences entry; the expectations describe the source's walk.",
+ "seed": {
+  "start": {
+   "current_tf": "Growth-1",
+   "current_room": 4,
+   "current_time": 1,
+   "current_day": 0,
+   "points": 0,
+   "pronoun": 0,
+   "seen_events": [
+    "RepeatedScene"
+   ],
+   "specials": {
+    "INTRO": {
+     "state": 1
+    }
+   }
+  },
+  "basis": "Parent Growth-1 at EndMinigame; requiredTime '1' -> room 4 with Mia.",
+  "requires": [
+   {
+    "field": "current_tf",
+    "equals": "Growth-1"
+   },
+   {
+    "field": "current_time",
+    "equals": 1
+   },
+   {
+    "field": "current_room",
+    "equals": 4
+   },
+   {
+    "field": "seen_events",
+    "contains": "RepeatedScene"
+   },
+   {
+    "field": "specials",
+    "has": "INTRO"
+   }
+  ]
+ },
+ "inputs": {
+  "choices": [
+   1
+  ],
+  "start": {
+   "current_tf": "Growth-1",
+   "current_room": 4,
+   "current_time": 1,
+   "current_day": 0,
+   "points": 0,
+   "pronoun": 0,
+   "seen_events": [
+    "RepeatedScene"
+   ],
+   "specials": {
+    "INTRO": {
+     "state": 1
+    }
+   }
+  }
+ },
+ "expect": {
+  "summary": {
+   "lines_emitted": 41,
+   "mutations_applied": 1,
+   "actions_implemented": 3
+  },
+  "first_line": {
+   "character": "Narrator",
+   "text": "Seen event. Skip?\n(This warning can be turned off in the settings)"
+  },
+  "end_state": {
+   "CurrentDay": 0,
+   "CurrentRoom": 4,
+   "CurrentTime": 2,
+   "Mia": {
+    "CurrentBody": "GROWTH2",
+    "CurrentExtras": "",
+    "CurrentFace": "DEFAULT;DEFAULT;SMILE",
+    "CurrentTF": "Growth-2",
+    "Name": "Mia",
+    "Schedule": [
+     5,
+     4,
+     2,
+     1
+    ]
+   },
+   "Player": {
+    "CurrentTimeline": [
+     "Growth-2"
+    ],
+    "Inventory": {},
+    "Name": "John",
+    "Points": 0,
+    "Pronoun": 0,
+    "SeenEvents": [
+     "RepeatedScene"
+    ],
+    "SeenTFs": [
+     "Growth-2"
+    ]
+   },
+   "Specials": {
+    "INTRO": {
+     "state": 1
+    }
+   }
+  },
+  "surface_state": {
+   "cafe_count": null,
+   "cafe_open": false,
+   "map_forced": false,
+   "minigame_allow_input": false,
+   "phone_active": false,
+   "receipts": [],
+   "sexy_count": null,
+   "sexy_open": false,
+   "sexy_selected": null
+  },
+  "reached_end": true,
+  "save_roundtrip": "OK"
+ },
+ "known_divergences": [
+  {
+   "field": "run.completion",
+   "cause_class": "missing-surface",
+   "note": "D-17 proposal: this walk passes the bare autoload singleton AudioManager as an argument to Action.SetNodeCallable (enter line 56). SetNodeCallable is a recorded presentation call, but the rebuild evaluates the call's arguments first, and a bare singleton root is not a state root it knows -- the run fails with 'unknown state root AudioManager'. In the source the singleton is a node reference handed to a deferred-callable registration (presentation plumbing) and the walk completes. The expectations in this fixture describe the source's walk."
+  }
+ ]
+}

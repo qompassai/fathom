@@ -91,8 +91,12 @@
 //!   the legacy editor curves.
 //! - TextAsset (49) → the script bytes verbatim under
 //!   the asset's own name (the bundle reader's parse,
-//!   shared with `extract_unity_bundle`), plus a content
-//!   classification read from the bytes themselves:
+//!   shared with `extract_unity_bundle`) — HM-T4: a
+//!   payload classified binary whose name carries no
+//!   extension is written under a `.bin` name, and no
+//!   payload is ever written through a text decode —
+//!   plus a content classification read from the bytes
+//!   themselves:
 //!   `spine_json` (a JSON document whose `skeleton`
 //!   object carries the Spine version string — the
 //!   version is recorded), `moc3`, `json`, `text`, or
@@ -512,18 +516,21 @@ impl<'a> TtCursor<'a> {
         Some(f64::from_bits(self.u64()?))
     }
 
-    /// One serialized string value: i32 length + bytes,
-    /// then align. No align before the length (see the
-    /// cursor's note).
-    fn string(&mut self) -> Option<String> {
+    /// The raw bytes of one serialized string value:
+    /// i32 length + bytes, then align. No align before
+    /// the length (see the cursor's note). The decoder
+    /// reads string fields through this, never through
+    /// a lossy text decode (HM-T4: a payload that is not
+    /// provably text is never written through a
+    /// UTF-8-replacement decode).
+    fn string_bytes(&mut self) -> Option<Vec<u8>> {
         let length = self.i32()?;
         if !(0..=TREE_STRING_BYTES_MAX).contains(&length) {
             return None;
         }
-        let bytes = self.take(length as usize)?;
-        let text = String::from_utf8_lossy(bytes).into_owned();
+        let bytes = self.take(length as usize)?.to_vec();
         self.align();
-        Some(text)
+        Some(bytes)
     }
 }
 
@@ -736,8 +743,27 @@ fn decode_node_value(
             Ok(json!(v))
         }
         "string" => {
-            let v = cursor.string().ok_or_else(|| fail("string"))?;
-            Ok(json!(v))
+            // HM-T4: a string field whose bytes are not
+            // valid UTF-8 (a binary m_Script is the proven
+            // case) is never lossy-decoded into the
+            // document. It lands as a byte summary in the
+            // TypelessData shape — length + SHA-256 of the
+            // exact bytes — so the document identifies the
+            // payload without corrupting it; the verbatim
+            // bytes themselves are the extraction rungs'
+            // surface.
+            let bytes = cursor.string_bytes().ok_or_else(|| fail("string"))?;
+            match String::from_utf8(bytes) {
+                Ok(text) => Ok(json!(text)),
+                Err(error) => {
+                    let raw = error.into_bytes();
+                    Ok(json!({
+                        "byte_len": raw.len(),
+                        "bytes_sha256": sha256_hex(&raw),
+                        "kind": "binary_string",
+                    }))
+                }
+            }
         }
         "TypelessData" => {
             let bytes = read_byte_block(cursor)?;
@@ -2399,7 +2425,7 @@ fn emit_mesh_obj(
 // ---------------------------------------------------------------------
 
 /// One serialized PPtr: i32 file id + i64 path id.
-type PPtr = (i32, i64);
+pub(crate) type PPtr = (i32, i64);
 
 fn read_pptr(cursor: &mut MediaCursor) -> Option<PPtr> {
     Some((cursor.i32()?, cursor.i64()?))
@@ -2918,23 +2944,23 @@ struct TexEnvData {
 }
 
 #[derive(Clone, Debug)]
-struct MaterialData {
-    name: String,
-    shader: PPtr,
-    valid_keywords: Vec<String>,
-    invalid_keywords: Vec<String>,
-    shader_keywords: Option<String>,
-    lightmap_flags: u32,
-    enable_instancing_variants: bool,
-    double_sided_gi: bool,
-    custom_render_queue: i32,
-    string_tag_map: Vec<(String, String)>,
-    disabled_shader_passes: Vec<String>,
-    tex_envs: Vec<TexEnvData>,
-    ints: Vec<(String, i32)>,
-    floats: Vec<(String, f32)>,
-    colors: Vec<(String, [f32; 4])>,
-    layout: &'static str,
+pub(crate) struct MaterialData {
+    pub(crate) name: String,
+    pub(crate) shader: PPtr,
+    pub(crate) valid_keywords: Vec<String>,
+    pub(crate) invalid_keywords: Vec<String>,
+    pub(crate) shader_keywords: Option<String>,
+    pub(crate) lightmap_flags: u32,
+    pub(crate) enable_instancing_variants: bool,
+    pub(crate) double_sided_gi: bool,
+    pub(crate) custom_render_queue: i32,
+    pub(crate) string_tag_map: Vec<(String, String)>,
+    pub(crate) disabled_shader_passes: Vec<String>,
+    pub(crate) tex_envs: Vec<TexEnvData>,
+    pub(crate) ints: Vec<(String, i32)>,
+    pub(crate) floats: Vec<(String, f32)>,
+    pub(crate) colors: Vec<(String, [f32; 4])>,
+    pub(crate) layout: &'static str,
 }
 
 /// One serialized string array (count + strings).
@@ -3101,7 +3127,7 @@ fn try_parse_material(payload: &[u8], little: bool, generation_6000: bool) -> Op
 /// sharedassets0, lives outside that file's table —
 /// measured 2026-12-19, FR-01 proof run: the strict
 /// form refused 20 of 30 genuine materials).
-fn parse_material(
+pub(crate) fn parse_material(
     payload: &[u8],
     little: bool,
     class_of: &std::collections::HashMap<i64, i64>,
@@ -5752,7 +5778,22 @@ fn extract_payloads_from_source(
                             None,
                         ),
                     };
+                // HM-T4: the bytes written are the payload
+                // bytes verbatim, and a payload classified
+                // binary whose name carries no extension is
+                // written under a `.bin` name, so no
+                // downstream reader can mistake it for text
+                // (the lossy `.txt` export this cures wrote
+                // binary m_Script payloads through a text
+                // decode under a text name).
+                let file_name = match &content {
+                    Some((kind, _)) if *kind == "binary" && !file_name.contains('.') => {
+                        format!("{file_name}.bin")
+                    }
+                    _ => file_name,
+                };
                 entry["payload_form"] = json!(form);
+                entry["payload_verbatim"] = json!(true);
                 if form == "raw_object" {
                     entry["reason"] = json!(
                         "TextAsset header does not parse (m_Name / m_Script); raw object payload retained"
@@ -8085,6 +8126,33 @@ mod tests {
     }
 
     #[test]
+    fn binary_string_field_is_never_lossy_decoded() {
+        // HM-T4: a typetree `string` field carrying
+        // non-UTF8 bytes (the binary m_Script shape) must
+        // not come back as U+FFFD replacement text. It
+        // lands as a byte summary over the exact bytes;
+        // a valid UTF-8 neighbour field still decodes as
+        // a plain string.
+        let tree = TtTree {
+            nodes: vec![
+                tt_node("MonoBehaviour", "Base", vec![1, 2]),
+                tt_node("string", "m_Label", vec![]),
+                tt_node("string", "m_Blob", vec![]),
+            ],
+        };
+        let binary: [u8; 4] = [0xFF, 0x00, 0xFE, 0x41];
+        let mut payload = Vec::new();
+        w_tt_string(&mut payload, "ok");
+        payload.extend_from_slice(&4_i32.to_le_bytes());
+        payload.extend_from_slice(&binary);
+        let value = decode_typetree_value(&tree, &payload, true, &RefTreeMap::new()).unwrap();
+        assert_eq!(value["m_Label"], "ok");
+        assert_eq!(value["m_Blob"]["kind"], "binary_string");
+        assert_eq!(value["m_Blob"]["byte_len"], 4);
+        assert_eq!(value["m_Blob"]["bytes_sha256"], sha256_hex(&binary));
+    }
+
+    #[test]
     fn nested_registry_is_skipped_whole() {
         // The stream carries the registry once, at the
         // root; the referenced type's own tree also
@@ -8637,6 +8705,107 @@ mod tests {
         }
         assert_eq!(out.len(), total);
         out
+    }
+
+    /// The HM-T4 fixture script: non-UTF8, NUL-carrying
+    /// bytes of the HotUpdateScripts shape.
+    const BINARY_CONTROL_SCRIPT: &[u8] = b"\x89BIN\xff\x00\xfe\xd4\xc3\x28\x9a\x00\x01\x02";
+
+    /// A version-22 SerializedFile with two TextAssets:
+    /// a binary payload under an extensionless name, and
+    /// a plain text payload under an extensionless name.
+    fn build_binary_textasset_sf() -> Vec<u8> {
+        let payloads: [(i64, Vec<u8>); 2] = [
+            (
+                3001,
+                text_asset_payload("HotUpdateScripts", BINARY_CONTROL_SCRIPT),
+            ),
+            (3002, text_asset_payload("readme", TEXT_CONTROL_SCRIPT)),
+        ];
+        let mut body: Vec<u8> = Vec::new();
+        body.extend_from_slice(b"2021.3.6f1\0");
+        body.extend_from_slice(&0_u32.to_le_bytes()); // script compat
+        body.push(1); // enableTypeTree
+        body.extend_from_slice(&1_u32.to_le_bytes()); // type count
+        body.extend_from_slice(&49_i32.to_le_bytes()); // TextAsset
+        body.push(0); // is_stripped
+        body.extend_from_slice(&0_i16.to_le_bytes()); // script index
+        body.extend_from_slice(&[0x22; 16]); // type hash
+        body.extend_from_slice(&0_u32.to_le_bytes()); // nodes
+        body.extend_from_slice(&0_u32.to_le_bytes()); // buffer
+        body.extend_from_slice(&0_i32.to_le_bytes()); // dependencies
+        body.extend_from_slice(&2_u32.to_le_bytes()); // object count
+        align4(&mut body);
+        let mut byte_start = 0_u64;
+        for (path_id, payload) in &payloads {
+            body.extend_from_slice(&path_id.to_le_bytes());
+            body.extend_from_slice(&byte_start.to_le_bytes());
+            body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            body.extend_from_slice(&0_u32.to_le_bytes()); // type index
+            byte_start += payload.len() as u64;
+        }
+        let total = 48 + body.len() + payloads.iter().map(|(_, p)| p.len()).sum::<usize>();
+        let data_offset = (48 + body.len()) as i64;
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(&22_u32.to_be_bytes()); // version
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.push(0); // little-endian
+        out.extend_from_slice(&[0; 3]);
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        out.extend_from_slice(&(total as i64).to_be_bytes());
+        out.extend_from_slice(&data_offset.to_be_bytes());
+        out.extend_from_slice(&0_i64.to_be_bytes());
+        out.extend_from_slice(&body);
+        for (_, payload) in &payloads {
+            out.extend_from_slice(payload);
+        }
+        assert_eq!(out.len(), total);
+        out
+    }
+
+    #[test]
+    fn binary_text_asset_exports_verbatim_under_bin_name() {
+        let sf = build_binary_textasset_sf();
+        let (root, _value) = run_payload_tool("binary-text-assets", &sf);
+        let manifest = manifest_at(&root);
+        let entries: Vec<Value> = manifest["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["class"] == "TextAsset")
+            .cloned()
+            .collect();
+        assert_eq!(entries.len(), 2, "manifest: {manifest}");
+        let by_id = |path_id: i64| {
+            entries
+                .iter()
+                .find(|entry| entry["path_id"] == path_id)
+                .unwrap_or_else(|| panic!("no TextAsset entry for path_id {path_id}"))
+                .clone()
+        };
+        // Byte identity is the gate: the exported file is
+        // the payload's script bytes exactly, under a
+        // `.bin` name, with the test's own digest.
+        let binary = by_id(3001);
+        assert_eq!(binary["status"], "extracted");
+        assert_eq!(binary["content"]["kind"], "binary");
+        assert_eq!(binary["payload_verbatim"], true);
+        assert_eq!(binary["sha256"], sha256_hex(BINARY_CONTROL_SCRIPT));
+        let written = binary["file_written"].as_str().unwrap();
+        assert!(written.ends_with("HotUpdateScripts.bin"), "file: {written}");
+        let path = root.join("out").join(written);
+        assert_eq!(std::fs::read(&path).unwrap(), BINARY_CONTROL_SCRIPT);
+        // The text control renders exactly as before:
+        // own name, verbatim bytes.
+        let text = by_id(3002);
+        assert_eq!(text["content"]["kind"], "text");
+        let written = text["file_written"].as_str().unwrap();
+        assert!(written.ends_with("readme"), "file: {written}");
+        let path = root.join("out").join(written);
+        assert_eq!(std::fs::read(&path).unwrap(), TEXT_CONTROL_SCRIPT);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // -- tool-level typetree recovery gates --

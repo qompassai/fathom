@@ -21,6 +21,15 @@
 //!
 //! No game content travels in the cue: ardor reads the placed
 //! tree by path (`game_dir`).
+//!
+//! `cue_id` is a pure function of the cue's *content*, not of
+//! where the tree happens to be staged: the canonical form the
+//! id is taken over renders absolute paths under the staging
+//! root (the deepest common directory ancestor of `game_dir`
+//! and the manifest path) relative to that root, so identical
+//! content staged at two different absolute locations yields
+//! the identical `cue_id`. The payload written to the spool
+//! keeps the real paths; only the hash input is normalized.
 
 use std::path::{Path, PathBuf};
 
@@ -566,6 +575,75 @@ fn engine_payload(engine: &Json) -> Json {
     o
 }
 
+/// The staging root a cue's locations are normalized
+/// against: the deepest common directory ancestor of
+/// `game_dir` and the manifest path. Identical content staged
+/// anywhere shares the same layout *below* this root, so
+/// rendering paths relative to it erases the staging location
+/// while keeping every content-bearing distinction. When the
+/// two share nothing but the filesystem root, `game_dir`
+/// itself is the root (only paths at or under it normalize).
+fn staging_root(game_dir: &Path, manifest_path: &Path) -> PathBuf {
+    let mut root = PathBuf::new();
+    for (a, b) in game_dir.components().zip(manifest_path.components()) {
+        if a != b {
+            break;
+        }
+        root.push(a.as_os_str());
+    }
+    if root.as_os_str().is_empty() || root == Path::new("/") {
+        return game_dir.to_path_buf();
+    }
+    root
+}
+
+/// Render `value` with every absolute-path string at or under
+/// `root` made relative to `root` (the root itself renders as
+/// "."). Strings that are not absolute paths, and absolute
+/// paths outside `root`, pass through untouched — they carry
+/// no staging location. Applied recursively so every field
+/// that carries a staged path (`game_dir`, `manifest.path`,
+/// and any manifest field pointing into the staged tree) is
+/// normalized consistently.
+fn normalize_paths(value: &Json, root: &Path) -> Json {
+    match value {
+        Json::Object(fields) => Json::Object(
+            fields
+                .iter()
+                .map(|(k, v)| (k.clone(), normalize_paths(v, root)))
+                .collect(),
+        ),
+        Json::Array(items) => Json::Array(items.iter().map(|v| normalize_paths(v, root)).collect()),
+        Json::Str(text) => {
+            let path = Path::new(text.as_str());
+            if path.is_absolute() {
+                if path == root {
+                    return Json::from(".");
+                }
+                if let Ok(rel) = path.strip_prefix(root) {
+                    return Json::from(rel.display().to_string());
+                }
+            }
+            value.clone()
+        }
+        other => other.clone(),
+    }
+}
+
+/// The canonical form `cue_id` is taken over: keys sorted at
+/// every level, then paths normalized against the staging
+/// root. `game_dir` is read back out of the payload itself so
+/// the recomputation from a written cue (the stability test)
+/// derives the identical root.
+fn canonical_for_id(payload_without_id: &Json, manifest_path: &Path) -> Json {
+    let game_dir = payload_without_id
+        .get("game_dir")
+        .and_then(Json::as_str)
+        .unwrap_or("");
+    let root = staging_root(Path::new(game_dir), manifest_path);
+    normalize_paths(&canonicalize(payload_without_id), &root)
+}
+
 fn copy_field(fields: &Json, key: &str) -> Json {
     fields.get(key).cloned().unwrap_or(Json::Null)
 }
@@ -622,7 +700,8 @@ pub fn emit_cue(
 
     // cue_id: SHA-256 of the canonical payload — every field
     // except cue_id and emitted_unix, keys sorted at every
-    // level, compact rendering.
+    // level, paths normalized against the staging root (see
+    // `canonical_for_id`), compact rendering.
     let canonical_source = {
         let mut without = Json::obj();
         if let Json::Object(all) = &payload {
@@ -632,7 +711,7 @@ pub fn emit_cue(
                 }
             }
         }
-        canonicalize(&without)
+        canonical_for_id(&without, &config.cue_manifest_path)
     };
     let cue_id = sha256_hex(canonical_source.render_compact().as_bytes());
 
@@ -930,9 +1009,47 @@ mod tests {
                 }
             }
         }
-        let recomputed = sha256_hex(canonicalize(&without).render_compact().as_bytes());
+        let manifest_path = on_disk
+            .get("manifest")
+            .and_then(|m| m.get("path"))
+            .and_then(Json::as_str)
+            .unwrap_or("")
+            .to_string();
+        let recomputed = sha256_hex(
+            canonical_for_id(&without, Path::new(&manifest_path))
+                .render_compact()
+                .as_bytes(),
+        );
         assert_eq!(recomputed, a.cue_id);
         fs::remove_dir_all(&w.root).ok();
+    }
+
+    #[test]
+    fn cue_id_is_location_independent() {
+        // Identical cue content staged at two different
+        // absolute roots must produce the identical cue_id:
+        // the id is a function of the content, not the
+        // staging location (twin-run grading compares ids
+        // across fresh sandboxes).
+        let wa = world("twin-a", &[]);
+        let line_a = manifest_line(&wa.game_dir, &[]);
+        fs::write(&wa.config.cue_manifest_path, format!("{line_a}\n")).unwrap();
+        let a = emit_cue(&wa.config, &by_line(1), &engine_fixture(), EMITTED).unwrap();
+
+        let wb = world("twin-b", &[]);
+        let line_b = manifest_line(&wb.game_dir, &[]);
+        fs::write(&wb.config.cue_manifest_path, format!("{line_b}\n")).unwrap();
+        let b = emit_cue(&wb.config, &by_line(1), &engine_fixture(), EMITTED).unwrap();
+
+        // Sanity: the payloads really do carry different
+        // absolute paths; only the ids must agree.
+        assert_ne!(
+            a.payload.get("game_dir").and_then(Json::as_str),
+            b.payload.get("game_dir").and_then(Json::as_str)
+        );
+        assert_eq!(a.cue_id, b.cue_id);
+        fs::remove_dir_all(&wa.root).ok();
+        fs::remove_dir_all(&wb.root).ok();
     }
 
     // ---- adversarial half ----

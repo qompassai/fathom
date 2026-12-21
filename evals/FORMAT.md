@@ -149,6 +149,12 @@ before sending:
   (for outputs the tool writes: proofs, spec files, extractions).
 - `@work:<relpath>` — a path inside the eval's scratch output area.
 
+  The same substitution is applied to the *contents* of staged
+  fixture files declared in the fixture's `substitute_files` list
+  (see Fixtures) — the one in-file form, for fixture documents that
+  must name staged paths (e.g. cue-fixture's manifest naming its
+  game_dir).
+
 No eval may reference a path outside its sandbox and the staged
 fixtures. Evals that need a pre-existing server-side artefact (e.g. a
 retained export) create it via `setup` calls or a `setup_files` list
@@ -206,6 +212,24 @@ marks the tool `failing` until a fathom fix re-baselines it.
   generator, description}`. For directory fixtures, `sha256` is over
   the sorted per-file hash list (the manifest carries the per-file
   map).
+- Empty directories that are part of a fixture's shape are declared
+  in the entry's `empty_dirs` list (paths relative to the fixture
+  root; `"."` means the fixture root itself, for a fixture whose
+  payload is an empty directory). Git cannot carry empty directories,
+  so they are absent from a fresh checkout: the runner materialises
+  them in the staged copy on every `run`, and `run_evals.py fixtures
+  setup` materialises them in the checkout tree for direct consumers
+  of `references/files`. They carry no hashes (the per-file map is
+  unchanged by their presence).
+- Text files whose contents carry templating placeholders are
+  declared in the entry's `substitute_files` list (paths relative to
+  the fixture root). The runner applies the argument substitution to
+  those files' contents in the staged copy only — never in the
+  checkout tree, whose bytes the manifest hashes pin. Undeclared
+  files stage byte-identical even when their contents are
+  placeholder-shaped text: a fixture payload may itself be data
+  about placeholders (e.g. bundle-inputs' recorded tool results).
+  A declared file that is missing or not UTF-8 text fails staging.
 - Fixtures are small (target ≤ 256 KiB each; exceptions named in the
   manifest with a reason) and deterministic: generators pin every
   timestamp, ordering, and seed. `gen/` scripts regenerate the fixture

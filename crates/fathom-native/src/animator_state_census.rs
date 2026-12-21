@@ -37,6 +37,22 @@
 //! never presents an interpretation the artefact did not
 //! state.
 //!
+//! HM-T3 follow-on: a file that ships with type trees
+//! disabled (typetree-stripped) carries no tree for any of
+//! its types, so every controller in it refused by name.
+//! When the caller names an external typetree source
+//! (`typetree_source`: a non-stripped sibling build, a
+//! recovered typetree artefact, or any target carrying
+//! trees for the same types), a tree-less type borrows
+//! the source's tree under its (class_id, type_hash) key
+//! — the same keying the payload rung's sibling cache
+//! uses. A borrowed decode is marked
+//! `typetree_source: "external"` on the controller's
+//! entry and counted in the document's
+//! `typetree_source` block; a type the source carries no
+//! matching tree for still refuses by name, never
+//! silently empty.
+//!
 //! BLOCH: origin_lane=ntranch (Hypnosis Master fold-back
 //! commission HM-T2), content_label=sfw for the mechanism —
 //! a public-format state-graph census; reports carry state
@@ -54,7 +70,7 @@ use fathom_core::paths;
 use fathom_core::registry::{Registry, optional_str, require_str};
 
 use crate::unity::{
-    SfPayload, SfSummary, bundle_all_nodes, parse_serialized_file_capped,
+    SfPayload, SfSummary, TypeTreeData, bundle_all_nodes, parse_serialized_file_capped,
     parse_serialized_file_with_trees, parse_sf_externals, payload_slice, walk_mb_candidates,
 };
 use crate::unity_payload::{RefTreeMap, build_tree, decode_typetree_field, decode_typetree_value};
@@ -277,6 +293,128 @@ fn index_one(
 }
 
 // ---------------------------------------------------------------------
+// External typetree source (HM-T3)
+// ---------------------------------------------------------------------
+
+/// Type trees harvested from an operator-named external
+/// source, keyed by (class_id, type_hash) — the payload
+/// rung's sibling-cache keying. The first tree under a
+/// key stands; a later tree under the same key whose node
+/// table differs is a collision: counted, never silently
+/// resolved (the census document names the count).
+struct ExternalTrees {
+    display: String,
+    trees: HashMap<(i64, String), TypeTreeData>,
+    duplicate_keys: usize,
+}
+
+impl ExternalTrees {
+    fn new(display: String) -> Self {
+        ExternalTrees {
+            display,
+            trees: HashMap::new(),
+            duplicate_keys: 0,
+        }
+    }
+
+    /// Harvest every tree one SerializedFile's bytes carry.
+    /// A file that does not parse contributes nothing; the
+    /// caller's source-level failure accounting owns that.
+    fn add_file(&mut self, bytes: &[u8]) {
+        let Ok((summary, trees, _enable, _refs, _refs_error)) =
+            parse_serialized_file_with_trees(bytes, UNITY_PAYLOAD_OBJECTS_MAX)
+        else {
+            return;
+        };
+        for (row, tree) in summary.types.iter().zip(trees.iter()) {
+            let Some(tree) = tree else { continue };
+            let Some(class_id) = row["class_id"].as_i64() else {
+                continue;
+            };
+            let type_hash = row["type_hash"].as_str().unwrap_or("").to_string();
+            let key = (class_id, type_hash);
+            match self.trees.get(&key) {
+                None => {
+                    self.trees.insert(key, tree.clone());
+                }
+                Some(existing) => {
+                    if existing.nodes.len() != tree.nodes.len()
+                        || existing.buffer != tree.buffer
+                    {
+                        self.duplicate_keys += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The tree for one type row: the exact
+    /// (class_id, type_hash) key first; where the row
+    /// carries no hash, a class key that is unique across
+    /// the whole source. Ambiguity borrows nothing.
+    fn lookup(&self, class_id: i64, type_hash: Option<&str>) -> Option<&TypeTreeData> {
+        if let Some(hash) = type_hash
+            && !hash.is_empty()
+        {
+            return self.trees.get(&(class_id, hash.to_string()));
+        }
+        let mut found: Option<&TypeTreeData> = None;
+        for ((class, _), tree) in &self.trees {
+            if *class == class_id {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some(tree);
+            }
+        }
+        found
+    }
+}
+
+/// Build the external tree set from a source target (a
+/// file, a bundle, or a directory of them), reusing the
+/// census's own source index so bundles and loose files
+/// are walked the same way the census walks its target.
+fn external_trees(source: &Path) -> Result<ExternalTrees, FathomError> {
+    let (sources, _failures, _skipped, _capped) = index_sources(source)?;
+    if sources.is_empty() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "typetree source {} carries no readable SerializedFiles",
+                source.display()
+            ),
+        ));
+    }
+    let mut external = ExternalTrees::new(source.display().to_string());
+    for meta in &sources {
+        if let Ok(bytes) = meta.load_bytes() {
+            external.add_file(&bytes);
+        }
+    }
+    if external.trees.is_empty() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "typetree source {} carries no type trees (a stripped source cures nothing)",
+                source.display()
+            ),
+        ));
+    }
+    Ok(external)
+}
+
+/// The type hash a payload's type row declares, where the
+/// row carries one.
+fn type_hash_of(summary: &SfSummary, payload: &SfPayload) -> Option<String> {
+    summary
+        .types
+        .get(payload.type_index as usize)
+        .and_then(|row| row["type_hash"].as_str())
+        .map(str::to_string)
+}
+
+// ---------------------------------------------------------------------
 // Pointer resolution
 // ---------------------------------------------------------------------
 
@@ -447,6 +585,9 @@ struct Decoded {
     source_index: usize,
     path_id: i64,
     value: Value,
+    /// True where the decode rode a borrowed external
+    /// tree (HM-T3): the entry records the provenance.
+    typetree_borrowed: bool,
 }
 
 /// Decode every object of `class_id` in one source through
@@ -458,6 +599,7 @@ fn decode_class(
     class_id: i64,
     out: &mut Vec<Decoded>,
     refused: &mut Vec<(usize, i64, String)>,
+    external: Option<&ExternalTrees>,
 ) -> Result<(), String> {
     let bytes = meta.load_bytes()?;
     let (summary, trees, _enable, _refs, _refs_error) =
@@ -468,11 +610,12 @@ fn decode_class(
         if payload.class_id != class_id {
             continue;
         }
-        match decode_payload(&summary, &trees, payload, &bytes, meta, &refs) {
-            Ok(value) => out.push(Decoded {
+        match decode_payload(&summary, &trees, payload, &bytes, meta, &refs, external) {
+            Ok((value, borrowed)) => out.push(Decoded {
                 source_index,
                 path_id: payload.path_id,
                 value,
+                typetree_borrowed: borrowed,
             }),
             Err(reason) => refused.push((source_index, payload.path_id, reason)),
         }
@@ -482,32 +625,61 @@ fn decode_class(
 
 fn decode_payload(
     summary: &SfSummary,
-    trees: &[Option<crate::unity::TypeTreeData>],
+    trees: &[Option<TypeTreeData>],
     payload: &SfPayload,
     bytes: &[u8],
     meta: &SourceMeta,
     refs: &RefTreeMap,
-) -> Result<Value, String> {
-    let tree_data = trees
+    external: Option<&ExternalTrees>,
+) -> Result<(Value, bool), String> {
+    let own = trees
         .get(payload.type_index as usize)
-        .and_then(|tree| tree.as_ref())
-        .ok_or_else(|| {
+        .and_then(|tree| tree.as_ref());
+    let (tree_data, borrowed) = match own {
+        Some(tree) => (tree, false),
+        None => {
+            let borrowed = external
+                .and_then(|source| {
+                    source.lookup(payload.class_id, type_hash_of(summary, payload).as_deref())
+                })
+                .ok_or_else(|| {
+                    format!(
+                        "{}: object {} carries no type tree",
+                        meta.display, payload.path_id
+                    )
+                })?;
+            (borrowed, true)
+        }
+    };
+    let tree = build_tree(tree_data)?;
+    let slice = payload_slice(bytes, summary, payload).ok_or_else(|| {
+        format!(
+            "{}: object {} payload range outside the file",
+            meta.display, payload.path_id
+        )
+    })?;
+    let value = decode_typetree_value(&tree, slice, summary.little, refs).map_err(|error| {
+        if borrowed {
             format!(
-                "{}: object {} carries no type tree",
+                "borrowed typetree decode failed for {} object {}: {error}",
                 meta.display, payload.path_id
             )
-        })?;
-    let tree = build_tree(tree_data)?;
-    let slice = payload_slice(bytes, summary, payload)
-        .ok_or_else(|| format!("{}: object {} payload range outside the file", meta.display, payload.path_id))?;
-    decode_typetree_value(&tree, slice, summary.little, refs)
+        } else {
+            error
+        }
+    })?;
+    Ok((value, borrowed))
 }
 
 /// Decode only an object's `m_Name` (the name-resolution
 /// route for referenced clips and base controllers — the
 /// whole value of a clip is its curves, which this census
 /// does not materialise).
-fn decode_object_name(meta: &SourceMeta, path_id: i64) -> Result<Option<String>, String> {
+fn decode_object_name(
+    meta: &SourceMeta,
+    path_id: i64,
+    external: Option<&ExternalTrees>,
+) -> Result<Option<String>, String> {
     let bytes = meta.load_bytes()?;
     let (summary, trees, _enable, _refs, _refs_error) =
         parse_serialized_file_with_trees(&bytes, UNITY_PAYLOAD_OBJECTS_MAX)
@@ -517,10 +689,17 @@ fn decode_object_name(meta: &SourceMeta, path_id: i64) -> Result<Option<String>,
         .iter()
         .find(|payload| payload.path_id == path_id)
         .ok_or_else(|| format!("{}: object {path_id} not in the object table", meta.display))?;
-    let tree_data = trees
+    let own = trees
         .get(payload.type_index as usize)
-        .and_then(|tree| tree.as_ref())
-        .ok_or_else(|| format!("{}: object {path_id} carries no type tree", meta.display))?;
+        .and_then(|tree| tree.as_ref());
+    let tree_data = match own {
+        Some(tree) => tree,
+        None => external
+            .and_then(|source| {
+                source.lookup(payload.class_id, type_hash_of(&summary, payload).as_deref())
+            })
+            .ok_or_else(|| format!("{}: object {path_id} carries no type tree", meta.display))?,
+    };
     let tree = build_tree(tree_data)?;
     let slice = payload_slice(&bytes, &summary, payload)
         .ok_or_else(|| format!("{}: object {path_id} payload range outside the file", meta.display))?;
@@ -962,7 +1141,7 @@ fn controller_json(
         }
     }
 
-    Ok(json!({
+    let mut entry = json!({
         "name": name,
         "source": shaper.sources[from].display,
         "path_id": decoded.path_id,
@@ -980,7 +1159,11 @@ fn controller_json(
             "conditions": conditions_total,
             "clip_bindings": clip_bindings_total,
         },
-    }))
+    });
+    if decoded.typetree_borrowed {
+        entry["typetree_source"] = json!("external");
+    }
+    Ok(entry)
 }
 
 fn override_json(decoded: &Decoded, shaper: &Shaper) -> Result<Value, String> {
@@ -1004,21 +1187,25 @@ fn override_json(decoded: &Decoded, shaper: &Shaper) -> Result<Value, String> {
             })
         })
         .collect();
-    Ok(json!({
+    let mut entry = json!({
         "name": name,
         "source": shaper.sources[from].display,
         "path_id": decoded.path_id,
         "asset_path": shaper.asset_paths.get(&(from, decoded.path_id)),
         "base_controller": shaper.resolve(from, base).to_json(base),
         "clip_overrides": pairs,
-    }))
+    });
+    if decoded.typetree_borrowed {
+        entry["typetree_source"] = json!("external");
+    }
+    Ok(entry)
 }
 
 // ---------------------------------------------------------------------
 // The census run
 // ---------------------------------------------------------------------
 
-fn run_census(target: &Path) -> Result<Value, FathomError> {
+fn run_census(target: &Path, external: Option<&ExternalTrees>) -> Result<Value, FathomError> {
     let (sources, mut failures, skipped, walk_capped) = index_sources(target)?;
     if sources.is_empty() {
         return Err(FathomError::new(
@@ -1056,15 +1243,15 @@ fn run_census(target: &Path) -> Result<Value, FathomError> {
         if !has_controller && !has_override {
             continue;
         }
-        if let Err(reason) = decode_class(index, meta, CLASS_ANIMATOR_CONTROLLER, &mut controllers, &mut refused) {
+        if let Err(reason) = decode_class(index, meta, CLASS_ANIMATOR_CONTROLLER, &mut controllers, &mut refused, external) {
             failures.push(json!({"source": meta.display, "reason": reason}));
         }
-        if let Err(reason) = decode_class(index, meta, CLASS_ANIMATOR_OVERRIDE_CONTROLLER, &mut overrides, &mut refused) {
+        if let Err(reason) = decode_class(index, meta, CLASS_ANIMATOR_OVERRIDE_CONTROLLER, &mut overrides, &mut refused, external) {
             failures.push(json!({"source": meta.display, "reason": reason}));
         }
         if meta.objects.values().any(|class| *class == CLASS_ASSET_BUNDLE) {
             let mut container_refusals: Vec<(usize, i64, String)> = Vec::new();
-            match decode_class(index, meta, CLASS_ASSET_BUNDLE, &mut containers, &mut container_refusals) {
+            match decode_class(index, meta, CLASS_ASSET_BUNDLE, &mut containers, &mut container_refusals, external) {
                 Err(reason) => failures.push(json!({"source": meta.display, "reason": format!("container table: {reason}")})),
                 Ok(()) => {
                     for (_, path_id, reason) in container_refusals {
@@ -1132,7 +1319,7 @@ fn run_census(target: &Path) -> Result<Value, FathomError> {
                     class_id,
                     CLASS_ANIMATION_CLIP | CLASS_ANIMATOR_CONTROLLER | CLASS_ANIMATOR_OVERRIDE_CONTROLLER
                 ) {
-                    decode_object_name(meta, path_id).ok().flatten()
+                    decode_object_name(meta, path_id, external).ok().flatten()
                 } else {
                     None
                 };
@@ -1263,7 +1450,13 @@ fn run_census(target: &Path) -> Result<Value, FathomError> {
         .collect();
     failures.sort_by_key(|failure| failure.to_string());
 
-    Ok(json!({
+    let borrowed_decodes = controllers
+        .iter()
+        .chain(overrides.iter())
+        .chain(containers.iter())
+        .filter(|decoded| decoded.typetree_borrowed)
+        .count();
+    let mut document = json!({
         "document": "animator-state-census/1",
         "target": target.display().to_string(),
         "sources": {
@@ -1286,7 +1479,16 @@ fn run_census(target: &Path) -> Result<Value, FathomError> {
             "clips_referenced": clips_referenced_count,
             "clips_unresolved": clips_unresolved,
         },
-    }))
+    });
+    if let Some(external) = external {
+        document["typetree_source"] = json!({
+            "source": external.display,
+            "trees_indexed": external.trees.len(),
+            "duplicate_keys": external.duplicate_keys,
+            "borrowed_decodes": borrowed_decodes,
+        });
+    }
+    Ok(document)
 }
 
 /// Census Unity AnimatorControllers at state grain over a
@@ -1316,7 +1518,23 @@ pub fn census_animator_states(
         Some(raw) => Some(paths::validate_output_dir(config, Path::new(raw))?),
         None => None,
     };
-    let document = run_census(&target)?;
+    let external = match optional_str(args, "typetree_source") {
+        Some(raw) => {
+            let source = paths::validate_target(config, Path::new(raw))?;
+            if !source.is_dir() && !source.is_file() {
+                return Err(FathomError::new(
+                    ErrorCode::TargetUnavailable,
+                    format!(
+                        "typetree source {} is neither a file nor a directory",
+                        source.display()
+                    ),
+                ));
+            }
+            Some(external_trees(&source)?)
+        }
+        None => None,
+    };
+    let document = run_census(&target, external.as_ref())?;
     let mut evidence_record = Evidence::new("census_animator_states", "game");
     if let Ok(subject) = subject_for_file_with_bound(&target, ARCHIVE_TARGET_BYTES_MAX) {
         evidence_record.subject = Some(subject);
@@ -1460,6 +1678,7 @@ mod tests {
             source_index: 0,
             path_id: 9100,
             value: controller_value(),
+            typetree_borrowed: false,
         };
         let entry = controller_json(&decoded, &shaper).expect("controller shapes");
         assert_eq!(entry["name"], "Probe");
@@ -1490,6 +1709,159 @@ mod tests {
         assert_eq!(entry["totals"]["clip_bindings"], 1);
     }
 
+    /// A version-22 SerializedFile carrying one
+    /// AnimatorController type (a two-field tree:
+    /// m_Name string, m_Value int) and one object whose
+    /// payload encodes "Probe" / 7. `with_trees` toggles
+    /// enableTypeTree and the tree blob — the stripped
+    /// form is the HM-T3 refusal case.
+    fn build_controller_sf(with_trees: bool, type_hash: u8) -> Vec<u8> {
+        let buffer: &[u8] = b"AnimatorController\0m_Name\0string\0m_Value\0int\0";
+        let mut body: Vec<u8> = Vec::new();
+        body.extend_from_slice(b"2022.3.9f1\0"); // unity version
+        body.extend_from_slice(&0_u32.to_le_bytes()); // script compat
+        body.push(u8::from(with_trees)); // enableTypeTree
+        body.extend_from_slice(&1_u32.to_le_bytes()); // type count
+        body.extend_from_slice(&91_i32.to_le_bytes()); // AnimatorController
+        body.push(0); // is_stripped
+        body.extend_from_slice(&(-1_i16).to_le_bytes()); // script index
+        body.extend_from_slice(&[type_hash; 16]); // type hash
+        if with_trees {
+            body.extend_from_slice(&3_u32.to_le_bytes()); // node count
+            body.extend_from_slice(&(buffer.len() as u32).to_le_bytes());
+            for (level, type_offset, name_offset) in
+                [(0_u8, 0_u32, 0_u32), (1, 26, 19), (1, 41, 33)]
+            {
+                body.extend_from_slice(&1_u16.to_le_bytes()); // node version
+                body.push(level);
+                body.push(0); // is_array
+                body.extend_from_slice(&type_offset.to_le_bytes());
+                body.extend_from_slice(&name_offset.to_le_bytes());
+                body.extend_from_slice(&(-1_i32).to_le_bytes()); // byte size
+                body.extend_from_slice(&0_i32.to_le_bytes()); // index
+                body.extend_from_slice(&0_i32.to_le_bytes()); // meta flags
+                body.extend_from_slice(&0_u64.to_le_bytes()); // ref hash
+            }
+            body.extend_from_slice(buffer);
+            body.extend_from_slice(&0_i32.to_le_bytes()); // dependencies
+        }
+        // Object payload: string "Probe" (aligned), int 7.
+        let mut payload: Vec<u8> = Vec::new();
+        payload.extend_from_slice(&5_i32.to_le_bytes());
+        payload.extend_from_slice(b"Probe");
+        while !payload.len().is_multiple_of(4) {
+            payload.push(0);
+        }
+        payload.extend_from_slice(&7_i32.to_le_bytes());
+        body.extend_from_slice(&1_u32.to_le_bytes()); // object count
+        while !body.len().is_multiple_of(4) {
+            body.push(0);
+        }
+        body.extend_from_slice(&9100_i64.to_le_bytes()); // path_id
+        body.extend_from_slice(&0_u64.to_le_bytes()); // byte_start
+        body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        body.extend_from_slice(&0_i32.to_le_bytes()); // type_index
+        body.extend_from_slice(&0_i32.to_le_bytes()); // script types
+        body.extend_from_slice(&0_i32.to_le_bytes()); // externals
+        body.extend_from_slice(&0_i32.to_le_bytes()); // referenced types
+        let total = 48 + body.len() + payload.len();
+        let data_offset = (48 + body.len()) as i64;
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(&22_u32.to_be_bytes()); // version
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.push(0); // little-endian
+        out.extend_from_slice(&[0; 3]);
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        out.extend_from_slice(&(total as i64).to_be_bytes());
+        out.extend_from_slice(&data_offset.to_be_bytes());
+        out.extend_from_slice(&0_i64.to_be_bytes());
+        out.extend_from_slice(&body);
+        out.extend_from_slice(&payload);
+        assert_eq!(out.len(), total);
+        out
+    }
+
+    #[test]
+    fn stripped_controller_borrows_external_typetree() {
+        let root =
+            std::env::temp_dir().join(format!("fathom-animator-hmt3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let stripped_path = root.join("stripped.assets");
+        let stripped_bytes = build_controller_sf(false, 0x22);
+        std::fs::write(&stripped_path, &stripped_bytes).unwrap();
+        let meta = index_one(
+            "stripped.assets".to_string(),
+            "stripped.assets".to_string(),
+            root.display().to_string(),
+            SourceKind::Loose(stripped_path.clone()),
+            &stripped_bytes,
+        )
+        .expect("stripped file indexes");
+
+        // No source: refusal by name, nothing decoded.
+        let mut out: Vec<Decoded> = Vec::new();
+        let mut refused: Vec<(usize, i64, String)> = Vec::new();
+        decode_class(
+            0,
+            &meta,
+            CLASS_ANIMATOR_CONTROLLER,
+            &mut out,
+            &mut refused,
+            None,
+        )
+        .expect("decode run");
+        assert!(out.is_empty());
+        assert_eq!(refused.len(), 1);
+        assert!(
+            refused[0].2.contains("carries no type tree"),
+            "reason: {}",
+            refused[0].2
+        );
+
+        // Hash-matching donor: the decode lands, marked
+        // borrowed, with the payload's own values.
+        let mut external = ExternalTrees::new("donor.assets".to_string());
+        external.add_file(&build_controller_sf(true, 0x22));
+        assert_eq!(external.trees.len(), 1);
+        let mut out: Vec<Decoded> = Vec::new();
+        let mut refused: Vec<(usize, i64, String)> = Vec::new();
+        decode_class(
+            0,
+            &meta,
+            CLASS_ANIMATOR_CONTROLLER,
+            &mut out,
+            &mut refused,
+            Some(&external),
+        )
+        .expect("decode run");
+        assert!(refused.is_empty(), "refused: {refused:?}");
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].value["m_Name"], "Probe");
+        assert_eq!(out[0].value["m_Value"], 7);
+        assert!(out[0].typetree_borrowed);
+
+        // Hash-mismatched donor: no borrow, refusal stands.
+        let mut wrong = ExternalTrees::new("wrong.assets".to_string());
+        wrong.add_file(&build_controller_sf(true, 0x33));
+        let mut out: Vec<Decoded> = Vec::new();
+        let mut refused: Vec<(usize, i64, String)> = Vec::new();
+        decode_class(
+            0,
+            &meta,
+            CLASS_ANIMATOR_CONTROLLER,
+            &mut out,
+            &mut refused,
+            Some(&wrong),
+        )
+        .expect("decode run");
+        assert!(out.is_empty());
+        assert_eq!(refused.len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn controller_without_packed_form_refuses() {
         let sources = vec![meta("probe.assets", &[])];
@@ -1506,6 +1878,7 @@ mod tests {
             source_index: 0,
             path_id: 1,
             value: json!({"m_Name": "Empty"}),
+            typetree_borrowed: false,
         };
         let error = controller_json(&decoded, &shaper).expect_err("must refuse");
         assert!(error.contains("no m_Controller"), "{error}");

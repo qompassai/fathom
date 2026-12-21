@@ -1,0 +1,88 @@
+{
+ "expect": {
+  "choices_options": [
+   [
+    "Continue",
+    "Skip it (not recommended for a 1st playthrough)"
+   ]
+  ],
+  "end_state": {
+   "CurrentDay": 0,
+   "CurrentRoom": 5,
+   "CurrentTime": 0,
+   "Mia": {
+    "CurrentBody": "DEFAULT",
+    "CurrentExtras": "",
+    "CurrentFace": "DEFAULT;DEFAULT;SMILE",
+    "CurrentTF": "INTRO",
+    "Name": "Mia",
+    "Schedule": [
+     5,
+     4,
+     2,
+     1
+    ]
+   },
+   "Player": {
+    "CurrentTimeline": [],
+    "Inventory": {},
+    "Name": "Alex",
+    "Points": 0,
+    "Pronoun": 1,
+    "SeenEvents": [],
+    "SeenTFs": [
+     "Default"
+    ]
+   },
+   "Specials": {
+    "INTRO": {
+     "state": 1
+    }
+   }
+  },
+  "first_line": {
+   "character": "Narrator",
+   "text": "Welcome, and thank you for trying MODIFICATION APP."
+  },
+  "reached_end": true,
+  "recorded_callees": [
+   "Action.CameraZoom",
+   "Action.ChangeNodeVisibility",
+   "Action.HideArt",
+   "Action.ShowArt",
+   "GetMusic(...).FadeOut",
+   "PlayMusic",
+   "PlaySfx",
+   "StopMusic",
+   "StopSfx"
+  ],
+  "required_lines": [
+   "My name is Alex. And I'm just an average \\guy. Nothing too noteworthy.\nSome might even say I was kind of a blank slate."
+  ],
+  "save_roundtrip": "OK",
+  "summary": {
+   "actions_implemented": 13,
+   "lines_emitted": 118,
+   "mutations_applied": 8
+  },
+  "trace_event_total": 226,
+  "trace_kind_counts": {
+   "choices": 4,
+   "snippet": 2
+  }
+ },
+ "fixture": "intro_0",
+ "inputs": {
+  "choices": [
+   0
+  ],
+  "dropdown": 1,
+  "text_inputs": [
+   "Alex",
+   "Mia"
+  ]
+ },
+ "resource": "Intro",
+ "source": "Expectations transcribed from lane B's P1 spec (RECORD-B.md, named before its run) and its two-route dialogue census, 2026-12-17. Not transcribed from the rebuild's own run output. trace_event_total=226 is derived: lane B's slice output file carried 229 lines of which 3 are the SLICE-SUMMARY / END-STATE / SAVE-ROUNDTRIP trailers, leaving 226 JSON trace events (118 lines + 8 sets + 13 actions + 32 recorded + 47 tags + 4 choices + 2 snippets + 2 gotos = 226). required_lines corrected 2026-12-17 by the parity lane: lane B's prose quoted only the line's first sentence; the expectation of record is the full authored line from the Intro source (the 'My name is {{Player.Name}}...' line plus its continuation line, joined with a newline, tag stripped, interpolation applied with the fixture's input), verified character-for-character against the authored source before the re-run.",
+ "title": "intro_0"
+}
