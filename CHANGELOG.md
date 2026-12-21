@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.9.15 — 2026-12-21
+
+- Opt-deploy round: GameMaker SHDR shader carve (eab6cfc): the GameMaker census now walks the SHDR chunk of data.win — `census_gamemaker_shaders` reports the shader table (live/empty/malformed per entry) and `extract_gamemaker_shaders` (task-capable) carves each entry's DXBC blobs and STRG-referenced HLSL source texts to the export tree under the new bounds `GM_SHDR_BYTES_MAX` / `GM_SHADER_SOURCE_BYTES_MAX` / `GM_SHADER_BLOBS_MAX`, refused by name past the ceilings. Two new tools; full catalog 330 → 332, task-capable 41 → 42. Corpus-proven on the landed build: SoulQuest 53 table entries (50 live, 3 empty, 0 malformed; 100 DXBC blobs, 300 source texts), Monster_Girl_Assault 5, Doujin_Fever_Night_Assault 9 — an independent FORM/STRG/SHDR walk of the original data.win confirmed 300/300 extracted sources byte-identical and 400/400 manifest sha256 matching, and the first carved DXBC feeds `disassemble_shader_bytecode` directly (shader model 4.0, refused 0).
+
 ## 0.9.14 — 2026-12-21
 
 - Opt-deploy round: `census_fsb5_container` auto-carves FMOD .bank (RIFF/FEV) wrappers (9de8ae9, TOOLING-GAP-250-1 rung 2): `parse_fsb5_banks` locates the FSB5 payload inside an FMOD Studio .bank wrapper by a deterministic magic scan, each candidate validated against the published header layout (version 0/1, subsound bound, declared bank size fits the remaining bytes); raw FSB5 and concatenated .resource behaviour unchanged, and a wrapper with no valid payload refuses by name. Proven on Succubus Successor v1.0.021: PlayerBaseSound.bank carves at 985,312 -> 1,150 vorbis subsounds, StageBGM.bank at 19,680 -> 18, both exhaustive with zero unknowns, matching RECORD #250 S2. No new tools; full catalog unchanged at 330.
