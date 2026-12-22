@@ -16,6 +16,8 @@ base64.workspace = true
 aes = "0.8"
 fathom-managed = { version = "0.10.0", path = "../fathom-managed" }
 flate2.workspace = true
+encoding_rs = "0.8"
+log = "0.4"
 goblin = "0.10"
 image = { version = "0.25", default-features = false, features = ["png", "webp"] }
 lz4_flex.workspace = true
