@@ -359,24 +359,26 @@ fn augment_census_schema(descriptor: &mut ToolDescriptor) {
         json!({
             "type": "string",
             "enum": ["summary", "complete"],
-            "description": "Result view (SPEC 6.1 precedent): 'summary' returns each finding's kind, confidence, locations, and facts digest instead of its facts; 'complete' (default) returns the full evidence. Absent = complete, byte-identical to the pre-view result.",
+            "description": "Default complete; 'summary' gives finding digests, not facts.",
         })
     });
     properties.entry("page".to_string()).or_insert_with(|| {
         json!({
             "type": "integer",
             "minimum": 0,
-            "description": "Zero-based page of the findings array to return, with 'page_size'.",
+            "description": "Zero-based page of the findings array.",
         })
     });
-    properties.entry("page_size".to_string()).or_insert_with(|| {
-        json!({
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 500,
-            "description": "Findings per page when 'page' or 'page_size' is given (default 50).",
-        })
-    });
+    properties
+        .entry("page_size".to_string())
+        .or_insert_with(|| {
+            json!({
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500,
+                "description": "Findings per page (default 50).",
+            })
+        });
 }
 
 /// The `session_info` result: identity and discovery (SPEC §4).

@@ -34,21 +34,17 @@ pub fn register(registry: &mut Registry) {
             "build_reconstruction_obligation_ledger",
             ToolClass::Read,
             "core",
-            "Bind caller-authored reconstruction claims to the subject's retained \
-             export: server-computed record digests, subject/export/producer \
-             bindings, stored as a verifiable proof",
+            "Bind reconstruction claims to the retained export as a verifiable \
+             proof; digests server-computed",
             json!({
                 "type": "object",
                 "properties": {
                     "claims": {"type": "array", "items": {"type": "object"},
-                        "description": "Claims to bind: {claim_id, class, statement, evidence: [{inventory, key}]}; record digests are computed by the server, never supplied"},
-                    "detail": {"type": "string", "enum": ["complete", "summary"],
-                        "description": "Summary is the default; complete adds the stored proof body"},
-                    "export_mode": {"type": "string", "enum": ["video-ingest"],
-                        "description": "Bind the subject's retained video ingest document (YouTube-RE lane) instead of a Ghidra export; 'function' does not apply"},
-                    "function": {"type": "string",
-                        "description": "Bind the per-function dossier export for this function instead of the overview export"},
-                    "target": {"type": "string", "description": "Path under a configured target root"},
+                        "description": "{claim_id, class, statement, evidence:[{inventory, key}]}"},
+                    "detail": {"type": "string", "enum": ["complete", "summary"]},
+                    "export_mode": {"type": "string", "enum": ["video-ingest"]},
+                    "function": {"type": "string"},
+                    "target": {"type": "string"},
                 },
                 "required": ["claims", "target"],
                 "additionalProperties": false,
@@ -61,7 +57,7 @@ pub fn register(registry: &mut Registry) {
             "compare_artifacts",
             ToolClass::Read,
             "core",
-            "Compare two artifacts: identity, sizes, and byte equality",
+            "Compare two artifacts: identity, sizes, byte equality",
             json!({
                 "type": "object",
                 "properties": {
@@ -79,14 +75,12 @@ pub fn register(registry: &mut Registry) {
             "scan_serve_verdict",
             ToolClass::Read,
             "core",
-            "Census one serve-verdict artefact (serve-gate/1, PREVENTION P-11):              classify the run VALID or INVALID under P-5 (absent, stale, malformed,              or declared-INVALID artefacts all classify INVALID, each with its              reason class), returning the artefact by reference plus its sha256.              The same census core serves the A2A verdict exchange.",
+            "Serve-verdict artefact census (serve-gate/1): VALID/INVALID under P-5",
             json!({
                 "type": "object",
                 "properties": {
-                    "max_age_s": {"type": "integer", "minimum": 0,
-                        "description": "Freshness bound in seconds: a verdict older than this classifies INVALID (stale)"},
-                    "path": {"type": "string",
-                        "description": "Path to the verdict artefact, under a configured target root"},
+                    "max_age_s": {"type": "integer", "minimum": 0},
+                    "path": {"type": "string"},
                 },
                 "required": ["path"],
                 "additionalProperties": false,
@@ -99,12 +93,12 @@ pub fn register(registry: &mut Registry) {
             "delete_reconstruction_proof",
             ToolClass::Execute,
             "core",
-            "Delete one stored reconstruction proof for a subject (operator verb)",
+            "Delete a stored reconstruction proof for a subject (operator verb)",
             json!({
                 "type": "object",
                 "properties": {
                     "proof_id": {"type": "string"},
-                    "target": {"type": "string", "description": "Path under a configured target root"},
+                    "target": {"type": "string"},
                 },
                 "required": ["proof_id", "target"],
                 "additionalProperties": false,
@@ -134,10 +128,8 @@ pub fn register(registry: &mut Registry) {
             "scan_gguf_artifact",
             ToolClass::Read,
             "core",
-            "Run the GGUF intake gate (the pinned gguf-radar) over one \
-             artefact: a fail-closed PASS / SUSPICIOUS / FAIL / ERROR \
-             verdict with the gate's per-file report; static analysis \
-             only, the artefact is never loaded",
+            "GGUF gate (gguf-radar): fail-closed PASS/SUSPICIOUS/FAIL/ERROR; \
+             static only",
             target_schema(),
         ),
         Arc::new(scan_gguf_artifact),
@@ -147,17 +139,13 @@ pub fn register(registry: &mut Registry) {
             "scan_model_artifact",
             ToolClass::Read,
             "core",
-            "Run the model-artefact intake gate (model_gate.py, the \
-             standing gate of record) over one artefact: static \
-             analysis only, GGUF inputs deferred to gguf-radar; a \
-             fail-closed PASS / SUSPICIOUS / FAIL / ERROR verdict \
-             with the gate's findings",
+            "Artefact gate (model_gate.py): fail-closed \
+             PASS/SUSPICIOUS/FAIL/ERROR; static only; GGUF to gguf-radar",
             json!({
                 "type": "object",
                 "properties": {
-                    "expected_sha256": {"type": "string",
-                        "description": "Expected SHA-256 of the artefact; the gate refuses a mismatch"},
-                    "target": {"type": "string", "description": "Path under a configured target root"},
+                    "expected_sha256": {"type": "string"},
+                    "target": {"type": "string"},
                 },
                 "required": ["target"],
                 "additionalProperties": false,
@@ -170,7 +158,7 @@ pub fn register(registry: &mut Registry) {
             "session_info",
             ToolClass::Read,
             "core",
-            "Server identity, catalog digest, and tool availability",
+            "Server identity, catalog digest, tool availability",
             empty_schema(),
         ),
         Arc::new(|registry, config, _| Ok(session_info(config, registry))),
@@ -197,21 +185,16 @@ pub fn register(registry: &mut Registry) {
             "verify_reconstruction_proof",
             ToolClass::Read,
             "core",
-            "Re-check a stored or inline reconstruction proof against the subject \
-             and the retained export: per-claim outcomes and an aggregate \
-             verdict, computed fresh on every call",
+            "Re-verify a reconstruction proof vs subject + retained export: \
+             per-claim outcomes + verdict",
             json!({
                 "type": "object",
                 "properties": {
-                    "claim_ids": {"type": "array", "items": {"type": "string"},
-                        "description": "Verify only these claims of the proof"},
-                    "detail": {"type": "string", "enum": ["complete", "summary"],
-                        "description": "Summary is the default; complete adds the proof body"},
-                    "proof": {"type": "object",
-                        "description": "An inline proof object (supply this or proof_id)"},
-                    "proof_id": {"type": "string",
-                        "description": "A stored proof's id (supply this or proof)"},
-                    "target": {"type": "string", "description": "Path under a configured target root"},
+                    "claim_ids": {"type": "array", "items": {"type": "string"}},
+                    "detail": {"type": "string", "enum": ["complete", "summary"]},
+                    "proof": {"type": "object"},
+                    "proof_id": {"type": "string"},
+                    "target": {"type": "string"},
                 },
                 "required": ["target"],
                 "additionalProperties": false,

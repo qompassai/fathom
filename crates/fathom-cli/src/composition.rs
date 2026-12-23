@@ -69,6 +69,90 @@ mod tests {
         assert_eq!(names(&ToolProfile::default()), expected);
     }
 
+    /// The core profile's served tools/list payload, reconstructed
+    /// exactly as fathom-mcp's `descriptor_to_tool` builds it
+    /// (name, description, inputSchema, annotations, _meta), so the
+    /// metadata diet of 2026-12-23 cannot silently regrow.
+    ///
+    /// The conformance loop's handshake instrument (cl100k over the
+    /// served array) measured the core payload at 3,770 tokens
+    /// before the diet and 2,635 after, against the Tiger Style
+    /// MCP metadata budget of 2,500. The residual overage is
+    /// structural, not prose: the annotations and the test-pinned
+    /// `_meta` Apps contract hold ~900 tokens of the floor, and
+    /// what prose remains is the minimum sufficient set (record:
+    /// fathom-core-diet-20261223). These caps pin the dieted size
+    /// — compact serialized bytes and total description chars —
+    /// with headroom for wording fixes, not regrowth.
+    #[test]
+    fn validation_core_profile_payload_stays_on_the_diet() {
+        use fathom_core::policy::ToolClass;
+        use serde_json::{Value, json};
+
+        const CORE_SERVE_BYTES_CAP: usize = 9_600;
+        const CORE_PROSE_CHARS_CAP: usize = 1_950;
+
+        fn served_tool(descriptor: &fathom_core::registry::ToolDescriptor) -> Value {
+            let mut meta = json!({
+                "fathom": {
+                    "availability": serde_json::to_value(&descriptor.availability).unwrap(),
+                    "class": descriptor.tool_class.as_str(),
+                    "provider": descriptor.provider,
+                }
+            });
+            if descriptor.name == "session_info" {
+                // The SEP-1865 Apps link, as in descriptor_to_tool.
+                meta["ui"] = json!({"resourceUri": "ui://fathom/surface-index"});
+            }
+            json!({
+                "name": descriptor.name,
+                "description": descriptor.description,
+                "inputSchema": descriptor.input_schema,
+                "annotations": {
+                    "readOnlyHint": descriptor.tool_class == ToolClass::Read,
+                    "destructiveHint": false,
+                    "openWorldHint": false,
+                },
+                "_meta": meta,
+            })
+        }
+
+        fn prose_chars(value: &Value) -> usize {
+            match value {
+                Value::Object(map) => map
+                    .iter()
+                    .map(|(key, item)| {
+                        if key == "description" {
+                            item.as_str().map_or(0, str::len)
+                        } else {
+                            prose_chars(item)
+                        }
+                    })
+                    .sum(),
+                Value::Array(items) => items.iter().map(prose_chars).sum(),
+                _ => 0,
+            }
+        }
+
+        let registry = build_registry(&ToolProfile::default());
+        let tools: Vec<Value> = registry.descriptors().iter().map(served_tool).collect();
+        let bytes = serde_json::to_string(&tools).unwrap().len();
+        let prose: usize = tools
+            .iter()
+            .map(|tool| {
+                tool["description"].as_str().map_or(0, str::len) + prose_chars(&tool["inputSchema"])
+            })
+            .sum();
+        assert!(
+            bytes <= CORE_SERVE_BYTES_CAP,
+            "core tools/list payload regrew: {bytes} bytes > cap {CORE_SERVE_BYTES_CAP}"
+        );
+        assert!(
+            prose <= CORE_PROSE_CHARS_CAP,
+            "core description prose regrew: {prose} chars > cap {CORE_PROSE_CHARS_CAP}"
+        );
+    }
+
     #[test]
     fn validation_media_profile_adds_the_capture_lane() {
         let names = names(&ToolProfile::parse("media").unwrap());

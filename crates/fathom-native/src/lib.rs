@@ -4198,29 +4198,24 @@ pub fn register(registry: &mut Registry) {
             "spec_record",
             ToolClass::Execute,
             "spec",
-            "Write, validate, or diff a fathom-spec/1 spec record (rebuild lane R11). \
-             operation \"write\" turns a census_cubism_model evidence envelope into a \
-             spec document under output_dir (requires title, fingerprint, author, \
-             origin_lane, content_label); \"validate\" checks a spec against the \
-             fathom-spec/1 contract and resolves evidence pointers when census is \
-             given; \"diff\" compares a spec against one model of a ground-truth \
-             census (requires reference, census, model). Specs carry statements and \
-             evidence pointers only — no copied code, text, or assets",
+            "Write/validate/diff fathom-spec/1 records: write needs title, \
+             fingerprint, author, origin_lane, content_label; diff needs \
+             reference, census, model",
             json!({
                 "type": "object",
                 "properties": {
-                    "author": {"type": "string", "description": "write: RE-side author for the separation record"},
-                    "both_sides": {"type": "string", "description": "write: honesty note when one agent worked both sides of the title"},
-                    "census": {"type": "string", "description": "validate/diff: census envelope path under a configured target root"},
-                    "content_label": {"type": "string", "enum": ["restricted", "general"], "description": "write: Bloch content label"},
-                    "fingerprint": {"type": "string", "description": "write: title build fingerprint (SHA-256 hex)"},
-                    "model": {"type": "string", "description": "diff: model name inside the reference census"},
+                    "author": {"type": "string"},
+                    "both_sides": {"type": "string"},
+                    "census": {"type": "string"},
+                    "content_label": {"type": "string", "enum": ["restricted", "general"]},
+                    "fingerprint": {"type": "string"},
+                    "model": {"type": "string"},
                     "operation": {"type": "string", "enum": ["diff", "validate", "write"]},
-                    "origin_lane": {"type": "string", "description": "write: Bloch origin lane"},
-                    "output_dir": {"type": "string", "description": "write: output directory under a configured target root"},
-                    "reference": {"type": "string", "description": "diff: ground-truth census path under a configured target root"},
-                    "target": {"type": "string", "description": "Path under a configured target root (census envelope for write; spec for validate/diff)"},
-                    "title": {"type": "string", "description": "write: title id"},
+                    "origin_lane": {"type": "string"},
+                    "output_dir": {"type": "string"},
+                    "reference": {"type": "string"},
+                    "target": {"type": "string", "description": "Write: census envelope; validate/diff: spec (target-root path)"},
+                    "title": {"type": "string"},
                 },
                 "required": ["operation", "target"],
                 "additionalProperties": false,
