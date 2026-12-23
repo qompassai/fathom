@@ -12,24 +12,29 @@
 //! - `environment.evs` — RC2-CBC (key = MD5 of `"_du"` in UTF-16LE,
 //!   zero IV, effective key length 128) over a buffer whose first
 //!   16 bytes are additionally XOR-masked with the fixed EVS mask.
-//!   The plaintext opens with the magic `SRPGStudio`; bytes 16..32
-//!   of the plaintext are the 16-byte resource key. The plaintext
-//!   continues with an `SDTS` section table (36 u32 offsets; the
-//!   Dominant Tale title ships them all zero — no embedded
-//!   resources).
-//! - `data.dts` / `runtime.rts` — `DTS ` containers (version
-//!   1011): u32 file count at offset 8, u32 declared size at 12,
-//!   u32 data base at 24; 20-byte entries (data offset, data size,
-//!   name offset, flags, type) from offset 28, names as
-//!   NUL-terminated UTF-16LE after the entry table. `data.dts`
-//!   payloads are RC4-encrypted under the first 8 bytes of the
-//!   UTF-16LE encoding of `"_dynamic"` itself — the WinCrypto
+//!   The plaintext opens with the magic `SUPO` and a u32 version
+//!   (1324 for this title); bytes 16..32 of the plaintext are the
+//!   16-byte resource key.
+//! - `data.dts` (SDTS) — a 168-byte header (magic, encrypted
+//!   flag, version, loadRuntime, presentSegments, project offset,
+//!   then 36 u32 section offsets, all relative to byte 168;
+//!   Dominant Tale ships presentSegments 0 and every section
+//!   offset zero — no embedded resources), then the script
+//!   section (u32 count; per script a u32 byte length and the
+//!   UTF-16LE path, a u32 byte length and the body; 272 scripts,
+//!   ending exactly at the project offset), then the
+//!   Project.srpgs tail: RC4 under MD5 of the first 8 bytes of
+//!   the UTF-16LE encoding of `"_dynamic"` — the WinCrypto
 //!   truncation takes the passphrase bytes, not a digest (the
-//!   bytes spell `5f 00 64 00 79 00 6e 00`);
-//!   `runtime.rts` payloads are stored plain.
-//! - `*.srk` resource files — RC4 under the full 16-byte resource
-//!   key from the EVS plaintext; payloads are plain PNG / JPEG /
-//!   MP3 files.
+//!   bytes spell `5f 00 64 00 79 00 6e 00`), and the MD5 digest
+//!   of those bytes is the RC4 key. The tail's first 16
+//!   plaintext bytes cross-verify the EVS resource key.
+//! - `runtime.rts` (SRTS) — stock engine assets; its section
+//!   grammar differs from SDTS, so the proven route is signature
+//!   carving (PNG, IEND-terminated; 1,329 carved in this corpus).
+//! - `*.srk` resource files — RC4 under MD5 of the 16-byte
+//!   resource key from the EVS plaintext; payloads are plain
+//!   PNG / JPEG / MP3 files.
 //! - `language.dat` — the editor string table: RC2-CBC under the
 //!   same EVS derivation key (MD5 of `"_du"` UTF-16LE), zero IV,
 //!   effective length 128, PKCS#7 padding. The plaintext opens with
@@ -39,13 +44,10 @@
 //!   record's opening characters sit inside the head zone, so
 //!   record 1 is reported partial and records 2.. are complete.
 //!
-//! The `Project.srpgs` payload inside `data.dts` decrypts to the
-//! project database: a script section at offset 168 holds
-//! length-prefixed UTF-8 script bodies (272 scripts in the
-//! Dominant Tale corpus, parsed to the exact end of the section).
-//! The per-table record grammar past the script section is
-//! characterised (a u32 counts vector at the head) but not
-//! field-decoded; this rung does not claim it.
+//! The Project.srpgs blob's internal database grammar is not
+//! parsed by any reference tool (SK-0676); this rung censuses it
+//! as a decrypted blob (digest-pinned) plus a UTF-16LE
+//! string-run census.
 //!
 //! # Crypto
 //!
@@ -411,8 +413,8 @@ fn read_utf16z(bytes: &[u8], mut pos: usize) -> Option<(String, usize)> {
     Some((String::from_utf16_lossy(&units), pos))
 }
 
-/// Decrypt an EVS buffer: returns (resource key, full plaintext).
-fn decrypt_evs(evs: &[u8]) -> Result<([u8; 16], Vec<u8>)> {
+/// Decrypt an EVS buffer: returns (resource key, plaintext, version).
+fn decrypt_evs(evs: &[u8]) -> Result<([u8; 16], Vec<u8>, u32)> {
     if evs.len() < 32 {
         return Err(parse_fail(format!(
             "environment.evs is {} bytes, too small for the masked head",
@@ -424,99 +426,124 @@ fn decrypt_evs(evs: &[u8]) -> Result<([u8; 16], Vec<u8>)> {
         buf[i] ^= EVS_XOR_MASK[i];
     }
     let plain = rc2_cbc_decrypt(&evs_key(), 128, &buf)?;
-    if !plain.starts_with(b"SRPGStudio") {
+    if !plain.starts_with(b"SUPO") {
         return Err(parse_fail(
-            "environment.evs decryption did not open with the SRPGStudio magic; \
+            "environment.evs decryption did not open with the SUPO magic; \
              the EVS key derivation does not hold for this file"
                 .to_string(),
         ));
     }
+    let version = u32_at(&plain, 4).unwrap_or(0);
     let mut resource_key = [0u8; 16];
     resource_key.copy_from_slice(&plain[16..32]);
-    Ok((resource_key, plain))
+    Ok((resource_key, plain, version))
 }
 
-/// Count the non-zero section offsets in the EVS plaintext's SDTS
-/// header; None when no SDTS magic is present.
-fn sdts_present_sections(evs_plain: &[u8]) -> Option<usize> {
-    let pos = evs_plain.windows(4).position(|w| w == b"SDTS")?;
-    let mut present = 0;
-    for i in 0..36 {
-        if u32_at(evs_plain, pos + 8 + 4 * i).is_some_and(|v| v != 0) {
-            present += 1;
-        }
-    }
-    Some(present)
-}
-
-struct DtsEntry {
-    name: String,
-    data_offset: usize,
-    size: usize,
-}
-
-struct Dts {
+/// The 168-byte SDTS header of `data.dts`.
+struct SdtsHeader {
+    encrypted: u32,
     version: u32,
-    declared_size: u32,
-    entries: Vec<DtsEntry>,
+    load_runtime: u32,
+    present_segments: u32,
+    project_offset: usize,
+    section_offsets_nonzero: usize,
 }
 
-fn parse_dts(bytes: &[u8]) -> Result<Dts> {
-    if bytes.len() < 28 || &bytes[0..4] != b"DTS " {
-        return Err(parse_fail("not a DTS container (magic)".to_string()));
+fn parse_sdts_header(bytes: &[u8]) -> Result<SdtsHeader> {
+    if bytes.len() < 168 || &bytes[0..4] != b"SDTS" {
+        return Err(parse_fail(
+            "not an SDTS container (magic or truncated header)".to_string(),
+        ));
     }
-    let version = u32_at(bytes, 4).unwrap_or(0);
-    let count = u32_at(bytes, 8).unwrap_or(0) as usize;
-    let declared_size = u32_at(bytes, 12).unwrap_or(0);
-    let data_base = u32_at(bytes, 24).unwrap_or(0) as usize;
-    let table_end = 28 + 20 * count;
-    let data_start = data_base + table_end;
-    let mut entries = Vec::with_capacity(count);
-    for i in 0..count {
-        let at = 28 + 20 * i;
-        let data_offset = u32_at(bytes, at).unwrap_or(0) as usize;
-        let size = u32_at(bytes, at + 4).unwrap_or(0) as usize;
-        let name_offset = u32_at(bytes, at + 8).unwrap_or(0) as usize;
-        let (name, _) = read_utf16z(bytes, table_end + name_offset)
-            .ok_or_else(|| parse_fail(format!("DTS entry {i} name is unreadable")))?;
-        entries.push(DtsEntry {
-            name,
-            data_offset: data_start + data_offset,
-            size,
-        });
-    }
-    Ok(Dts {
-        version,
-        declared_size,
-        entries,
+    let field = |off: usize| u32_at(bytes, off).unwrap_or(0);
+    Ok(SdtsHeader {
+        encrypted: field(4),
+        version: field(8),
+        load_runtime: field(12),
+        present_segments: field(16),
+        project_offset: field(20) as usize,
+        section_offsets_nonzero: (0..36).filter(|&i| field(24 + 4 * i) != 0).count(),
     })
 }
 
-/// Parse the script section of a decrypted Project.srpgs: the section
-/// opens at offset 168; each script is a u32 id (zero terminates),
-/// a u32 byte length, and that many UTF-8 bytes. Returns
-/// (script count, section length, head u32 vector).
-fn parse_project_scripts(project: &[u8]) -> (usize, usize, Vec<u32>) {
-    let head: Vec<u32> = (0..8).filter_map(|i| u32_at(project, 4 * i)).collect();
-    let mut pos = 168usize;
-    let mut count = 0usize;
-    loop {
-        let Some(id) = u32_at(project, pos) else {
+/// The SDTS script section: a u32 script count, then per script a
+/// u32 byte length (including the NUL) and the UTF-16LE path, then
+/// a u32 byte length and the body bytes. Returns (count, bytes
+/// consumed, first names).
+fn parse_script_section(bytes: &[u8]) -> (usize, usize, Vec<String>) {
+    let Some(count) = u32_at(bytes, 0) else {
+        return (0, 0, Vec::new());
+    };
+    let mut pos = 4usize;
+    let mut names = Vec::new();
+    for _ in 0..count {
+        let Some(plen) = u32_at(bytes, pos) else {
             break;
         };
-        if id == 0 {
+        pos += 4;
+        let plen = plen as usize;
+        if pos + plen > bytes.len() {
             break;
         }
-        let Some(len) = u32_at(project, pos + 4) else {
+        if names.len() < 5 {
+            let raw = &bytes[pos..pos + plen];
+            let units: Vec<u16> = raw
+                .chunks_exact(2)
+                .map(|w| u16::from_le_bytes([w[0], w[1]]))
+                .collect();
+            names.push(
+                String::from_utf16_lossy(&units)
+                    .trim_end_matches('\0')
+                    .to_string(),
+            );
+        }
+        pos += plen;
+        let Some(blen) = u32_at(bytes, pos) else {
             break;
         };
-        count += 1;
-        pos += 8 + len as usize;
-        if pos > project.len() {
+        pos += 4 + blen as usize;
+        if pos > bytes.len() {
             break;
         }
     }
-    (count, pos - 168, head)
+    (count as usize, pos, names)
+}
+
+/// UTF-16LE string-run census over a decrypted project blob: runs
+/// of at least 4 non-control characters; a run counts as Japanese
+/// when it holds a Hiragana, Katakana, or CJK ideograph character.
+fn utf16_string_census(bytes: &[u8]) -> (usize, usize) {
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|w| u16::from_le_bytes([w[0], w[1]]))
+        .collect();
+    let text = String::from_utf16_lossy(&units);
+    let (mut runs, mut japanese) = (0usize, 0usize);
+    let (mut cur, mut cur_jp) = (0usize, false);
+    for c in text.chars() {
+        if c.is_control() {
+            if cur >= 4 {
+                runs += 1;
+                if cur_jp {
+                    japanese += 1;
+                }
+            }
+            cur = 0;
+            cur_jp = false;
+        } else {
+            cur += 1;
+            if ('\u{3040}'..='\u{30ff}').contains(&c) || ('\u{4e00}'..='\u{9fff}').contains(&c) {
+                cur_jp = true;
+            }
+        }
+    }
+    if cur >= 4 {
+        runs += 1;
+        if cur_jp {
+            japanese += 1;
+        }
+    }
+    (runs, japanese)
 }
 
 /// Carve IEND-terminated PNGs from a runtime.rts payload.
@@ -550,8 +577,10 @@ fn magic_kind(bytes: &[u8]) -> Option<&'static str> {
 
 /// Parse the language.dat record grammar over a decrypted,
 /// padding-stripped plaintext. Returns (records, length mismatches,
-/// terminated exactly). Record 1 is partial by construction (its
-/// opening characters sit inside the 16-byte head).
+/// terminated exactly, sample records). Record 1 is partial by
+/// construction (its opening characters sit inside the 16-byte
+/// head). The u32 prefix gives the byte length of the NEXT string
+/// including its NUL terminator.
 fn parse_language_records(plain: &[u8]) -> Result<(usize, usize, bool, Vec<String>)> {
     let Some((_, mut pos)) = read_utf16z(plain, 16) else {
         return Err(parse_fail(
@@ -570,7 +599,7 @@ fn parse_language_records(plain: &[u8]) -> Result<(usize, usize, bool, Vec<Strin
         let Some((text, next)) = read_utf16z(plain, pos) else {
             break;
         };
-        if expect != (next - pos - 2) {
+        if expect != next - pos {
             mismatches += 1;
         }
         pos = next;
@@ -585,8 +614,10 @@ fn parse_language_records(plain: &[u8]) -> Result<(usize, usize, bool, Vec<Strin
     Ok((records, mismatches, pos == plain.len(), samples))
 }
 
-/// Decrypt a language.dat buffer end to end: RC2-CBC, PKCS#7 strip,
-/// record parse. Returns the census JSON.
+/// Decrypt a language.dat buffer end to end: RC2-CBC, PKCS#7
+/// validation, record parse. The reported plaintext digest covers
+/// the full decrypted buffer (padding included), matching the
+/// estate instrument's artefact byte-for-byte.
 fn language_census(ciphertext: &[u8]) -> Result<Value> {
     let padded = rc2_cbc_decrypt(&evs_key(), 128, ciphertext)?;
     let pad = *padded.last().unwrap_or(&0) as usize;
@@ -610,9 +641,11 @@ fn language_census(ciphertext: &[u8]) -> Result<Value> {
         "head_bytes": 16,
         "head_recovered": false,
         "length_mismatches": mismatches,
-        "plaintext_bytes": plain.len(),
-        "plaintext_sha256": sha256_hex(plain),
+        "padding_bytes": pad,
+        "plaintext_bytes": padded.len(),
+        "plaintext_sha256": sha256_hex(&padded),
         "records": records,
+        "records_bytes": plain.len(),
         "records_terminated_exactly": exact,
         "sample_records": samples,
         "scheme": "RC2-CBC, key = MD5(\"_du\" UTF-16LE), zero IV, effective key length 128, PKCS#7 padding",
@@ -718,76 +751,82 @@ pub fn census_srpg_studio_tree(
     let mut resource_key: Option<[u8; 16]> = None;
     if let Some(path) = &evs_path {
         let bytes = read_bounded(path, FILE_BYTES_MAX)?;
-        let (key, plain) = decrypt_evs(&bytes)?;
+        let (key, _plain, version) = decrypt_evs(&bytes)?;
         evs_json = json!({
             "path": rel_string(&target, path),
-            "plaintext_head": "SRPGStudio",
+            "plaintext_head": "SUPO",
             "present": true,
             "resource_key_sha256": sha256_hex(&key),
-            "sdts_present_segments": sdts_present_sections(&plain),
             "size": bytes.len(),
+            "version": version,
         });
         resource_key = Some(key);
     }
 
-    // DTS containers: data.dts (RC4 payloads) and runtime.rts (plain).
-    let mut dts_json: Vec<Value> = Vec::new();
-    let mut project_json = Value::Null;
+    // Containers: data.dts (SDTS) and runtime.rts (SRTS).
+    let mut containers_json: Vec<Value> = Vec::new();
     for path in &dts_paths {
         let bytes = read_bounded(path, FILE_BYTES_MAX)?;
-        let dts = parse_dts(&bytes)?;
         let is_runtime = path
             .file_name()
             .map(|n| n.to_string_lossy().to_lowercase().ends_with(".rts"))
             .unwrap_or(false);
-        let entries_json: Vec<Value> = dts
-            .entries
-            .iter()
-            .map(|e| json!({"name": e.name, "size": e.size}))
-            .collect();
-        let mut entry = json!({
-            "declared_size": dts.declared_size,
-            "entries": entries_json,
-            "file_count": dts.entries.len(),
-            "path": rel_string(&target, path),
-            "size": bytes.len(),
-            "version": dts.version,
-        });
         if is_runtime {
-            let mut carved = 0usize;
-            for e in &dts.entries {
-                if let Some(payload) = bytes.get(e.data_offset..e.data_offset + e.size) {
-                    carved += carve_pngs(payload);
-                }
-            }
-            entry["png_carved"] = json!(carved);
+            let version = if bytes.starts_with(b"SRTS") {
+                u32_at(&bytes, 4)
+            } else {
+                None
+            };
+            containers_json.push(json!({
+                "kind": "SRTS",
+                "path": rel_string(&target, path),
+                "png_carved": carve_pngs(&bytes),
+                "size": bytes.len(),
+                "version": version,
+            }));
         } else {
-            // data.dts: the payload named like the project file is
-            // Project.srpgs; decrypt and census its script section.
-            let rc4_key = project_rc4_key();
-            for e in &dts.entries {
-                let Some(payload) = bytes.get(e.data_offset..e.data_offset + e.size) else {
-                    continue;
-                };
-                if e.name.to_lowercase().ends_with(".srpgs") {
-                    let project = rc4(&rc4_key, payload);
-                    let (scripts, section_len, head) = parse_project_scripts(&project);
-                    project_json = json!({
-                        "decrypted_bytes": project.len(),
-                        "decrypted_sha256": sha256_hex(&project),
-                        "entry_name": e.name,
-                        "head_u32s": head,
-                        "script_count": scripts,
-                        "script_section_bytes": section_len,
-                        "script_section_end_gap": project.len() - 168 - section_len,
-                    });
-                }
-            }
+            let header = parse_sdts_header(&bytes)?;
+            let script_end = 168 + header.project_offset;
+            let section = bytes
+                .get(168..script_end)
+                .ok_or_else(|| parse_fail("SDTS project offset runs past the file".to_string()))?;
+            let (count, consumed, names) = parse_script_section(section);
+            let tail = bytes
+                .get(script_end..)
+                .ok_or_else(|| parse_fail("SDTS project offset runs past the file".to_string()))?;
+            let project_key = md5(&project_rc4_key());
+            let project = rc4(&project_key, tail);
+            let (runs, japanese) = utf16_string_census(&project);
+            let cross_verify = resource_key.map(|k| project.len() >= 16 && project[..16] == k);
+            containers_json.push(json!({
+                "encrypted": header.encrypted,
+                "kind": "SDTS",
+                "load_runtime": header.load_runtime,
+                "path": rel_string(&target, path),
+                "present_segments": header.present_segments,
+                "project": {
+                    "cross_verify": cross_verify,
+                    "decrypted_bytes": project.len(),
+                    "decrypted_sha256": sha256_hex(&project),
+                    "string_runs_ge4": runs,
+                    "string_runs_japanese": japanese,
+                },
+                "project_offset": header.project_offset,
+                "scripts": {
+                    "count": count,
+                    "sample_names": names,
+                    "section_bytes": section.len(),
+                    "section_consumed": consumed,
+                    "section_end_exact": consumed == section.len(),
+                },
+                "section_offsets_nonzero": header.section_offsets_nonzero,
+                "size": bytes.len(),
+                "version": header.version,
+            }));
         }
-        dts_json.push(entry);
     }
 
-    // .srk resources: RC4 under the resource key, magic census.
+    // .srk resources: RC4 under MD5 of the resource key, magic census.
     let mut srk_json = json!({
         "bytes": 0u64,
         "decrypted": 0usize,
@@ -797,6 +836,7 @@ pub fn census_srpg_studio_tree(
         "by_magic": {"jpeg": 0usize, "mp3": 0usize, "png": 0usize},
     });
     if let Some(key) = &resource_key {
+        let rc4_key = md5(key);
         let mut bytes_total = 0u64;
         let mut decrypted = 0usize;
         let mut recognised = 0usize;
@@ -808,7 +848,7 @@ pub fn census_srpg_studio_tree(
                 continue;
             };
             bytes_total += bytes.len() as u64;
-            let plain = rc4(key, &bytes);
+            let plain = rc4(&rc4_key, &bytes);
             decrypted += 1;
             if let Some(kind) = magic_kind(&plain) {
                 recognised += 1;
@@ -844,11 +884,10 @@ pub fn census_srpg_studio_tree(
         "srpg_studio_census",
         Confidence::Observed,
         json!({
-            "data_containers": dts_json,
+            "data_containers": containers_json,
             "evs": evs_json,
             "file_count": files.len(),
             "language": language_json,
-            "project": project_json,
             "srk": srk_json,
             "total_bytes": total_bytes,
         }),
