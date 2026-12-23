@@ -84,6 +84,11 @@ mod tests {
     /// fathom-core-diet-20261223). These caps pin the dieted size
     /// — compact serialized bytes and total description chars —
     /// with headroom for wording fixes, not regrowth.
+    /// Owner ruling 2026-12-23: the 2,635-token core payload is
+    /// accepted as a written exception to the 2,500 budget — the
+    /// zero-prose floor is 2,176 (annotations ~391 and _meta ~508
+    /// are contract-mandated) and the remaining ~459 tokens of
+    /// prose are the minimum-sufficient set.
     #[test]
     fn validation_core_profile_payload_stays_on_the_diet() {
         use fathom_core::policy::ToolClass;
