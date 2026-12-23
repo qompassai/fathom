@@ -64,6 +64,7 @@ pub mod mesh;
 pub mod mhy1;
 pub mod mhy1_tables;
 pub mod mpab;
+pub mod mv_census;
 pub mod mvconvert;
 pub mod mvmz;
 pub mod nwjs;
@@ -2081,6 +2082,26 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(mz_data::extract_rpgmaker_mz_data),
+    );
+    registry.register(
+        descriptor(
+            "census_rpgmaker_mv_tree",
+            ToolClass::Read,
+            "rpgmaker",
+            "Census an RPG Maker MV game tree (an extracted game directory, www layout, possibly nested one level down): whole-tree file census by extension, the System.json summary (encryption key reported as a presence flag and its SHA-256 digest only, never the key), database table row counts, map/event/page/common-event counts, the event-command histogram, the locale table census, and dialogue counts reconciled against the raw 101/401 counts. Serves the MV www layout the MZ verb (extract_rpgmaker_mz_data) does not reach",
+            target_schema(),
+        ),
+        Arc::new(mv_census::census_rpgmaker_mv_tree),
+    );
+    registry.register(
+        descriptor(
+            "inspect_rpgmaker_mv_stamp",
+            ToolClass::Read,
+            "rpgmaker",
+            "Analyse an opaque Stamp.json-class blob from an RPG Maker MV holding: size, SHA-256, JSON test, base64 decode attempt, zlib/gzip/raw-deflate attempts on the decoded bytes, byte entropy, and the printable-string census. Structure only; no schema is guessed",
+            target_schema(),
+        ),
+        Arc::new(mv_census::inspect_rpgmaker_mv_stamp),
     );
     registry.register(
         descriptor(
