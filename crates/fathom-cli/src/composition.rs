@@ -742,6 +742,19 @@ mod tests {
         // 03) over the 334 above. The count here is
         // re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 337);
+        // 343 at the WOLF rung landing (GAP-1), 2026-12-22:
+        // +6 for census_wolf_project, inspect_wolf_archive,
+        // extract_wolf_archive, unprotect_wolf_data,
+        // parse_wolf_data, and parse_wolf_save
+        // (fathom-native, provider `wolf`, games pack) over
+        // the 337 above -- the DXA v5/v6/v8 census and
+        // extraction rung over the vendored unwolf 0.2.0
+        // modules (MIT), the wolfparse structural data
+        // parsers (GAP-2/GAP-3), and the wolfsave save
+        // parser (GAP-4), closing the WOLF/DXA gap of
+        // record since 2026-12-07. The count here is
+        // re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 343);
     }
 }

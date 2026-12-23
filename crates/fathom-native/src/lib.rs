@@ -109,6 +109,7 @@ pub mod vp9_tables;
 pub mod vrm;
 pub mod vrm_census;
 pub mod web;
+pub mod wolf;
 pub mod xor_bundle;
 pub mod zen_schema;
 #[cfg(test)]
@@ -3282,6 +3283,78 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(archive::inspect_zip_archive),
+    );
+    registry.register(
+        descriptor(
+            "census_wolf_project",
+            ToolClass::Read,
+            "wolf",
+            "Census one WOLF RPG Editor game tree (an extracted game directory or editor project): .wolf files classed by header (DX-archive vs other-header, with the version field), .dat and .mps files counted with sizes, .project files reported by line count, engine binaries (GamePro.exe / Game.exe / Config.exe) named, and the whole tree reconciled by file/byte totals over a sorted (path, size) manifest digest",
+            target_schema(),
+        ),
+        Arc::new(wolf::census_wolf_project),
+    );
+    registry.register(
+        descriptor(
+            "inspect_wolf_archive",
+            ToolClass::Read,
+            "wolf",
+            "Census one WOLF RPG Editor DXA archive (.wolf; DXA v5/v6/v8): the crypt mode is proven, not assumed — the built-in mode table plus the Pro key derived from the game's key file (Data/Game.wolf, derivable via the key_file argument) are tried until a parse succeeds and its smallest entry decodes; the census then reports format, crypt version and mode, and the entry table (names, declared sizes, data offsets, per-file-key presence). A derived Pro key is reported by SHA-256 and length only, never as key material. Declared sizes are verified at extraction",
+            target_and(
+                json!({"key_file": {"type": "string", "description": "Pro key file (e.g. Data/Game.wolf) under a configured target root; default: searched beside the archive"}}),
+                &[],
+            ),
+        ),
+        Arc::new(wolf::inspect_wolf_archive),
+    );
+    registry.register(
+        descriptor(
+            "extract_wolf_archive",
+            ToolClass::Observe,
+            "wolf",
+            "Extract the files of one WOLF RPG Editor DXA archive (.wolf; DXA v5/v6/v8) into an output directory under a target root, with a manifest: the crypt mode is proven as in inspect_wolf_archive (built-in table plus the derived Pro key from the game's key file, or the key_file argument), every written file is verified against its declared size before landing and hashed (SHA-256) in the manifest, decode failures are refused per entry by name, and entry paths are confined to the output directory. Extraction is byte-faithful: the anti-extraction prefix some titles prepend to data files is preserved, never stripped",
+            target_and(
+                json!({"key_file": {"type": "string", "description": "Pro key file (e.g. Data/Game.wolf) under a configured target root; default: searched beside the archive"}, "output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(wolf::extract_wolf_archive),
+    );
+    registry.register(
+        descriptor(
+            "unprotect_wolf_data",
+            ToolClass::Observe,
+            "wolf",
+            "Remove the WOLF RPG Editor Pro protection from a BasicData tree: the tree named by target is copied into output_dir first and the unprotection runs over the copy only (v3.5: the six protected .dat payloads decrypted in the copy, the copy's originals kept under its backup/; v1: decrypted copies under unprotected/; other generations refused by name). The target tree is never written. Per-file outcomes (unprotected / not_protected / failed with reason) are reported",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(wolf::unprotect_wolf_data),
+    );
+    registry.register(
+        descriptor(
+            "parse_wolf_data",
+            ToolClass::Read,
+            "wolf",
+            "Structural parse of one WOLF RPG Editor Pro data file (the wolfparse parsers, verified byte-exact at 100% input consumption over the Lanhua corpus): .project schemas, .dat databases (decoded against the sibling .project in the same directory), CommonEvent.dat, Game.dat, MapTree.dat, MapTreeOpenStatus.dat, TileSetData.dat, .mps maps, and the Game.wolf Pro key file (v2 route; v1/CC2 key files refused by name). The result carries the format tag, embedded-string statistics, and headline structure counts; naming output_dir also writes the full parse JSON there. Key material in a Game.wolf parse is carried by SHA-256 only, never emitted",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Optional output directory under a configured target root for the full parse JSON"}}),
+                &[],
+            ),
+        ),
+        Arc::new(wolf::parse_wolf_data),
+    );
+    registry.register(
+        descriptor(
+            "parse_wolf_save",
+            ToolClass::Read,
+            "wolf",
+            "Decode one WOLF RPG Editor Pro save file (SystemData.sav class): the repeating 128-byte XOR keystream is removed, the plaintext is partitioned into a section map covering 100% of the input (zero runs, small-magnitude i32 arrays with values, opaque spans characterised by entropy and hex prefix, never dropped), and the round-trip check (decode, reassemble, re-encode, byte-compare) is carried in the result. The keystream is reported by SHA-256 and length only",
+            target_schema(),
+        ),
+        Arc::new(wolf::parse_wolf_save),
     );
     registry.register(
         descriptor(
