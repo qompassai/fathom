@@ -755,6 +755,17 @@ mod tests {
         // record since 2026-12-07. The count here is
         // re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 343);
+        // 345 at the MV rung landing (Cowgirl Maid Milk
+        // Cafe), 2026-12-23: +2 for census_rpgmaker_mv_tree
+        // and inspect_rpgmaker_mv_stamp (fathom-native,
+        // provider `rpgmaker`) over the 343 above -- the
+        // mv_extract.py instrument's census (www layout,
+        // table/locale census, reconciled dialogue) and
+        // Stamp structural analysis carried into the fleet
+        // home of record, closing the fathom MV rung
+        // residual of record since 2026-12-20. The count
+        // here is re-measured mechanically by this test at
+        // this landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 345);
     }
 }
