@@ -776,6 +776,18 @@ mod tests {
         // corpus on its lane. The count here is
         // re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 347);
+        // 348 at the SRPG rung R3/R4 extension, 2026-12-23:
+        // +1 for parse_srpg_studio_project (fathom-native,
+        // provider `srpgstudio`, games pack) over the 347
+        // above -- the Project.srpgs structured parse
+        // (head table-count vector, offset string
+        // directory, terminal index table) plus the full
+        // SRTS section-grammar parse inside
+        // census_srpg_studio_tree, byte-proven against
+        // the Dominant Tale corpus on its lane. The
+        // count here is re-measured mechanically by this
+        // test at this landing, not carried forward by
+        // arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 348);
     }
 }

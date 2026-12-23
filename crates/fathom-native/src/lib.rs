@@ -2109,7 +2109,7 @@ pub fn register(registry: &mut Registry) {
             "census_srpg_studio_tree",
             ToolClass::Read,
             "srpgstudio",
-            "Census one extracted SRPG Studio game tree: environment.evs key recovery (the resource key is reported as a SHA-256 digest only), the SDTS container (data.dts: 168-byte header census, the plaintext script section parsed to its exact end, and the Project.srpgs tail RC4-decrypted with its first 16 bytes cross-verified against the EVS key), the SRTS container (runtime.rts: carved-PNG count), every .srk resource RC4-decrypted under MD5 of the resource key and classed by payload magic (PNG/JPEG/MP3), and language.dat decrypted and record-censused when present. Key material is never emitted",
+            "Census one extracted SRPG Studio game tree: environment.evs key recovery (the resource key is reported as a SHA-256 digest only), the SDTS container (data.dts: 168-byte header census, the plaintext script section parsed to its exact end, and the Project.srpgs tail RC4-decrypted with its first 16 bytes cross-verified against the EVS key), the SRTS container (runtime.rts: full section-grammar parse — section directory, named records, sub-payloads, tiling exact — reconciled against the carved-PNG count), every .srk resource RC4-decrypted under MD5 of the resource key and classed by payload magic (PNG/JPEG/MP3), and language.dat decrypted and record-censused when present. Key material is never emitted",
             target_schema(),
         ),
         Arc::new(srpg_studio::census_srpg_studio_tree),
@@ -2123,6 +2123,16 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(srpg_studio::decrypt_srpg_studio_language),
+    );
+    registry.register(
+        descriptor(
+            "parse_srpg_studio_project",
+            ToolClass::Read,
+            "srpgstudio",
+            "Parse one SRPG Studio Project.srpgs (target: the game's data.dts): the SDTS tail is RC4-decrypted under MD5 of the \"_dynamic\" truncation bytes and cross-verified against a sibling environment.evs when present; the blob's structure is parsed byte-exactly — the 16-u32 head table-count vector reported verbatim, a complete offset-addressed directory of its NUL-terminated UTF-16LE strings (digest-pinned), and the terminal (100, id) index table — with head, body, and tail tiling the blob exactly. The database body's per-table record grammar is characterised, not field-decoded. Key material is never emitted",
+            target_schema(),
+        ),
+        Arc::new(srpg_studio::parse_srpg_studio_project),
     );
     registry.register(
         descriptor(
