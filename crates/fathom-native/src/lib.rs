@@ -88,6 +88,7 @@ pub mod spine_grammar;
 pub mod spine_skel;
 pub mod mz_data;
 pub mod srd_data;
+pub mod srpg_studio;
 pub mod swift_demangle;
 pub mod system4;
 pub mod tauri;
@@ -2102,6 +2103,26 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(mv_census::inspect_rpgmaker_mv_stamp),
+    );
+    registry.register(
+        descriptor(
+            "census_srpg_studio_tree",
+            ToolClass::Read,
+            "srpgstudio",
+            "Census one extracted SRPG Studio game tree: environment.evs key recovery (the resource key is reported as a SHA-256 digest only), the SDTS container (data.dts: 168-byte header census, the plaintext script section parsed to its exact end, and the Project.srpgs tail RC4-decrypted with its first 16 bytes cross-verified against the EVS key), the SRTS container (runtime.rts: carved-PNG count), every .srk resource RC4-decrypted under MD5 of the resource key and classed by payload magic (PNG/JPEG/MP3), and language.dat decrypted and record-censused when present. Key material is never emitted",
+            target_schema(),
+        ),
+        Arc::new(srpg_studio::census_srpg_studio_tree),
+    );
+    registry.register(
+        descriptor(
+            "decrypt_srpg_studio_language",
+            ToolClass::Read,
+            "srpgstudio",
+            "Decrypt one SRPG Studio language.dat (RC2-CBC, key = MD5 of \"_du\" in UTF-16LE, zero IV, effective key length 128, PKCS#7 padding) and census its record grammar: record count, per-record length-prefix verification, termination exactness, and sample records. The first record is partial by construction (its opening characters sit inside the 16-byte binary head, which is characterised, not field-decoded)",
+            target_schema(),
+        ),
+        Arc::new(srpg_studio::decrypt_srpg_studio_language),
     );
     registry.register(
         descriptor(

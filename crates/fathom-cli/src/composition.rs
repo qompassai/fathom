@@ -766,6 +766,16 @@ mod tests {
         // residual of record since 2026-12-20. The count
         // here is re-measured mechanically by this test at
         // this landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 345);
+        // 347 at the SRPG Studio rung landing, 2026-12-23:
+        // +2 for census_srpg_studio_tree and
+        // decrypt_srpg_studio_language (fathom-native,
+        // provider `srpgstudio`, games pack) over the 345
+        // above -- the SRPG Studio structured census
+        // (EVS/DTS/SRK) and language.dat RC2 decryption
+        // rung, byte-proven against the Dominant Tale
+        // corpus on its lane. The count here is
+        // re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 347);
     }
 }
