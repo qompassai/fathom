@@ -3,7 +3,7 @@
   "_meta": {
     "io.modelcontextprotocol.registry/publisher-provided": {
       "ai.qompass/fathom/generated-from": {
-        "date": "2026-12-21",
+        "date": "2026-12-22",
         "generator": "gunsmith 0.15.0",
         "sourceCommit": "4449016"
       },
@@ -36,6 +36,6 @@
     "url": "https://github.com/qompassai/fathom"
   },
   "title": "Fathom",
-  "version": "0.9.15",
+  "version": "0.11.0",
   "websiteUrl": "https://qompass.ai/solutions/fathom/"
 }
