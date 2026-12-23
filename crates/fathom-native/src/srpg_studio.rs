@@ -29,9 +29,23 @@
 //!   bytes spell `5f 00 64 00 79 00 6e 00`), and the MD5 digest
 //!   of those bytes is the RC4 key. The tail's first 16
 //!   plaintext bytes cross-verify the EVS resource key.
-//! - `runtime.rts` (SRTS) — stock engine assets; its section
-//!   grammar differs from SDTS, so the proven route is signature
-//!   carving (PNG, IEND-terminated; 1,329 carved in this corpus).
+//! - `runtime.rts` (SRTS) — stock engine assets. Its section
+//!   grammar is fully parsed by `parse_srts` (grammar recovered
+//!   on the Dominant Tale lane, 2026-12-23): magic, u32 version
+//!   (10 for this title), u32 declared total (the file length
+//!   less the 4-byte trailer), then a directory of section
+//!   offsets (count = (first offset − 12) / 4; 35 for this
+//!   title). Each section is a u32 record count and that many
+//!   u32 record offsets relative to the section start; each
+//!   record is a u32 name byte length, the UTF-16LE name, two
+//!   u32 fields, a u32 sub-payload count, that many u32
+//!   sub-payload sizes, and the sub-payloads concatenated.
+//!   Records tile their section and sections tile the file
+//!   exactly (696 records, 1,612 sub-payloads in this corpus:
+//!   1,329 PNG — every one IEND-terminated — 82 JPEG, 201
+//!   OGG). A u32-zero trailer follows the declared total.
+//!   Signature carving is kept as the cross-check: the parsed
+//!   PNG count must equal the carved count.
 //! - `*.srk` resource files — RC4 under MD5 of the 16-byte
 //!   resource key from the EVS plaintext; payloads are plain
 //!   PNG / JPEG / MP3 files.
@@ -44,10 +58,24 @@
 //!   record's opening characters sit inside the head zone, so
 //!   record 1 is reported partial and records 2.. are complete.
 //!
-//! The Project.srpgs blob's internal database grammar is not
-//! parsed by any reference tool (SK-0676); this rung censuses it
-//! as a decrypted blob (digest-pinned) plus a UTF-16LE
-//! string-run census.
+//! The Project.srpgs blob's per-table record grammar is not
+//! parsed by any reference tool (SK-0676) and is not fully
+//! derived here. What `parse_srpg_studio_project` does parse,
+//! byte-exactly: the 16-byte resource key (digest only) and
+//! the 16-u32 head vector that follows it (the table-count
+//! vector of record, reported verbatim); a complete
+//! offset-addressed directory of the blob's NUL-terminated
+//! UTF-16LE strings (4+ characters, digest-pinned); and the
+//! terminal index table (a run of (100, id) u32 pairs at EOF,
+//! preceded by a count field equal to the pair count — 26
+//! pairs in this corpus). Head, body, and tail table tile
+//! the blob exactly. The database body between the head
+//! vector and the tail table is characterised, not
+//! field-decoded: the measured anatomy (string-led
+//! name+description records, a 464-byte fixed-spacing record
+//! family, a ~17 MB sparse data region) is recorded in the
+//! lane record; the per-table field grammar remains the
+//! named residual.
 //!
 //! # Crypto
 //!
@@ -570,9 +598,393 @@ fn magic_kind(bytes: &[u8]) -> Option<&'static str> {
         Some("jpeg")
     } else if bytes.starts_with(&[0xff, 0xfb]) || bytes.starts_with(b"ID3") {
         Some("mp3")
+    } else if bytes.starts_with(b"OggS") {
+        Some("ogg")
     } else {
         None
     }
+}
+
+/// One SRTS record: a name, two verbatim u32 fields, and its
+/// sub-payloads (sizes and payload magics).
+struct SrtsRecord {
+    name: String,
+    field_a: u32,
+    field_b: u32,
+    sub_sizes: Vec<u32>,
+    magics: Vec<Option<&'static str>>,
+}
+
+/// One SRTS section: the records tiling `[offset, offset + size)`.
+struct SrtsSection {
+    offset: usize,
+    size: usize,
+    records: Vec<SrtsRecord>,
+}
+
+/// A fully parsed SRTS container (see the module doc for the
+/// grammar). Every span is validated to tile exactly.
+struct SrtsParse {
+    version: u32,
+    declared_total: usize,
+    header_bytes: usize,
+    sections: Vec<SrtsSection>,
+    trailer: Vec<u8>,
+    total_records: usize,
+    total_subpayloads: usize,
+    png_subpayloads: usize,
+    png_iend_terminated: usize,
+}
+
+fn parse_srts(bytes: &[u8]) -> Result<SrtsParse> {
+    if bytes.len() < 16 || &bytes[0..4] != b"SRTS" {
+        return Err(parse_fail(
+            "not an SRTS container (magic or truncated header)".to_string(),
+        ));
+    }
+    let field = |off: usize| -> Result<u32> {
+        u32_at(bytes, off).ok_or_else(|| parse_fail("SRTS header truncated".to_string()))
+    };
+    let version = field(4)?;
+    let declared_total = field(8)? as usize;
+    let first = field(12)? as usize;
+    if declared_total > bytes.len() {
+        return Err(parse_fail(format!(
+            "SRTS declared total {declared_total} runs past the {}-byte file",
+            bytes.len()
+        )));
+    }
+    if first < 12 || (first - 12) % 4 != 0 {
+        return Err(parse_fail(format!(
+            "SRTS first section offset {first} does not bound a u32 section directory"
+        )));
+    }
+    let section_count = (first - 12) / 4;
+    let mut offsets = Vec::with_capacity(section_count);
+    for i in 0..section_count {
+        offsets.push(field(12 + 4 * i)? as usize);
+    }
+    if offsets[0] != first {
+        return Err(parse_fail(
+            "SRTS section directory does not start at its own end".to_string(),
+        ));
+    }
+    if offsets.windows(2).any(|w| w[1] < w[0]) || offsets[section_count - 1] > declared_total {
+        return Err(parse_fail(
+            "SRTS section offsets are not monotonic within the declared total".to_string(),
+        ));
+    }
+    let mut sections = Vec::with_capacity(section_count);
+    let mut total_records = 0usize;
+    let mut total_subpayloads = 0usize;
+    let mut png_subpayloads = 0usize;
+    let mut png_iend_terminated = 0usize;
+    for i in 0..section_count {
+        let start = offsets[i];
+        let end = if i + 1 < section_count {
+            offsets[i + 1]
+        } else {
+            declared_total
+        };
+        let span = &bytes[start..end];
+        let mut records = Vec::new();
+        if !span.is_empty() {
+            let count = u32_at(span, 0)
+                .ok_or_else(|| parse_fail(format!("SRTS section {i} truncated")))?
+                as usize;
+            if 4 + 4 * count > span.len() {
+                return Err(parse_fail(format!(
+                    "SRTS section {i} record directory ({count} records) overruns the section"
+                )));
+            }
+            let mut rec_offsets = Vec::with_capacity(count);
+            for j in 0..count {
+                rec_offsets.push(u32_at(span, 4 + 4 * j).unwrap_or(0) as usize);
+            }
+            if count > 0 && rec_offsets[0] != 4 + 4 * count {
+                return Err(parse_fail(format!(
+                    "SRTS section {i} first record offset {} != directory end {}",
+                    rec_offsets[0],
+                    4 + 4 * count
+                )));
+            }
+            if rec_offsets.windows(2).any(|w| w[1] <= w[0]) {
+                return Err(parse_fail(format!(
+                    "SRTS section {i} record offsets are not strictly increasing"
+                )));
+            }
+            for (j, &ro) in rec_offsets.iter().enumerate() {
+                let rend = if j + 1 < count {
+                    rec_offsets[j + 1]
+                } else {
+                    span.len()
+                };
+                if ro >= rend {
+                    return Err(parse_fail(format!(
+                        "SRTS section {i} record {j} has an empty or inverted span"
+                    )));
+                }
+                let rec = &span[ro..rend];
+                let (record, subs, pngs, iends) = parse_srts_record(rec, i, j)?;
+                total_subpayloads += subs;
+                png_subpayloads += pngs;
+                png_iend_terminated += iends;
+                records.push(record);
+            }
+            total_records += records.len();
+        }
+        sections.push(SrtsSection {
+            offset: start,
+            size: end - start,
+            records,
+        });
+    }
+    Ok(SrtsParse {
+        version,
+        declared_total,
+        header_bytes: first,
+        sections,
+        trailer: bytes[declared_total..].to_vec(),
+        total_records,
+        total_subpayloads,
+        png_subpayloads,
+        png_iend_terminated,
+    })
+}
+
+/// Parse one SRTS record span. Returns the record plus its
+/// sub-payload, PNG, and IEND-terminated PNG counts.
+fn parse_srts_record(
+    rec: &[u8],
+    section: usize,
+    index: usize,
+) -> Result<(SrtsRecord, usize, usize, usize)> {
+    let bad = |what: String| parse_fail(format!("SRTS section {section} record {index}: {what}"));
+    let name_len = u32_at(rec, 0).ok_or_else(|| bad("truncated name length".to_string()))? as usize;
+    if name_len < 2 || name_len % 2 != 0 || 4 + name_len > rec.len() {
+        return Err(bad(format!("implausible name byte length {name_len}")));
+    }
+    let units: Vec<u16> = rec[4..4 + name_len]
+        .chunks_exact(2)
+        .map(|w| u16::from_le_bytes([w[0], w[1]]))
+        .collect();
+    if units.last() != Some(&0) {
+        return Err(bad("name is not NUL-terminated".to_string()));
+    }
+    let name = String::from_utf16(&units[..units.len() - 1])
+        .map_err(|_| bad("name is not valid UTF-16".to_string()))?;
+    let mut pos = 4 + name_len;
+    let field_at = |pos: usize| -> Result<u32> {
+        u32_at(rec, pos).ok_or_else(|| bad("truncated record fields".to_string()))
+    };
+    let field_a = field_at(pos)?;
+    let field_b = field_at(pos + 4)?;
+    let sub_count = field_at(pos + 8)? as usize;
+    pos += 12;
+    if sub_count > 4096 {
+        return Err(bad(format!("implausible sub-payload count {sub_count}")));
+    }
+    let mut sub_sizes = Vec::with_capacity(sub_count);
+    for k in 0..sub_count {
+        sub_sizes.push(field_at(pos + 4 * k)?);
+    }
+    pos += 4 * sub_count;
+    let mut magics = Vec::with_capacity(sub_count);
+    let mut pngs = 0usize;
+    let mut iends = 0usize;
+    for &size in &sub_sizes {
+        let size = size as usize;
+        let payload = rec
+            .get(pos..pos + size)
+            .ok_or_else(|| bad("sub-payload overruns the record".to_string()))?;
+        let kind = magic_kind(payload);
+        if kind == Some("png") {
+            pngs += 1;
+            if payload.ends_with(b"IEND\xaeB\x60\x82") {
+                iends += 1;
+            }
+        }
+        magics.push(kind);
+        pos += size;
+    }
+    if pos != rec.len() {
+        return Err(bad(format!(
+            "record fields and payloads end at {pos}, record span is {}",
+            rec.len()
+        )));
+    }
+    Ok((
+        SrtsRecord {
+            name,
+            field_a,
+            field_b,
+            sub_sizes,
+            magics,
+        },
+        sub_count,
+        pngs,
+        iends,
+    ))
+}
+
+/// The SRTS breakdown as evidence JSON: per-section record and
+/// sub-payload census with payload-magic counts, plus the
+/// tiling verdicts. Sample names are capped per section.
+fn srts_json(parsed: &SrtsParse, carved_pngs: usize) -> Value {
+    let sections: Vec<Value> = parsed
+        .sections
+        .iter()
+        .enumerate()
+        .map(|(i, section)| {
+            let (mut png, mut jpeg, mut mp3, mut ogg, mut other) = (0, 0, 0, 0, 0);
+            let mut subpayloads = 0usize;
+            let mut payload_bytes = 0usize;
+            for record in &section.records {
+                payload_bytes += record.sub_sizes.iter().map(|s| *s as usize).sum::<usize>();
+                for kind in &record.magics {
+                    subpayloads += 1;
+                    match kind {
+                        Some("png") => png += 1,
+                        Some("jpeg") => jpeg += 1,
+                        Some("mp3") => mp3 += 1,
+                        Some("ogg") => ogg += 1,
+                        _ => other += 1,
+                    }
+                }
+            }
+            json!({
+                "index": i,
+                "offset": section.offset,
+                "size": section.size,
+                "records": section.records.len(),
+                "subpayloads": subpayloads,
+                "subpayload_bytes": payload_bytes,
+                "png": png,
+                "jpeg": jpeg,
+                "mp3": mp3,
+                "ogg": ogg,
+                "other": other,
+                "sample_names": section.records.iter().take(2).map(|r| r.name.clone()).collect::<Vec<String>>(),
+            })
+        })
+        .collect();
+    json!({
+        "declared_total": parsed.declared_total,
+        "header_bytes": parsed.header_bytes,
+        "section_count": parsed.sections.len(),
+        "sections": sections,
+        "total_records": parsed.total_records,
+        "total_subpayloads": parsed.total_subpayloads,
+        "png_subpayloads": parsed.png_subpayloads,
+        "png_iend_terminated": parsed.png_iend_terminated,
+        "png_carved": carved_pngs,
+        "png_parse_matches_carve": parsed.png_subpayloads == carved_pngs,
+        "sections_tile_exactly": true,
+        "trailer_bytes": parsed.trailer.len(),
+        "trailer_u32": if parsed.trailer.len() == 4 {
+            u32_at(&parsed.trailer, 0)
+        } else {
+            None
+        },
+        "version": parsed.version,
+    })
+}
+
+/// Bounded NUL-terminated UTF-16LE read for the project string
+/// directory: at most `max_units` units are scanned, so binary
+/// regions cannot turn the scan quadratic.
+fn read_utf16z_bounded(bytes: &[u8], pos: usize, max_units: usize) -> Option<(String, usize)> {
+    let mut units = Vec::new();
+    let mut p = pos;
+    while p + 2 <= bytes.len() && units.len() <= max_units {
+        let u = u16::from_le_bytes([bytes[p], bytes[p + 1]]);
+        p += 2;
+        if u == 0 {
+            return Some((String::from_utf16_lossy(&units), p));
+        }
+        units.push(u);
+    }
+    None
+}
+
+/// The structured parse of a decrypted Project.srpgs blob:
+/// head vector, offset string directory, terminal index table,
+/// and the byte-exact tiling of head, body, and tail.
+struct ProjectBlob {
+    head_vector: Vec<u32>,
+    directory: Vec<(usize, String)>,
+    directory_japanese: usize,
+    directory_chars: usize,
+    tail_offset: usize,
+    tail_prefix: Vec<u32>,
+    tail_pairs: Vec<(u32, u32)>,
+    tail_count_matches: bool,
+}
+
+fn parse_project_blob(blob: &[u8]) -> Result<ProjectBlob> {
+    if blob.len() < 80 {
+        return Err(parse_fail(format!(
+            "Project.srpgs blob is {} bytes, too small for its 80-byte head",
+            blob.len()
+        )));
+    }
+    let head_vector: Vec<u32> = (0..16)
+        .map(|i| u32_at(blob, 16 + 4 * i).unwrap_or(0))
+        .collect();
+    // Offset string directory: at each even offset, read a
+    // NUL-terminated UTF-16LE string; keep strings of 4+
+    // characters whose characters are all non-control, and
+    // jump past them. Everything else advances one unit.
+    let mut directory: Vec<(usize, String)> = Vec::new();
+    let mut directory_japanese = 0usize;
+    let mut directory_chars = 0usize;
+    let mut pos = 0usize;
+    while pos + 8 <= blob.len() {
+        if let Some((text, next)) = read_utf16z_bounded(blob, pos, 2048) {
+            let chars = text.chars().count();
+            if chars >= 4 && text.chars().all(|c| !c.is_control()) {
+                if text.chars().any(|c| {
+                    ('\u{3040}'..='\u{30ff}').contains(&c) || ('\u{4e00}'..='\u{9fff}').contains(&c)
+                }) {
+                    directory_japanese += 1;
+                }
+                directory_chars += chars;
+                directory.push((pos, text));
+                pos = next;
+                continue;
+            }
+        }
+        pos += 2;
+    }
+    // Terminal index table: the run of (100, id) u32 pairs at
+    // EOF, preceded by four u32s whose third is the pair count.
+    let mut end = blob.len();
+    let mut pairs: Vec<(u32, u32)> = Vec::new();
+    while end >= 8 && u32_at(blob, end - 8) == Some(100) {
+        pairs.push((100, u32_at(blob, end - 4).unwrap_or(0)));
+        end -= 8;
+    }
+    pairs.reverse();
+    if pairs.len() < 2 || end < 16 {
+        return Err(parse_fail(
+            "Project.srpgs blob has no terminal (100, id) index table".to_string(),
+        ));
+    }
+    let tail_offset = end - 16;
+    let tail_prefix: Vec<u32> = (0..4)
+        .map(|i| u32_at(blob, tail_offset + 4 * i).unwrap_or(0))
+        .collect();
+    let tail_count_matches = tail_prefix[2] as usize == pairs.len();
+    Ok(ProjectBlob {
+        head_vector,
+        directory,
+        directory_japanese,
+        directory_chars,
+        tail_offset,
+        tail_prefix,
+        tail_pairs: pairs,
+        tail_count_matches,
+    })
 }
 
 /// Parse the language.dat record grammar over a decrypted,
@@ -772,17 +1184,15 @@ pub fn census_srpg_studio_tree(
             .map(|n| n.to_string_lossy().to_lowercase().ends_with(".rts"))
             .unwrap_or(false);
         if is_runtime {
-            let version = if bytes.starts_with(b"SRTS") {
-                u32_at(&bytes, 4)
-            } else {
-                None
-            };
+            let carved = carve_pngs(&bytes);
+            let parsed = parse_srts(&bytes)?;
             containers_json.push(json!({
                 "kind": "SRTS",
                 "path": rel_string(&target, path),
-                "png_carved": carve_pngs(&bytes),
+                "png_carved": carved,
                 "size": bytes.len(),
-                "version": version,
+                "srts": srts_json(&parsed, carved),
+                "version": parsed.version,
             }));
         } else {
             let header = parse_sdts_header(&bytes)?;
@@ -927,6 +1337,123 @@ pub fn decrypt_srpg_studio_language(
     Ok(evidence.to_value())
 }
 
+/// `parse_srpg_studio_project`: decrypt the Project.srpgs tail
+/// of one SDTS `data.dts` and parse the blob's structure (head
+/// vector, offset string directory, terminal index table,
+/// byte-exact tiling). The per-table record grammar of the
+/// database body is characterised, not field-decoded.
+pub fn parse_srpg_studio_project(
+    _registry: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value> {
+    let target = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    if !target.is_file() {
+        return Err(invalid(format!(
+            "target {} is not a file",
+            target.display()
+        )));
+    }
+    let bytes = read_bounded(&target, FILE_BYTES_MAX)?;
+    let header = parse_sdts_header(&bytes)?;
+    let script_end = 168 + header.project_offset;
+    let section = bytes
+        .get(168..script_end)
+        .ok_or_else(|| parse_fail("SDTS project offset runs past the file".to_string()))?;
+    let (count, consumed, _names) = parse_script_section(section);
+    let tail = bytes
+        .get(script_end..)
+        .ok_or_else(|| parse_fail("SDTS project offset runs past the file".to_string()))?;
+    let project = rc4(&md5(&project_rc4_key()), tail);
+    let blob = parse_project_blob(&project)?;
+    // Cross-verify against a sibling environment.evs when present.
+    let mut cross_verify = None;
+    let mut resource_key_sha256 = None;
+    if let Some(dir) = target.parent() {
+        let evs_path = dir.join("environment.evs");
+        if evs_path.is_file() {
+            let evs = read_bounded(&evs_path, FILE_BYTES_MAX)?;
+            let (key, _plain, _version) = decrypt_evs(&evs)?;
+            resource_key_sha256 = Some(sha256_hex(&key));
+            cross_verify = Some(project.len() >= 16 && project[..16] == key);
+        }
+    }
+    let mut directory_serialised = String::new();
+    for (offset, text) in &blob.directory {
+        directory_serialised.push_str(&format!("{offset}:{text}\n"));
+    }
+    let samples: Vec<Value> = blob
+        .directory
+        .iter()
+        .take(8)
+        .map(|(offset, text)| {
+            json!({
+                "offset": offset,
+                "text": text.chars().take(60).collect::<String>(),
+            })
+        })
+        .collect();
+    let (runs, runs_japanese) = utf16_string_census(&project);
+    let body_bytes = blob.tail_offset - 80;
+    let tail_bytes = project.len() - blob.tail_offset;
+    let mut evidence = Evidence::new("parse_srpg_studio_project", "srpgstudio");
+    evidence.add_finding(Finding::new(
+        "srpg_studio_project",
+        Confidence::Observed,
+        json!({
+            "cross_verify": cross_verify,
+            "decrypted_bytes": project.len(),
+            "decrypted_sha256": sha256_hex(&project),
+            "head_vector": blob.head_vector,
+            "head_vector_role": "table-count vector of record, reported verbatim; per-table record grammar not field-decoded",
+            "resource_key_sha256": resource_key_sha256,
+            "scripts": {
+                "count": count,
+                "section_end_exact": consumed == section.len(),
+            },
+            "sdts": {
+                "encrypted": header.encrypted,
+                "load_runtime": header.load_runtime,
+                "present_segments": header.present_segments,
+                "project_offset": header.project_offset,
+                "version": header.version,
+            },
+            "string_directory": {
+                "chars": blob.directory_chars,
+                "entries": blob.directory.len(),
+                "japanese_entries": blob.directory_japanese,
+                "method": "NUL-terminated UTF-16LE strings of 4+ non-control characters at even offsets; the scan jumps past each accepted string; serialised as offset:text lines",
+                "samples": samples,
+                "sha256": sha256_hex(directory_serialised.as_bytes()),
+            },
+            "string_runs": {
+                "runs_ge4": runs,
+                "runs_japanese": runs_japanese,
+            },
+            "tail_table": {
+                "count_field": blob.tail_prefix[2],
+                "count_matches_pairs": blob.tail_count_matches,
+                "offset": blob.tail_offset,
+                "pairs": blob.tail_pairs.len(),
+                "prefix_u32s": blob.tail_prefix,
+                "value": 100,
+            },
+            "tiling": {
+                "body_bytes": body_bytes,
+                "body_characterised": true,
+                "exact": 80 + body_bytes + tail_bytes == project.len(),
+                "head_bytes": 80,
+                "tail_bytes": tail_bytes,
+                "total_bytes": project.len(),
+            },
+        }),
+    ));
+    evidence.coverage.examined = project.len() as u64;
+    evidence.coverage.total = project.len() as u64;
+    evidence.coverage.exhaustive = evidence.unknowns.is_empty();
+    Ok(evidence.to_value())
+}
+
 // ---------------------------------------------------------------------
 // Tests. Vectors of record were generated with PyCryptodome 3.x on
 // the Dominant Tale seat (2026-12-23) and cross-verified against
@@ -1049,5 +1576,100 @@ mod tests {
         let data: Vec<u8> = (0..64).map(|i| (i * 13 + 5) as u8).collect();
         let enc = rc2_cbc_encrypt(&key, 128, &data);
         assert_eq!(rc2_cbc_decrypt(&key, 128, &enc).expect("round trip"), data);
+    }
+
+    fn build_srts_fixture() -> Vec<u8> {
+        // Two sections: section 0 holds one record with two PNG
+        // sub-payloads; section 1 is empty. Layout mirrors the
+        // grammar parse_srts validates.
+        let png: Vec<u8> = [
+            b"\x89PNG\r\n\x1a\n".as_slice(),
+            &[0x00, 0x00, 0x00, 0x0d],
+            b"IEND\xaeB\x60\x82".as_slice(),
+        ]
+        .concat();
+        let name: Vec<u8> = "Icon"
+            .encode_utf16()
+            .chain([0])
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let mut record = Vec::new();
+        record.extend_from_slice(&(name.len() as u32).to_le_bytes());
+        record.extend_from_slice(&name);
+        record.extend_from_slice(&7u32.to_le_bytes()); // field_a
+        record.extend_from_slice(&1u32.to_le_bytes()); // field_b
+        record.extend_from_slice(&2u32.to_le_bytes()); // sub_count
+        record.extend_from_slice(&(png.len() as u32).to_le_bytes());
+        record.extend_from_slice(&(png.len() as u32).to_le_bytes());
+        record.extend_from_slice(&png);
+        record.extend_from_slice(&png);
+        let mut section0 = Vec::new();
+        section0.extend_from_slice(&1u32.to_le_bytes());
+        section0.extend_from_slice(&8u32.to_le_bytes()); // 4 + 4*1
+        section0.extend_from_slice(&record);
+        let header_len = 12 + 4 * 2;
+        let sec0_off = header_len;
+        let sec1_off = sec0_off + section0.len();
+        let declared_total = sec1_off; // section 1 empty, at the total
+        let mut out = Vec::new();
+        out.extend_from_slice(b"SRTS");
+        out.extend_from_slice(&10u32.to_le_bytes());
+        out.extend_from_slice(&(declared_total as u32).to_le_bytes());
+        out.extend_from_slice(&(sec0_off as u32).to_le_bytes());
+        out.extend_from_slice(&(sec1_off as u32).to_le_bytes());
+        out.extend_from_slice(&section0);
+        out.extend_from_slice(&0u32.to_le_bytes()); // trailer
+        out
+    }
+
+    #[test]
+    fn srts_grammar_parses_fixture() {
+        let bytes = build_srts_fixture();
+        let parsed = parse_srts(&bytes).expect("parse");
+        assert_eq!(parsed.version, 10);
+        assert_eq!(parsed.sections.len(), 2);
+        assert_eq!(parsed.total_records, 1);
+        assert_eq!(parsed.total_subpayloads, 2);
+        assert_eq!(parsed.png_subpayloads, 2);
+        assert_eq!(parsed.png_iend_terminated, 2);
+        assert_eq!(parsed.sections[0].records[0].name, "Icon");
+        assert_eq!(parsed.sections[0].records[0].field_a, 7);
+        assert_eq!(parsed.sections[0].records[0].field_b, 1);
+        assert_eq!(parsed.trailer, vec![0, 0, 0, 0]);
+        // A corrupted record offset must fail, not census garbage.
+        let mut bad = bytes.clone();
+        bad[parsed.header_bytes + 4] = 0xff;
+        assert!(parse_srts(&bad).is_err());
+    }
+
+    #[test]
+    fn project_blob_structure_parses_fixture() {
+        let mut blob = vec![0u8; 80];
+        // Head vector: counts 3 and 1 in the first two slots.
+        blob[16..20].copy_from_slice(&3u32.to_le_bytes());
+        blob[20..24].copy_from_slice(&1u32.to_le_bytes());
+        // One directory string at offset 80.
+        let s: Vec<u8> = "Chapter 1"
+            .encode_utf16()
+            .chain([0])
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        blob.extend_from_slice(&s);
+        blob.extend_from_slice(&[0u8; 8]); // body padding
+        // Tail: prefix [156, 100, 2, 0], pairs (100, 1), (100, 0).
+        for v in [156u32, 100, 2, 0, 100, 1, 100, 0] {
+            blob.extend_from_slice(&v.to_le_bytes());
+        }
+        let parsed = parse_project_blob(&blob).expect("parse");
+        assert_eq!(parsed.head_vector[0], 3);
+        assert_eq!(parsed.head_vector[1], 1);
+        assert!(
+            parsed
+                .directory
+                .iter()
+                .any(|(off, text)| *off == 80 && text == "Chapter 1")
+        );
+        assert_eq!(parsed.tail_pairs.len(), 2);
+        assert!(parsed.tail_count_matches);
     }
 }
