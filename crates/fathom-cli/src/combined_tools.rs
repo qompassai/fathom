@@ -56,10 +56,8 @@ pub fn register(registry: &mut Registry) {
             "census_combined_app",
             ToolClass::Read,
             "core",
-            "Combined census of a Python application with a built JavaScript frontend: \
-             the Python tree census, the JS bundle census of each detected frontend \
-             root, and the seam between them — template-to-bundle references, shared \
-             static-asset manifests, and API routes joined across both sides",
+            "Combined census: Python app tree + built JS frontend + the seam \
+             between them",
             target_schema(),
         ),
         Arc::new(census_combined_app),

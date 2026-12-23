@@ -40,22 +40,17 @@ pub fn register(registry: &mut Registry) {
             "intake_declare",
             ToolClass::Read,
             "core",
-            "Build a corpus declaration (corpus-declaration/1: path + sha256 \
-             per item, provenance, named consumer) over a directory under a \
-             target root; the declaration is the scope every intake run \
-             answers to, and is written to `out` or to the server state's \
-             content-addressed declaration store",
+            "Build a corpus declaration (corpus-declaration/1: path + sha256, \
+             provenance, consumer)",
             json!({
                 "type": "object",
                 "properties": {
-                    "consumer": {"type": "string",
-                        "description": "The named consumer the declaration is authored for"},
+                    "consumer": {"type": "string"},
                     "declared_by": {"type": "string"},
                     "origin_class": {"type": "string"},
                     "origin_name": {"type": "string"},
-                    "out": {"type": "string",
-                        "description": "Declaration file to write, under a configured target root; absent writes the content-addressed store under the server state dir"},
-                    "target": {"type": "string", "description": "Directory under a configured target root"},
+                    "out": {"type": "string"},
+                    "target": {"type": "string"},
                 },
                 "required": ["target"],
                 "additionalProperties": false,
@@ -68,10 +63,8 @@ pub fn register(registry: &mut Registry) {
             "intake_preflight",
             ToolClass::Execute,
             "core",
-            "Provision and verify the intake sandbox: host primitives, user \
-             namespaces, and the locked tool closure realised offline with \
-             sandbox-fallback pinned false; any failure is a named refusal \
-             and nothing runs",
+            "Provision/verify the intake sandbox (namespaces, tool closure, \
+             no fallback); failures refuse by name",
             empty_schema(),
         ),
         Arc::new(intake_preflight),
@@ -81,21 +74,15 @@ pub fn register(registry: &mut Registry) {
             "intake_screen",
             ToolClass::Execute,
             "core",
-            "Run the screening pipeline over a declaration: hash-verified \
-             intake, the model gates of record, and sandboxed listing plus \
-             budgeted extraction into quarantine; per-item SCREEN_* \
-             verdicts, fail-closed, with the run record retained under \
-             the server state dir. Sealed (password-encrypted) archives \
-             are held unexamined unless `archive_password_entries` names \
-             pass entries whose values may open them",
+            "Screen a declaration: hash-verified intake, model gates, \
+             sandboxed quarantine extraction; fail-closed SCREEN_* verdicts",
             json!({
                 "type": "object",
                 "properties": {
-                    "declaration": {"type": "string", "description": "Declaration file under a configured target root"},
-                    "detail": {"type": "string", "enum": ["complete", "summary"],
-                        "description": "Summary is the default; complete adds the full run record"},
+                    "declaration": {"type": "string"},
+                    "detail": {"type": "string", "enum": ["complete", "summary"]},
                     "archive_password_entries": {"type": "array", "items": {"type": "string"},
-                        "description": "Ordered pass entry NAMES whose values may open sealed archives in this run. Values are resolved on the host from the password store and never enter the call, any command line, or the run record (which names the entries tried). Attempts are bounded to the supplied set, in order. Absent: sealed archives are held unexamined, as before"},
+                        "description": "Pass entry NAMES only; values resolved host-side. Absent: sealed archives unexamined"},
                 },
                 "required": ["declaration"],
                 "additionalProperties": false,
@@ -108,26 +95,15 @@ pub fn register(registry: &mut Registry) {
             "intake_cue_translation",
             ToolClass::Execute,
             "core",
-            "Emit the fathom -> ardor translation cue \
-             (fathom-translation-cue/1) for a completed extraction: \
-             re-reads the extraction manifest, gates the named line \
-             (status OK + extract_rc 0, the \u{00a7}3 sentence CLEARED of \
-             record, the placed tree present), fingerprints the \
-             placed tree, and writes the cue into the ardor cue \
-             spool; idempotent, and a differing cue at the same \
-             spool name is a CUE_CONFLICT refusal, never an \
-             overwrite",
+            "Emit the fathom->ardor cue for a completed extraction; \
+             idempotent; differing cue = CUE_CONFLICT",
             json!({
                 "type": "object",
                 "properties": {
-                    "manifest": {"type": "string",
-                        "description": "Manifest file override, under a configured target root; absent uses the intake config's cue_manifest_path"},
-                    "manifest_line": {"type": "integer", "minimum": 1,
-                        "description": "1-based manifest line number"},
-                    "slug": {"type": "string",
-                        "description": "The extracted game's slug; with manifest_line, both must agree"},
-                    "spool_dir": {"type": "string",
-                        "description": "Cue spool directory override, under a configured target root; absent uses the intake config's cue_spool_dir"},
+                    "manifest": {"type": "string"},
+                    "manifest_line": {"type": "integer", "minimum": 1},
+                    "slug": {"type": "string"},
+                    "spool_dir": {"type": "string"},
                 },
                 "additionalProperties": false,
             }),
@@ -139,12 +115,12 @@ pub fn register(registry: &mut Registry) {
             "intake_verify_declaration",
             ToolClass::Read,
             "core",
-            "Verify a declaration against the filesystem without screening: \
-             per item present / hash-ok / mismatch / missing",
+            "Verify a declaration (no screening): per item \
+             present/hash-ok/mismatch/missing",
             json!({
                 "type": "object",
                 "properties": {
-                    "declaration": {"type": "string", "description": "Declaration file under a configured target root"},
+                    "declaration": {"type": "string"},
                 },
                 "required": ["declaration"],
                 "additionalProperties": false,
