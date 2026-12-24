@@ -37,6 +37,7 @@ pub mod dialogue;
 pub mod dispatch;
 pub mod dragonbones;
 pub mod engine;
+pub mod fmod_strings_bank;
 pub mod fsb5_decode;
 pub mod function_match;
 pub mod game;
@@ -1643,6 +1644,27 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(fsb5_decode::decode_fsb5),
+    );
+    registry.register(
+        descriptor(
+            "decode_fmod_strings_bank",
+            ToolClass::Read,
+            "fmod",
+            "Decode one FMOD Studio strings bank (.strings.bank, \
+             RIFF/FEV form) into its full GUID-to-path table: the \
+             STDT path tree (radix fragments over a shared string \
+             blob), the GUID table, and the bank's own lookup maps \
+             are parsed independently and cross-validated exactly \
+             — children tiling, the GUID-index permutation, \
+             fragment offsets and first characters, and both \
+             lookup maps must agree with the tree or the bank is \
+             refused by named check, never partially decoded. \
+             Entries carry each GUID as the four stored i32 \
+             components plus its event, bus, bank, snapshot or \
+             parameter path",
+            target_schema(),
+        ),
+        Arc::new(fmod_strings_bank::decode_fmod_strings_bank),
     );
     registry.register(
         descriptor(

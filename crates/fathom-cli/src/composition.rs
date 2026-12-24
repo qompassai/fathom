@@ -877,6 +877,16 @@ mod tests {
         // count here is re-measured mechanically by this
         // test at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 348);
+        // 349 at the FMOD strings-bank landing, 2026-12-23:
+        // +1 for decode_fmod_strings_bank (fathom-native,
+        // provider `fmod`, read class) over the 348 above --
+        // the STDT path-tree / GUID-table / lookup-map decode
+        // of an FMOD Studio strings bank, cross-validated
+        // three ways before any entry is served; commissioned
+        // against the Delilah closure residual (GUID-exact
+        // FMOD voice resolution). The count here is
+        // re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 349);
     }
 }
