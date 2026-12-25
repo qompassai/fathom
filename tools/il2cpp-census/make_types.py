@@ -50,6 +50,36 @@ bundle before the fix:
      field is an IntPtr m_Ptr, e.g. Gradient's managed mirror) are
      excluded from emission and manifest-recorded; the builtin table
      carries their true serialized layouts.
+  G. Generic types (residual cure 2026-12-24): generic definitions
+     (Nullable<T>, ExposedReference<T>, NativeArray<T>, ...) now
+     parse -- the old name regex silently failed on the <...> suffix,
+     so no generic definition was ever registered and every generic
+     field type fell through to Unknown_. Field types the Unity
+     serializer categorically cannot write (raw pointers, delegates
+     Func<>/Action<>, fixed buffers, Nullable<T>, and generic
+     collections other than List<T>) are excluded with a named
+     manifest reason and a proof recorded in the manifest's
+     exclusion_proofs section -- the Dictionary precedent, extended.
+     Remaining generic instantiations resolve through their
+     definition: interfaces -> PPtr (the existing interface rule),
+     non-[Serializable] definitions -> the existing gating exclusion,
+     and [Serializable] definitions -> a substituted layout built
+     from the definition's own serialized fields and registered
+     under the instantiated name (ExposedReference<GameObject>).
+     Also cured: the compound visibility `protected internal` was
+     captured into the type string ("internal List<TimelineClip>").
+  H. Enum underlying types (residual cure 2026-12-24): this dumper
+     emits no `: type` annotation on enum declarations, but it DOES
+     emit the enum's value__ field with its true type
+     (public byte value__;). The parser now records value__ per enum
+     and enum_underlying() prefers declaration, then value__, then
+     the Int32 default; the manifest's enum_underlying section
+     records the provenance of every parsed enum. The Yusha corpus
+     carries 31 non-int32 enums (byte/uint/long/...), so the old
+     blanket Int32 assumption was wrong in general -- it happened to
+     hold for every enum the Yusha walk reaches (Light2D.LightType
+     is int32 by its own value__), which the full-corpus
+     exact-consumption gate re-proves after this change.
 
 Usage:
   make_types.py --dump dump.cs --out types.json [--manifest types.manifest.json] [--strict]
@@ -91,6 +121,10 @@ BUILTINS = {
                               ["m_Size", "UnityEngine.Vector3Int"]],
     "UnityEngine.Matrix4x4": [[f"m{i}{j}", "System.Single"] for i in range(4) for j in range(4)],
     "UnityEngine.LayerMask": [["m_Mask", "System.Int32"]],
+    # PropertyName's managed mirror carries a single internal int id
+    # and no [Serializable]; its serialized form is that Int32
+    # (provenance: the Yusha dump.cs definition, TypeDefIndex 1896).
+    "UnityEngine.PropertyName": [["id", "System.Int32"]],
     "UnityEngine.Keyframe": [["time", "System.Single"], ["value", "System.Single"],
                              ["inSlope", "System.Single"], ["outSlope", "System.Single"],
                              ["weightedMode", "System.Int32"], ["inWeight", "System.Single"],
@@ -130,9 +164,11 @@ FRAMEWORK_BASES = {"MonoBehaviour", "Behaviour", "Component", "Object", "Scripta
 CLS_RE = re.compile(
     r'^\s*(?:public|private|internal|protected|sealed|static|abstract|partial|\s)*?'
     r'(class|struct|enum|interface)\s+([A-Za-z0-9_`]+(?:\.[A-Za-z0-9_`]+)*)'
+    r'(?:<([^>]*)>)?'
     r'(?:\s*:\s*([^{]+?))?\s*(?:// TypeDefIndex: (\d+))?\s*$')
 FLD_RE = re.compile(
-    r'^\s+(?:public|private|protected|internal)(?:\s+static)?\s+(?:readonly\s+)?'
+    r'^\s+(?:protected\s+internal|internal\s+protected|public|private|protected|internal)'
+    r'(?:\s+static)?\s+(?:readonly\s+)?'
     r'(.+?)\s+([A-Za-z0-9_]+)(?:\s*=[^;]+)?;\s*// 0x[0-9A-F]+')
 NS_RE = re.compile(r'^// Namespace: (.*)$')
 
@@ -163,9 +199,11 @@ def parse_dump(lines):
             continue
         m = CLS_RE.match(l)
         if m and "TypeDefIndex" in l:
-            kind, name, base = m.group(1), m.group(2), (m.group(3) or "").strip()
+            kind, name, base = m.group(1), m.group(2), (m.group(4) or "").strip()
+            params = [p.strip() for p in (m.group(3) or "").split(",") if p.strip()]
             full = f"{namespace}.{name}" if namespace and "." not in name else name
             info = {"name": name, "full": full, "base": base, "kind": kind,
+                    "type_params": params,
                     "fields": [], "serializable": "Serializable" in attr_block(lines, idx),
                     "attrs": attr_block(lines, idx), "line": idx}
             classes[full] = info
@@ -183,6 +221,11 @@ def parse_dump(lines):
         if not fm:
             continue
         ftype, fname = fm.group(1).strip(), fm.group(2)
+        if cur["kind"] == "enum" and fname == "value__":
+            # The dumper emits no `: type` annotation on enums, but
+            # value__ carries the true underlying type (defect H).
+            cur["underlying_raw"] = ftype
+            continue
         head = l.split(";")[0]
         if re.search(r'\bstatic\b', head) or re.search(r'\bconst\b', head):
             cur["fields"].append((fname, ftype, "excluded:static-or-const"))
@@ -199,6 +242,22 @@ def parse_dump(lines):
             cur["fields"].append((fname, ftype, "excluded:not-public-no-serializefield"))
             continue
         cur["fields"].append((fname, ftype, "included"))
+    # A nested type inside a generic definition (Dictionary.Entry,
+    # IntervalTree.Entry) writes its fields with the OUTER type's
+    # parameters; record them as ambient so the definition can be
+    # recognized -- and skipped -- as unbound (defect G).
+    for info in list(classes.values()):
+        if "." not in info["name"]:
+            continue
+        outer_name = info["name"].rsplit(".", 1)[0]
+        outer = classes.get(outer_name)
+        if outer is None and "." in info["full"]:
+            outer = classes.get(info["full"].rsplit(".", 1)[0])
+        if outer is not None and outer is not info:
+            ambient = list(outer.get("type_params") or []) \
+                + list(outer.get("ambient_params") or [])
+            if ambient:
+                info["ambient_params"] = ambient
     return classes
 
 
@@ -211,13 +270,131 @@ def split_bases(base_str):
     return out
 
 
+def split_generic(t):
+    """'Ns.Name<A, B<C>>' -> ('Ns.Name', ['A', 'B<C>']); None if t is
+    not a well-formed generic instantiation."""
+    t = t.strip()
+    lt = t.find("<")
+    if lt < 0 or not t.endswith(">"):
+        return None
+    depth = 0
+    for i in range(lt, len(t)):
+        if t[i] == "<":
+            depth += 1
+        elif t[i] == ">":
+            depth -= 1
+            if depth == 0 and i != len(t) - 1:
+                return None
+    if depth != 0:
+        return None
+    args, depth, cur = [], 0, ""
+    for ch in t[lt + 1:-1]:
+        if ch == "<":
+            depth += 1
+        elif ch == ">":
+            depth -= 1
+        if ch == "," and depth == 0:
+            args.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        args.append(cur.strip())
+    return t[:lt].strip(), args
+
+
+def substitute(ftype, subst):
+    """Replace generic type parameters (whole identifiers) in a type
+    string with their concrete arguments."""
+    if not subst:
+        return ftype
+    for param, arg in subst.items():
+        ftype = re.sub(rf'\b{re.escape(param)}\b', arg, ftype)
+    return ftype
+
+
+# Field categories the Unity serializer categorically cannot write.
+# Each maps to the proof recorded in the manifest, so an exclusion is
+# a named, evidenced disposition -- never a silent drop (defect G).
+EXCLUSION_PROOFS = {
+    "excluded:pointer-not-serialized-by-unity":
+        "Unity's serializer has no pointer type. Raw pointers occur only in "
+        "unsafe runtime/native structs (mscorlib collation buffers, "
+        "InputSystem unmanaged memory, rendering culling outputs); no "
+        "serialized payload can contain one, so the field is 0 bytes.",
+    "excluded:delegate-not-serialized-by-unity":
+        "Unity never serializes delegates; Func<>/Action<> fields are "
+        "runtime callbacks (DebugUI getters/setters, InputSystem "
+        "observers, VFX event hooks), absent from every serialized payload.",
+    "excluded:fixed-buffer-not-serialized-by-unity":
+        "Compiler-generated fixed-buffer wrapper structs "
+        "(<name>e__FixedBuffer) exist only inside unsafe structs (InputSystem "
+        "low-level state/command buffers); Unity's serializer has no "
+        "fixed-buffer type, so the field is 0 bytes in any payload.",
+    "excluded:nullable-not-serialized-by-unity":
+        "Nullable<T> is not a Unity-serializable type: Unity's supported "
+        "set is primitives, enums, strings, arrays/List<T> of serializable "
+        "types, and [Serializable] classes/structs. Corroborated in this "
+        "dump: System.Nullable<T>'s own fields (value, has_value) are "
+        "internal with no [SerializeField], so the generator's own "
+        "inclusion rules yield no serialized layout for it either. Its "
+        ".NET [Serializable] governs runtime serialization, not Unity's.",
+    "excluded:collection-not-serialized-by-unity":
+        "Of the generic collections only List<T> (and arrays) are "
+        "Unity-serializable; Dictionary/HashSet/LinkedList/Queue/Stack "
+        "fields are skipped by the serializer (the Dictionary exclusion "
+        "already in this generator is the same rule).",
+}
+
+NONSERIALIZED_COLLECTIONS = {"Dictionary", "HashSet", "LinkedList", "Queue",
+                             "Stack", "SortedDictionary", "SortedList",
+                             "SortedSet"}
+
+
+def nonserialized_reason(ftype):
+    """The EXCLUSION_PROOFS key for a field type Unity cannot
+    serialize, or None. Arrays and List<T> wrappers are unwrapped so
+    e.g. List<Func<float>> is still a delegate collection."""
+    t = ftype.strip()
+    while True:
+        if t.endswith("[]"):
+            t = t[:-2].strip()
+            continue
+        parsed = split_generic(t) if t.startswith("List<") else None
+        if parsed and parsed[0].split(".")[-1] == "List" and len(parsed[1]) == 1:
+            t = parsed[1][0]
+            continue
+        break
+    if t.endswith("*"):
+        return "excluded:pointer-not-serialized-by-unity"
+    if "e__FixedBuffer" in t:
+        return "excluded:fixed-buffer-not-serialized-by-unity"
+    parsed = split_generic(t)
+    if parsed:
+        base = parsed[0].split(".")[-1]
+        if base in ("Func", "Action"):
+            return "excluded:delegate-not-serialized-by-unity"
+        if base == "Nullable":
+            return "excluded:nullable-not-serialized-by-unity"
+        if base in NONSERIALIZED_COLLECTIONS:
+            return "excluded:collection-not-serialized-by-unity"
+    return None
+
+
 class Resolver:
     def __init__(self, classes):
         self.classes = classes
         self.unresolved = []   # (class, field, type)
+        self.generated = {}    # instantiated generic name -> layout
+        self.extra_manifest = []  # field decisions from generic layouts
+        self._building = set()    # generic layouts under construction
 
     def lookup(self, t, enclosing=None):
         """Resolve a type name as written to a classes-dict info, or None."""
+        if "<" in t:
+            parsed = split_generic(t)
+            if parsed:
+                return self.lookup(parsed[0], enclosing)
         cands = []
         if enclosing and "." not in t:
             cands.append(f"{enclosing}.{t}")
@@ -254,6 +431,16 @@ class Resolver:
 
     def map_type(self, t, cls_full, fname):
         t = t.strip()
+        cls_info = self.classes.get(cls_full)
+        if cls_info and "<" not in t and "[" not in t and "*" not in t:
+            params = (cls_info.get("type_params") or []) \
+                + (cls_info.get("ambient_params") or [])
+            if t in params:
+                # An unbound generic parameter has no size; generic
+                # definitions are skipped at emission, so reaching
+                # here means a definition leaked -- stay loud.
+                self.unresolved.append((cls_full, fname, t))
+                return "Unknown_" + t
         if t.startswith("List<") and t.endswith(">"):
             return self.map_type(t[5:-1], cls_full, fname) + "[]"
         if t.endswith("[]"):
@@ -266,10 +453,12 @@ class Resolver:
         simple = t.split("<")[0].split(".")[-1]
         if simple in BUILTIN_BY_SIMPLE and "<" not in t:
             return BUILTIN_BY_SIMPLE[simple]
+        if "<" in t:
+            return self.map_generic(t, cls_full, fname)
         info = self.lookup(t, enclosing=cls_full)
         if info is not None:
             if info["kind"] == "enum":
-                return enum_underlying(info)
+                return enum_underlying(info)[0]
             if info["kind"] == "interface" or self.is_ref(info):
                 return "PPtr"
             return info["full"] if "." in info["full"] else info["name"]
@@ -294,24 +483,122 @@ class Resolver:
         return "Unknown_" + simple
 
 
+    def map_generic(self, t, cls_full, fname):
+        """Resolve a generic instantiation through its definition.
+        Non-serializable categories (pointers, delegates, Nullable,
+        collections) are excluded in full_fields before this runs;
+        what reaches here is a definition-driven resolution."""
+        parsed = split_generic(t)
+        if not parsed:
+            self.unresolved.append((cls_full, fname, t))
+            return "Unknown_" + t.split(".")[-1].split("<")[0]
+        base, args = parsed
+        bsimple = base.split(".")[-1]
+        if bsimple in ("Func", "Action"):
+            # A delegate nested inside another generic's arguments
+            # (the outer type resolved without substituting it, e.g.
+            # an interface -> PPtr) never reaches here in this corpus;
+            # stay loud rather than guess a size.
+            self.unresolved.append((cls_full, fname, t))
+            return "Unknown_" + bsimple
+        info = self.lookup_generic_def(base, len(args), enclosing=cls_full)
+        if info is None:
+            self.unresolved.append((cls_full, fname, t))
+            return "Unknown_" + bsimple
+        if info["kind"] == "interface" or self.is_ref(info):
+            return "PPtr"
+        if info["kind"] == "enum":
+            return enum_underlying(info)[0]
+        if info.get("type_params"):
+            if info["kind"] in ("class", "struct") and not info["serializable"]:
+                # The [Serializable] gating in full_fields excludes
+                # this field; return the would-be key unbuilt so no
+                # phantom layout is registered for it.
+                return f"{info['full']}<{','.join(args)}>"
+            return self.generic_layout(info, args, cls_full, fname)
+        self.unresolved.append((cls_full, fname, t))
+        return "Unknown_" + bsimple
+
+    def lookup_generic_def(self, base, arity, enclosing=None):
+        """Find a generic definition by base name, preferring the
+        overload whose type-parameter count matches the written
+        arity (System.Collections.Generic.Dictionary`2 vs a
+        non-generic namesake; InputStateHistory vs
+        InputStateHistory<TValue>)."""
+        cands, seen_ids = [], set()
+
+        def add(info):
+            if info is not None and id(info) not in seen_ids:
+                seen_ids.add(id(info))
+                cands.append(info)
+
+        if enclosing and "." not in base:
+            add(self.classes.get(f"{enclosing}.{base}"))
+        add(self.classes.get(base))
+        add(self.classes.get(base.split(".")[-1]))
+        simple = base.split(".")[-1]
+        for info in self.classes.values():
+            if info["name"].split(".")[-1] == simple:
+                add(info)
+        for info in cands:
+            if len(info.get("type_params") or []) == arity:
+                return info
+        return cands[0] if cands else None
+
+    def generic_layout(self, info, args, cls_full, fname):
+        """Build (once) the serialized layout of a generic
+        instantiation by substituting the definition's type
+        parameters with the concrete arguments, and register it
+        under the instantiated name for the walker."""
+        params = info["type_params"]
+        if len(params) != len(args):
+            self.unresolved.append((cls_full, fname,
+                                    f"{info['name']}<{','.join(args)}>"))
+            return "Unknown_" + info["name"].split(".")[-1]
+        key = f"{info['full']}<{','.join(args)}>"
+        if key in self.generated:
+            return key
+        if key in self._building:
+            self.unresolved.append((cls_full, fname, key))
+            return "Unknown_" + info["name"].split(".")[-1]
+        self._building.add(key)
+        layout = full_fields(info, self, self.extra_manifest,
+                             subst=dict(zip(params, args)))
+        self._building.discard(key)
+        self.generated[key] = layout
+        return key
+
+
 def enum_underlying(info):
+    """(mapped_type, provenance): the declaration's `: type` when the
+    dumper emits one, else the type of the enum's value__ field --
+    which this dumper DOES emit -- else the C# default Int32."""
     for b in split_bases(info["base"]):
         if b in PRIM:
-            return PRIM[b]
+            return PRIM[b], "declaration"
         if b.startswith("System."):
-            return b
-    return "System.Int32"
+            return b, "declaration"
+    raw = info.get("underlying_raw")
+    if raw:
+        if raw in PRIM:
+            return PRIM[raw], "value__"
+        if raw.startswith("System."):
+            return raw, "value__"
+    return "System.Int32", "default-int32"
 
 
-def full_fields(info, resolver, manifest, seen=None):
+def full_fields(info, resolver, manifest, seen=None, subst=None):
     """Serialized fields, base classes first (Unity order), with
-    [Serializable] gating for inlined plain classes."""
+    [Serializable] gating for inlined plain classes. `subst` maps a
+    generic definition's type parameters to concrete arguments when
+    building an instantiated layout (see Resolver.generic_layout)."""
     seen = seen or set()
     if info["full"] in seen:
         return []
     seen.add(info["full"])
     out = []
     for b in split_bases(info["base"]):
+        b = substitute(b, subst)
         bi = resolver.lookup(b)
         if bi is None:
             continue
@@ -321,15 +608,25 @@ def full_fields(info, resolver, manifest, seen=None):
         # payload (Unity flattens the hierarchy), even when the base is
         # MonoBehaviour-derived: recurse regardless of is_ref.
         if bi["kind"] in ("class", "struct"):
-            out += full_fields(bi, resolver, manifest, seen)
+            b_subst = None
+            parsed = split_generic(b)
+            if parsed and bi.get("type_params"):
+                b_subst = dict(zip(bi["type_params"], parsed[1]))
+            out += full_fields(bi, resolver, manifest, seen, subst=b_subst)
     for fname, ftype, why in info["fields"]:
         if why != "included":
             manifest.append({"class": info["full"], "field": fname,
                              "type": ftype, "decision": why})
             continue
+        ftype = substitute(ftype, subst)
         if ftype.startswith("Dictionary"):
             manifest.append({"class": info["full"], "field": fname, "type": ftype,
                              "decision": "excluded:dictionary-not-serialized-by-unity"})
+            continue
+        reason = nonserialized_reason(ftype)
+        if reason is not None:
+            manifest.append({"class": info["full"], "field": fname, "type": ftype,
+                             "decision": reason})
             continue
         mapped = resolver.map_type(ftype, info["full"], fname)
         elem = ftype
@@ -343,7 +640,8 @@ def full_fields(info, resolver, manifest, seen=None):
             mapped_elem = mapped_elem[:-2]
         if tin is not None and tin["kind"] in ("class", "struct") \
                 and not resolver.is_ref(tin) and not tin["serializable"] \
-                and mapped_elem not in BUILTINS and not mapped.startswith("Unknown_"):
+                and mapped_elem not in BUILTINS \
+                and not mapped.startswith("Unknown_"):
             manifest.append({"class": info["full"], "field": fname, "type": ftype,
                              "decision": "excluded:type-not-serializable"})
             continue
@@ -368,6 +666,12 @@ def generate(dump_path):
             continue
         if info["kind"] in ("enum", "interface"):
             skipped[canon] = "enum-or-interface-no-layout"
+            continue
+        if info.get("type_params") or info.get("ambient_params"):
+            # An open generic definition has no standalone serialized
+            # layout: its fields are written in unbound parameters.
+            # Instantiations get layouts on demand (generic_layout).
+            skipped[canon] = "generic-definition-no-standalone-layout"
             continue
         if canon in BUILTINS:
             skipped[canon] = "builtin-layout-of-record"
@@ -397,13 +701,30 @@ def generate(dump_path):
             collisions.append({"simple_name": simple, "winner": winner[0],
                                 "losers": [c for c, _ in cands if c != winner[0]]})
     manifest.append({"collisions": collisions})
+    manifest += resolver.extra_manifest
+    types.update(resolver.generated)
     for cls_full, fname, t in resolver.unresolved:
         manifest.append({"class": cls_full, "field": fname, "type": t,
                          "decision": "unresolved:emitted-as-unknown"})
+    unresolved = [{"class": c, "field": f, "type": t}
+                  for c, f, t in dict.fromkeys(resolver.unresolved)]
+    enum_provenance = []
+    seen_enums = set()
+    for info in classes.values():
+        if info["kind"] != "enum" or info["full"] in seen_enums:
+            continue
+        seen_enums.add(info["full"])
+        underlying, source = enum_underlying(info)
+        enum_provenance.append({"enum": info["full"], "underlying": underlying,
+                                "source": source})
+    used_reasons = {f["decision"] for f in manifest
+                    if isinstance(f, dict) and f.get("decision") in EXCLUSION_PROOFS}
     return types, {"classes_emitted": len(emitted), "classes_skipped": skipped,
-                   "fields": manifest, "unresolved": [
-                       {"class": c, "field": f, "type": t}
-                       for c, f, t in resolver.unresolved]}
+                   "fields": manifest, "unresolved": unresolved,
+                   "enum_underlying": enum_provenance,
+                   "exclusion_proofs": {r: EXCLUSION_PROOFS[r]
+                                        for r in sorted(used_reasons)},
+                   "generated_generic_layouts": sorted(resolver.generated)}
 
 
 def main():
