@@ -898,6 +898,14 @@ mod tests {
         // count here is re-measured mechanically by this
         // test at this landing, not carried forward by
         // arithmetic.
+        // 352 at the serialized-strings fold-in landing, 2026-12-25:
+        // +1 for extract_unity_serialized_strings (fathom-native,
+        // provider `unity`) over the 351 below -- the standing
+        // form of the SerializedFile GameObject/TextMesh string
+        // parser the Maji_Iki data lane built in-lane (its T5
+        // rung). The count here is re-measured mechanically by
+        // this test at this landing, not carried forward by
+        // arithmetic.
         // 351 at the ZZZ capability-gaps landing, 2026-12-25:
         // +1 for census_skipdata_disassembly (fathom-native,
         // provider `pe`) over the 350 above -- the R1/R2B
@@ -906,6 +914,6 @@ mod tests {
         // here is re-measured mechanically by this test
         // at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 351);
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 352);
     }
 }

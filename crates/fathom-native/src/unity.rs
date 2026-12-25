@@ -2956,6 +2956,299 @@ pub fn census_unity_monobehaviours(
 // Extraction (game-extract lane)
 // ---------------------------------------------------------------------
 
+/// Unity class IDs for the two fixed-layout string
+/// carriers the serialized-strings rung decodes:
+/// GameObject (`m_Name`) and TextMesh (`m_Text`).
+const CLASS_GAME_OBJECT: i64 = 1;
+const CLASS_TEXT_MESH: i64 = 102;
+
+/// Retained decode-anomaly messages for the
+/// serialized-strings rung (the MonoBehaviour census's
+/// retention pattern: the count is kept whole, the
+/// retained messages are a sample).
+const SF_STRINGS_ANOMALIES_RETAINED_MAX: usize = 100;
+
+/// Decode a GameObject payload's `m_Name` (fixed layout:
+/// the component PPtr array, `m_Layer`, then the string).
+/// The layout is the one the Maji_Iki data lane's in-lane
+/// SerializedFile parser proved byte-for-byte against this
+/// crate's own level0 object table (8,620 objects), with
+/// spot decodes on the title's real payloads. `None` on
+/// any overrun or implausible component count — never a
+/// partial read.
+fn decode_game_object_name(slice: &[u8], little: bool) -> Option<String> {
+    let mut cursor = MediaCursor::new(slice, little);
+    let components = cursor.i32()?;
+    if !(0..=10_000).contains(&components) {
+        return None;
+    }
+    // One 12-byte PPtr (file id + path id) per component.
+    cursor.take(usize::try_from(components).ok()?.checked_mul(12)?)?;
+    cursor.i32()?; // m_Layer
+    cursor.string()
+}
+
+/// Decode a TextMesh payload's `m_Text` (fixed layout:
+/// the `m_GameObject` PPtr, then the string). Provenance
+/// as `decode_game_object_name`.
+fn decode_text_mesh_text(slice: &[u8], little: bool) -> Option<String> {
+    let mut cursor = MediaCursor::new(slice, little);
+    cursor.take(12)?; // m_GameObject PPtr
+    cursor.string()
+}
+
+/// Extract the fixed-layout string fields of a Unity
+/// SerializedFile population — GameObject `m_Name` and
+/// TextMesh `m_Text` — the standing rung the Maji_Iki
+/// data lane built in-lane for its CG-6 hardcoded-text
+/// census (the T5 rung this crate lacked:
+/// `expand_unity_monobehaviours` covers MonoBehaviour
+/// string leaves, and no rung read these two classes'
+/// strings). The target is one loose SerializedFile or a
+/// directory walked for loose SerializedFiles (the
+/// MonoBehaviour census's candidate walk); UnityFS bundle
+/// members are named as not walked by this rung, never
+/// silently skipped. Decodes ride the crate's own
+/// SerializedFile parser and object table — the same
+/// table the in-lane parser validated byte-for-byte on
+/// the title's level0 (8,620 objects).
+pub fn extract_unity_serialized_strings(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let target_raw = require_str(args, "target")?;
+    let target = paths::validate_target(config, Path::new(target_raw))?;
+    let metadata = std::fs::metadata(&target).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot stat target {}: {error}", target.display()),
+        )
+    })?;
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut walk_capped = false;
+    let mut walk_unreadable = 0usize;
+    if metadata.is_dir() {
+        let (walked, capped, unreadable) = walk_mb_candidates(&target);
+        candidates = walked;
+        walk_capped = capped;
+        walk_unreadable = unreadable;
+    } else if metadata.is_file() {
+        candidates.push(target.clone());
+    } else {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "extract_unity_serialized_strings target {} is neither a file nor a directory",
+                target.display()
+            ),
+        ));
+    }
+    // Expand candidates into loose-file sources; bundle
+    // members are refused by name (this rung walks loose
+    // SerializedFiles only).
+    let mut sources: Vec<(String, String, PathBuf)> = Vec::new();
+    let mut failed: Vec<Value> = Vec::new();
+    for candidate in &candidates {
+        let rel = if metadata.is_dir() {
+            candidate
+                .strip_prefix(&target)
+                .unwrap_or(candidate)
+                .display()
+                .to_string()
+        } else {
+            candidate
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let key = candidate
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let is_bundle = std::fs::File::open(candidate)
+            .and_then(|mut f| {
+                let mut sig = [0u8; 8];
+                f.read_exact(&mut sig).map(|()| sig)
+            })
+            .map(|sig| &sig == b"UnityFS\0")
+            .unwrap_or(false);
+        if is_bundle {
+            failed.push(json!({
+                "error": "UnityFS bundle members are not walked by this rung (loose SerializedFiles only)",
+                "source": rel,
+            }));
+        } else {
+            sources.push((key, rel, candidate.clone()));
+        }
+    }
+    if sources.is_empty() {
+        return Err(FathomError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "no readable loose SerializedFiles at {} ({} candidate file(s), {} failed)",
+                target.display(),
+                candidates.len(),
+                failed.len()
+            ),
+        ));
+    }
+    let mut rows: Vec<Value> = Vec::new();
+    let mut rows_truncated = false;
+    let mut files: Vec<Value> = Vec::new();
+    let mut total_names: u64 = 0;
+    let mut total_texts: u64 = 0;
+    let mut anomaly_count: u64 = 0;
+    let mut anomalies: Vec<String> = Vec::new();
+    let mut parsed_count = 0usize;
+    for (key, display, path) in &sources {
+        let sf = match LooseFileSource::open(path) {
+            Ok(source) => SfSource::LooseFile(Rc::new(source)),
+            Err(reason) => {
+                failed.push(json!({"error": reason, "source": display}));
+                continue;
+            }
+        };
+        let summary = match sf.parse_capped(UNITY_OBJECTS_MAX) {
+            Ok(summary) => summary,
+            Err(error) => {
+                failed.push(json!({"error": error.message, "source": display}));
+                continue;
+            }
+        };
+        parsed_count += 1;
+        let mut file_names: u64 = 0;
+        let mut file_texts: u64 = 0;
+        let mut file_anomalies: u64 = 0;
+        for payload in &summary.payloads {
+            let (class_name, field_name) = match payload.class_id {
+                CLASS_GAME_OBJECT => ("GameObject", "m_Name"),
+                CLASS_TEXT_MESH => ("TextMesh", "m_Text"),
+                _ => continue,
+            };
+            let decoded = match sf.payload(&summary, payload) {
+                Ok(Some(slice)) => {
+                    if payload.class_id == CLASS_GAME_OBJECT {
+                        decode_game_object_name(&slice, summary.little)
+                    } else {
+                        decode_text_mesh_text(&slice, summary.little)
+                    }
+                }
+                Ok(None) => None,
+                Err(_) => None,
+            };
+            match decoded {
+                Some(text) => {
+                    if payload.class_id == CLASS_GAME_OBJECT {
+                        file_names += 1;
+                    } else {
+                        file_texts += 1;
+                    }
+                    if rows.len() < UNITY_OBJECTS_MAX {
+                        rows.push(json!({
+                            "class": class_name,
+                            "field": field_name,
+                            "file": key,
+                            "path_id": payload.path_id,
+                            "text": text,
+                        }));
+                    } else {
+                        rows_truncated = true;
+                    }
+                }
+                None => {
+                    file_anomalies += 1;
+                    anomaly_count += 1;
+                    if anomalies.len() < SF_STRINGS_ANOMALIES_RETAINED_MAX {
+                        anomalies.push(format!(
+                            "{display}: {class_name} {} payload does not fit the fixed layout",
+                            payload.path_id
+                        ));
+                    }
+                }
+            }
+        }
+        total_names += file_names;
+        total_texts += file_texts;
+        files.push(json!({
+            "decode_anomalies": file_anomalies,
+            "display": display,
+            "file": key,
+            "game_object_names": file_names,
+            "object_count": summary.object_count,
+            "text_mesh_texts": file_texts,
+            "unity_version": summary.unity_version,
+        }));
+    }
+    let record = json!({
+        "decode_anomalies": anomalies,
+        "decode_anomaly_count": anomaly_count,
+        "failed_sources": failed,
+        "files": files,
+        "strings": rows,
+        "strings_retained": rows.len(),
+        "strings_truncated": rows_truncated,
+        "total_game_object_names": total_names,
+        "total_strings": total_names + total_texts,
+        "total_text_mesh_texts": total_texts,
+    });
+    let mut evidence = Evidence::new("extract_unity_serialized_strings", "unity");
+    evidence.add_finding(Finding::new(
+        "unity_serialized_strings",
+        Confidence::Observed,
+        record,
+    ));
+    if !failed.is_empty() {
+        evidence.add_unknown(
+            "sources",
+            format!(
+                "{} source(s) could not be read: {}",
+                failed.len(),
+                failed
+                    .iter()
+                    .map(|row| format!("{} ({})", row["source"], row["error"]))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
+        );
+    }
+    if anomaly_count > 0 {
+        evidence.add_unknown(
+            "payload anomalies",
+            format!(
+                "{anomaly_count} GameObject/TextMesh payload(s) did not fit the fixed layouts; they are named in the record and counted in its totals, never dropped"
+            ),
+        );
+    }
+    if rows_truncated {
+        evidence.add_unknown(
+            "string rows",
+            format!(
+                "string rows were truncated at UNITY_OBJECTS_MAX ({UNITY_OBJECTS_MAX}); counts are whole, the retained rows are a prefix"
+            ),
+        );
+    }
+    if walk_capped {
+        evidence.add_unknown(
+            "walk coverage",
+            format!(
+                "the directory walk stopped at UNITY_MB_FILES_MAX ({UNITY_MB_FILES_MAX}) candidate files; counts are a floor, not a total"
+            ),
+        );
+    }
+    if walk_unreadable > 0 {
+        evidence.add_unknown(
+            "walk coverage",
+            format!("{walk_unreadable} directory entries could not be read and are uncounted"),
+        );
+    }
+    evidence.coverage.examined = parsed_count as u64;
+    evidence.coverage.total = sources.len() as u64;
+    evidence.coverage.exhaustive =
+        evidence.coverage.examined == evidence.coverage.total && evidence.unknowns.is_empty();
+    Ok(evidence.to_value())
+}
+
 /// Accumulates one extraction run: manifest entries, notes
 /// for anything not extracted, and the byte budget spent.
 pub(crate) struct ExtractState {

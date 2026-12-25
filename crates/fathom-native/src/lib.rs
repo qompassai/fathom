@@ -1379,6 +1379,27 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "extract_unity_serialized_strings",
+            ToolClass::Read,
+            "unity",
+            "Extract the fixed-layout string fields of Unity SerializedFiles \
+             — GameObject m_Name and TextMesh m_Text — from one loose \
+             SerializedFile or a directory walked for loose SerializedFiles: \
+             per-file Unity version and object counts, every decoded string \
+             keyed by (file, path_id) with its class and field, payloads that \
+             do not fit the fixed layouts named as decode anomalies, and \
+             UnityFS bundle members named as not walked by this rung. The \
+             standing form of the SerializedFile parser the Maji_Iki data \
+             lane built in-lane for its hardcoded-text census (validated \
+             byte-for-byte against this crate's own level0 object table), \
+             riding the crate's own SerializedFile parser; MonoBehaviour \
+             string leaves remain expand_unity_monobehaviours' rung",
+            target_schema(),
+        ),
+        Arc::new(unity::extract_unity_serialized_strings),
+    );
+    registry.register(
+        descriptor(
             "census_unity_media_objects",
             ToolClass::Observe,
             "unity",
