@@ -888,6 +888,7 @@ dependencies = [
  "fathom-managed",
  "flate2",
  "goblin",
+ "iced-x86",
  "image",
  "lewton",
  "log",

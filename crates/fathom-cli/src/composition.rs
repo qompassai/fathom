@@ -898,6 +898,14 @@ mod tests {
         // count here is re-measured mechanically by this
         // test at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 350);
+        // 351 at the ZZZ capability-gaps landing, 2026-12-25:
+        // +1 for census_skipdata_disassembly (fathom-native,
+        // provider `pe`) over the 350 above -- the R1/R2B
+        // skipdata + int3-segmentation + verified-caller
+        // census pattern (R1 GAP-1) codified. The count
+        // here is re-measured mechanically by this test
+        // at this landing, not carried forward by
+        // arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 351);
     }
 }

@@ -71,6 +71,7 @@ pub mod mvmz;
 pub mod nwjs;
 pub mod pgmmv_enc;
 pub mod pe_exception;
+pub mod skipdata_census;
 pub mod pgmmv;
 pub mod pgmmv_decrypt;
 pub mod protected_metadata;
@@ -3073,6 +3074,23 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(pe_exception::census_pe_exception_directory),
+    );
+    registry.register(
+        descriptor(
+            "census_skipdata_disassembly",
+            ToolClass::Read,
+            "pe",
+            "Skipdata disassembly census (the R1/R2B pattern for protected PEs whose .pdata is void): int3 segmentation of .text (runs of >= 2 0xCC bytes) in place of the exception directory, skipdata decode with an invalid-instruction guard over caller-named ranges  --  instruction counts, data-byte counts with the strict-decode stop address each range's counts depend on, direct and indirect call accounting, RIP-relative references, and object-lane/indexed memory-operand accounting  --  plus a verified caller census: raw E8 rel32 candidates over .text, each counted only when a skipdata decode of its containing segment confirms the call at that address",
+            target_and(
+                json!({
+                    "image_base": {"type": "string", "description": "Image base as a hexadecimal string; ranges and call targets are virtual addresses under it (default 0x180000000)"},
+                    "call_targets": {"type": "array", "items": {"type": "string"}, "description": "Caller-census targets as hexadecimal strings (bounded at 16)"},
+                    "ranges": {"type": "array", "items": {"type": "object", "properties": {"start": {"type": "string"}, "end": {"type": "string"}}, "required": ["start", "end"], "additionalProperties": false}, "description": "Ranges to decode and account, as hexadecimal start/end virtual addresses inside .text (bounded at 64)"}
+                }),
+                &[],
+            ),
+        ),
+        Arc::new(skipdata_census::census_skipdata_disassembly),
     );
     registry.register(
         descriptor(
