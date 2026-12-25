@@ -1317,15 +1317,37 @@ impl<'a> LayoutBuilder<'a> {
             .is_some_and(|names| names.iter().any(|name| name == full_name))
     }
 
+    /// The recorded basis on which one type expands
+    /// inline: it carries [Serializable], it is a
+    /// framework type (never expanded), or it expands
+    /// under the corpus rule below. The status is a
+    /// recorded fact per type in the class record, so a
+    /// wrong inline is attributable to its basis by name.
+    fn serializable_status(&self, asm_index: usize, td_index: usize) -> &'static str {
+        if self.has_attr(
+            asm_index,
+            TABLE_TYPE_DEF,
+            td_index + 1,
+            "System.SerializableAttribute",
+        ) {
+            return "serializable-attribute";
+        }
+        let name = &self.assembly(asm_index).name;
+        if FRAMEWORK_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+        {
+            return "framework-assembly";
+        }
+        "corpus-rule"
+    }
+
     /// Corpus rule: [Serializable] is nearly absent even on
     /// types Unity plainly serializes. What Unity does not
     /// serialize is framework runtime types, so everything
     /// outside framework assemblies expands.
-    fn is_serializable_type(&self, asm_index: usize, _td_index: usize) -> bool {
-        let name = &self.assembly(asm_index).name;
-        !FRAMEWORK_PREFIXES
-            .iter()
-            .any(|prefix| name.starts_with(prefix))
+    fn is_serializable_type(&self, asm_index: usize, td_index: usize) -> bool {
+        self.serializable_status(asm_index, td_index) != "framework-assembly"
     }
 
     /// Whether one field is serialized, and if not, the
@@ -2950,7 +2972,16 @@ fn value_digest(value: &Value) -> String {
 struct FlattenState {
     ancestors: Vec<(usize, usize)>,
     rows_left: usize,
+    /// Every skipped-field decision of every class the
+    /// flatten visits, as (owning type, field, reason):
+    /// the root class record carries them all, so no
+    /// nested type's decision is discarded.
+    skipped: Vec<(String, String, String)>,
     truncated: bool,
+    /// The serializable status of every class the flatten
+    /// visits, as (type, status), for the root record's
+    /// inlined-type status rows.
+    type_status: Vec<(String, &'static str)>,
 }
 
 fn flatten_tree(
@@ -2970,6 +3001,34 @@ fn flatten_tree(
     if node.kind == NodeKind::Class {
         builder.class_node_fields(node)?;
         size = node.size.get();
+        if let Some(class_ref) = &node.class_ref
+            && class_ref.assembly < builder.index.assemblies.len()
+            && class_ref.typedef < builder.index.assemblies[class_ref.assembly].type_defs.len()
+        {
+            // Record this type's field decisions and its
+            // serializable status for the root class
+            // record: a nested type's skipped fields are
+            // part of the root's manifest, never discarded
+            // with the nested layout. A class reference
+            // outside this builder's index (a hand-built
+            // node) has no decisions here to record.
+            let type_def = &builder.assembly(class_ref.assembly).type_defs[class_ref.typedef];
+            let owner = type_display(&type_def.namespace, &type_def.name);
+            let (_fields, skipped) = builder.class_fields(
+                class_ref.assembly,
+                class_ref.typedef,
+                class_ref.subst.as_ref(),
+            )?;
+            for (name, reason) in skipped.iter() {
+                state
+                    .skipped
+                    .push((owner.clone(), name.clone(), reason.clone()));
+            }
+            state.type_status.push((
+                owner,
+                builder.serializable_status(class_ref.assembly, class_ref.typedef),
+            ));
+        }
     }
     out.push(json!({
         "byte_size": size,
@@ -3127,7 +3186,9 @@ fn build_class_entry(
             let mut flatten_state = FlattenState {
                 ancestors: Vec::new(),
                 rows_left: TREE_ROWS_MAX,
+                skipped: Vec::new(),
                 truncated: false,
+                type_status: Vec::new(),
             };
             let flatten_result =
                 flatten_tree(builder, &root, 0, &display, &mut tree, &mut flatten_state);
@@ -3151,12 +3212,37 @@ fn build_class_entry(
                 info.insert("layout_variant".to_string(), json!(variant.name));
             }
             info.insert("field_count".to_string(), json!(fields.len()));
-            let skipped_rows: Vec<Value> = skipped
+            info.insert(
+                "serializable_status".to_string(),
+                json!(builder.serializable_status(asm_index, td_index)),
+            );
+            // Every field decision is recorded: the root
+            // class's own skipped fields plus the skipped
+            // fields of every type inlined into its tree
+            // (collected by the flatten), each qualified by
+            // its owning type. No decision is filtered out.
+            let mut all_skipped: Vec<(String, String, String)> = skipped
                 .iter()
-                .filter(|(_name, reason)| reason != "static field" && reason != "literal field")
-                .map(|(name, reason)| json!({"name": name, "reason": reason}))
+                .map(|(name, reason)| (display.clone(), name.clone(), reason.clone()))
+                .collect();
+            all_skipped.extend(flatten_state.skipped.iter().cloned());
+            all_skipped.sort();
+            all_skipped.dedup();
+            let skipped_rows: Vec<Value> = all_skipped
+                .iter()
+                .map(
+                    |(owner, name, reason)| json!({"name": name, "owner": owner, "reason": reason}),
+                )
                 .collect();
             info.insert("skipped_fields".to_string(), json!(skipped_rows));
+            let mut type_status = flatten_state.type_status.clone();
+            type_status.sort();
+            type_status.dedup();
+            let type_rows: Vec<Value> = type_status
+                .iter()
+                .map(|(type_name, status)| json!({"status": status, "type": type_name}))
+                .collect();
+            info.insert("inlined_type_status".to_string(), json!(type_rows));
             info.insert("tree".to_string(), json!(tree));
             ClassEntry {
                 info: Value::Object(info),
@@ -4257,7 +4343,9 @@ mod tests {
         let mut state = FlattenState {
             ancestors: Vec::new(),
             rows_left: TREE_ROWS_MAX,
+            skipped: Vec::new(),
             truncated: false,
+            type_status: Vec::new(),
         };
         flatten_tree(&builder, &root, 0, "A", &mut out, &mut state)
             .expect("flatten of a recursive graph terminates");
@@ -4307,6 +4395,157 @@ mod tests {
                 ("hidden", "non-public without [SerializeField]"),
                 ("shared", "static field"),
             ]
+        );
+    }
+
+    /// Field signature: CLASS TypeDef row 2.
+    fn sig_class_typedef2() -> Vec<u8> {
+        vec![0x06, 0x12, 0x08]
+    }
+
+    /// A two-class fixture: `Game.Widget` (TypeDef row 1)
+    /// holds an inline `Game.Inner` (TypeDef row 2).
+    /// Widget carries a static and a literal field; Inner
+    /// carries a static and a non-public field. Every one
+    /// is a field decision the class record must carry,
+    /// qualified by its owning type.
+    fn nested_fixture() -> AssemblySchema {
+        let mut assembly = fixture_assembly(
+            ("System", "Object"),
+            vec![
+                (FIELD_PUBLIC, "count", sig_i4()),
+                (FIELD_PUBLIC | FIELD_STATIC, "shared", sig_i4()),
+                (FIELD_PUBLIC | FIELD_LITERAL, "limit", sig_i4()),
+                (FIELD_PUBLIC, "inner", sig_class_typedef2()),
+            ],
+            Vec::new(),
+        );
+        assembly.fields.push(FieldSchema {
+            flags: FIELD_PUBLIC,
+            name: "value".to_string(),
+            signature: sig_i4(),
+        });
+        assembly.fields.push(FieldSchema {
+            flags: 0,
+            name: "secret".to_string(),
+            signature: sig_i4(),
+        });
+        assembly.fields.push(FieldSchema {
+            flags: FIELD_PUBLIC | FIELD_STATIC,
+            name: "cache".to_string(),
+            signature: sig_i4(),
+        });
+        assembly.type_defs.push(TypeDefSchema {
+            extends: Some((TABLE_TYPE_REF, 1)),
+            field_begin: 5,
+            field_end: 8,
+            flags: 0,
+            method_begin: 1,
+            method_end: 1,
+            name: "Inner".to_string(),
+            namespace: "Game".to_string(),
+        });
+        assembly
+    }
+
+    fn widget_entry(assembly: AssemblySchema) -> ClassEntry {
+        let index = TypeIndex::new(vec![assembly]);
+        let builder = LayoutBuilder::new(&index, None);
+        build_class_entry(
+            &index,
+            &builder,
+            &ScriptIdentity {
+                assembly: "Asm".to_string(),
+                class: "Widget".to_string(),
+                namespace: "Game".to_string(),
+            },
+        )
+    }
+
+    fn skipped_row(rows: &[Value], owner: &str, name: &str, reason: &str) -> bool {
+        rows.iter()
+            .any(|row| row["owner"] == owner && row["name"] == name && row["reason"] == reason)
+    }
+
+    #[test]
+    fn validation_record_keeps_static_and_literal_decisions() {
+        // D2: the root record used to filter "static field"
+        // and "literal field" decisions out of
+        // skipped_fields; every field decision is recorded.
+        let entry = widget_entry(nested_fixture());
+        assert_eq!(entry.info["status"], json!("reconstructed"));
+        let rows = entry.info["skipped_fields"].as_array().unwrap();
+        assert!(
+            skipped_row(rows, "Game.Widget", "shared", "static field"),
+            "static decision recorded: {rows:?}"
+        );
+        assert!(
+            skipped_row(rows, "Game.Widget", "limit", "literal field"),
+            "literal decision recorded: {rows:?}"
+        );
+    }
+
+    #[test]
+    fn validation_record_keeps_nested_class_decisions() {
+        // D1: decisions inside an inlined nested class used
+        // to be discarded with the nested class's skipped
+        // list; the root record carries them, qualified by
+        // the owning type.
+        let entry = widget_entry(nested_fixture());
+        let rows = entry.info["skipped_fields"].as_array().unwrap();
+        assert!(
+            skipped_row(
+                rows,
+                "Game.Inner",
+                "secret",
+                "non-public without [SerializeField]"
+            ),
+            "nested non-public decision recorded: {rows:?}"
+        );
+        assert!(
+            skipped_row(rows, "Game.Inner", "cache", "static field"),
+            "nested static decision recorded: {rows:?}"
+        );
+    }
+
+    #[test]
+    fn validation_record_states_serializable_status() {
+        // D3: no [Serializable] anywhere in the fixture:
+        // both types expand under the corpus rule, and the
+        // record states that basis for the root class and
+        // for every inlined type.
+        let entry = widget_entry(nested_fixture());
+        assert_eq!(entry.info["serializable_status"], json!("corpus-rule"));
+        let rows = entry.info["inlined_type_status"].as_array().unwrap();
+        assert!(
+            rows.iter()
+                .any(|row| { row["type"] == "Game.Inner" && row["status"] == "corpus-rule" }),
+            "inlined type status recorded: {rows:?}"
+        );
+    }
+
+    #[test]
+    fn validation_serializable_attribute_is_the_recorded_basis() {
+        // D3: a type carrying [Serializable] is recorded
+        // with that basis, root and inlined alike.
+        let mut assembly = nested_fixture();
+        for row in [1, 2] {
+            assembly.attributes.insert(
+                (TABLE_TYPE_DEF, row),
+                vec!["System.SerializableAttribute".to_string()],
+            );
+        }
+        let entry = widget_entry(assembly);
+        assert_eq!(
+            entry.info["serializable_status"],
+            json!("serializable-attribute")
+        );
+        let rows = entry.info["inlined_type_status"].as_array().unwrap();
+        assert!(
+            rows.iter().any(|row| {
+                row["type"] == "Game.Inner" && row["status"] == "serializable-attribute"
+            }),
+            "inlined attribute basis recorded: {rows:?}"
         );
     }
 
