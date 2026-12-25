@@ -46,6 +46,16 @@ pub fn register(registry: &mut Registry) {
         ),
         Arc::new(decode_packed_il2cpp_metadata),
     );
+    registry.register(
+        descriptor(
+            "decode_packed_il2cpp_parameters",
+            ToolClass::Observe,
+            "managed",
+            "Packed IL2CPP method-parameter decode (R2B §5.2/§8.2, the census §6.2 leg): runs the full decode_packed_il2cpp_metadata validation, then decodes the descriptor's parameter table (descriptor +0x98 ADD-deobfuscated offset, 12-byte records) with the reader's per-record keystream and three lane transforms - lane +0 to the parameter name via the M5 string decoder, lane +4 to the type-spec index, lane +8 to the ECMA Param token. The method table's (start, count) intervals must tile the population exactly and every lane +8 must carry the Param token top byte, or the decode is refused by name with no partial output. Writes parameters.json (every record: method join, ordinal, name and its class, type-spec index, Param token) plus parameters-manifest.json (input hashes, descriptor, population summary) under output_dir.",
+            packed_metadata_schema(),
+        ),
+        Arc::new(decode_packed_il2cpp_parameters),
+    );
 }
 
 fn inspect_managed_assembly(
@@ -209,6 +219,142 @@ fn packed_metadata_schema() -> Value {
         "required": ["target", "global_metadata", "startup_metadata", "output_dir"],
         "additionalProperties": false
     })
+}
+
+/// Serializable view of a parameter decode for
+/// `parameters.json`.
+#[derive(Serialize)]
+struct PackedParamOutput<'a> {
+    parameters: &'a [packed_il2cpp::ParamRecord],
+    summary: &'a packed_il2cpp::ParamSummary,
+}
+
+fn decode_packed_il2cpp_parameters(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let target = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let global_path =
+        paths::validate_target(config, Path::new(require_str(args, "global_metadata")?))?;
+    let startup_path =
+        paths::validate_target(config, Path::new(require_str(args, "startup_metadata")?))?;
+    let out_dir = paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
+    let read = |path: &Path| -> Result<Vec<u8>, FathomError> {
+        std::fs::read(path).map_err(|e| {
+            FathomError::new(
+                fathom_core::error::ErrorCode::TargetUnavailable,
+                format!("packed IL2CPP input {} cannot be read: {e}", path.display()),
+            )
+            .with_target(path.display().to_string())
+        })
+    };
+    let dll = read(&target)?;
+    let global = read(&global_path)?;
+    let startup = read(&startup_path)?;
+    // The full packed decode validates the descriptor
+    // and every table identity first; the parameter
+    // decode then enforces its own tiling and token
+    // identities. Any failure is returned before any
+    // output exists.
+    let decoded = packed_il2cpp::decode(&dll, &global, &startup)?;
+    let params = packed_il2cpp::decode_parameters(&global, &decoded.descriptor, &decoded.methods)?;
+    std::fs::create_dir_all(&out_dir).map_err(|e| {
+        FathomError::new(
+            fathom_core::error::ErrorCode::ArtifactOperationFailed,
+            format!(
+                "output directory {} cannot be created: {e}",
+                out_dir.display()
+            ),
+        )
+    })?;
+    let params_path = out_dir.join("parameters.json");
+    let file = std::fs::File::create(&params_path).map_err(|e| {
+        FathomError::new(
+            fathom_core::error::ErrorCode::ArtifactOperationFailed,
+            format!("parameters.json cannot be created: {e}"),
+        )
+    })?;
+    serde_json::to_writer(
+        BufWriter::new(file),
+        &PackedParamOutput {
+            parameters: &params.parameters,
+            summary: &params.summary,
+        },
+    )
+    .map_err(|e| {
+        FathomError::new(
+            fathom_core::error::ErrorCode::ArtifactOperationFailed,
+            format!("parameters.json cannot be written: {e}"),
+        )
+    })?;
+    let params_subject =
+        subject_for_file_with_bound(&params_path, packed_il2cpp::INPUT_BYTES_MAX as u64)?;
+    let manifest = json!({
+        "tool": "decode_packed_il2cpp_parameters",
+        "inputs": {
+            "game_assembly": {
+                "path": target.display().to_string(),
+                "sha256": sha256_hex(&dll),
+                "bytes": dll.len()
+            },
+            "global_metadata": {
+                "path": global_path.display().to_string(),
+                "sha256": sha256_hex(&global),
+                "bytes": global.len()
+            },
+            "startup_metadata": {
+                "path": startup_path.display().to_string(),
+                "sha256": sha256_hex(&startup),
+                "bytes": startup.len()
+            }
+        },
+        "descriptor": serde_json::to_value(&decoded.descriptor).unwrap_or(Value::Null),
+        "summary": serde_json::to_value(&params.summary).unwrap_or(Value::Null),
+        "outputs": {
+            "parameters_json": params_path.display().to_string(),
+            "parameters_json_sha256": params_subject.sha256
+        }
+    });
+    let manifest_path = out_dir.join("parameters-manifest.json");
+    let manifest_text = serde_json::to_string_pretty(&manifest).map_err(|e| {
+        FathomError::new(
+            fathom_core::error::ErrorCode::ArtifactOperationFailed,
+            format!("parameters-manifest.json cannot be encoded: {e}"),
+        )
+    })?;
+    std::fs::write(&manifest_path, manifest_text).map_err(|e| {
+        FathomError::new(
+            fathom_core::error::ErrorCode::ArtifactOperationFailed,
+            format!("parameters-manifest.json cannot be written: {e}"),
+        )
+    })?;
+    let mut evidence = Evidence::new("decode_packed_il2cpp_parameters", "managed");
+    evidence.subject = Some(subject_for_file_with_bound(
+        &target,
+        packed_il2cpp::INPUT_BYTES_MAX as u64,
+    )?);
+    evidence.add_finding(Finding::new(
+        "parameter_summary",
+        Confidence::Derived,
+        serde_json::to_value(&params.summary).unwrap_or(Value::Null),
+    ));
+    evidence.add_finding(Finding::new(
+        "outputs",
+        Confidence::Observed,
+        json!({
+            "parameters_json": params_path.display().to_string(),
+            "parameters_json_sha256": params_subject.sha256,
+            "parameters_manifest_json": manifest_path.display().to_string()
+        }),
+    ));
+    evidence.add_unknown(
+        "type_spec_resolution",
+        "Lane +4 is emitted as the type-spec index with its range validated against the runtime type-spec space (R1: [0, 1,011,968) on the proven instance, -1 the no-type sentinel); resolving the index to the runtime type-spec entry happens in the reader against the descriptor +0x40 table at runtime and is not materialised in this static artefact.",
+    );
+    evidence.coverage.examined = 3;
+    evidence.coverage.total = 3;
+    Ok(evidence.to_value())
 }
 
 fn decode_packed_il2cpp_metadata(

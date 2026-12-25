@@ -887,6 +887,17 @@ mod tests {
         // FMOD voice resolution). The count here is
         // re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 349);
+        // 350 at the ZZZ capability-gaps landing, 2026-12-25:
+        // +1 for decode_packed_il2cpp_parameters
+        // (fathom-managed, provider `managed`) over the 349
+        // above -- the R2B method-parameter table decoder
+        // (census leg 6.2): the descriptor +0x98 parameter
+        // table under its per-record keystream, joined to
+        // methods by the (start, count) tiling, population-
+        // validated on the ZZZ instance in its lane. The
+        // count here is re-measured mechanically by this
+        // test at this landing, not carried forward by
+        // arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 350);
     }
 }

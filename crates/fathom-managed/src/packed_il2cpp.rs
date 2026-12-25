@@ -66,6 +66,26 @@ const ASM_B_OFF_ADD: u32 = 0xE452_AFD8;
 const PAIR_OFF_ADD: u32 = 0xC7D7_9062;
 const PAIR_BYTES_ADD: u32 = 0xFB17_6C95;
 
+// Method-parameter table constants (reader code
+// 0x1802cc1c0, R2B §5.2/§8.2): the table offset sits at
+// descriptor +0x98 under an ADD deobfuscation; each
+// 12-byte record is deobfuscated with a per-record
+// keystream and three lane transforms.
+const PARAM_OFF_ADD: u32 = 0xC241_A2CC;
+const PARAM_KEY_MUL: u64 = 0x355E_6FD9_781D;
+const PARAM_KEY_ADD: u64 = 0x48B0_69E2_75AD_1;
+const PARAM_R12_MUL: u32 = 0x4F1D_F7BB;
+const PARAM_ESI_ADD: u32 = 0x740A_7A7F;
+const PARAM_NAME_XOR: u32 = 0x3C02_8989;
+const PARAM_SPEC_XOR: u32 = 0x6F0F_EDEB;
+const PARAM_TOKEN_ADD: u32 = 0x290D_1116;
+/// Parameter-record cap: the proven instance carries
+/// 760,228; the cap bounds allocation on corrupt input.
+const PARAMS_MAX: u32 = 1 << 24;
+/// The runtime type-spec space's size on the proven
+/// instance (R1: spec indices land in [0, 1,011,968)).
+const TYPE_SPEC_SPACE: u32 = 1_011_968;
+
 // String keystream constants (reader code, M5 §P2).
 const STR_SEED_XOR: u64 = 0x41AE_49AC_3A6C_68A0;
 const STR_SEED_A: u64 = 0xE7CD_E259_D920_0326;
@@ -127,6 +147,12 @@ pub struct DescriptorDirectory {
     pub pair_table_offset: u32,
     pub pair_table_bytes: u32,
     pub pair_count: u32,
+    /// Method-parameter table offset (descriptor +0x98,
+    /// ADD-deobfuscated; R2B §5.2). The table's record
+    /// population is not a descriptor value: it is the
+    /// tiling total of the method table's (start, count)
+    /// intervals, established by `decode_parameters`.
+    pub param_table_offset: u32,
 }
 
 /// One decoded image record (40 B packed source).
@@ -352,6 +378,7 @@ fn build_directory(rva: u32, d: &[u32; DESCRIPTOR_DWORDS]) -> DescriptorDirector
         pair_table_offset: d[0x120 / 4].wrapping_add(PAIR_OFF_ADD),
         pair_table_bytes: pair_bytes,
         pair_count: pair_bytes >> 3,
+        param_table_offset: d[0x98 / 4].wrapping_add(PARAM_OFF_ADD),
     }
 }
 
@@ -663,6 +690,36 @@ impl Tables<'_> {
         Ok(out)
     }
 
+    /// Strict variant of `string` for census work: the
+    /// decoded bytes must be valid UTF-8, and any
+    /// out-of-file or over-long id yields None instead of
+    /// a lossy string, so the caller can classify the
+    /// record instead of laundering it. A zero-length id
+    /// decodes to the empty string, as in `string`.
+    fn string_strict(&self, id: u32) -> Option<String> {
+        let len = (id >> 24) as usize;
+        if len == 0 {
+            return Some(String::new());
+        }
+        let offset = u64::from(id & 0x00FF_FFFF);
+        let base = self.global_base(self.dir.string_blob_offset) as u64 + offset;
+        let words = len.div_ceil(8) as u64;
+        let end = base.checked_add(words * 8)?;
+        if end > self.global.len() as u64 {
+            return None;
+        }
+        let seed = STR_SEED_XOR ^ STR_SEED_A.wrapping_add(STR_SEED_B.wrapping_mul(offset));
+        let mut plain = Vec::with_capacity(len);
+        for j in 0..words {
+            let key = seed.wrapping_add(j.wrapping_mul(STR_WORD_STEP));
+            let cipher = rd_u64(self.global, (base + j * 8) as usize)?;
+            let bytes = (cipher ^ key).to_le_bytes();
+            let take = (len - plain.len()).min(8);
+            plain.extend_from_slice(&bytes[..take]);
+        }
+        String::from_utf8(plain).ok()
+    }
+
     /// Characterise the startup pair table in place.
     fn pairs(&self) -> PairSummary {
         let base = self.dir.pair_table_offset as usize;
@@ -680,6 +737,278 @@ impl Tables<'_> {
             first_dword_in_range: in_range,
         }
     }
+}
+
+/// One decoded method-parameter record (12 B packed
+/// source; R2B §5.2). `name` is None exactly when the
+/// name id's bytes are not valid UTF-8 under the M5
+/// string decode — the record is still emitted, with
+/// its class named, so the population reconciles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ParamRecord {
+    /// Index into the parameter table (the keystream's
+    /// per-record input).
+    pub index: u32,
+    /// The method whose (start, count) interval owns
+    /// this record.
+    pub method_index: u32,
+    /// Position of this parameter within its method.
+    pub ordinal: u32,
+    pub name_id: u32,
+    pub name: Option<String>,
+    /// identifier | compiler_shaped | empty |
+    /// undecodable — the R2B §5.2 name classes.
+    pub name_class: String,
+    /// The type-spec index (lane +4): -1 is the
+    /// reader's no-type sentinel; otherwise an index
+    /// into the runtime type-spec space.
+    pub type_spec_index: i32,
+    /// The ECMA Param token (lane +8, 0x08xxxxxx).
+    pub param_token: u32,
+}
+
+/// Population facts for a parameter decode. The tiling
+/// and token identities are enforced by
+/// `decode_parameters` (a violation is a named error,
+/// never a summary line); the name and type-spec
+/// figures are observed facts, reported as counted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ParamSummary {
+    pub records: u32,
+    pub methods_with_params: u32,
+    pub tiling_gaps: u32,
+    pub tiling_overlaps: u32,
+    pub starts_monotonic: bool,
+    pub identifier_names: u32,
+    pub compiler_shaped_names: u32,
+    pub empty_names: u32,
+    pub undecodable_names: u32,
+    /// identifier + compiler_shaped: the names the M5
+    /// string decode recovers as text.
+    pub recovered_names: u32,
+    pub param_token_top_byte: u32,
+    pub type_spec_in_range: u32,
+    pub type_spec_space: u32,
+}
+
+/// The parameter decode: every record, plus its
+/// population summary.
+#[derive(Debug, Clone, Serialize)]
+pub struct ParamDecode {
+    pub parameters: Vec<ParamRecord>,
+    pub summary: ParamSummary,
+}
+
+/// The per-record keystream of the parameter table
+/// (reader code 0x1802cc1c0, R2B §5.2): returns
+/// (r12, esi) for record `n`.
+fn param_keystream(n: u32) -> (u32, u32) {
+    let h = (u64::from(n)
+        .wrapping_mul(PARAM_KEY_MUL)
+        .wrapping_add(PARAM_KEY_ADD))
+        >> 0x14;
+    let r12 = ((h as u32).wrapping_mul(PARAM_R12_MUL)) as u32;
+    (r12, r12.wrapping_add(PARAM_ESI_ADD))
+}
+
+/// Identifier-shaped test matching the reference
+/// validation's shape (Python `str.isidentifier`,
+/// restricted to the characters parameter names use):
+/// a leading alphabetic or underscore, then
+/// alphanumerics and underscores.
+fn is_identifier_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(first) if first.is_alphabetic() || first == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// The parameter count byte of a method record: byte
+/// +0x1c of the 30 B source, carried in the record's
+/// tail hex (bytes +20..+30) at position 8.
+fn method_param_count(method: &MethodRecord) -> Option<u32> {
+    let tail = method.tail.as_bytes();
+    let hex = tail.get(16..18)?;
+    let text = std::str::from_utf8(hex).ok()?;
+    u32::from_str_radix(text, 16).ok()
+}
+
+/// Decode the method-parameter table (R2B §5.2/§8.2)
+/// against an already-validated packed decode: the
+/// method table's (start, count) intervals must tile
+/// [0, N) exactly, and every record's lane +8 must be
+/// a Param token (top byte 0x08); either violation is
+/// a named integrity error and no population is
+/// returned. Name and type-spec facts are counted
+/// into the summary, not enforced — the proven
+/// instance's rates (99.94% recovered, spec range
+/// [1, 997,733] inside the space) are the caller's
+/// gate, stated against these numbers.
+pub fn decode_parameters(
+    global: &[u8],
+    dir: &DescriptorDirectory,
+    methods: &[MethodRecord],
+) -> Result<ParamDecode, FathomError> {
+    // Method join: collect the (start, count) intervals
+    // in method order (the reader's own indexing).
+    let mut intervals: Vec<(u32, u32, u32)> = Vec::new(); // (method, start, count)
+    let mut starts_monotonic = true;
+    let mut prev_start: Option<u32> = None;
+    for method in methods {
+        let count = method_param_count(method).ok_or_else(|| {
+            integrity(format!(
+                "packed_il2cpp: parameter_method_tail: method {} tail does not carry a count byte",
+                method.index
+            ))
+        })?;
+        if count == 0 || method.f0 == u32::MAX {
+            continue;
+        }
+        if let Some(prev) = prev_start
+            && method.f0 < prev
+        {
+            starts_monotonic = false;
+        }
+        prev_start = Some(method.f0);
+        intervals.push((method.index, method.f0, count));
+    }
+    // Tiling: the sorted intervals must cover [0, N)
+    // with zero gaps and zero overlaps (probe 8c's
+    // accounting, in record units).
+    let mut sorted: Vec<(u32, u32)> = intervals
+        .iter()
+        .map(|&(_, start, count)| (start, count))
+        .collect();
+    sorted.sort_unstable();
+    let mut expect: u64 = 0;
+    let mut gaps: u64 = 0;
+    let mut overlaps: u64 = 0;
+    for (start, count) in &sorted {
+        let start = u64::from(*start);
+        let end = start + u64::from(*count);
+        if start > expect {
+            gaps += start - expect;
+        } else if start < expect {
+            overlaps += expect - start;
+        }
+        expect = expect.max(end);
+    }
+    if gaps != 0 || overlaps != 0 {
+        return Err(integrity(format!(
+            "packed_il2cpp: parameter_tiling: method intervals leave {gaps} gap records and {overlaps} overlap records over [0, {expect})"
+        )));
+    }
+    if expect > u64::from(PARAMS_MAX) {
+        return Err(integrity(format!(
+            "packed_il2cpp: parameter_tiling: population {expect} exceeds the {PARAMS_MAX} record cap"
+        )));
+    }
+    let population = expect as u32;
+    let base = GLOBAL_BASE + u64::from(dir.param_table_offset);
+    if !extent_fits(base, population, 12, global.len()) {
+        return Err(FathomError::new(
+            ErrorCode::Truncated,
+            format!(
+                "packed_il2cpp: parameter table of {population} records at offset {} overruns the global blob",
+                dir.param_table_offset
+            ),
+        ));
+    }
+    let base = base as usize;
+    // Record -> (method, ordinal) ownership, assigned
+    // in method order; the tiling identity above makes
+    // every slot owned exactly once.
+    let mut owner: Vec<(u32, u32)> = vec![(0, 0); population as usize];
+    for (method_index, start, count) in &intervals {
+        for i in 0..*count {
+            owner[(start + i) as usize] = (*method_index, i);
+        }
+    }
+    let tables = Tables {
+        global,
+        startup: &[],
+        dir: dir.clone(),
+    };
+    let mut summary = ParamSummary {
+        records: population,
+        methods_with_params: intervals.len() as u32,
+        tiling_gaps: 0,
+        tiling_overlaps: 0,
+        starts_monotonic,
+        identifier_names: 0,
+        compiler_shaped_names: 0,
+        empty_names: 0,
+        undecodable_names: 0,
+        recovered_names: 0,
+        param_token_top_byte: 0,
+        type_spec_in_range: 0,
+        type_spec_space: TYPE_SPEC_SPACE,
+    };
+    let mut parameters = Vec::with_capacity(population as usize);
+    for n in 0..population {
+        let off = base + (n as usize) * 12;
+        let rd = |shift: usize| {
+            rd_u32(global, off + shift).ok_or_else(|| {
+                FathomError::new(
+                    ErrorCode::Truncated,
+                    format!("packed_il2cpp: parameter record {n} overruns the global blob"),
+                )
+            })
+        };
+        let (s0, s4, s8) = (rd(0)?, rd(4)?, rd(8)?);
+        let (r12, esi) = param_keystream(n);
+        let name_id = (s0 ^ PARAM_NAME_XOR).wrapping_sub(esi);
+        let type_spec_index = ((s4 ^ PARAM_SPEC_XOR).wrapping_sub(esi)) as i32;
+        let param_token = s8.wrapping_sub(r12).wrapping_add(PARAM_TOKEN_ADD);
+        if param_token >> 24 != 0x08 {
+            return Err(integrity(format!(
+                "packed_il2cpp: parameter_token_range: record {n} lane +8 decodes to 0x{param_token:08x}, outside the Param token range"
+            )));
+        }
+        summary.param_token_top_byte += 1;
+        if type_spec_index == -1
+            || (type_spec_index >= 0 && (type_spec_index as u32) < TYPE_SPEC_SPACE)
+        {
+            summary.type_spec_in_range += 1;
+        }
+        let (name, name_class) = match tables.string_strict(name_id) {
+            Some(text) if text.is_empty() => {
+                summary.empty_names += 1;
+                (Some(text), "empty")
+            }
+            Some(text) if is_identifier_name(&text) => {
+                summary.identifier_names += 1;
+                summary.recovered_names += 1;
+                (Some(text), "identifier")
+            }
+            Some(text) => {
+                summary.compiler_shaped_names += 1;
+                summary.recovered_names += 1;
+                (Some(text), "compiler_shaped")
+            }
+            None => {
+                summary.undecodable_names += 1;
+                (None, "undecodable")
+            }
+        };
+        let (method_index, ordinal) = owner[n as usize];
+        parameters.push(ParamRecord {
+            index: n,
+            method_index,
+            ordinal,
+            name_id,
+            name,
+            name_class: name_class.to_string(),
+            type_spec_index,
+            param_token,
+        });
+    }
+    Ok(ParamDecode {
+        parameters,
+        summary,
+    })
 }
 
 fn hex_bytes(bytes: &[u8]) -> String {
@@ -880,6 +1209,7 @@ mod tests {
         d[0x160 / 4] = 0x0010_7600u32.wrapping_sub(ASM_B_OFF_ADD);
         d[0x120 / 4] = 1_270_164u32.wrapping_sub(PAIR_OFF_ADD);
         d[0x30 / 4] = 5_367_736u32.wrapping_sub(PAIR_BYTES_ADD);
+        d[0x98 / 4] = 78_297_832u32.wrapping_sub(PARAM_OFF_ADD);
         let dir = build_directory(0x291_5748, &d);
         assert_eq!(dir.string_blob_offset, 16664);
         assert_eq!(dir.method_table_offset, 14_434_192);
@@ -895,6 +1225,193 @@ mod tests {
         assert_eq!(dir.pair_table_offset, 1_270_164);
         assert_eq!(dir.pair_table_bytes, 5_367_736);
         assert_eq!(dir.pair_count, 670_967);
+        // R2B §5.2: descriptor +0x98 ADD 0xc241a2cc over
+        // the proven instance's descriptor bytes.
+        assert_eq!(dir.param_table_offset, 78_297_832);
+    }
+
+    #[test]
+    fn param_keystream_matches_r2b_vectors() {
+        // Ground truth from the R2B probe transform
+        // applied to the proven instance's first records
+        // (zzz_r2b_probe6.py over the replica
+        // global-metadata.dat, sha256 a77af3aa…).
+        assert_eq!(param_keystream(0), (0x0BA0_6616, 0x7FAA_E095));
+        assert_eq!(param_keystream(1), (0xEA05_33A0, 0x5E0F_AE1F));
+        assert_eq!(param_keystream(2), (0x794C_096F, 0xED56_83EE));
+        assert_eq!(param_keystream(5), (0xC55C_7A52, 0x3966_F4D1));
+    }
+
+    fn tail_with_count(count: u8) -> String {
+        let mut tail = [0u8; 10];
+        tail[8] = count;
+        hex_bytes(&tail)
+    }
+
+    fn method_with_params(index: u32, start: u32, count: u8) -> MethodRecord {
+        MethodRecord {
+            index,
+            type_index: 0,
+            image: String::new(),
+            token: 0x0600_0001,
+            name_id: 0,
+            name: String::new(),
+            f0: start,
+            f12: 0,
+            tail: tail_with_count(count),
+        }
+    }
+
+    /// Forward-encode one parameter record (the exact
+    /// inverse of the lane transforms).
+    fn encode_param(global: &mut [u8], base: usize, n: u32, name_id: u32, spec: u32, token: u32) {
+        let (r12, esi) = param_keystream(n);
+        let off = base + (n as usize) * 12;
+        put_u32(global, off, (name_id.wrapping_add(esi)) ^ PARAM_NAME_XOR);
+        put_u32(global, off + 4, (spec.wrapping_add(esi)) ^ PARAM_SPEC_XOR);
+        put_u32(
+            global,
+            off + 8,
+            token.wrapping_add(r12).wrapping_sub(PARAM_TOKEN_ADD),
+        );
+    }
+
+    fn encode_raw_string(
+        global: &mut [u8],
+        str_base: usize,
+        offset: u32,
+        bytes: &[u8],
+    ) -> u32 {
+        let seed =
+            STR_SEED_XOR ^ STR_SEED_A.wrapping_add(STR_SEED_B.wrapping_mul(u64::from(offset)));
+        for (j, chunk) in bytes.chunks(8).enumerate() {
+            let mut word = [0u8; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            let key = seed.wrapping_add((j as u64).wrapping_mul(STR_WORD_STEP));
+            let cipher = u64::from_le_bytes(word) ^ key;
+            let at = str_base + offset as usize + j * 8;
+            global[at..at + 8].copy_from_slice(&cipher.to_le_bytes());
+        }
+        ((bytes.len() as u32) << 24) | offset
+    }
+
+    struct ParamFixture {
+        global: Vec<u8>,
+        dir: DescriptorDirectory,
+    }
+
+    /// Synthetic parameter population: a string blob at
+    /// 4096 and a parameter table at 8192 in a global
+    /// blob, with the directory built from descriptor
+    /// dwords naming both.
+    fn param_fixture() -> ParamFixture {
+        let mut d = [0u32; DESCRIPTOR_DWORDS];
+        d[0x108 / 4] = 4096 ^ STR_OFF_XOR;
+        d[0x98 / 4] = 8192u32.wrapping_sub(PARAM_OFF_ADD);
+        let dir = build_directory(0x1000, &d);
+        ParamFixture {
+            global: vec![0u8; 0x198 + 16384],
+            dir,
+        }
+    }
+
+    #[test]
+    fn parameter_decode_matches_r2b_head_values() {
+        // The proven instance's first three records
+        // (probe 6 ground truth): msg/90/0x08000001,
+        // fmt/90/0x08000002, args/5556/0x08000003,
+        // owned by methods (S=0,cnt=1) and (S=1,cnt=2).
+        let mut fixture = param_fixture();
+        let str_base = 0x198 + 4096;
+        let id_msg = encode_string(&mut fixture.global, str_base, 0, "msg");
+        let id_fmt = encode_string(&mut fixture.global, str_base, 16, "fmt");
+        let id_args = encode_string(&mut fixture.global, str_base, 32, "args");
+        let base = 0x198 + 8192;
+        encode_param(&mut fixture.global, base, 0, id_msg, 90, 0x0800_0001);
+        encode_param(&mut fixture.global, base, 1, id_fmt, 90, 0x0800_0002);
+        encode_param(&mut fixture.global, base, 2, id_args, 5556, 0x0800_0003);
+        let methods = vec![method_with_params(1, 0, 1), method_with_params(2, 1, 2)];
+        let decoded = decode_parameters(&fixture.global, &fixture.dir, &methods)
+            .expect("synthetic population must decode");
+        assert_eq!(decoded.summary.records, 3);
+        assert_eq!(decoded.summary.methods_with_params, 2);
+        assert_eq!(decoded.summary.identifier_names, 3);
+        assert_eq!(decoded.summary.recovered_names, 3);
+        assert_eq!(decoded.summary.param_token_top_byte, 3);
+        assert_eq!(decoded.summary.type_spec_in_range, 3);
+        assert!(decoded.summary.starts_monotonic);
+        let names: Vec<&str> = decoded
+            .parameters
+            .iter()
+            .map(|p| p.name.as_deref().expect("name"))
+            .collect();
+        assert_eq!(names, ["msg", "fmt", "args"]);
+        assert_eq!(decoded.parameters[0].method_index, 1);
+        assert_eq!(decoded.parameters[1].method_index, 2);
+        assert_eq!(decoded.parameters[2].ordinal, 1);
+        assert_eq!(decoded.parameters[2].type_spec_index, 5556);
+        assert_eq!(decoded.parameters[0].param_token, 0x0800_0001);
+    }
+
+    #[test]
+    fn parameter_decode_rejects_tiling_gap() {
+        let mut fixture = param_fixture();
+        let base = 0x198 + 8192;
+        encode_param(&mut fixture.global, base, 0, 8, 1, 0x0800_0001);
+        encode_param(&mut fixture.global, base, 2, 8, 1, 0x0800_0003);
+        // Method intervals [0,1) and [2,3): record 1 is
+        // owned by no method — the tiling identity fails.
+        let methods = vec![method_with_params(0, 0, 1), method_with_params(1, 2, 1)];
+        let err = decode_parameters(&fixture.global, &fixture.dir, &methods)
+            .expect_err("a tiling gap must be refused");
+        assert!(
+            err.message.contains("parameter_tiling"),
+            "error names the failed identity: {}",
+            err.message
+        );
+    }
+
+    #[test]
+    fn parameter_decode_rejects_non_param_token() {
+        let mut fixture = param_fixture();
+        let base = 0x198 + 8192;
+        // A MethodDef token (0x06xxxxxx) in lane +8 is
+        // not a Param token.
+        encode_param(&mut fixture.global, base, 0, 8, 1, 0x0600_0001);
+        let methods = vec![method_with_params(0, 0, 1)];
+        let err = decode_parameters(&fixture.global, &fixture.dir, &methods)
+            .expect_err("a non-Param token must be refused");
+        assert!(
+            err.message.contains("parameter_token_range"),
+            "error names the failed identity: {}",
+            err.message
+        );
+    }
+
+    #[test]
+    fn parameter_name_classes_are_counted() {
+        let mut fixture = param_fixture();
+        let str_base = 0x198 + 4096;
+        let id_compiler = encode_string(&mut fixture.global, str_base, 0, "<p0>");
+        let id_bad = encode_raw_string(&mut fixture.global, str_base, 16, &[0xFF, 0xFE]);
+        let base = 0x198 + 8192;
+        encode_param(&mut fixture.global, base, 0, id_compiler, -1i32 as u32, 0x0800_0001);
+        encode_param(&mut fixture.global, base, 1, 8, 1, 0x0800_0002);
+        encode_param(&mut fixture.global, base, 2, id_bad, 1, 0x0800_0003);
+        let methods = vec![method_with_params(0, 0, 3)];
+        let decoded = decode_parameters(&fixture.global, &fixture.dir, &methods)
+            .expect("mixed-class population must decode");
+        assert_eq!(decoded.parameters[0].name_class, "compiler_shaped");
+        assert_eq!(decoded.parameters[0].type_spec_index, -1);
+        assert_eq!(decoded.parameters[1].name_class, "empty");
+        assert_eq!(decoded.parameters[1].name.as_deref(), Some(""));
+        assert_eq!(decoded.parameters[2].name_class, "undecodable");
+        assert_eq!(decoded.parameters[2].name, None);
+        assert_eq!(decoded.summary.compiler_shaped_names, 1);
+        assert_eq!(decoded.summary.empty_names, 1);
+        assert_eq!(decoded.summary.undecodable_names, 1);
+        assert_eq!(decoded.summary.recovered_names, 1);
+        assert_eq!(decoded.summary.type_spec_in_range, 3);
     }
 
     struct Fixture {
@@ -1135,6 +1652,64 @@ mod tests {
         let err = decode(&fixture.dll, &fixture.global, &fixture.startup)
             .expect_err("a non-MHY global blob must be refused");
         assert_eq!(err.code, ErrorCode::UnsupportedTarget);
+    }
+
+    /// Seat population validation for the parameter
+    /// decoder, env-gated: with FATHOM_PARAM_SEAT naming
+    /// a flat directory holding the proven instance's
+    /// GameAssembly.dll, global-metadata.dat and
+    /// startup-metadata.dat, this test runs the R2B
+    /// §5.2 population gates — exact tiling (enforced
+    /// inside the decode), 760,228 records, the Param
+    /// token top byte on every record, and the name
+    /// recovery rate — and prints the summary. Unset,
+    /// it returns at once.
+    #[test]
+    fn seat_parameter_validation_when_configured() {
+        let Ok(root) = std::env::var("FATHOM_PARAM_SEAT") else {
+            return;
+        };
+        let root = std::path::Path::new(&root);
+        let read = |name: &str| {
+            std::fs::read(root.join(name)).unwrap_or_else(|e| panic!("seat artefact {name}: {e}"))
+        };
+        let dll = read("GameAssembly.dll");
+        let global = read("global-metadata.dat");
+        let startup = read("startup-metadata.dat");
+        let decoded = decode(&dll, &global, &startup).expect("seat decode must succeed");
+        assert_eq!(decoded.descriptor.param_table_offset, 78_297_832);
+        let params = decode_parameters(&global, &decoded.descriptor, &decoded.methods)
+            .expect("seat parameter decode must succeed");
+        let summary = &params.summary;
+        println!("parameter population summary: {summary:?}");
+        assert_eq!(summary.records, 760_228);
+        assert_eq!(summary.tiling_gaps, 0);
+        assert_eq!(summary.tiling_overlaps, 0);
+        assert!(summary.starts_monotonic);
+        assert_eq!(summary.param_token_top_byte, 760_228);
+        assert_eq!(summary.type_spec_in_range, 760_228);
+        assert_eq!(
+            summary.identifier_names
+                + summary.compiler_shaped_names
+                + summary.empty_names
+                + summary.undecodable_names,
+            760_228
+        );
+        // Validation of record (R2B §5.2): 759,026
+        // identifier-shaped, 716 compiler-shaped, 486
+        // empty — 759,742 recovered (99.94%). The Rust
+        // identifier test is Unicode-shaped like the
+        // reference's; allow a small classification
+        // delta but never a recovery below 99.9%.
+        assert!(
+            summary.recovered_names >= 759_486,
+            "recovered {} below the 99.9% gate",
+            summary.recovered_names
+        );
+        assert_eq!(params.parameters[0].name.as_deref(), Some("msg"));
+        assert_eq!(params.parameters[0].param_token, 0x0800_0001);
+        assert_eq!(params.parameters[2].name.as_deref(), Some("args"));
+        assert_eq!(params.parameters[2].type_spec_index, 5556);
     }
 
     /// Seat validation, env-gated: with
