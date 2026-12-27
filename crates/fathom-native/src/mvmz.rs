@@ -35,11 +35,11 @@
 //! the verification surface, and the output file
 //! carries the detected container's extension. A payload that fails
 //! (wrong key, corrupt source) is recorded in the
-//! manifest as `unverified` and never written. This is
-//! deliberately stricter than the audio lane, which
-//! writes `decrypted_unverified` payloads: image
+//! manifest as `unverified` and never written: image
 //! plaintext that cannot be verified is garbage, not
-//! study material.
+//! study material. The audio lane holds the same line
+//! under its own status name — it records
+//! `decrypted_unverified` and never writes.
 //!
 //! Multi-key clustering (the #290 shape, TOOLING-GAP-
 //! 290-1): a title's media set can be partitioned across

@@ -2908,6 +2908,41 @@ pub(crate) fn mv_png_candidate_key(bytes: &[u8]) -> Option<[u8; 16]> {
     }
     Some(key)
 }
+/// Why one encrypted audio file was refused. The lane
+/// turns each refusal into a manifest status; no
+/// plaintext is written on either arm.
+#[derive(Debug, PartialEq, Eq)]
+enum MvAudioRefusal {
+    /// The payload lacks the RPGMV fake header.
+    BadHeader,
+    /// Decryption ran but the payload does not carry
+    /// the expected container magic (OggS for Ogg,
+    /// ftyp for M4A): wrong key or corrupt source.
+    Unverified,
+}
+
+/// Decrypt one MV/MZ encrypted audio payload and
+/// verify its container magic. Plaintext is produced
+/// only on verification — the fail-closed counterpart
+/// to the image lane's `decrypt_image` in `mvmz`.
+fn decrypt_verified_mv_audio(
+    bytes: &[u8],
+    key: &[u8; 16],
+    kind: &str,
+) -> std::result::Result<Vec<u8>, MvAudioRefusal> {
+    let decrypted = mv_decrypt(bytes, key).ok_or(MvAudioRefusal::BadHeader)?;
+    let verified = if kind == "ogg" {
+        decrypted.starts_with(b"OggS")
+    } else {
+        decrypted.get(4..8).is_some_and(|magic| magic == b"ftyp")
+    };
+    if verified {
+        Ok(decrypted)
+    } else {
+        Err(MvAudioRefusal::Unverified)
+    }
+}
+
 pub fn extract_rpgmaker_mv_audio(
     _registry: &Registry,
     config: &Config,
@@ -3020,13 +3055,8 @@ pub fn extract_rpgmaker_mv_audio(
             status = "skipped_budget";
         } else {
             match std::fs::read(file_path) {
-                Ok(bytes) => match mv_decrypt(&bytes, &key) {
-                    Some(decrypted) => {
-                        let verified = if kind == "ogg" {
-                            decrypted.starts_with(b"OggS")
-                        } else {
-                            decrypted.get(4..8).is_some_and(|magic| magic == b"ftyp")
-                        };
+                Ok(bytes) => match decrypt_verified_mv_audio(&bytes, &key, kind) {
+                    Ok(decrypted) => {
                         let out_relative = relative.with_extension(out_extension);
                         let destination = output_dir.join(&out_relative);
                         if let Some(parent) = destination.parent() {
@@ -3041,16 +3071,13 @@ pub fn extract_rpgmaker_mv_audio(
                                     "path": out_relative.display().to_string(),
                                     "sha256": digest,
                                 });
-                                status = if verified {
-                                    "verified"
-                                } else {
-                                    "decrypted_unverified"
-                                };
+                                status = "verified";
                             }
                             Err(_) => status = "failed",
                         }
                     }
-                    None => status = "bad_header",
+                    Err(MvAudioRefusal::BadHeader) => status = "bad_header",
+                    Err(MvAudioRefusal::Unverified) => status = "decrypted_unverified",
                 },
                 Err(_) => status = "failed",
             }
@@ -3079,6 +3106,7 @@ pub fn extract_rpgmaker_mv_audio(
         "notes": [
             "decryption drops the 16-byte fake header and XORs the first 16 body bytes with the encryption key (located in System.json, or in the engine's js/rpg_core.js when System.json is stripped of it); the key itself is never recorded",
             "status verified means the decrypted payload carries the expected container magic (OggS for .rpgmvo/.ogg_, ftyp for .rpgmvm/.m4a_)",
+            "payloads that fail verification are recorded as decrypted_unverified and never written",
         ],
         "source": www_root.display().to_string(),
         "totals": {
@@ -4279,6 +4307,117 @@ mod tests {
         assert_eq!(entries[0]["status"], "verified");
         let written = std::fs::read(out.join("audio/bgm/theme.ogg")).unwrap();
         assert_eq!(written, plain);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn adversarial_mv_audio_unverified_payload_is_refused() {
+        // The documented contract (skill
+        // extract-fathom-rpgmaker): only verified
+        // payloads are written; an entry whose decrypted
+        // bytes fail the container-magic check is
+        // recorded, never written. This plants the C12
+        // shape: the entry decrypts under the
+        // System.json key but carries no OggS magic —
+        // 53 payload bytes, the exact size the live
+        // run of record wrote as decrypted_unverified.
+        let dir = scratch("mv-audio-unverified");
+        let www = dir.join("www");
+        std::fs::create_dir_all(www.join("data")).unwrap();
+        std::fs::create_dir_all(www.join("audio/bgm")).unwrap();
+        std::fs::write(
+            www.join("data/System.json"),
+            format!("{{\"encryptionKey\":\"{TEST_KEY_HEX}\",\"hasEncryptedAudio\":true}}"),
+        )
+        .unwrap();
+        let key = mv_key_from_hex(TEST_KEY_HEX).unwrap();
+        let mut plain = b"ND\"4".to_vec();
+        plain.extend_from_slice(&[
+            0x89, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10,
+        ]);
+        plain.extend_from_slice(&[0x11u8; 37]);
+        assert_eq!(plain.len(), 53);
+        assert!(!plain.starts_with(b"OggS"));
+        std::fs::write(www.join("audio/bgm/theme.rpgmvo"), mv_encrypt(&plain, &key)).unwrap();
+        let registry = Registry::new();
+        let config = config_with_root(&dir);
+        let out = dir.join("out");
+        let value = extract_rpgmaker_mv_audio(
+            &registry,
+            &config,
+            &json!({"target": dir.display().to_string(), "output_dir": out.display().to_string()}),
+        )
+        .expect("extract");
+        let findings = value["findings"].as_array().unwrap();
+        assert_eq!(findings[0]["facts"]["bytes_written"].as_u64().unwrap(), 0);
+        let entries = &findings[1]["facts"]["entries"];
+        assert_eq!(entries[0]["status"], "decrypted_unverified");
+        assert!(entries[0].get("artifact").is_none());
+        // No payload file exists: the manifest in the
+        // output directory is the only record.
+        assert!(!out.join("audio/bgm/theme.ogg").exists());
+        let manifest: Value =
+            serde_json::from_slice(&std::fs::read(out.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(
+            manifest["totals"]["decrypted_unverified"].as_u64().unwrap(),
+            1
+        );
+        assert_eq!(manifest["totals"]["verified"].as_u64().unwrap(), 0);
+        assert_eq!(manifest["entries"][0]["status"], "decrypted_unverified");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn validation_mv_audio_mixed_tree_writes_only_verified() {
+        // A verified entry in the same tree as an
+        // unverified one: the verified payload is
+        // written byte-identical, the unverified one
+        // is refused per file — never an abort of the
+        // whole title.
+        let dir = scratch("mv-audio-mixed");
+        let www = dir.join("www");
+        std::fs::create_dir_all(www.join("data")).unwrap();
+        std::fs::create_dir_all(www.join("audio/bgm")).unwrap();
+        std::fs::write(
+            www.join("data/System.json"),
+            format!("{{\"encryptionKey\":\"{TEST_KEY_HEX}\",\"hasEncryptedAudio\":true}}"),
+        )
+        .unwrap();
+        let key = mv_key_from_hex(TEST_KEY_HEX).unwrap();
+        let mut good = b"OggS".to_vec();
+        good.extend_from_slice(&[9u8; 120]);
+        std::fs::write(www.join("audio/bgm/good.rpgmvo"), mv_encrypt(&good, &key)).unwrap();
+        let bad = vec![0x42u8; 64];
+        std::fs::write(www.join("audio/bgm/bad.rpgmvm"), mv_encrypt(&bad, &key)).unwrap();
+        let registry = Registry::new();
+        let config = config_with_root(&dir);
+        let out = dir.join("out");
+        let value = extract_rpgmaker_mv_audio(
+            &registry,
+            &config,
+            &json!({"target": dir.display().to_string(), "output_dir": out.display().to_string()}),
+        )
+        .expect("extract");
+        let findings = value["findings"].as_array().unwrap();
+        assert_eq!(
+            findings[0]["facts"]["bytes_written"].as_u64().unwrap(),
+            good.len() as u64
+        );
+        let entries = findings[1]["facts"]["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 2);
+        let good_row = entries
+            .iter()
+            .find(|row| row["path"].as_str().unwrap().contains("good"))
+            .unwrap();
+        let bad_row = entries
+            .iter()
+            .find(|row| row["path"].as_str().unwrap().contains("bad"))
+            .unwrap();
+        assert_eq!(good_row["status"], "verified");
+        assert_eq!(bad_row["status"], "decrypted_unverified");
+        assert!(bad_row.get("artifact").is_none());
+        assert_eq!(std::fs::read(out.join("audio/bgm/good.ogg")).unwrap(), good);
+        assert!(!out.join("audio/bgm/bad.m4a").exists());
         std::fs::remove_dir_all(&dir).ok();
     }
 
