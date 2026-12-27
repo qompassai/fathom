@@ -13,35 +13,52 @@
 //!
 //! Honesty contract — what this writer does NOT do, and why:
 //!
-//! - **Deformers are refused by name.** The reader verifies
-//!   the deformer *table* (IDs, types, parents, warp grid
-//!   dimensions, keyform counts, rotation base angles), but
-//!   the deformer keyform *data* sections are not covered by
-//!   the recovered evidence: the warp/rotation keyform begin
-//!   arrays are identifiable in shipped files (entries 20 and
-//!   26 are cumulative keyform begins, verified arithmetically
-//!   against atomholly + Puerincatenis, 2026-12-27), while the
-//!   arrays they index were not identified — the implied warp
-//!   grid total matches no shipped section span, and shipped
-//!   keyform-position begins do not start at zero, showing
-//!   the runtime packs more into those arrays than the
-//!   reader's windows describe. A spec naming a deformer is
-//!   refused, never silently dropped: a rig whose deformers
-//!   a runtime cannot pose is worse than no deformer support.
+//! - **Deformers are written with their keyform data**
+//!   (deformer-recovery extension, 2026-12-27). The keyform
+//!   data layout was identified arithmetically on seven
+//!   shipped specimens, closure exact on 7/7 (lane account:
+//!   hatch ~/workspace/live2d-engines-20261227/
+//!   FATHOM-DEFORMER-ACCOUNT.md): warp keyform grids pack
+//!   at the head of the keyform-position array (entry 71)
+//!   in warp-ordinal order, (rows+1) × (cols+1) xy points
+//!   per keyform, zero-padded to a multiple of 16 floats,
+//!   with per-record scalars at entry 59 and float offsets
+//!   at entry 60; rotation keyforms are seven parallel f32
+//!   arrays at entries 61–67 (a constant-1.0 scalar, the
+//!   angle in degrees, the origin x/y, a per-deformer
+//!   scale — 1/pixels-per-unit for root deformers, 1.0 for
+//!   nested ones, carried by the spec when it names one —
+//!   and two zero fields). The writer emits the
+//!   old-generation-complete form: five of the seven
+//!   specimens are complete files in exactly this form.
+//!   Two new-generation features are NOT emitted — the
+//!   entry-60 records past the warp keyforms and the
+//!   keyform slots past the drawable-owned ones, seen only
+//!   on the two largest specimens; their extents are
+//!   identified, their semantics are not, and no spec
+//!   field names them. Parameter bindings to deformers
+//!   remain inexpressible: spec bindings name drawables
+//!   only, because the shipped binding target space is
+//!   not identified (the C2 residual stands) — a spec has
+//!   no key with which to bind a parameter to a deformer,
+//!   and the closed vocabulary refuses any other.
 //! - **`.cmo3` is not emitted.** Fathom holds no recovered
 //!   evidence for the Cubism Editor project format at all.
 //! - **Count-info fields this writer cannot verify are
-//!   written 0 and named here**: fields 7, 11, 12, 14, and
-//!   20–31. Fields the writer sets are the reader-verified
-//!   ones (0–5, 9, 10, 13, 15–19) plus field 6 (part count —
-//!   the value fathom's own fixture builder and both censused
-//!   specimens carry) and field 8 (total rotation keyform
-//!   counts — 0 here; on both specimens it equals the sum of
-//!   rotation keyform counts, and this writer emits no
-//!   deformers). Whether a commercial Cubism runtime accepts
-//!   a file with the unverified fields at 0 is UNVERIFIED —
-//!   no Live2D runtime exists on the estate to load-test
-//!   against; the gate is the estate reader's round-trip.
+//!   written 0 and named here**: fields 11, 12, 14, 20–22,
+//!   and 25–31. Fields the writer sets are the
+//!   reader-verified ones (0–5, 9, 10, 13, 15–19) plus
+//!   field 6 (part count — the value fathom's own fixture
+//!   builder and both censused specimens carry), field 7
+//!   (the deformer-keyform record-space length — the warp
+//!   keyform total in the form this writer emits), field 8
+//!   (the total rotation keyform count), and fields 23/24
+//!   (each the sum of fields 9, 7 and 8 — an identity exact
+//!   on all seven recovery specimens). Whether a commercial
+//!   Cubism runtime accepts a file with the unverified
+//!   fields at 0 is UNVERIFIED — no Live2D runtime exists
+//!   on the estate to load-test against; the gate is the
+//!   estate reader's round-trip.
 //! - **Binding target indices are this writer's convention**:
 //!   the target index of a binding is the index of the
 //!   drawable it drives, and its keyform begin is that
@@ -106,6 +123,17 @@ const PART_BLOCK_ONES_A_ENTRY: usize = 6;
 const PART_BLOCK_ONES_B_ENTRY: usize = 7;
 const PART_BLOCK_ONES_C_ENTRY: usize = 8;
 const PART_PARENT_INDICES_ENTRY: usize = 9;
+const DEFORMER_IDS_ENTRY: usize = 11;
+const DEFORMER_PARENT_PART_ENTRY: usize = 15;
+const DEFORMER_PARENT_DEFORMER_ENTRY: usize = 16;
+const DEFORMER_TYPES_ENTRY: usize = 17;
+const WARP_KEYFORM_BEGINS_ENTRY: usize = 20;
+const WARP_KEYFORM_COUNTS_ENTRY: usize = 21;
+const WARP_ROWS_ENTRY: usize = 23;
+const WARP_COLS_ENTRY: usize = 24;
+const ROTATION_KEYFORM_BEGINS_ENTRY: usize = 26;
+const ROTATION_KEYFORM_COUNTS_ENTRY: usize = 27;
+const ROTATION_BASE_ANGLES_ENTRY: usize = 28;
 const DRAWABLE_IDS_ENTRY: usize = 33;
 const MESH_KEYFORM_BEGINS_ENTRY: usize = 35;
 const MESH_KEYFORM_COUNTS_ENTRY: usize = 36;
@@ -125,6 +153,15 @@ const PARAMETER_MINIMA_ENTRY: usize = 52;
 const PARAMETER_DEFAULTS_ENTRY: usize = 53;
 const PARAM_BINDING_BEGINS_ENTRY: usize = 56;
 const PARAM_BINDING_COUNTS_ENTRY: usize = 57;
+const DEFORMER_KEYFORM_SCALARS_ENTRY: usize = 59;
+const DEFORMER_KEYFORM_POSITION_BEGINS_ENTRY: usize = 60;
+const ROTATION_KEYFORM_SCALAR_A_ENTRY: usize = 61;
+const ROTATION_KEYFORM_ANGLES_ENTRY: usize = 62;
+const ROTATION_KEYFORM_ORIGIN_X_ENTRY: usize = 63;
+const ROTATION_KEYFORM_ORIGIN_Y_ENTRY: usize = 64;
+const ROTATION_KEYFORM_SCALAR_B_ENTRY: usize = 65;
+const ROTATION_KEYFORM_FIELD_66_ENTRY: usize = 66;
+const ROTATION_KEYFORM_FIELD_67_ENTRY: usize = 67;
 const MESH_KEYFORM_OPACITIES_ENTRY: usize = 68;
 const MESH_KEYFORM_DRAW_ORDERS_ENTRY: usize = 69;
 const MESH_KEYFORM_POSITION_BEGINS_ENTRY: usize = 70;
@@ -176,12 +213,48 @@ struct KeyformSpec {
 struct DrawableSpec {
     id: String,
     part: i32,
+    parent_deformer: i32,
     texture: i32,
     flags: u8,
     uvs: Vec<f32>,
     indices: Vec<i32>,
     masks: Vec<i32>,
     keyforms: Vec<KeyformSpec>,
+}
+
+struct WarpKeyformSpec {
+    grid: Vec<f32>,
+    opacity: f32,
+}
+
+struct RotationKeyformSpec {
+    angle_degrees: f32,
+    origin: [f32; 2],
+    opacity: f32,
+}
+
+enum DeformerKindSpec {
+    Warp {
+        rows: i32,
+        cols: i32,
+        keyforms: Vec<WarpKeyformSpec>,
+    },
+    Rotation {
+        base_angle: f32,
+        /// Entry 65's per-deformer value when the spec
+        /// carries one; otherwise the writer derives it
+        /// by the specimen rule (1/pixels-per-unit for a
+        /// root deformer, 1.0 for a nested one).
+        keyform_scale: Option<f32>,
+        keyforms: Vec<RotationKeyformSpec>,
+    },
+}
+
+struct DeformerSpec {
+    id: String,
+    parent_part: i32,
+    parent_deformer: i32,
+    kind: DeformerKindSpec,
 }
 
 struct BindingSpec {
@@ -216,6 +289,7 @@ struct Spec {
     textures: Vec<String>,
     parts: Vec<PartSpec>,
     parameters: Vec<ParameterSpec>,
+    deformers: Vec<DeformerSpec>,
     drawables: Vec<DrawableSpec>,
     bindings: Vec<BindingSpec>,
     draw_order_groups: Vec<DrawOrderGroupSpec>,
@@ -401,19 +475,6 @@ impl Spec {
             ],
             "spec",
         )?;
-        // The fail-closed deformer refusal: named, never a
-        // silent drop (see the module contract).
-        if let Some(deformers) = root.get("deformers")
-            && !as_array(deformers, "spec deformers")?.is_empty()
-        {
-            return Err(FathomError::new(
-                ErrorCode::UnsupportedTarget,
-                "spec names deformers; the moc3 deformer keyform data sections are not \
-                 covered by fathom's recovered format evidence, so write_cubism_model \
-                 refuses deformers rather than writing a rig a runtime cannot pose",
-            )
-            .with_target("cubism model write"));
-        }
         let name = as_str(field(root, "name", "spec")?, "spec name")?.to_string();
         check_file_name(&name, "spec name")?;
 
@@ -529,6 +590,169 @@ impl Spec {
             "parameter",
         )?;
 
+        // Deformers: parsed before the drawables, whose
+        // parent-deformer indices name them.
+        let mut deformers = Vec::new();
+        if let Some(value) = root.get("deformers") {
+            for (index, item) in as_array(value, "spec deformers")?.iter().enumerate() {
+                let what = format!("spec deformers[{index}]");
+                let obj = as_object(item, &what)?;
+                let id = as_str(field(obj, "id", &what)?, &what)?.to_string();
+                check_id(&id, "deformer")?;
+                let parent_part = as_i32(field(obj, "parent_part", &what)?, &what)?;
+                if parent_part < -1 || (parent_part >= 0 && parent_part as usize >= parts.len()) {
+                    return Err(invalid(format!(
+                        "{what} parent_part {parent_part} is out of range"
+                    )));
+                }
+                let parent_deformer = as_i32(field(obj, "parent_deformer", &what)?, &what)?;
+                if parent_deformer < -1 || parent_deformer == index as i32 {
+                    return Err(invalid(format!(
+                        "{what} parent_deformer {parent_deformer} does not name another deformer (or -1 for root)"
+                    )));
+                }
+                let kind_name = as_str(field(obj, "type", &what)?, &what)?;
+                let kind = match kind_name {
+                    "warp" => {
+                        check_keys(
+                            obj,
+                            &[
+                                "id",
+                                "type",
+                                "parent_part",
+                                "parent_deformer",
+                                "rows",
+                                "cols",
+                                "keyforms",
+                            ],
+                            &what,
+                        )?;
+                        let rows = as_i32(field(obj, "rows", &what)?, &what)?;
+                        let cols = as_i32(field(obj, "cols", &what)?, &what)?;
+                        if rows <= 0 || cols <= 0 {
+                            return Err(invalid(format!(
+                                "{what} warp grid {rows}x{cols} must be positive"
+                            )));
+                        }
+                        let grid_floats = (rows as usize + 1) * (cols as usize + 1) * 2;
+                        let mut keyforms = Vec::new();
+                        for (kf_index, kf) in
+                            as_array(field(obj, "keyforms", &what)?, &format!("{what} keyforms"))?
+                                .iter()
+                                .enumerate()
+                        {
+                            let kf_what = format!("{what} keyforms[{kf_index}]");
+                            let kf_obj = as_object(kf, &kf_what)?;
+                            check_keys(kf_obj, &["grid", "opacity"], &kf_what)?;
+                            let grid = as_f32_array(
+                                field(kf_obj, "grid", &kf_what)?,
+                                &format!("{kf_what} grid"),
+                            )?;
+                            if grid.len() != grid_floats {
+                                return Err(invalid(format!(
+                                    "{kf_what} grid holds {} values; a {rows}x{cols} warp grid holds {grid_floats} (({rows}+1) x ({cols}+1) points, x/y pairs)",
+                                    grid.len()
+                                )));
+                            }
+                            keyforms.push(WarpKeyformSpec {
+                                grid,
+                                opacity: as_f32(field(kf_obj, "opacity", &kf_what)?, &kf_what)?,
+                            });
+                        }
+                        if keyforms.is_empty() {
+                            return Err(invalid(format!("{what} must carry at least one keyform")));
+                        }
+                        DeformerKindSpec::Warp {
+                            rows,
+                            cols,
+                            keyforms,
+                        }
+                    }
+                    "rotation" => {
+                        check_keys(
+                            obj,
+                            &[
+                                "id",
+                                "type",
+                                "parent_part",
+                                "parent_deformer",
+                                "base_angle",
+                                "keyform_scale",
+                                "keyforms",
+                            ],
+                            &what,
+                        )?;
+                        let base_angle = as_f32(field(obj, "base_angle", &what)?, &what)?;
+                        let keyform_scale = obj
+                            .get("keyform_scale")
+                            .map(|value| as_f32(value, &format!("{what} keyform_scale")))
+                            .transpose()?;
+                        let mut keyforms = Vec::new();
+                        for (kf_index, kf) in
+                            as_array(field(obj, "keyforms", &what)?, &format!("{what} keyforms"))?
+                                .iter()
+                                .enumerate()
+                        {
+                            let kf_what = format!("{what} keyforms[{kf_index}]");
+                            let kf_obj = as_object(kf, &kf_what)?;
+                            check_keys(kf_obj, &["angle_degrees", "origin", "opacity"], &kf_what)?;
+                            let origin = as_f32_array(
+                                field(kf_obj, "origin", &kf_what)?,
+                                &format!("{kf_what} origin"),
+                            )?;
+                            if origin.len() != 2 {
+                                return Err(invalid(format!(
+                                    "{kf_what} origin must hold exactly 2 values (x, y)"
+                                )));
+                            }
+                            keyforms.push(RotationKeyformSpec {
+                                angle_degrees: as_f32(
+                                    field(kf_obj, "angle_degrees", &kf_what)?,
+                                    &kf_what,
+                                )?,
+                                origin: [origin[0], origin[1]],
+                                opacity: as_f32(field(kf_obj, "opacity", &kf_what)?, &kf_what)?,
+                            });
+                        }
+                        if keyforms.is_empty() {
+                            return Err(invalid(format!("{what} must carry at least one keyform")));
+                        }
+                        DeformerKindSpec::Rotation {
+                            base_angle,
+                            keyform_scale,
+                            keyforms,
+                        }
+                    }
+                    other => {
+                        return Err(invalid(format!(
+                            "{what} type '{other}' is not 'warp' or 'rotation'"
+                        )));
+                    }
+                };
+                deformers.push(DeformerSpec {
+                    id,
+                    parent_part,
+                    parent_deformer,
+                    kind,
+                });
+            }
+        }
+        for deformer in &deformers {
+            if deformer.parent_deformer >= deformers.len() as i32 {
+                return Err(invalid(format!(
+                    "deformer '{}' parent_deformer {} is out of range",
+                    deformer.id, deformer.parent_deformer
+                )));
+            }
+        }
+        check_unique(
+            &deformers
+                .iter()
+                .map(|deformer| deformer.id.clone())
+                .collect::<Vec<_>>(),
+            "deformer",
+        )?;
+
         // Bindings first: a drawable's keyform count is the
         // product of its bound parameters' key counts, so the
         // bindings decide what the drawables must supply.
@@ -587,7 +811,15 @@ impl Spec {
             check_keys(
                 obj,
                 &[
-                    "id", "part", "texture", "flags", "uvs", "indices", "masks", "keyforms",
+                    "id",
+                    "part",
+                    "parent_deformer",
+                    "texture",
+                    "flags",
+                    "uvs",
+                    "indices",
+                    "masks",
+                    "keyforms",
                 ],
                 &what,
             )?;
@@ -621,6 +853,17 @@ impl Spec {
             let part = as_i32(field(obj, "part", &what)?, &what)?;
             if part < -1 || (part >= 0 && part as usize >= parts.len()) {
                 return Err(invalid(format!("{what} part {part} is out of range")));
+            }
+            let parent_deformer = match obj.get("parent_deformer") {
+                Some(value) => as_i32(value, &what)?,
+                None => -1,
+            };
+            if parent_deformer < -1
+                || (parent_deformer >= 0 && parent_deformer as usize >= deformers.len())
+            {
+                return Err(invalid(format!(
+                    "{what} parent_deformer {parent_deformer} is out of range"
+                )));
             }
             let texture = as_i32(field(obj, "texture", &what)?, &what)?;
             if texture < 0 || texture as usize >= textures.len().max(1) {
@@ -677,6 +920,7 @@ impl Spec {
             drawables.push(DrawableSpec {
                 id: as_str(field(obj, "id", &what)?, &what)?.to_string(),
                 part,
+                parent_deformer,
                 texture,
                 flags: flags as u8,
                 uvs,
@@ -823,6 +1067,7 @@ impl Spec {
             textures,
             parts,
             parameters,
+            deformers,
             drawables,
             bindings,
             draw_order_groups,
@@ -872,6 +1117,83 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
     let part_count = spec.parts.len();
     let parameter_count = spec.parameters.len();
     let drawable_count = spec.drawables.len();
+    let deformer_count = spec.deformers.len();
+
+    // Deformer derived tables. The warp keyform grids
+    // pack at the head of the keyform-position array, in
+    // warp-ordinal order, each window zero-padded to a
+    // multiple of 16 floats; entries 59/60 are the
+    // per-record scalar and float-offset tables over
+    // exactly those records (the old-generation form).
+    // Rotation keyforms are the seven parallel arrays at
+    // entries 61–67.
+    let mut deformer_parent_parts: Vec<i32> = Vec::with_capacity(deformer_count);
+    let mut deformer_parent_deformers: Vec<i32> = Vec::with_capacity(deformer_count);
+    let mut deformer_types: Vec<i32> = Vec::with_capacity(deformer_count);
+    let mut warp_begins: Vec<i32> = Vec::new();
+    let mut warp_counts: Vec<i32> = Vec::new();
+    let mut warp_rows: Vec<i32> = Vec::new();
+    let mut warp_cols: Vec<i32> = Vec::new();
+    let mut rotation_begins: Vec<i32> = Vec::new();
+    let mut rotation_counts: Vec<i32> = Vec::new();
+    let mut rotation_base_angles: Vec<f32> = Vec::new();
+    let mut record_scalars: Vec<f32> = Vec::new();
+    let mut record_begins: Vec<i32> = Vec::new();
+    let mut rotation_scalar_a: Vec<f32> = Vec::new();
+    let mut rotation_angles: Vec<f32> = Vec::new();
+    let mut rotation_origin_xs: Vec<f32> = Vec::new();
+    let mut rotation_origin_ys: Vec<f32> = Vec::new();
+    let mut rotation_scalar_b: Vec<f32> = Vec::new();
+    let mut warp_positions: Vec<f32> = Vec::new();
+    for deformer in &spec.deformers {
+        deformer_parent_parts.push(deformer.parent_part);
+        deformer_parent_deformers.push(deformer.parent_deformer);
+        match &deformer.kind {
+            DeformerKindSpec::Warp {
+                rows,
+                cols,
+                keyforms,
+            } => {
+                deformer_types.push(0);
+                warp_begins.push(record_begins.len() as i32);
+                warp_counts.push(keyforms.len() as i32);
+                warp_rows.push(*rows);
+                warp_cols.push(*cols);
+                for keyform in keyforms {
+                    record_begins.push(warp_positions.len() as i32);
+                    record_scalars.push(keyform.opacity);
+                    warp_positions.extend_from_slice(&keyform.grid);
+                    while !warp_positions.len().is_multiple_of(16) {
+                        warp_positions.push(0.0);
+                    }
+                }
+            }
+            DeformerKindSpec::Rotation {
+                base_angle,
+                keyform_scale,
+                keyforms,
+            } => {
+                deformer_types.push(1);
+                rotation_begins.push(rotation_angles.len() as i32);
+                rotation_counts.push(keyforms.len() as i32);
+                rotation_base_angles.push(*base_angle);
+                let scale = keyform_scale.unwrap_or(if deformer.parent_deformer == -1 {
+                    1.0 / spec.canvas_ppu
+                } else {
+                    1.0
+                });
+                for keyform in keyforms {
+                    rotation_scalar_a.push(keyform.opacity);
+                    rotation_angles.push(keyform.angle_degrees);
+                    rotation_origin_xs.push(keyform.origin[0]);
+                    rotation_origin_ys.push(keyform.origin[1]);
+                    rotation_scalar_b.push(scale);
+                }
+            }
+        }
+    }
+    let warp_keyform_total = record_begins.len();
+    let rotation_keyform_total = rotation_angles.len();
 
     // Per-drawable derived tables.
     let mut vertex_counts: Vec<i32> = Vec::with_capacity(drawable_count);
@@ -888,7 +1210,11 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
     let mut keyform_opacities: Vec<f32> = Vec::new();
     let mut keyform_draw_orders: Vec<f32> = Vec::new();
     let mut keyform_position_begins: Vec<i32> = Vec::new();
-    let mut keyform_positions: Vec<f32> = Vec::new();
+    // The drawable keyform windows follow the warp
+    // prefix in the keyform-position array, each window
+    // zero-padded to a multiple of 16 floats, as shipped
+    // specimens pack them.
+    let mut keyform_positions: Vec<f32> = warp_positions;
     for drawable in &spec.drawables {
         vertex_counts.push((drawable.uvs.len() / 2) as i32);
         uv_begins.push(all_uvs.len() as i32);
@@ -904,6 +1230,9 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
         for keyform in &drawable.keyforms {
             keyform_position_begins.push(keyform_positions.len() as i32);
             keyform_positions.extend_from_slice(&keyform.positions);
+            while !keyform_positions.len().is_multiple_of(16) {
+                keyform_positions.push(0.0);
+            }
             keyform_opacities.push(keyform.opacity);
             keyform_draw_orders.push(keyform.draw_order);
         }
@@ -1007,7 +1336,13 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
         ),
         (
             MESH_PARENT_DEFORMER_INDICES_ENTRY,
-            i32_bytes(&vec![-1; drawable_count]),
+            i32_bytes(
+                &spec
+                    .drawables
+                    .iter()
+                    .map(|d| d.parent_deformer)
+                    .collect::<Vec<_>>(),
+            ),
         ),
         (
             MESH_TEXTURE_NUMBERS_ENTRY,
@@ -1085,20 +1420,88 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
         (DRAW_ORDER_OBJECT_TYPES_ENTRY, i32_bytes(&object_types)),
         (DRAW_ORDER_OBJECT_INDICES_ENTRY, i32_bytes(&object_indices)),
     ];
+    if deformer_count > 0 {
+        let deformer_ids: Vec<String> = spec
+            .deformers
+            .iter()
+            .map(|deformer| deformer.id.clone())
+            .collect();
+        sections.push((DEFORMER_IDS_ENTRY, id_table_bytes(&deformer_ids)));
+        sections.push((
+            DEFORMER_PARENT_PART_ENTRY,
+            i32_bytes(&deformer_parent_parts),
+        ));
+        sections.push((
+            DEFORMER_PARENT_DEFORMER_ENTRY,
+            i32_bytes(&deformer_parent_deformers),
+        ));
+        sections.push((DEFORMER_TYPES_ENTRY, i32_bytes(&deformer_types)));
+        sections.push((WARP_KEYFORM_BEGINS_ENTRY, i32_bytes(&warp_begins)));
+        sections.push((WARP_KEYFORM_COUNTS_ENTRY, i32_bytes(&warp_counts)));
+        sections.push((WARP_ROWS_ENTRY, i32_bytes(&warp_rows)));
+        sections.push((WARP_COLS_ENTRY, i32_bytes(&warp_cols)));
+        sections.push((ROTATION_KEYFORM_BEGINS_ENTRY, i32_bytes(&rotation_begins)));
+        sections.push((ROTATION_KEYFORM_COUNTS_ENTRY, i32_bytes(&rotation_counts)));
+        sections.push((ROTATION_BASE_ANGLES_ENTRY, f32_bytes(&rotation_base_angles)));
+    }
+    if warp_keyform_total > 0 {
+        sections.push((DEFORMER_KEYFORM_SCALARS_ENTRY, f32_bytes(&record_scalars)));
+        sections.push((
+            DEFORMER_KEYFORM_POSITION_BEGINS_ENTRY,
+            i32_bytes(&record_begins),
+        ));
+    }
+    if rotation_keyform_total > 0 {
+        sections.push((
+            ROTATION_KEYFORM_SCALAR_A_ENTRY,
+            f32_bytes(&rotation_scalar_a),
+        ));
+        sections.push((ROTATION_KEYFORM_ANGLES_ENTRY, f32_bytes(&rotation_angles)));
+        sections.push((
+            ROTATION_KEYFORM_ORIGIN_X_ENTRY,
+            f32_bytes(&rotation_origin_xs),
+        ));
+        sections.push((
+            ROTATION_KEYFORM_ORIGIN_Y_ENTRY,
+            f32_bytes(&rotation_origin_ys),
+        ));
+        sections.push((
+            ROTATION_KEYFORM_SCALAR_B_ENTRY,
+            f32_bytes(&rotation_scalar_b),
+        ));
+        sections.push((
+            ROTATION_KEYFORM_FIELD_66_ENTRY,
+            f32_bytes(&vec![0.0; rotation_keyform_total]),
+        ));
+        sections.push((
+            ROTATION_KEYFORM_FIELD_67_ENTRY,
+            f32_bytes(&vec![0.0; rotation_keyform_total]),
+        ));
+    }
     sections.sort_by_key(|(entry, _)| *entry);
 
     // Count info: reader-verified fields carry the spec's
-    // true totals; field 6 is the part count and field 8 the
-    // rotation-keyform total (0 — no deformers), per the
-    // module contract; every other unverified field is 0.
+    // true totals; field 6 is the part count, field 7 the
+    // deformer-keyform record-space length (the warp
+    // keyform total in this writer's form), field 8 the
+    // rotation-keyform total, and fields 23/24 the
+    // field-9 + field-7 + field-8 identity, per the module
+    // contract; every other unverified field is 0.
     let mut counts = [0_i32; 32];
     counts[0] = part_count as i32;
+    counts[1] = deformer_count as i32;
+    counts[2] = warp_counts.len() as i32;
+    counts[3] = rotation_counts.len() as i32;
     counts[4] = drawable_count as i32;
     counts[5] = parameter_count as i32;
     counts[6] = part_count as i32;
+    counts[7] = warp_keyform_total as i32;
+    counts[8] = rotation_keyform_total as i32;
     counts[9] = keyform_opacities.len() as i32;
     counts[10] = keyform_positions.len() as i32;
     counts[13] = binding_targets.len() as i32;
+    counts[23] = counts[9] + counts[7] + counts[8];
+    counts[24] = counts[23];
     counts[15] = all_uvs.len() as i32;
     counts[16] = all_indices.len() as i32;
     counts[17] = all_masks.len() as i32;
@@ -1283,6 +1686,15 @@ pub fn write_cubism_model(
         "counts": {
             "parts": spec.parts.len(),
             "parameters": spec.parameters.len(),
+            "deformers": spec.deformers.len(),
+            "deformer_keyforms": spec
+                .deformers
+                .iter()
+                .map(|deformer| match &deformer.kind {
+                    DeformerKindSpec::Warp { keyforms, .. } => keyforms.len(),
+                    DeformerKindSpec::Rotation { keyforms, .. } => keyforms.len(),
+                })
+                .sum::<usize>(),
             "drawables": spec.drawables.len(),
             "keyforms": spec.drawables.iter().map(|d| d.keyforms.len()).sum::<usize>(),
             "bindings": spec.bindings.len(),
@@ -1301,6 +1713,8 @@ mod tests {
     /// The round-trip fixture: two parts, three parameters,
     /// two drawables — one bound by a 3-key parameter and a
     /// 2-key parameter (6 keyforms), one unbound (1 keyform) —
+    /// two deformers (a 2×2 warp with 2 keyforms parented to
+    /// the body drawable, a root rotation with 3 keyforms),
     /// one draw-order group, and all three companion kinds.
     fn fixture_spec() -> Value {
         let quad = |x: f32, y: f32, w: f32, h: f32| -> Vec<f32> {
@@ -1315,6 +1729,17 @@ mod tests {
                 500.0,
             ));
         }
+        // The warp's 2x2 grid: 3x3 points, row-major.
+        let grid = |dx: f32| -> Vec<f32> {
+            let mut points = Vec::new();
+            for y in [-0.5_f32, 0.0, 0.5] {
+                for x in [-0.5_f32, 0.0, 0.5] {
+                    points.push(x + dx);
+                    points.push(y);
+                }
+            }
+            points
+        };
         json!({
             "name": "FixtureRig",
             "canvas": {"pixels_per_unit": 1000.0, "width": 1000.0, "height": 1000.0},
@@ -1337,11 +1762,30 @@ mod tests {
                     "keyforms": bound_keyforms,
                 },
                 {
-                    "id": "ArtMeshBody", "part": 0, "texture": 0, "flags": 0,
+                    "id": "ArtMeshBody", "part": 0, "parent_deformer": 0, "texture": 0, "flags": 0,
                     "uvs": [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0],
                     "indices": [0, 1, 2, 0, 2, 3],
                     "masks": [-1],
                     "keyforms": [keyform(quad(-1.0, -1.0, 2.0, 2.0), 1.0, 100.0)],
+                },
+            ],
+            "deformers": [
+                {
+                    "id": "WarpCloth", "type": "warp", "parent_part": 0, "parent_deformer": -1,
+                    "rows": 2, "cols": 2,
+                    "keyforms": [
+                        {"grid": grid(0.0), "opacity": 1.0},
+                        {"grid": grid(0.25), "opacity": 0.5},
+                    ],
+                },
+                {
+                    "id": "RotNeck", "type": "rotation", "parent_part": 0, "parent_deformer": -1,
+                    "base_angle": 0.0,
+                    "keyforms": [
+                        {"angle_degrees": -30.0, "origin": [0.0, 0.5], "opacity": 1.0},
+                        {"angle_degrees": 0.0, "origin": [0.0, 0.5], "opacity": 1.0},
+                        {"angle_degrees": 30.0, "origin": [0.0, 0.5], "opacity": 1.0},
+                    ],
                 },
             ],
             "bindings": [
@@ -1431,6 +1875,8 @@ mod tests {
         let (root, report) = write_fixture("round-trip");
         assert_eq!(report["counts"]["parts"], 2);
         assert_eq!(report["counts"]["keyforms"], 7);
+        assert_eq!(report["counts"]["deformers"], 2);
+        assert_eq!(report["counts"]["deformer_keyforms"], 5);
         let model = root.join("model");
         let facts = census_facts(&root, &model);
         let moc = &facts["moc3"];
@@ -1438,7 +1884,38 @@ mod tests {
         assert_eq!(moc["counts"]["drawables"], 2);
         assert_eq!(moc["counts"]["parameters"], 3);
         assert_eq!(moc["counts"]["art_mesh_keyforms"], 7);
-        assert_eq!(moc["counts"]["deformers"], 0);
+        assert_eq!(moc["counts"]["deformers"], 2);
+        assert_eq!(moc["counts"]["warp_deformers"], 1);
+        assert_eq!(moc["counts"]["rotation_deformers"], 1);
+        // Deformers: the table and the keyform data both
+        // round-trip with the spec's own values.
+        let deformers = moc["deformers"].as_array().unwrap();
+        assert_eq!(deformers[0]["kind"], "warp");
+        assert_eq!(deformers[0]["grid_rows"], 2);
+        assert_eq!(deformers[0]["grid_cols"], 2);
+        assert_eq!(deformers[0]["keyform_count"], 2);
+        assert_eq!(deformers[1]["kind"], "rotation");
+        assert_eq!(deformers[1]["base_angle"], 0.0);
+        assert_eq!(deformers[1]["keyform_count"], 3);
+        let deformer_keyforms = &moc["deformer_keyforms"];
+        assert_eq!(deformer_keyforms["extra_keyform_slots"], 0);
+        assert!(deformer_keyforms["extra_records"].is_null());
+        let warp = &deformer_keyforms["warp"][0]["keyforms"];
+        assert_eq!(warp.as_array().unwrap().len(), 2);
+        assert_eq!(warp[0]["position_begin"], 0);
+        assert_eq!(warp[0]["grid"][4], json!([0.0, 0.0]));
+        assert_eq!(warp[1]["position_begin"], 32);
+        assert_eq!(warp[1]["opacity"], 0.5);
+        assert_eq!(warp[1]["grid"][4], json!([0.25, 0.0]));
+        let rotation = &deformer_keyforms["rotation"][0]["keyforms"];
+        assert_eq!(rotation.as_array().unwrap().len(), 3);
+        assert_eq!(rotation[0]["angle_degrees"], -30.0);
+        assert_eq!(rotation[2]["angle_degrees"], 30.0);
+        assert_eq!(rotation[0]["origin"], json!([0.0, 0.5]));
+        // A root rotation's keyform scale defaults to
+        // 1/pixels-per-unit (canvas ppu 1000).
+        assert_eq!(rotation[0]["keyform_scale"], json!(0.001_f32));
+        assert_eq!(rotation[0]["field_66"], 0.0);
         assert_eq!(moc["parts"], json!(["PartRoot", "PartEye"]));
         assert_eq!(
             moc["parameters"],
@@ -1461,6 +1938,7 @@ mod tests {
         assert_eq!(geometry["keyforms"][3]["positions"][0], json!([0.25, 0.25]));
         assert_eq!(geometry["keyforms"][3]["draw_order"], 500.0);
         let body = &moc["drawables"][1];
+        assert_eq!(body["geometry"]["parent_deformer_index"], 0);
         assert_eq!(body["geometry"]["masks"], json!([-1]));
         assert_eq!(body["geometry"]["keyforms"].as_array().unwrap().len(), 1);
         // Bindings: two, partitioning the total, key counts 3 and 2.
@@ -1523,11 +2001,19 @@ mod tests {
                 &json!({"spec": spec, "output_dir": out.display().to_string()}),
             )
         };
-        // A deformer is refused, naming the evidence gap.
+        // A deformer missing its type is refused by name.
         let mut spec = fixture_spec();
         spec["deformers"] = json!([{"id": "Warp1"}]);
         let error = run(spec).unwrap_err();
         assert!(error.to_string().contains("deformers"), "{error}");
+        // A warp grid that does not match its dimensions.
+        let mut spec = fixture_spec();
+        spec["deformers"][0]["keyforms"][0]["grid"] = json!([0.0, 0.0]);
+        assert!(run(spec).is_err());
+        // A drawable parented to a deformer that does not exist.
+        let mut spec = fixture_spec();
+        spec["drawables"][1]["parent_deformer"] = json!(7);
+        assert!(run(spec).is_err());
         // A keyform count that is not the binding product.
         let mut spec = fixture_spec();
         spec["drawables"][0]["keyforms"]
@@ -1558,5 +2044,212 @@ mod tests {
         let args = json!({"spec": fixture_spec(), "output_dir": out.display().to_string()});
         assert!(write_cubism_model(&Registry::new(), &config, &args).is_err());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn corrupted_warp_padding_declines_deformer_keyforms() {
+        let (root, _) = write_fixture("padding");
+        let model = root.join("model");
+        let moc3_path = model.join("FixtureRig.moc3");
+        let mut bytes = fs::read(&moc3_path).unwrap();
+        // Entry 71's offset from the offset table: the
+        // first warp window holds 18 grid floats, so float
+        // 20 sits inside its zero padding. Dirty it.
+        let entry71 =
+            u32::from_le_bytes(bytes[64 + 71 * 4..68 + 71 * 4].try_into().unwrap()) as usize;
+        bytes[entry71 + 20 * 4] = 1;
+        fs::write(&moc3_path, &bytes).unwrap();
+        let facts = census_facts(&root, &model);
+        // The deformer table still validates; the keyform
+        // data is declined whole, never partially read.
+        assert!(facts["moc3"]["deformers"].is_array());
+        assert!(facts["moc3"]["deformer_keyforms"].is_null());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Specimen reproduction: for each estate specimen
+    /// present on this machine (skipped when absent —
+    /// set FATHOM_REQUIRE_SPECIMENS to make absence a
+    /// failure, as the lane gate does), build a spec from
+    /// the census's own deformer table and keyform data,
+    /// write it, and require the re-census to recover the
+    /// deformer table and keyform geometry exactly. The
+    /// new-generation extra records are not reproduced:
+    /// the re-written file carries none, and the specimen
+    /// side is asserted to carry them where recorded.
+    #[test]
+    fn specimen_deformer_geometry_reproduces() {
+        const SPECIMENS: [&str; 2] = [
+            "/mnt/bulk2/originals/Radium_live2d/Live2 assets/Hollyradium runtime/atomholly.moc3",
+            "/mnt/bulk2/_preservation/p-mnt-bulk2-pax-seats-originals-translation-waves-20261212/deliverables/w1a/T0158/www/img/live2d/research/research_yukie.moc3",
+        ];
+        let mut ran = 0_usize;
+        for specimen in SPECIMENS {
+            let specimen = Path::new(specimen);
+            if !specimen.exists() {
+                continue;
+            }
+            ran += 1;
+            let root = std::env::temp_dir().join(format!(
+                "fathom-cubism-write-test-{}-specimen-{ran}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(&root).unwrap();
+            let source_dir = root.join("source");
+            fs::create_dir_all(&source_dir).unwrap();
+            fs::copy(specimen, source_dir.join("Specimen.moc3")).unwrap();
+            fs::write(
+                source_dir.join("Specimen.model3.json"),
+                "{\"Version\": 3, \"FileReferences\": {\"Moc\": \"Specimen.moc3\", \"Textures\": []}}",
+            )
+            .unwrap();
+            let facts = census_facts(&root, &source_dir);
+            let moc = &facts["moc3"];
+            let recovered = &moc["deformer_keyforms"];
+            assert!(
+                recovered.is_object(),
+                "specimen {} deformer keyforms unrecorded",
+                specimen.display()
+            );
+            // Parts: the census's IDs in order, all roots —
+            // part parents do not touch deformer geometry.
+            let parts: Vec<Value> = moc["parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|id| json!({"id": id, "parent": -1}))
+                .collect();
+            let flat = |pairs: &Value| -> Vec<f32> {
+                pairs
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .flat_map(|pair| {
+                        [
+                            pair[0].as_f64().unwrap() as f32,
+                            pair[1].as_f64().unwrap() as f32,
+                        ]
+                    })
+                    .collect()
+            };
+            let mut warp_ordinal = 0_usize;
+            let mut rotation_ordinal = 0_usize;
+            let mut deformer_specs = Vec::new();
+            for row in moc["deformers"].as_array().unwrap() {
+                if row["kind"] == "warp" {
+                    let keyforms: Vec<Value> = recovered["warp"][warp_ordinal]["keyforms"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|keyform| {
+                            json!({
+                                "grid": flat(&keyform["grid"]),
+                                "opacity": keyform["opacity"],
+                            })
+                        })
+                        .collect();
+                    warp_ordinal += 1;
+                    deformer_specs.push(json!({
+                        "id": row["id"],
+                        "type": "warp",
+                        "parent_part": row["parent_part_index"],
+                        "parent_deformer": row["parent_deformer_index"],
+                        "rows": row["grid_rows"],
+                        "cols": row["grid_cols"],
+                        "keyforms": keyforms,
+                    }));
+                } else {
+                    let recovered_keyforms = &recovered["rotation"][rotation_ordinal]["keyforms"];
+                    rotation_ordinal += 1;
+                    // Entry 65 is constant per deformer on
+                    // every specimen; the spec carries the
+                    // one value.
+                    let scale = recovered_keyforms[0]["keyform_scale"].as_f64().unwrap();
+                    assert!(
+                        recovered_keyforms
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .all(|keyform| keyform["keyform_scale"].as_f64().unwrap() == scale),
+                        "specimen rotation keyform scale is not per-deformer constant"
+                    );
+                    let keyforms: Vec<Value> = recovered_keyforms
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|keyform| {
+                            json!({
+                                "angle_degrees": keyform["angle_degrees"],
+                                "origin": keyform["origin"],
+                                "opacity": keyform["opacity"],
+                            })
+                        })
+                        .collect();
+                    deformer_specs.push(json!({
+                        "id": row["id"],
+                        "type": "rotation",
+                        "parent_part": row["parent_part_index"],
+                        "parent_deformer": row["parent_deformer_index"],
+                        "base_angle": row["base_angle"],
+                        "keyform_scale": scale,
+                        "keyforms": keyforms,
+                    }));
+                }
+            }
+            let spec = json!({
+                "name": "Repro",
+                "canvas": {
+                    "pixels_per_unit": moc["canvas"]["pixels_per_unit"],
+                    "width": moc["canvas"]["canvas_width"],
+                    "height": moc["canvas"]["canvas_height"],
+                },
+                "textures": [],
+                "parts": parts,
+                "parameters": [],
+                "drawables": [{
+                    "id": "ReproMesh", "part": 0, "texture": 0, "flags": 0,
+                    "uvs": [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0],
+                    "indices": [0, 1, 2, 0, 2, 3],
+                    "masks": [],
+                    "keyforms": [{
+                        "positions": [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0],
+                        "opacity": 1.0, "draw_order": 0.0,
+                    }],
+                }],
+                "deformers": deformer_specs,
+            });
+            let config = test_config(&root);
+            let out = root.join("repro");
+            write_cubism_model(
+                &Registry::new(),
+                &config,
+                &json!({"spec": spec, "output_dir": out.display().to_string()}),
+            )
+            .unwrap();
+            let repro = census_facts(&root, &out)["moc3"].clone();
+            assert_eq!(repro["deformers"], moc["deformers"]);
+            assert_eq!(
+                repro["deformer_keyforms"]["warp"],
+                recovered["warp"],
+                "warp keyform geometry differs for {}",
+                specimen.display()
+            );
+            assert_eq!(
+                repro["deformer_keyforms"]["rotation"],
+                recovered["rotation"],
+                "rotation keyform records differ for {}",
+                specimen.display()
+            );
+            // The old-generation form carries no extra
+            // records or tail slots, whatever the specimen
+            // carried.
+            assert!(repro["deformer_keyforms"]["extra_records"].is_null());
+            assert_eq!(repro["deformer_keyforms"]["extra_keyform_slots"], 0);
+            let _ = fs::remove_dir_all(&root);
+        }
+        if std::env::var("FATHOM_REQUIRE_SPECIMENS").is_ok() {
+            assert_eq!(ran, SPECIMENS.len(), "specimens required but absent");
+        }
     }
 }

@@ -48,6 +48,31 @@
 //! 73, 76, closed against count-info field 13). Each is
 //! validated all-or-nothing like the geometry sections
 //! and recorded as unrecorded when it does not reconcile.
+//!
+//! Deformer keyform data (the deformer-recovery extension,
+//! 2026-12-27): the census also recovers the deformer
+//! keyforms' own data — each warp keyform's grid points
+//! from the head of the keyform-position array (entry 71),
+//! where keyform windows pack in warp-ordinal order at
+//! (rows+1) × (cols+1) xy points per keyform, zero-padded
+//! to a multiple of 16 floats, with the per-record scalar
+//! and float-offset tables at entries 59 and 60 and the
+//! keyform-unit begins at entry 20; and each rotation
+//! keyform's seven parallel f32 fields at entries 61–67
+//! (a constant-1.0 scalar, the angle in degrees, the
+//! origin x/y, a per-deformer scale, and two zero fields),
+//! grouped by rotation ordinal via entries 26/27 and
+//! closed against count-info field 8. The layout was
+//! identified arithmetically on seven shipped specimens
+//! (closure exact on 7/7; lane account: hatch
+//! ~/workspace/live2d-engines-20261227/FATHOM-DEFORMER-ACCOUNT.md).
+//! Two new-generation features are reported by extent
+//! only, their semantics not identified: entry-60 records
+//! past the warp keyforms on the two largest specimens,
+//! and keyform slots past the drawable-owned ones; the
+//! reader bounds and counts them without interpreting
+//! them, and five of the seven specimens are complete
+//! files carrying neither.
 //! Parent-part attribution prefers the format's own
 //! entry-39 table over the historical scan (see
 //! direct_parent_indices): the scan's first range-valid
@@ -158,6 +183,21 @@ const ROTATION_KEYFORM_COUNTS_ENTRY: usize = 27;
 const WARP_COLS_ENTRY: usize = 24;
 const WARP_KEYFORM_COUNTS_ENTRY: usize = 21;
 const WARP_ROWS_ENTRY: usize = 23;
+const WARP_KEYFORM_BEGINS_ENTRY: usize = 20;
+const ROTATION_KEYFORM_BEGINS_ENTRY: usize = 26;
+const DEFORMER_KEYFORM_SCALARS_ENTRY: usize = 59;
+const DEFORMER_KEYFORM_POSITION_BEGINS_ENTRY: usize = 60;
+const ROTATION_KEYFORM_SCALAR_A_ENTRY: usize = 61;
+const ROTATION_KEYFORM_ANGLES_ENTRY: usize = 62;
+const ROTATION_KEYFORM_ORIGIN_X_ENTRY: usize = 63;
+const ROTATION_KEYFORM_ORIGIN_Y_ENTRY: usize = 64;
+const ROTATION_KEYFORM_SCALAR_B_ENTRY: usize = 65;
+const ROTATION_KEYFORM_FIELD_66_ENTRY: usize = 66;
+const ROTATION_KEYFORM_FIELD_67_ENTRY: usize = 67;
+/// Count-info field 8: the total rotation keyform count
+/// (identified 2026-12-27 — it equals the sum of the
+/// entry-27 counts on every specimen examined).
+const COUNT_ROTATION_KEYFORMS_FIELD: usize = 8;
 const POSITION_INDICES_ENTRY: usize = 79;
 const UVS_ENTRY: usize = 78;
 
@@ -890,11 +930,22 @@ fn section_map(bytes: &[u8], offsets: &[u32]) -> Vec<Value> {
             DEFORMER_PARENT_PART_ENTRY => "deformer_parent_parts",
             DEFORMER_PARENT_DEFORMER_ENTRY => "deformer_parent_deformers",
             DEFORMER_TYPES_ENTRY => "deformer_types",
+            WARP_KEYFORM_BEGINS_ENTRY => "warp_keyform_begins",
             WARP_KEYFORM_COUNTS_ENTRY => "warp_keyform_counts",
             WARP_ROWS_ENTRY => "warp_grid_rows",
             WARP_COLS_ENTRY => "warp_grid_cols",
+            ROTATION_KEYFORM_BEGINS_ENTRY => "rotation_keyform_begins",
             ROTATION_KEYFORM_COUNTS_ENTRY => "rotation_keyform_counts",
             ROTATION_BASE_ANGLES_ENTRY => "rotation_base_angles",
+            DEFORMER_KEYFORM_SCALARS_ENTRY => "deformer_keyform_scalars",
+            DEFORMER_KEYFORM_POSITION_BEGINS_ENTRY => "deformer_keyform_position_begins",
+            ROTATION_KEYFORM_SCALAR_A_ENTRY => "rotation_keyform_scalar_a",
+            ROTATION_KEYFORM_ANGLES_ENTRY => "rotation_keyform_angles",
+            ROTATION_KEYFORM_ORIGIN_X_ENTRY => "rotation_keyform_origin_x",
+            ROTATION_KEYFORM_ORIGIN_Y_ENTRY => "rotation_keyform_origin_y",
+            ROTATION_KEYFORM_SCALAR_B_ENTRY => "rotation_keyform_scalar_b",
+            ROTATION_KEYFORM_FIELD_66_ENTRY => "rotation_keyform_field_66",
+            ROTATION_KEYFORM_FIELD_67_ENTRY => "rotation_keyform_field_67",
             DRAWABLE_IDS_ENTRY => "drawable_ids",
             MESH_BEGIN_INDICES_ENTRY => "mesh_keyform_begins",
             MESH_COUNTS_ENTRY => "mesh_keyform_counts",
@@ -1075,6 +1126,275 @@ fn parse_deformers(
         });
     }
     Some(rows)
+}
+
+/// One warp deformer keyform: its grid points (x, y
+/// pairs, (rows+1) × (cols+1) of them), the per-record
+/// scalar at entry 59, and its float offset into the
+/// keyform-position array (entry 60, cross-checked
+/// against the computed packing).
+struct WarpKeyformData {
+    grid: Vec<f32>,
+    opacity: f32,
+    position_begin: i32,
+}
+
+/// One rotation deformer keyform: the seven parallel
+/// f32 fields at entries 61–67. `opacity` (entry 61) is
+/// constant 1.0 on every specimen examined;
+/// `keyform_scale` (entry 65) is constant per deformer —
+/// 1/pixels-per-unit for root deformers, 1.0 for nested
+/// ones; entries 66/67 are zero on every specimen and
+/// are carried uninterpreted.
+struct RotationKeyformData {
+    angle_degrees: f32,
+    field_66: f32,
+    field_67: f32,
+    keyform_scale: f32,
+    opacity: f32,
+    origin_x: f32,
+    origin_y: f32,
+}
+
+/// The entry-60 records past the warp keyforms, present
+/// only on new-generation specimens: their extent is
+/// identified (offsets into the keyform-position array
+/// between the drawable region and the tail region),
+/// their semantics are not. Reported, never interpreted.
+struct DeformerExtraRecords {
+    count: usize,
+    position_begins: Vec<i32>,
+    region_begin: i32,
+    region_end: i32,
+}
+
+/// The deformer keyform data sections, recovered whole
+/// or not at all (see parse_deformer_keyforms).
+struct DeformerKeyformData {
+    /// Keyform slots (entry 70) past the drawable-owned
+    /// ones — the new-generation tail slots; counted,
+    /// not interpreted.
+    extra_keyform_slots: usize,
+    extra_records: Option<DeformerExtraRecords>,
+    /// Per rotation ordinal, its keyforms in order.
+    rotation: Vec<Vec<RotationKeyformData>>,
+    /// Per warp ordinal, its keyforms in order.
+    warp: Vec<Vec<WarpKeyformData>>,
+}
+
+/// Parse and validate the deformer keyform data
+/// sections (entries 20, 26, 59–67, 71), given the
+/// validated deformer table. Returns None when any
+/// identity the recovery rests on fails: the keyform-
+/// unit begins (entries 20/26) must be the cumulative
+/// sums of the table's keyform counts; count-info
+/// field 8 must equal the total rotation keyform count;
+/// every warp keyform's entry-60 offset must equal the
+/// computed packing cursor ((rows+1) × (cols+1) xy
+/// points per keyform, zero-padded to a multiple of 16
+/// floats, in warp-ordinal order from the head of the
+/// keyform-position array); the first keyform slot's
+/// begin (entry 70) must equal the warp prefix length;
+/// and every value read must be finite. The entry-60
+/// records past the warp keyforms (new-generation
+/// files) are bounded and reported, not interpreted.
+#[allow(clippy::too_many_arguments)]
+fn parse_deformer_keyforms(
+    bytes: &[u8],
+    offsets: &[u32],
+    rows: &[DeformerRow],
+    record_space: i64,
+    rotation_keyforms_total: i64,
+    slot_total: i64,
+    positions_total: i64,
+    drawable_count: u32,
+) -> Option<DeformerKeyformData> {
+    if offsets.len() <= ROTATION_KEYFORM_FIELD_67_ENTRY {
+        return None;
+    }
+    let warps: Vec<&DeformerRow> = rows.iter().filter(|row| row.kind == "warp").collect();
+    let rotations: Vec<&DeformerRow> = rows.iter().filter(|row| row.kind == "rotation").collect();
+    let warp_total: usize = warps.iter().try_fold(0_usize, |sum, row| {
+        sum.checked_add(row.keyform_count? as usize)
+    })?;
+    let rotation_total: usize = rotations.iter().try_fold(0_usize, |sum, row| {
+        sum.checked_add(row.keyform_count? as usize)
+    })?;
+    if rotation_keyforms_total != rotation_total as i64 {
+        return None;
+    }
+    let record_space = bounded_count(record_space, CUBISM_ART_MESH_KEYFORMS_MAX)?;
+    if record_space < warp_total {
+        return None;
+    }
+    let slot_total = bounded_count(slot_total, CUBISM_ART_MESH_KEYFORMS_MAX)?;
+    let positions_total = bounded_count(positions_total, CUBISM_KEYFORM_POSITIONS_MAX)?;
+    // The keyform-unit begins must be the cumulative
+    // sums of the table's keyform counts.
+    let check_begins = |entry: usize, group: &[&DeformerRow]| -> Option<Vec<i32>> {
+        let begins = read_i32_array(bytes, offsets[entry], group.len() as u32).ok()?;
+        let mut cursor = 0_i32;
+        for (index, row) in group.iter().enumerate() {
+            if begins[index] != cursor {
+                return None;
+            }
+            cursor = cursor.checked_add(row.keyform_count?)?;
+        }
+        Some(begins)
+    };
+    check_begins(WARP_KEYFORM_BEGINS_ENTRY, &warps)?;
+    check_begins(ROTATION_KEYFORM_BEGINS_ENTRY, &rotations)?;
+    let scalars = read_f32_array(
+        bytes,
+        offsets[DEFORMER_KEYFORM_SCALARS_ENTRY],
+        u32::try_from(record_space).ok()?,
+    )
+    .ok()?;
+    let record_begins = read_i32_array(
+        bytes,
+        offsets[DEFORMER_KEYFORM_POSITION_BEGINS_ENTRY],
+        u32::try_from(record_space).ok()?,
+    )
+    .ok()?;
+    if !scalars.iter().all(|value| value.is_finite()) {
+        return None;
+    }
+    let positions = read_f32_array(
+        bytes,
+        offsets[KEYFORM_POSITIONS_ENTRY],
+        u32::try_from(positions_total).ok()?,
+    )
+    .ok()?;
+    let slot_begins = read_i32_array(
+        bytes,
+        offsets[MESH_KEYFORM_POSITION_BEGINS_ENTRY],
+        u32::try_from(slot_total).ok()?,
+    )
+    .ok()?;
+    // Drawable-owned slots: the per-drawable keyform
+    // counts (entry 36) partition the head of the slot
+    // space; any slots past them are the new-generation
+    // tail slots, counted here and interpreted nowhere.
+    let mesh_counts = read_i32_array(bytes, offsets[MESH_COUNTS_ENTRY], drawable_count).ok()?;
+    if mesh_counts.iter().any(|count| *count < 0) {
+        return None;
+    }
+    let drawable_slots: usize = mesh_counts.iter().map(|count| *count as usize).sum();
+    if drawable_slots > slot_total {
+        return None;
+    }
+    // The warp prefix: keyform windows in warp-ordinal
+    // order, each cross-checked against entry 60.
+    let mut warp_data: Vec<Vec<WarpKeyformData>> = Vec::with_capacity(warps.len());
+    let mut cursor: usize = 0;
+    let mut record: usize = 0;
+    for row in &warps {
+        let grid_floats = ((row.grid_rows? as usize).checked_add(1)?)
+            .checked_mul((row.grid_cols? as usize).checked_add(1)?)?
+            .checked_mul(2)?;
+        let padded = grid_floats.next_multiple_of(16);
+        let mut keyforms = Vec::with_capacity(row.keyform_count? as usize);
+        for _ in 0..row.keyform_count? {
+            if record_begins[record] != i32::try_from(cursor).ok()? {
+                return None;
+            }
+            let grid_end = cursor.checked_add(grid_floats)?;
+            let window_end = cursor.checked_add(padded)?;
+            let grid = positions.get(cursor..grid_end)?.to_vec();
+            if !grid.iter().all(|value| value.is_finite())
+                || positions
+                    .get(grid_end..window_end)?
+                    .iter()
+                    .any(|value| *value != 0.0)
+            {
+                return None;
+            }
+            keyforms.push(WarpKeyformData {
+                grid,
+                opacity: scalars[record],
+                position_begin: record_begins[record],
+            });
+            cursor = window_end;
+            record += 1;
+        }
+        warp_data.push(keyforms);
+    }
+    // The drawable keyform windows start where the warp
+    // prefix ends: the first slot's begin is the prefix
+    // length (files with no slots carry no check).
+    if slot_total > 0 && slot_begins[0] != i32::try_from(cursor).ok()? {
+        return None;
+    }
+    // The rotation records: seven parallel f32 arrays
+    // of length R, grouped by rotation ordinal.
+    let read_rotation_array = |entry: usize| -> Option<Vec<f32>> {
+        let values =
+            read_f32_array(bytes, offsets[entry], u32::try_from(rotation_total).ok()?).ok()?;
+        if values.iter().all(|value| value.is_finite()) {
+            Some(values)
+        } else {
+            None
+        }
+    };
+    let scalar_a = read_rotation_array(ROTATION_KEYFORM_SCALAR_A_ENTRY)?;
+    let angles = read_rotation_array(ROTATION_KEYFORM_ANGLES_ENTRY)?;
+    let origin_xs = read_rotation_array(ROTATION_KEYFORM_ORIGIN_X_ENTRY)?;
+    let origin_ys = read_rotation_array(ROTATION_KEYFORM_ORIGIN_Y_ENTRY)?;
+    let scalar_b = read_rotation_array(ROTATION_KEYFORM_SCALAR_B_ENTRY)?;
+    let field_66 = read_rotation_array(ROTATION_KEYFORM_FIELD_66_ENTRY)?;
+    let field_67 = read_rotation_array(ROTATION_KEYFORM_FIELD_67_ENTRY)?;
+    let mut rotation_data: Vec<Vec<RotationKeyformData>> = Vec::with_capacity(rotations.len());
+    let mut at: usize = 0;
+    for row in &rotations {
+        let mut keyforms = Vec::with_capacity(row.keyform_count? as usize);
+        for _ in 0..row.keyform_count? {
+            keyforms.push(RotationKeyformData {
+                angle_degrees: angles[at],
+                field_66: field_66[at],
+                field_67: field_67[at],
+                keyform_scale: scalar_b[at],
+                opacity: scalar_a[at],
+                origin_x: origin_xs[at],
+                origin_y: origin_ys[at],
+            });
+            at += 1;
+        }
+        rotation_data.push(keyforms);
+    }
+    // The new-generation extra records: bounded and
+    // reported, never interpreted.
+    let extra_records = if record_space > warp_total {
+        let begins: Vec<i32> = record_begins[warp_total..record_space].to_vec();
+        if begins
+            .iter()
+            .any(|begin| *begin < 0 || *begin as usize > positions_total)
+            || begins.windows(2).any(|pair| pair[0] > pair[1])
+            || begins[0] < i32::try_from(cursor).ok()?
+        {
+            return None;
+        }
+        let last = *begins.last()?;
+        let region_end = slot_begins
+            .iter()
+            .filter(|begin| **begin > last)
+            .min()
+            .copied()
+            .unwrap_or(i32::try_from(positions_total).ok()?);
+        Some(DeformerExtraRecords {
+            count: begins.len(),
+            position_begins: begins.clone(),
+            region_begin: begins[0],
+            region_end,
+        })
+    } else {
+        None
+    };
+    Some(DeformerKeyformData {
+        extra_keyform_slots: slot_total - drawable_slots,
+        extra_records,
+        rotation: rotation_data,
+        warp: warp_data,
+    })
 }
 
 /// Parse and validate the per-parameter binding table
@@ -1441,6 +1761,7 @@ struct Moc3 {
     canvas: Option<Value>,
     counts: [u32; 8],
     deformer_split_consistent: bool,
+    deformer_keyforms: Option<DeformerKeyformData>,
     deformers_table: Option<Vec<DeformerRow>>,
     parameter_bindings: Option<Vec<Value>>,
     section_map: Vec<Value>,
@@ -1615,6 +1936,30 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
     } else {
         None
     };
+    let rotation_keyforms_total =
+        if full_layout && count_info_at + (COUNT_ROTATION_KEYFORMS_FIELD + 1) * 4 <= bytes.len() {
+            read_u32le(bytes, count_info_at + COUNT_ROTATION_KEYFORMS_FIELD * 4)
+                .map(|value| value as i32 as i64)
+                .unwrap_or(-1)
+        } else {
+            -1
+        };
+    let deformer_keyforms = if full_layout {
+        deformers_table.as_ref().and_then(|rows| {
+            parse_deformer_keyforms(
+                bytes,
+                &offsets,
+                rows,
+                counts[7] as i64,
+                rotation_keyforms_total,
+                extended_counts[0],
+                extended_counts[1],
+                drawables,
+            )
+        })
+    } else {
+        None
+    };
     let bindings_total =
         if full_layout && count_info_at + (COUNT_PARAM_BINDINGS_FIELD + 1) * 4 <= bytes.len() {
             read_u32le(bytes, count_info_at + COUNT_PARAM_BINDINGS_FIELD * 4)
@@ -1664,6 +2009,7 @@ fn parse_moc3(bytes: &[u8]) -> Result<Moc3, FathomError> {
         canvas,
         counts,
         deformer_split_consistent: deformers == warp + rotation,
+        deformer_keyforms,
         deformers_table,
         draw_order_groups,
         drawables: drawable_ids,
@@ -1884,6 +2230,12 @@ pub fn census_cubism_model(
             "the moc3 deformer sections (offset-table entries 11, 15-17, 21, 23, 24, 27, 28) did not validate against the count table; the deformer table is unrecorded".to_string(),
         ));
     }
+    if moc.deformers_table.is_some() && moc.deformer_keyforms.is_none() {
+        unknowns.push((
+            "moc3 deformer keyform data".to_string(),
+            "the moc3 deformer keyform data sections (offset-table entries 20, 26, 59-67, 71) did not validate against the deformer table and count-info fields 7-10 — keyform-unit begins, entry-60 packing offsets, or the field-8 rotation total failed to reconcile; deformer keyform data is unrecorded".to_string(),
+        ));
+    }
     if moc.parameter_bindings.is_none() {
         unknowns.push((
             "moc3 parameter bindings".to_string(),
@@ -2022,6 +2374,58 @@ pub fn census_cubism_model(
                         })
                     })
                     .collect::<Vec<_>>()
+            }),
+            "deformer_keyforms": moc.deformer_keyforms.as_ref().map(|data| {
+                json!({
+                    "extra_keyform_slots": data.extra_keyform_slots,
+                    "extra_records": data.extra_records.as_ref().map(|extra| {
+                        json!({
+                            "count": extra.count,
+                            "position_begins": extra.position_begins,
+                            "region_begin": extra.region_begin,
+                            "region_end": extra.region_end,
+                        })
+                    }),
+                    "rotation": data
+                        .rotation
+                        .iter()
+                        .map(|keyforms| {
+                            json!({
+                                "keyforms": keyforms
+                                    .iter()
+                                    .map(|keyform| {
+                                        json!({
+                                            "angle_degrees": keyform.angle_degrees,
+                                            "field_66": keyform.field_66,
+                                            "field_67": keyform.field_67,
+                                            "keyform_scale": keyform.keyform_scale,
+                                            "opacity": keyform.opacity,
+                                            "origin": [keyform.origin_x, keyform.origin_y],
+                                        })
+                                    })
+                                    .collect::<Vec<_>>(),
+                            })
+                        })
+                        .collect::<Vec<_>>(),
+                    "warp": data
+                        .warp
+                        .iter()
+                        .map(|keyforms| {
+                            json!({
+                                "keyforms": keyforms
+                                    .iter()
+                                    .map(|keyform| {
+                                        json!({
+                                            "grid": pairs(&keyform.grid),
+                                            "opacity": keyform.opacity,
+                                            "position_begin": keyform.position_begin,
+                                        })
+                                    })
+                                    .collect::<Vec<_>>(),
+                            })
+                        })
+                        .collect::<Vec<_>>(),
+                })
             }),
             "drawables": drawables,
             "eye_parameters": eye_parameters(&moc.parameters),
