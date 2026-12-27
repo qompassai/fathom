@@ -33,6 +33,7 @@ pub mod cp932_table;
 pub mod crypto_construction;
 pub mod cubism;
 pub mod cubism_recover;
+pub mod cubism_write;
 pub mod dialogue;
 pub mod dispatch;
 pub mod dragonbones;
@@ -511,6 +512,31 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(cubism_recover::recover_cubism_models),
+    );
+    registry.register(
+        descriptor(
+            "write_cubism_model",
+            ToolClass::Execute,
+            "cubism",
+            "Write one Live2D Cubism model set from an estate-authored flat-rig \
+             spec (canvas, parts, parameters, art-mesh drawables with per-keyform \
+             geometry, parameter bindings, draw-order groups): a .moc3 version 5 \
+             binary, its .model3.json, and any physics3 / motion3 / exp3 companions \
+             the spec carries, into an empty output_dir. Deformers are refused by \
+             name (their keyform data sections are not covered by fathom's \
+             recovered format evidence); .cmo3 is not emitted. The written model \
+             round-trips through census_cubism_model",
+            json!({
+                "type": "object",
+                "properties": {
+                    "output_dir": {"type": "string", "description": "Empty output directory under a configured target root"},
+                    "spec": {"type": "object", "description": "The rig spec: name, canvas, textures, parts, parameters, drawables, bindings, draw_order_groups, groups, and optional physics / motions / expressions companions"},
+                },
+                "required": ["output_dir", "spec"],
+                "additionalProperties": false,
+            }),
+        ),
+        Arc::new(cubism_write::write_cubism_model),
     );
     registry.register(
         descriptor(

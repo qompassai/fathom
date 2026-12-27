@@ -914,6 +914,16 @@ mod tests {
         // here is re-measured mechanically by this test
         // at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 352);
+        // 353 at the sumus C2 Cubism-write landing, 2026-12-27:
+        // +1 for write_cubism_model (fathom-native, provider
+        // `cubism`, execute class) over the 352 above -- the
+        // moc3 version-5 writer: an estate-authored flat-rig
+        // spec (parts, parameters, art-mesh keyforms, bindings,
+        // draw-order groups) emitted as .moc3 + .model3.json +
+        // companions, round-tripped through census_cubism_model
+        // in its own tests. The count here is re-measured
+        // mechanically by this test at this landing, not carried
+        // forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 353);
     }
 }

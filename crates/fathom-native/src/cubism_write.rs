@@ -1,0 +1,1562 @@
+//! Cubism model writer (sumus C2 lane, 2026-12-27).
+//!
+//! Writes one Live2D Cubism model set — a `.moc3` binary
+//! (version 5), its `.model3.json`, and any physics / motion /
+//! expression companions the spec carries — from an
+//! estate-authored flat-rig spec: canvas, parts, parameters,
+//! art-mesh drawables with per-keyform geometry, parameter
+//! bindings, and draw-order groups. This is the write side of
+//! the census reader in `cubism.rs`; the section layout below
+//! is that reader's verified version-5 map, and the module's
+//! round-trip test censuses the written model with the reader
+//! itself.
+//!
+//! Honesty contract — what this writer does NOT do, and why:
+//!
+//! - **Deformers are refused by name.** The reader verifies
+//!   the deformer *table* (IDs, types, parents, warp grid
+//!   dimensions, keyform counts, rotation base angles), but
+//!   the deformer keyform *data* sections are not covered by
+//!   the recovered evidence: the warp/rotation keyform begin
+//!   arrays are identifiable in shipped files (entries 20 and
+//!   26 are cumulative keyform begins, verified arithmetically
+//!   against atomholly + Puerincatenis, 2026-12-27), while the
+//!   arrays they index were not identified — the implied warp
+//!   grid total matches no shipped section span, and shipped
+//!   keyform-position begins do not start at zero, showing
+//!   the runtime packs more into those arrays than the
+//!   reader's windows describe. A spec naming a deformer is
+//!   refused, never silently dropped: a rig whose deformers
+//!   a runtime cannot pose is worse than no deformer support.
+//! - **`.cmo3` is not emitted.** Fathom holds no recovered
+//!   evidence for the Cubism Editor project format at all.
+//! - **Count-info fields this writer cannot verify are
+//!   written 0 and named here**: fields 7, 11, 12, 14, and
+//!   20–31. Fields the writer sets are the reader-verified
+//!   ones (0–5, 9, 10, 13, 15–19) plus field 6 (part count —
+//!   the value fathom's own fixture builder and both censused
+//!   specimens carry) and field 8 (total rotation keyform
+//!   counts — 0 here; on both specimens it equals the sum of
+//!   rotation keyform counts, and this writer emits no
+//!   deformers). Whether a commercial Cubism runtime accepts
+//!   a file with the unverified fields at 0 is UNVERIFIED —
+//!   no Live2D runtime exists on the estate to load-test
+//!   against; the gate is the estate reader's round-trip.
+//! - **Binding target indices are this writer's convention**:
+//!   the target index of a binding is the index of the
+//!   drawable it drives, and its keyform begin is that
+//!   drawable's keyform begin. The reader records target
+//!   indices as the format records them and asserts no
+//!   target-kind semantics; shipped specimens keep targets in
+//!   a small range this writer does not claim to reproduce.
+//! - **Part-block arrays (entries 4–8)** are emitted in the
+//!   shape both censused specimens carry for parts with
+//!   exactly one keyform each — zeros, the identity, and
+//!   three all-ones arrays; v1 parts carry exactly one
+//!   keyform by construction. Their individual semantics are
+//!   pattern-level evidence, stated as such.
+//! - Sections the writer does not emit point at the file's
+//!   end offset — the shipped files' own convention for empty
+//!   sections (atomholly entries ≥143 all point at EOF).
+//!
+//! Keyform order convention: a drawable bound by parameters
+//! p1, p2, … (in the order its bindings are listed) with key
+//! counts k1, k2, … holds k1 × k2 × … keyforms, ordered with
+//! p1's key index varying slowest. The writer validates the
+//! supplied keyform count against that product; spec authors
+//! supply positions in that order.
+//!
+//! Clean-room note: this is format work from fathom's own
+//! recovered census data. No Live2D SDK code or headers are
+//! used; `.moc3` is Live2D Inc.'s proprietary format and this
+//! writer is an interop exporter, not a format adoption.
+
+use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use fathom_core::config::Config;
+use fathom_core::error::{ErrorCode, FathomError};
+use fathom_core::limits::{
+    CUBISM_ART_MESH_KEYFORMS_MAX, CUBISM_DRAWABLE_MASKS_MAX, CUBISM_DRAWABLES_MAX,
+    CUBISM_ID_SLOT_BYTES, CUBISM_KEYFORM_POSITIONS_MAX, CUBISM_PARAMETERS_MAX, CUBISM_PARTS_MAX,
+    CUBISM_POSITION_INDICES_MAX, CUBISM_UV_VALUES_MAX,
+};
+use fathom_core::paths;
+use fathom_core::registry::{Registry, require_str};
+
+/// Offset-table entries in the version-5 layout (shipped
+/// files carry 480; the count-info entry terminates the
+/// table, so the count info lands at 64 + 480 × 4 = 1984,
+/// the offset observed in shipped specimens).
+const ENTRY_COUNT: usize = 480;
+/// The count-info block's size in shipped files (the canvas
+/// section follows it at +256).
+const COUNT_INFO_BYTES: usize = 256;
+
+// Offset-table entry indices — the reader's verified map in
+// cubism.rs. The round-trip test fails if these drift from
+// the reader's.
+const COUNT_INFO_ENTRY: usize = 0;
+const CANVAS_INFO_ENTRY: usize = 1;
+const PART_IDS_ENTRY: usize = 3;
+const PART_BLOCK_ZERO_ENTRY: usize = 4;
+const PART_KEYFORM_BEGINS_ENTRY: usize = 5;
+const PART_BLOCK_ONES_A_ENTRY: usize = 6;
+const PART_BLOCK_ONES_B_ENTRY: usize = 7;
+const PART_BLOCK_ONES_C_ENTRY: usize = 8;
+const PART_PARENT_INDICES_ENTRY: usize = 9;
+const DRAWABLE_IDS_ENTRY: usize = 33;
+const MESH_KEYFORM_BEGINS_ENTRY: usize = 35;
+const MESH_KEYFORM_COUNTS_ENTRY: usize = 36;
+const MESH_PARENT_PART_INDICES_ENTRY: usize = 39;
+const MESH_PARENT_DEFORMER_INDICES_ENTRY: usize = 40;
+const MESH_TEXTURE_NUMBERS_ENTRY: usize = 41;
+const DRAWABLE_FLAGS_ENTRY: usize = 42;
+const MESH_VERTEX_COUNTS_ENTRY: usize = 43;
+const MESH_UV_BEGIN_INDICES_ENTRY: usize = 44;
+const MESH_POSITION_INDEX_BEGIN_INDICES_ENTRY: usize = 45;
+const MESH_POSITION_INDEX_COUNTS_ENTRY: usize = 46;
+const MESH_MASK_BEGIN_INDICES_ENTRY: usize = 47;
+const MESH_MASK_COUNTS_ENTRY: usize = 48;
+const PARAMETER_IDS_ENTRY: usize = 50;
+const PARAMETER_MAXIMA_ENTRY: usize = 51;
+const PARAMETER_MINIMA_ENTRY: usize = 52;
+const PARAMETER_DEFAULTS_ENTRY: usize = 53;
+const PARAM_BINDING_BEGINS_ENTRY: usize = 56;
+const PARAM_BINDING_COUNTS_ENTRY: usize = 57;
+const MESH_KEYFORM_OPACITIES_ENTRY: usize = 68;
+const MESH_KEYFORM_DRAW_ORDERS_ENTRY: usize = 69;
+const MESH_KEYFORM_POSITION_BEGINS_ENTRY: usize = 70;
+const KEYFORM_POSITIONS_ENTRY: usize = 71;
+const BINDING_TARGET_INDICES_ENTRY: usize = 72;
+const BINDING_KEYFORM_BEGINS_ENTRY: usize = 73;
+const BINDING_KEY_COUNTS_ENTRY: usize = 76;
+const UVS_ENTRY: usize = 78;
+const POSITION_INDICES_ENTRY: usize = 79;
+const DRAWABLE_MASKS_ENTRY: usize = 80;
+const DRAW_ORDER_GROUP_OBJECT_BEGINS_ENTRY: usize = 81;
+const DRAW_ORDER_GROUP_OBJECT_COUNTS_ENTRY: usize = 82;
+const DRAW_ORDER_GROUP_MAXIMUMS_ENTRY: usize = 84;
+const DRAW_ORDER_GROUP_MINIMUMS_ENTRY: usize = 85;
+const DRAW_ORDER_OBJECT_TYPES_ENTRY: usize = 86;
+const DRAW_ORDER_OBJECT_INDICES_ENTRY: usize = 87;
+
+fn invalid(message: impl Into<String>) -> FathomError {
+    FathomError::new(ErrorCode::InvalidRequest, message.into()).with_target("cubism model write")
+}
+
+fn resource(message: impl Into<String>) -> FathomError {
+    FathomError::new(ErrorCode::ResourceConstraint, message.into())
+        .with_target("cubism model write")
+}
+
+// ----------------------------------------------------------------
+// Spec model
+// ----------------------------------------------------------------
+
+struct PartSpec {
+    id: String,
+    parent: i32,
+}
+
+struct ParameterSpec {
+    id: String,
+    min: f32,
+    max: f32,
+    default: f32,
+}
+
+struct KeyformSpec {
+    positions: Vec<f32>,
+    opacity: f32,
+    draw_order: f32,
+}
+
+struct DrawableSpec {
+    id: String,
+    part: i32,
+    texture: i32,
+    flags: u8,
+    uvs: Vec<f32>,
+    indices: Vec<i32>,
+    masks: Vec<i32>,
+    keyforms: Vec<KeyformSpec>,
+}
+
+struct BindingSpec {
+    parameter: usize,
+    drawable: usize,
+    keys: Vec<f32>,
+}
+
+struct DrawOrderObjectSpec {
+    kind: i32, // 0 = drawable, 1 = part (the reader's map)
+    index: i32,
+}
+
+struct DrawOrderGroupSpec {
+    min: i32,
+    max: i32,
+    objects: Vec<DrawOrderObjectSpec>,
+}
+
+struct CompanionSpec {
+    group: Option<String>,
+    name: String,
+    file: String,
+    document: Value,
+}
+
+struct Spec {
+    name: String,
+    canvas_ppu: f32,
+    canvas_width: f32,
+    canvas_height: f32,
+    textures: Vec<String>,
+    parts: Vec<PartSpec>,
+    parameters: Vec<ParameterSpec>,
+    drawables: Vec<DrawableSpec>,
+    bindings: Vec<BindingSpec>,
+    draw_order_groups: Vec<DrawOrderGroupSpec>,
+    eye_blink: Vec<String>,
+    lip_sync: Vec<String>,
+    physics: Option<Value>,
+    motions: Vec<CompanionSpec>,
+    expressions: Vec<CompanionSpec>,
+}
+
+// ----------------------------------------------------------------
+// Spec parsing helpers (closed vocabularies, named refusals)
+// ----------------------------------------------------------------
+
+fn field<'a>(obj: &'a Map<String, Value>, key: &str, what: &str) -> Result<&'a Value, FathomError> {
+    obj.get(key)
+        .ok_or_else(|| invalid(format!("{what} is missing '{key}'")))
+}
+
+fn as_object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>, FathomError> {
+    value
+        .as_object()
+        .ok_or_else(|| invalid(format!("{what} must be a JSON object")))
+}
+
+fn as_array<'a>(value: &'a Value, what: &str) -> Result<&'a Vec<Value>, FathomError> {
+    value
+        .as_array()
+        .ok_or_else(|| invalid(format!("{what} must be a JSON array")))
+}
+
+fn as_str<'a>(value: &'a Value, what: &str) -> Result<&'a str, FathomError> {
+    value
+        .as_str()
+        .ok_or_else(|| invalid(format!("{what} must be a string")))
+}
+
+fn as_f32(value: &Value, what: &str) -> Result<f32, FathomError> {
+    let number = value
+        .as_f64()
+        .ok_or_else(|| invalid(format!("{what} must be a number")))?;
+    let value = number as f32;
+    if !value.is_finite() {
+        return Err(invalid(format!("{what} is not a finite f32 value")));
+    }
+    Ok(value)
+}
+
+fn as_i32(value: &Value, what: &str) -> Result<i32, FathomError> {
+    value
+        .as_i64()
+        .and_then(|number| i32::try_from(number).ok())
+        .ok_or_else(|| invalid(format!("{what} must be an i32 integer")))
+}
+
+fn as_f32_array(value: &Value, what: &str) -> Result<Vec<f32>, FathomError> {
+    as_array(value, what)?
+        .iter()
+        .enumerate()
+        .map(|(index, item)| as_f32(item, &format!("{what}[{index}]")))
+        .collect()
+}
+
+fn as_i32_array(value: &Value, what: &str) -> Result<Vec<i32>, FathomError> {
+    as_array(value, what)?
+        .iter()
+        .enumerate()
+        .map(|(index, item)| as_i32(item, &format!("{what}[{index}]")))
+        .collect()
+}
+
+fn check_keys(obj: &Map<String, Value>, allowed: &[&str], what: &str) -> Result<(), FathomError> {
+    for key in obj.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(invalid(format!("{what} carries unknown key '{key}'")));
+        }
+    }
+    Ok(())
+}
+
+/// An ID as the format's 64-byte slots carry it: printable
+/// ASCII, 1–63 bytes (one byte of NUL must remain).
+fn check_id(id: &str, what: &str) -> Result<(), FathomError> {
+    if id.is_empty()
+        || id.len() >= CUBISM_ID_SLOT_BYTES
+        || !id.bytes().all(|byte| (0x20..=0x7E).contains(&byte))
+    {
+        return Err(invalid(format!(
+            "{what} ID '{id}' does not fit a moc3 ID slot (printable ASCII, 1–63 bytes)"
+        )));
+    }
+    Ok(())
+}
+
+fn check_unique(ids: &[String], what: &str) -> Result<(), FathomError> {
+    let mut seen = BTreeSet::new();
+    for id in ids {
+        if !seen.insert(id) {
+            return Err(invalid(format!("{what} ID '{id}' is duplicated")));
+        }
+    }
+    Ok(())
+}
+
+/// A plain file name for a written artefact: no path
+/// separators, no parent references, bounded length.
+fn check_file_name(name: &str, what: &str) -> Result<(), FathomError> {
+    if name.is_empty()
+        || name.len() > 128
+        || name.starts_with('.')
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    {
+        return Err(invalid(format!(
+            "{what} '{name}' is not a plain file name ([A-Za-z0-9._-], no leading dot)"
+        )));
+    }
+    Ok(())
+}
+
+fn parse_companions(
+    value: Option<&Value>,
+    what: &str,
+    grouped: bool,
+) -> Result<Vec<CompanionSpec>, FathomError> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let mut companions = Vec::new();
+    for (index, item) in as_array(value, what)?.iter().enumerate() {
+        let item_what = format!("{what}[{index}]");
+        let obj = as_object(item, &item_what)?;
+        check_keys(obj, &["group", "name", "file", "document"], &item_what)?;
+        let name = as_str(field(obj, "name", &item_what)?, &item_what)?.to_string();
+        let file = as_str(field(obj, "file", &item_what)?, &item_what)?.to_string();
+        check_file_name(&file, &format!("{item_what} file"))?;
+        let document = field(obj, "document", &item_what)?.clone();
+        if !document.is_object() {
+            return Err(invalid(format!(
+                "{item_what} document must be a JSON object"
+            )));
+        }
+        let group = if grouped {
+            Some(
+                obj.get("group")
+                    .map(|value| as_str(value, &item_what).map(str::to_string))
+                    .transpose()?
+                    .unwrap_or_else(|| "Idle".to_string()),
+            )
+        } else {
+            None
+        };
+        companions.push(CompanionSpec {
+            group,
+            name,
+            file,
+            document,
+        });
+    }
+    Ok(companions)
+}
+
+impl Spec {
+    fn parse(value: &Value) -> Result<Spec, FathomError> {
+        let root = as_object(value, "spec")?;
+        check_keys(
+            root,
+            &[
+                "name",
+                "canvas",
+                "textures",
+                "parts",
+                "parameters",
+                "drawables",
+                "bindings",
+                "draw_order_groups",
+                "groups",
+                "physics",
+                "motions",
+                "expressions",
+                "deformers",
+            ],
+            "spec",
+        )?;
+        // The fail-closed deformer refusal: named, never a
+        // silent drop (see the module contract).
+        if let Some(deformers) = root.get("deformers")
+            && !as_array(deformers, "spec deformers")?.is_empty()
+        {
+            return Err(FathomError::new(
+                ErrorCode::UnsupportedTarget,
+                "spec names deformers; the moc3 deformer keyform data sections are not \
+                 covered by fathom's recovered format evidence, so write_cubism_model \
+                 refuses deformers rather than writing a rig a runtime cannot pose",
+            )
+            .with_target("cubism model write"));
+        }
+        let name = as_str(field(root, "name", "spec")?, "spec name")?.to_string();
+        check_file_name(&name, "spec name")?;
+
+        let canvas = as_object(field(root, "canvas", "spec")?, "spec canvas")?;
+        check_keys(
+            canvas,
+            &["pixels_per_unit", "width", "height"],
+            "spec canvas",
+        )?;
+        let canvas_ppu = as_f32(
+            field(canvas, "pixels_per_unit", "spec canvas")?,
+            "canvas pixels_per_unit",
+        )?;
+        let canvas_width = as_f32(field(canvas, "width", "spec canvas")?, "canvas width")?;
+        let canvas_height = as_f32(field(canvas, "height", "spec canvas")?, "canvas height")?;
+        if canvas_ppu <= 0.0 || canvas_width <= 0.0 || canvas_height <= 0.0 {
+            return Err(invalid(
+                "canvas pixels_per_unit, width, and height must be positive",
+            ));
+        }
+
+        let mut textures = Vec::new();
+        if let Some(value) = root.get("textures") {
+            for (index, item) in as_array(value, "spec textures")?.iter().enumerate() {
+                let path = as_str(item, &format!("spec textures[{index}]"))?;
+                if path.is_empty()
+                    || path.starts_with('/')
+                    || path.split('/').any(|part| part == ".." || part.is_empty())
+                {
+                    return Err(invalid(format!(
+                        "spec textures[{index}] '{path}' is not a plain relative texture path"
+                    )));
+                }
+                textures.push(path.to_string());
+            }
+        }
+
+        let mut parts = Vec::new();
+        for (index, item) in as_array(field(root, "parts", "spec")?, "spec parts")?
+            .iter()
+            .enumerate()
+        {
+            let what = format!("spec parts[{index}]");
+            let obj = as_object(item, &what)?;
+            check_keys(obj, &["id", "parent"], &what)?;
+            parts.push(PartSpec {
+                id: as_str(field(obj, "id", &what)?, &what)?.to_string(),
+                parent: as_i32(field(obj, "parent", &what)?, &what)?,
+            });
+        }
+        if parts.is_empty() {
+            return Err(invalid("spec must name at least one part"));
+        }
+        if parts.len() > CUBISM_PARTS_MAX {
+            return Err(resource(format!(
+                "spec names {} parts, over CUBISM_PARTS_MAX ({CUBISM_PARTS_MAX})",
+                parts.len()
+            )));
+        }
+        for (index, part) in parts.iter().enumerate() {
+            check_id(&part.id, "part")?;
+            if part.parent < -1
+                || (part.parent >= 0
+                    && (part.parent as usize >= parts.len() || part.parent == index as i32))
+            {
+                return Err(invalid(format!(
+                    "part '{}' parent {} does not name another part (or -1 for root)",
+                    part.id, part.parent
+                )));
+            }
+        }
+        check_unique(
+            &parts.iter().map(|part| part.id.clone()).collect::<Vec<_>>(),
+            "part",
+        )?;
+
+        let mut parameters = Vec::new();
+        if let Some(value) = root.get("parameters") {
+            for (index, item) in as_array(value, "spec parameters")?.iter().enumerate() {
+                let what = format!("spec parameters[{index}]");
+                let obj = as_object(item, &what)?;
+                check_keys(obj, &["id", "min", "max", "default"], &what)?;
+                let parameter = ParameterSpec {
+                    id: as_str(field(obj, "id", &what)?, &what)?.to_string(),
+                    min: as_f32(field(obj, "min", &what)?, &what)?,
+                    max: as_f32(field(obj, "max", &what)?, &what)?,
+                    default: as_f32(field(obj, "default", &what)?, &what)?,
+                };
+                check_id(&parameter.id, "parameter")?;
+                if parameter.min > parameter.max
+                    || parameter.default < parameter.min
+                    || parameter.default > parameter.max
+                {
+                    return Err(invalid(format!(
+                        "parameter '{}' default {} is outside [{}, {}]",
+                        parameter.id, parameter.default, parameter.min, parameter.max
+                    )));
+                }
+                parameters.push(parameter);
+            }
+        }
+        if parameters.len() > CUBISM_PARAMETERS_MAX {
+            return Err(resource(format!(
+                "spec names {} parameters, over CUBISM_PARAMETERS_MAX ({CUBISM_PARAMETERS_MAX})",
+                parameters.len()
+            )));
+        }
+        check_unique(
+            &parameters
+                .iter()
+                .map(|parameter| parameter.id.clone())
+                .collect::<Vec<_>>(),
+            "parameter",
+        )?;
+
+        // Bindings first: a drawable's keyform count is the
+        // product of its bound parameters' key counts, so the
+        // bindings decide what the drawables must supply.
+        let mut bindings = Vec::new();
+        if let Some(value) = root.get("bindings") {
+            for (index, item) in as_array(value, "spec bindings")?.iter().enumerate() {
+                let what = format!("spec bindings[{index}]");
+                let obj = as_object(item, &what)?;
+                check_keys(obj, &["parameter", "drawable", "keys"], &what)?;
+                let parameter = as_i32(field(obj, "parameter", &what)?, &what)?;
+                let drawable = as_i32(field(obj, "drawable", &what)?, &what)?;
+                if parameter < 0 || parameter as usize >= parameters.len() {
+                    return Err(invalid(format!(
+                        "{what} parameter index {parameter} is out of range"
+                    )));
+                }
+                let keys = as_f32_array(field(obj, "keys", &what)?, &format!("{what} keys"))?;
+                if keys.is_empty() {
+                    return Err(invalid(format!("{what} keys must not be empty")));
+                }
+                let range = &parameters[parameter as usize];
+                if keys.iter().any(|key| *key < range.min || *key > range.max)
+                    || keys.windows(2).any(|pair| pair[0] >= pair[1])
+                {
+                    return Err(invalid(format!(
+                        "{what} keys must be strictly increasing inside the parameter's [{}, {}]",
+                        range.min, range.max
+                    )));
+                }
+                bindings.push(BindingSpec {
+                    parameter: parameter as usize,
+                    drawable: drawable as usize,
+                    keys,
+                });
+            }
+        }
+        {
+            let mut pairs = BTreeSet::new();
+            for binding in &bindings {
+                if !pairs.insert((binding.parameter, binding.drawable)) {
+                    return Err(invalid(format!(
+                        "parameter {} is bound to drawable {} twice",
+                        binding.parameter, binding.drawable
+                    )));
+                }
+            }
+        }
+
+        let mut drawables = Vec::new();
+        for (index, item) in as_array(field(root, "drawables", "spec")?, "spec drawables")?
+            .iter()
+            .enumerate()
+        {
+            let what = format!("spec drawables[{index}]");
+            let obj = as_object(item, &what)?;
+            check_keys(
+                obj,
+                &[
+                    "id", "part", "texture", "flags", "uvs", "indices", "masks", "keyforms",
+                ],
+                &what,
+            )?;
+            let uvs = as_f32_array(field(obj, "uvs", &what)?, &format!("{what} uvs"))?;
+            if uvs.len() < 2 || !uvs.len().is_multiple_of(2) {
+                return Err(invalid(format!(
+                    "{what} uvs must hold at least one (x, y) pair"
+                )));
+            }
+            let vertex_count = uvs.len() / 2;
+            if vertex_count > 32_767 {
+                return Err(resource(format!(
+                    "{what} holds {vertex_count} vertices; moc3 position indices are i16, \
+                     so a drawable holds at most 32767 vertices"
+                )));
+            }
+            let indices = as_i32_array(field(obj, "indices", &what)?, &format!("{what} indices"))?;
+            if indices.is_empty() || !indices.len().is_multiple_of(3) {
+                return Err(invalid(format!(
+                    "{what} indices must be a non-empty triangle list (a multiple of 3)"
+                )));
+            }
+            if indices
+                .iter()
+                .any(|index| *index < 0 || *index as usize >= vertex_count)
+            {
+                return Err(invalid(format!(
+                    "{what} indices name a vertex outside its own {vertex_count} vertices"
+                )));
+            }
+            let part = as_i32(field(obj, "part", &what)?, &what)?;
+            if part < -1 || (part >= 0 && part as usize >= parts.len()) {
+                return Err(invalid(format!("{what} part {part} is out of range")));
+            }
+            let texture = as_i32(field(obj, "texture", &what)?, &what)?;
+            if texture < 0 || texture as usize >= textures.len().max(1) {
+                return Err(invalid(format!(
+                    "{what} texture {texture} does not name a spec texture"
+                )));
+            }
+            let flags = as_i32(field(obj, "flags", &what)?, &what)?;
+            if !(0..=255).contains(&flags) {
+                return Err(invalid(format!("{what} flags {flags} is not a u8")));
+            }
+            let mut keyforms = Vec::new();
+            for (kf_index, kf) in
+                as_array(field(obj, "keyforms", &what)?, &format!("{what} keyforms"))?
+                    .iter()
+                    .enumerate()
+            {
+                let kf_what = format!("{what} keyforms[{kf_index}]");
+                let kf_obj = as_object(kf, &kf_what)?;
+                check_keys(kf_obj, &["positions", "opacity", "draw_order"], &kf_what)?;
+                let positions = as_f32_array(
+                    field(kf_obj, "positions", &kf_what)?,
+                    &format!("{kf_what} positions"),
+                )?;
+                if positions.len() != uvs.len() {
+                    return Err(invalid(format!(
+                        "{kf_what} positions hold {} values; the drawable has {} vertices ({} values)",
+                        positions.len(),
+                        vertex_count,
+                        uvs.len()
+                    )));
+                }
+                keyforms.push(KeyformSpec {
+                    positions,
+                    opacity: as_f32(field(kf_obj, "opacity", &kf_what)?, &kf_what)?,
+                    draw_order: as_f32(field(kf_obj, "draw_order", &kf_what)?, &kf_what)?,
+                });
+            }
+            // The binding product: the format's own
+            // combinatorics for this drawable's keyforms.
+            let expected: usize = bindings
+                .iter()
+                .filter(|binding| binding.drawable == index)
+                .map(|binding| binding.keys.len())
+                .product::<usize>()
+                .max(1);
+            if keyforms.len() != expected {
+                return Err(invalid(format!(
+                    "{what} supplies {} keyforms; its bindings require {expected} \
+                     (the product of its bound parameters' key counts)",
+                    keyforms.len()
+                )));
+            }
+            drawables.push(DrawableSpec {
+                id: as_str(field(obj, "id", &what)?, &what)?.to_string(),
+                part,
+                texture,
+                flags: flags as u8,
+                uvs,
+                indices,
+                masks: if let Some(value) = obj.get("masks") {
+                    as_i32_array(value, &format!("{what} masks"))?
+                } else {
+                    Vec::new()
+                },
+                keyforms,
+            });
+        }
+        if drawables.is_empty() {
+            return Err(invalid("spec must name at least one drawable"));
+        }
+        if drawables.len() > CUBISM_DRAWABLES_MAX {
+            return Err(resource(format!(
+                "spec names {} drawables, over CUBISM_DRAWABLES_MAX ({CUBISM_DRAWABLES_MAX})",
+                drawables.len()
+            )));
+        }
+        for drawable in &drawables {
+            check_id(&drawable.id, "drawable")?;
+            if drawable
+                .masks
+                .iter()
+                .any(|mask| *mask < -1 || (*mask >= 0 && *mask as usize >= drawables.len()))
+            {
+                return Err(invalid(format!(
+                    "drawable '{}' masks name a drawable outside the spec (or below -1)",
+                    drawable.id
+                )));
+            }
+        }
+        check_unique(
+            &drawables
+                .iter()
+                .map(|drawable| drawable.id.clone())
+                .collect::<Vec<_>>(),
+            "drawable",
+        )?;
+        for binding in &bindings {
+            if binding.drawable >= drawables.len() {
+                return Err(invalid(format!(
+                    "a binding names drawable {}, out of range",
+                    binding.drawable
+                )));
+            }
+        }
+
+        let mut draw_order_groups = Vec::new();
+        if let Some(value) = root.get("draw_order_groups") {
+            for (index, item) in as_array(value, "spec draw_order_groups")?
+                .iter()
+                .enumerate()
+            {
+                let what = format!("spec draw_order_groups[{index}]");
+                let obj = as_object(item, &what)?;
+                check_keys(obj, &["min", "max", "objects"], &what)?;
+                let min = as_i32(field(obj, "min", &what)?, &what)?;
+                let max = as_i32(field(obj, "max", &what)?, &what)?;
+                if min > max {
+                    return Err(invalid(format!("{what} min {min} exceeds max {max}")));
+                }
+                let mut objects = Vec::new();
+                for (obj_index, object) in
+                    as_array(field(obj, "objects", &what)?, &format!("{what} objects"))?
+                        .iter()
+                        .enumerate()
+                {
+                    let obj_what = format!("{what} objects[{obj_index}]");
+                    let object = as_object(object, &obj_what)?;
+                    check_keys(object, &["type", "index"], &obj_what)?;
+                    let kind_name = as_str(field(object, "type", &obj_what)?, &obj_what)?;
+                    let kind = match kind_name {
+                        "drawable" => 0,
+                        "part" => 1,
+                        other => {
+                            return Err(invalid(format!(
+                                "{obj_what} type '{other}' is not 'drawable' or 'part'"
+                            )));
+                        }
+                    };
+                    let object_index = as_i32(field(object, "index", &obj_what)?, &obj_what)?;
+                    let bound = if kind == 0 {
+                        drawables.len()
+                    } else {
+                        parts.len()
+                    };
+                    if object_index < 0 || object_index as usize >= bound {
+                        return Err(invalid(format!(
+                            "{obj_what} index {object_index} is out of range"
+                        )));
+                    }
+                    objects.push(DrawOrderObjectSpec {
+                        kind,
+                        index: object_index,
+                    });
+                }
+                draw_order_groups.push(DrawOrderGroupSpec { min, max, objects });
+            }
+        }
+
+        let (mut eye_blink, mut lip_sync) = (Vec::new(), Vec::new());
+        if let Some(value) = root.get("groups") {
+            let groups = as_object(value, "spec groups")?;
+            check_keys(groups, &["eye_blink", "lip_sync"], "spec groups")?;
+            let mut read_group = |key: &str| -> Result<Vec<String>, FathomError> {
+                let mut ids = Vec::new();
+                if let Some(group) = groups.get(key) {
+                    for item in as_array(group, &format!("spec groups {key}"))? {
+                        let id = as_str(item, "spec groups")?.to_string();
+                        if !parameters.iter().any(|parameter| parameter.id == id) {
+                            return Err(invalid(format!(
+                                "spec groups {key} names '{id}', which is not a spec parameter"
+                            )));
+                        }
+                        ids.push(id);
+                    }
+                }
+                Ok(ids)
+            };
+            eye_blink = read_group("eye_blink")?;
+            lip_sync = read_group("lip_sync")?;
+        }
+
+        let physics = match root.get("physics") {
+            Some(value) => {
+                if !value.is_object() {
+                    return Err(invalid("spec physics must be a physics3 JSON object"));
+                }
+                Some(value.clone())
+            }
+            None => None,
+        };
+        let motions = parse_companions(root.get("motions"), "spec motions", true)?;
+        let expressions = parse_companions(root.get("expressions"), "spec expressions", false)?;
+
+        Ok(Spec {
+            name,
+            canvas_ppu,
+            canvas_width,
+            canvas_height,
+            textures,
+            parts,
+            parameters,
+            drawables,
+            bindings,
+            draw_order_groups,
+            eye_blink,
+            lip_sync,
+            physics,
+            motions,
+            expressions,
+        })
+    }
+}
+
+// ----------------------------------------------------------------
+// moc3 emission
+// ----------------------------------------------------------------
+
+fn i32_bytes(values: &[i32]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
+fn f32_bytes(values: &[f32]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
+fn id_table_bytes(ids: &[String]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(ids.len() * CUBISM_ID_SLOT_BYTES);
+    for id in ids {
+        let mut slot = [0_u8; CUBISM_ID_SLOT_BYTES];
+        slot[..id.len()].copy_from_slice(id.as_bytes());
+        out.extend_from_slice(&slot);
+    }
+    out
+}
+
+/// Build the moc3 bytes for a validated spec. Every count
+/// identity the reader checks holds by construction: totals
+/// are the sums of the per-item tables they total, keyform
+/// windows partition their arrays, and binding ranges
+/// partition [0, total).
+fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
+    let part_count = spec.parts.len();
+    let parameter_count = spec.parameters.len();
+    let drawable_count = spec.drawables.len();
+
+    // Per-drawable derived tables.
+    let mut vertex_counts: Vec<i32> = Vec::with_capacity(drawable_count);
+    let mut uv_begins: Vec<i32> = Vec::with_capacity(drawable_count);
+    let mut index_begins: Vec<i32> = Vec::with_capacity(drawable_count);
+    let mut index_counts: Vec<i32> = Vec::with_capacity(drawable_count);
+    let mut mask_begins: Vec<i32> = Vec::with_capacity(drawable_count);
+    let mut mask_counts: Vec<i32> = Vec::with_capacity(drawable_count);
+    let mut keyform_begins: Vec<i32> = Vec::with_capacity(drawable_count);
+    let mut keyform_counts: Vec<i32> = Vec::with_capacity(drawable_count);
+    let mut all_uvs: Vec<f32> = Vec::new();
+    let mut all_indices: Vec<i16> = Vec::new();
+    let mut all_masks: Vec<i32> = Vec::new();
+    let mut keyform_opacities: Vec<f32> = Vec::new();
+    let mut keyform_draw_orders: Vec<f32> = Vec::new();
+    let mut keyform_position_begins: Vec<i32> = Vec::new();
+    let mut keyform_positions: Vec<f32> = Vec::new();
+    for drawable in &spec.drawables {
+        vertex_counts.push((drawable.uvs.len() / 2) as i32);
+        uv_begins.push(all_uvs.len() as i32);
+        all_uvs.extend_from_slice(&drawable.uvs);
+        index_begins.push(all_indices.len() as i32);
+        index_counts.push(drawable.indices.len() as i32);
+        all_indices.extend(drawable.indices.iter().map(|index| *index as i16));
+        mask_begins.push(all_masks.len() as i32);
+        mask_counts.push(drawable.masks.len() as i32);
+        all_masks.extend_from_slice(&drawable.masks);
+        keyform_begins.push(keyform_opacities.len() as i32);
+        keyform_counts.push(drawable.keyforms.len() as i32);
+        for keyform in &drawable.keyforms {
+            keyform_position_begins.push(keyform_positions.len() as i32);
+            keyform_positions.extend_from_slice(&keyform.positions);
+            keyform_opacities.push(keyform.opacity);
+            keyform_draw_orders.push(keyform.draw_order);
+        }
+    }
+    if keyform_opacities.len() > CUBISM_ART_MESH_KEYFORMS_MAX
+        || keyform_positions.len() > CUBISM_KEYFORM_POSITIONS_MAX
+        || all_uvs.len() > CUBISM_UV_VALUES_MAX
+        || all_indices.len() > CUBISM_POSITION_INDICES_MAX
+        || all_masks.len() > CUBISM_DRAWABLE_MASKS_MAX
+    {
+        return Err(resource(
+            "spec geometry exceeds a CUBISM_*_MAX bound the reader enforces",
+        ));
+    }
+
+    // Bindings flattened in parameter order (the reader's
+    // partition check walks the per-parameter ranges).
+    let mut binding_begins: Vec<i32> = Vec::with_capacity(parameter_count);
+    let mut binding_counts: Vec<i32> = Vec::with_capacity(parameter_count);
+    let mut binding_targets: Vec<i32> = Vec::new();
+    let mut binding_keyform_begins: Vec<i32> = Vec::new();
+    let mut binding_key_counts: Vec<i32> = Vec::new();
+    for parameter in 0..parameter_count {
+        binding_begins.push(binding_targets.len() as i32);
+        let mut count = 0_i32;
+        for binding in spec.bindings.iter().filter(|b| b.parameter == parameter) {
+            binding_targets.push(binding.drawable as i32);
+            binding_keyform_begins.push(keyform_begins[binding.drawable]);
+            binding_key_counts.push(binding.keys.len() as i32);
+            count += 1;
+        }
+        binding_counts.push(count);
+    }
+
+    // Draw-order groups flattened.
+    let mut group_begins: Vec<i32> = Vec::new();
+    let mut group_counts: Vec<i32> = Vec::new();
+    let mut group_maximums: Vec<i32> = Vec::new();
+    let mut group_minimums: Vec<i32> = Vec::new();
+    let mut object_types: Vec<i32> = Vec::new();
+    let mut object_indices: Vec<i32> = Vec::new();
+    for group in &spec.draw_order_groups {
+        group_begins.push(object_types.len() as i32);
+        group_counts.push(group.objects.len() as i32);
+        group_maximums.push(group.max);
+        group_minimums.push(group.min);
+        for object in &group.objects {
+            object_types.push(object.kind);
+            object_indices.push(object.index);
+        }
+    }
+
+    let part_ids: Vec<String> = spec.parts.iter().map(|part| part.id.clone()).collect();
+    let parameter_ids: Vec<String> = spec
+        .parameters
+        .iter()
+        .map(|parameter| parameter.id.clone())
+        .collect();
+    let drawable_ids: Vec<String> = spec
+        .drawables
+        .iter()
+        .map(|drawable| drawable.id.clone())
+        .collect();
+
+    let mut sections: Vec<(usize, Vec<u8>)> = vec![
+        (
+            CANVAS_INFO_ENTRY,
+            f32_bytes(&[
+                spec.canvas_ppu,
+                spec.canvas_width / 2.0,
+                spec.canvas_height / 2.0,
+                spec.canvas_width,
+                spec.canvas_height,
+            ]),
+        ),
+        (PART_IDS_ENTRY, id_table_bytes(&part_ids)),
+        (PART_BLOCK_ZERO_ENTRY, i32_bytes(&vec![0; part_count])),
+        (
+            PART_KEYFORM_BEGINS_ENTRY,
+            i32_bytes(&(0..part_count as i32).collect::<Vec<_>>()),
+        ),
+        (PART_BLOCK_ONES_A_ENTRY, i32_bytes(&vec![1; part_count])),
+        (PART_BLOCK_ONES_B_ENTRY, i32_bytes(&vec![1; part_count])),
+        (PART_BLOCK_ONES_C_ENTRY, i32_bytes(&vec![1; part_count])),
+        (
+            PART_PARENT_INDICES_ENTRY,
+            i32_bytes(
+                &spec
+                    .parts
+                    .iter()
+                    .map(|part| part.parent)
+                    .collect::<Vec<_>>(),
+            ),
+        ),
+        (DRAWABLE_IDS_ENTRY, id_table_bytes(&drawable_ids)),
+        (MESH_KEYFORM_BEGINS_ENTRY, i32_bytes(&keyform_begins)),
+        (MESH_KEYFORM_COUNTS_ENTRY, i32_bytes(&keyform_counts)),
+        (
+            MESH_PARENT_PART_INDICES_ENTRY,
+            i32_bytes(&spec.drawables.iter().map(|d| d.part).collect::<Vec<_>>()),
+        ),
+        (
+            MESH_PARENT_DEFORMER_INDICES_ENTRY,
+            i32_bytes(&vec![-1; drawable_count]),
+        ),
+        (
+            MESH_TEXTURE_NUMBERS_ENTRY,
+            i32_bytes(&spec.drawables.iter().map(|d| d.texture).collect::<Vec<_>>()),
+        ),
+        (
+            DRAWABLE_FLAGS_ENTRY,
+            spec.drawables.iter().map(|d| d.flags).collect::<Vec<_>>(),
+        ),
+        (MESH_VERTEX_COUNTS_ENTRY, i32_bytes(&vertex_counts)),
+        (MESH_UV_BEGIN_INDICES_ENTRY, i32_bytes(&uv_begins)),
+        (
+            MESH_POSITION_INDEX_BEGIN_INDICES_ENTRY,
+            i32_bytes(&index_begins),
+        ),
+        (MESH_POSITION_INDEX_COUNTS_ENTRY, i32_bytes(&index_counts)),
+        (MESH_MASK_BEGIN_INDICES_ENTRY, i32_bytes(&mask_begins)),
+        (MESH_MASK_COUNTS_ENTRY, i32_bytes(&mask_counts)),
+        (PARAMETER_IDS_ENTRY, id_table_bytes(&parameter_ids)),
+        (
+            PARAMETER_MAXIMA_ENTRY,
+            f32_bytes(&spec.parameters.iter().map(|p| p.max).collect::<Vec<_>>()),
+        ),
+        (
+            PARAMETER_MINIMA_ENTRY,
+            f32_bytes(&spec.parameters.iter().map(|p| p.min).collect::<Vec<_>>()),
+        ),
+        (
+            PARAMETER_DEFAULTS_ENTRY,
+            f32_bytes(
+                &spec
+                    .parameters
+                    .iter()
+                    .map(|p| p.default)
+                    .collect::<Vec<_>>(),
+            ),
+        ),
+        (PARAM_BINDING_BEGINS_ENTRY, i32_bytes(&binding_begins)),
+        (PARAM_BINDING_COUNTS_ENTRY, i32_bytes(&binding_counts)),
+        (MESH_KEYFORM_OPACITIES_ENTRY, f32_bytes(&keyform_opacities)),
+        (
+            MESH_KEYFORM_DRAW_ORDERS_ENTRY,
+            f32_bytes(&keyform_draw_orders),
+        ),
+        (
+            MESH_KEYFORM_POSITION_BEGINS_ENTRY,
+            i32_bytes(&keyform_position_begins),
+        ),
+        (KEYFORM_POSITIONS_ENTRY, f32_bytes(&keyform_positions)),
+        (BINDING_TARGET_INDICES_ENTRY, i32_bytes(&binding_targets)),
+        (
+            BINDING_KEYFORM_BEGINS_ENTRY,
+            i32_bytes(&binding_keyform_begins),
+        ),
+        (BINDING_KEY_COUNTS_ENTRY, i32_bytes(&binding_key_counts)),
+        (UVS_ENTRY, f32_bytes(&all_uvs)),
+        (
+            POSITION_INDICES_ENTRY,
+            all_indices
+                .iter()
+                .flat_map(|index| index.to_le_bytes())
+                .collect(),
+        ),
+        (DRAWABLE_MASKS_ENTRY, i32_bytes(&all_masks)),
+        (
+            DRAW_ORDER_GROUP_OBJECT_BEGINS_ENTRY,
+            i32_bytes(&group_begins),
+        ),
+        (
+            DRAW_ORDER_GROUP_OBJECT_COUNTS_ENTRY,
+            i32_bytes(&group_counts),
+        ),
+        (DRAW_ORDER_GROUP_MAXIMUMS_ENTRY, i32_bytes(&group_maximums)),
+        (DRAW_ORDER_GROUP_MINIMUMS_ENTRY, i32_bytes(&group_minimums)),
+        (DRAW_ORDER_OBJECT_TYPES_ENTRY, i32_bytes(&object_types)),
+        (DRAW_ORDER_OBJECT_INDICES_ENTRY, i32_bytes(&object_indices)),
+    ];
+    sections.sort_by_key(|(entry, _)| *entry);
+
+    // Count info: reader-verified fields carry the spec's
+    // true totals; field 6 is the part count and field 8 the
+    // rotation-keyform total (0 — no deformers), per the
+    // module contract; every other unverified field is 0.
+    let mut counts = [0_i32; 32];
+    counts[0] = part_count as i32;
+    counts[4] = drawable_count as i32;
+    counts[5] = parameter_count as i32;
+    counts[6] = part_count as i32;
+    counts[9] = keyform_opacities.len() as i32;
+    counts[10] = keyform_positions.len() as i32;
+    counts[13] = binding_targets.len() as i32;
+    counts[15] = all_uvs.len() as i32;
+    counts[16] = all_indices.len() as i32;
+    counts[17] = all_masks.len() as i32;
+    counts[18] = spec.draw_order_groups.len() as i32;
+    counts[19] = object_types.len() as i32;
+
+    let count_info_at = 64 + ENTRY_COUNT * 4;
+    let mut offsets = vec![0_u32; ENTRY_COUNT];
+    offsets[COUNT_INFO_ENTRY] = count_info_at as u32;
+    let mut cursor = count_info_at + COUNT_INFO_BYTES;
+    let mut placed: Vec<(usize, Vec<u8>)> = Vec::with_capacity(sections.len());
+    for (entry, bytes) in sections {
+        cursor = cursor.next_multiple_of(4);
+        offsets[entry] = cursor as u32;
+        cursor += bytes.len();
+        placed.push((entry, bytes));
+    }
+    let total = cursor;
+    for offset in offsets.iter_mut() {
+        if *offset == 0 {
+            *offset = total as u32;
+        }
+    }
+
+    let mut out = vec![0_u8; total];
+    out[..4].copy_from_slice(b"MOC3");
+    out[4] = 5; // version 5 — the only layout the reader verifies
+    out[5] = 0; // little-endian flag
+    for (index, offset) in offsets.iter().enumerate() {
+        out[64 + index * 4..64 + index * 4 + 4].copy_from_slice(&offset.to_le_bytes());
+    }
+    for (index, count) in counts.iter().enumerate() {
+        out[count_info_at + index * 4..count_info_at + index * 4 + 4]
+            .copy_from_slice(&count.to_le_bytes());
+    }
+    for (entry, bytes) in &placed {
+        let at = offsets[*entry] as usize;
+        out[at..at + bytes.len()].copy_from_slice(bytes);
+    }
+    Ok(out)
+}
+
+/// The model3.json document (Version 3) for a spec — the
+/// schema `cubism_recover::model3` synthesizes and the
+/// census parses.
+fn build_model3(spec: &Spec) -> Value {
+    let mut refs = Map::new();
+    refs.insert("Moc".to_string(), json!(format!("{}.moc3", spec.name)));
+    refs.insert("Textures".to_string(), json!(spec.textures));
+    if spec.physics.is_some() {
+        refs.insert(
+            "Physics".to_string(),
+            json!(format!("{}.physics3.json", spec.name)),
+        );
+    }
+    if !spec.expressions.is_empty() {
+        let entries: Vec<Value> = spec
+            .expressions
+            .iter()
+            .map(|expression| json!({"Name": expression.name, "File": expression.file}))
+            .collect();
+        refs.insert("Expressions".to_string(), json!(entries));
+    }
+    if !spec.motions.is_empty() {
+        let mut groups = Map::new();
+        for motion in &spec.motions {
+            let group = motion.group.as_deref().unwrap_or("Idle");
+            groups
+                .entry(group.to_string())
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .expect("motion group is an array")
+                .push(json!({"File": motion.file}));
+        }
+        refs.insert("Motions".to_string(), Value::Object(groups));
+    }
+    let mut groups = Vec::new();
+    if !spec.eye_blink.is_empty() {
+        groups.push(json!({"Target": "Parameter", "Name": "EyeBlink", "Ids": spec.eye_blink}));
+    }
+    if !spec.lip_sync.is_empty() {
+        groups.push(json!({"Target": "Parameter", "Name": "LipSync", "Ids": spec.lip_sync}));
+    }
+    let mut doc = Map::new();
+    doc.insert("Version".to_string(), json!(3));
+    doc.insert("FileReferences".to_string(), Value::Object(refs));
+    if !groups.is_empty() {
+        doc.insert("Groups".to_string(), json!(groups));
+    }
+    Value::Object(doc)
+}
+
+// ----------------------------------------------------------------
+// The tool
+// ----------------------------------------------------------------
+
+/// Write one Cubism model set from an estate-authored spec
+/// (see the module contract). Arguments: `spec` — the rig
+/// spec object; `output_dir` — an empty directory under a
+/// configured target root.
+pub fn write_cubism_model(
+    _: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let spec_value = args
+        .get("spec")
+        .ok_or_else(|| invalid("missing 'spec' (the rig spec object)"))?;
+    let spec = Spec::parse(spec_value)?;
+    // Build every artefact in memory before touching disk:
+    // a spec that fails builds nothing.
+    let moc3 = build_moc3(&spec)?;
+    let model3 = build_model3(&spec);
+
+    let out_dir = paths::validate_output_dir(config, Path::new(require_str(args, "output_dir")?))?;
+    std::fs::create_dir_all(&out_dir).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot create output_dir {}: {error}", out_dir.display()),
+        )
+    })?;
+    if std::fs::read_dir(&out_dir)
+        .map_err(|error| {
+            FathomError::new(
+                ErrorCode::TargetUnavailable,
+                format!("cannot list output_dir {}: {error}", out_dir.display()),
+            )
+        })?
+        .next()
+        .is_some()
+    {
+        return Err(invalid(
+            "output_dir must be empty (a model write is atomic per call)",
+        ));
+    }
+
+    let mut files: Vec<Value> = Vec::new();
+    let mut bytes_written: u64 = 0;
+    let mut write_file = |name: &str, bytes: &[u8]| -> Result<(), FathomError> {
+        let path = out_dir.join(name);
+        std::fs::write(&path, bytes).map_err(|error| {
+            FathomError::new(
+                ErrorCode::TargetUnavailable,
+                format!("cannot write {}: {error}", path.display()),
+            )
+        })?;
+        bytes_written += bytes.len() as u64;
+        files.push(json!({"bytes": bytes.len(), "file": name}));
+        Ok(())
+    };
+
+    let moc3_name = format!("{}.moc3", spec.name);
+    write_file(&moc3_name, &moc3)?;
+    let model3_name = format!("{}.model3.json", spec.name);
+    let model3_bytes = serde_json::to_string_pretty(&model3)
+        .expect("model3 document serializes")
+        .into_bytes();
+    write_file(&model3_name, &model3_bytes)?;
+    if let Some(physics) = &spec.physics {
+        let physics_name = format!("{}.physics3.json", spec.name);
+        let physics_bytes = serde_json::to_string_pretty(physics)
+            .expect("physics document serializes")
+            .into_bytes();
+        write_file(&physics_name, &physics_bytes)?;
+    }
+    for companion in spec.motions.iter().chain(spec.expressions.iter()) {
+        let bytes = serde_json::to_string_pretty(&companion.document)
+            .expect("companion document serializes")
+            .into_bytes();
+        write_file(&companion.file, &bytes)?;
+    }
+
+    Ok(json!({
+        "tool": "write_cubism_model",
+        "model": spec.name,
+        "output_dir": out_dir.display().to_string(),
+        "moc3_file": moc3_name,
+        "moc3_bytes": moc3.len(),
+        "model3_file": model3_name,
+        "files": files,
+        "bytes_written": bytes_written,
+        "counts": {
+            "parts": spec.parts.len(),
+            "parameters": spec.parameters.len(),
+            "drawables": spec.drawables.len(),
+            "keyforms": spec.drawables.iter().map(|d| d.keyforms.len()).sum::<usize>(),
+            "bindings": spec.bindings.len(),
+            "draw_order_groups": spec.draw_order_groups.len(),
+        },
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cubism::census_cubism_model;
+    use std::fs;
+    use std::path::PathBuf;
+
+    /// The round-trip fixture: two parts, three parameters,
+    /// two drawables — one bound by a 3-key parameter and a
+    /// 2-key parameter (6 keyforms), one unbound (1 keyform) —
+    /// one draw-order group, and all three companion kinds.
+    fn fixture_spec() -> Value {
+        let quad = |x: f32, y: f32, w: f32, h: f32| -> Vec<f32> {
+            vec![x, y, x + w, y, x + w, y + h, x, y + h]
+        };
+        let keyform = |positions: Vec<f32>, opacity: f32, draw_order: f32| json!({"positions": positions, "opacity": opacity, "draw_order": draw_order});
+        let mut bound_keyforms = Vec::new();
+        for step in 0..6 {
+            bound_keyforms.push(keyform(
+                quad(-0.5 + 0.25 * step as f32, 0.25, 0.25, 0.125),
+                1.0,
+                500.0,
+            ));
+        }
+        json!({
+            "name": "FixtureRig",
+            "canvas": {"pixels_per_unit": 1000.0, "width": 1000.0, "height": 1000.0},
+            "textures": ["FixtureRig.1024/texture_00.png"],
+            "parts": [
+                {"id": "PartRoot", "parent": -1},
+                {"id": "PartEye", "parent": 0},
+            ],
+            "parameters": [
+                {"id": "ParamAngleX", "min": -30.0, "max": 30.0, "default": 0.0},
+                {"id": "ParamEyeLOpen", "min": 0.0, "max": 1.0, "default": 1.0},
+                {"id": "ParamMouthOpenY", "min": 0.0, "max": 1.0, "default": 0.0},
+            ],
+            "drawables": [
+                {
+                    "id": "ArtMeshEye", "part": 1, "texture": 0, "flags": 0,
+                    "uvs": [0.125, 0.125, 0.25, 0.125, 0.25, 0.25, 0.125, 0.25],
+                    "indices": [0, 1, 2, 0, 2, 3],
+                    "masks": [],
+                    "keyforms": bound_keyforms,
+                },
+                {
+                    "id": "ArtMeshBody", "part": 0, "texture": 0, "flags": 0,
+                    "uvs": [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0],
+                    "indices": [0, 1, 2, 0, 2, 3],
+                    "masks": [-1],
+                    "keyforms": [keyform(quad(-1.0, -1.0, 2.0, 2.0), 1.0, 100.0)],
+                },
+            ],
+            "bindings": [
+                {"parameter": 0, "drawable": 0, "keys": [-30.0, 0.0, 30.0]},
+                {"parameter": 1, "drawable": 0, "keys": [0.0, 1.0]},
+            ],
+            "draw_order_groups": [
+                {"min": 0, "max": 1000, "objects": [
+                    {"type": "drawable", "index": 1},
+                    {"type": "drawable", "index": 0},
+                ]},
+            ],
+            "groups": {"eye_blink": ["ParamEyeLOpen"], "lip_sync": ["ParamMouthOpenY"]},
+            "physics": {
+                "Version": 3,
+                "Meta": {"PhysicsSettingCount": 1, "TotalInputCount": 1, "TotalOutputCount": 1, "VertexCount": 2},
+                "PhysicsSettings": [{
+                    "Id": "PhysicsSetting1",
+                    "Input": [{"Source": {"Target": "Parameter", "Id": "ParamAngleX"}, "Weight": 100, "Type": "X", "Reflect": false}],
+                    "Output": [{"Destination": {"Target": "Parameter", "Id": "ParamEyeLOpen"}, "VertexIndex": 1, "Scale": 1.0, "Weight": 100, "Type": "X", "Reflect": false}],
+                    "Vertices": [
+                        {"Position": {"X": 0.0, "Y": 0.0}, "Mobility": 1.0, "Delay": 1.0, "Acceleration": 1.0, "Radius": 1.0},
+                        {"Position": {"X": 0.0, "Y": -1.0}, "Mobility": 1.0, "Delay": 1.0, "Acceleration": 1.0, "Radius": 1.0},
+                    ],
+                    "Normalization": {"Position": {"Minimum": -30.0, "Default": 0.0, "Maximum": 30.0}, "Angle": {"Minimum": -30.0, "Default": 0.0, "Maximum": 30.0}},
+                }],
+            },
+            "motions": [{
+                "group": "Idle", "name": "idle", "file": "idle.motion3.json",
+                "document": {
+                    "Version": 3,
+                    "Meta": {"Duration": 1.0, "Fps": 30.0, "Loop": true, "AreBeziersRestricted": true, "CurveCount": 1, "TotalSegmentCount": 1, "TotalPointCount": 2, "UserDataCount": 0, "TotalUserDataSize": 0},
+                    "Curves": [{
+                        "Target": "Parameter", "Id": "ParamAngleX",
+                        "Segments": [0.0, 0.0, 0, 1.0, 30.0, 1.0, 30.0],
+                    }],
+                },
+            }],
+            "expressions": [{
+                "name": "smile", "file": "smile.exp3.json",
+                "document": {
+                    "Type": "Live2D Expression",
+                    "Parameters": [{"Id": "ParamEyeLOpen", "Value": 0.0, "Blend": "Add"}],
+                },
+            }],
+        })
+    }
+
+    fn test_config(root: &Path) -> Config {
+        Config::from_toml_str(&format!(
+            "state_dir = {:?}\ntarget_roots = [{:?}]\n",
+            root.join("state"),
+            root,
+        ))
+        .unwrap()
+    }
+
+    fn write_fixture(test_name: &str) -> (PathBuf, Value) {
+        let root = std::env::temp_dir().join(format!(
+            "fathom-cubism-write-test-{}-{test_name}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let out = root.join("model");
+        let config = test_config(&root);
+        let args = json!({"spec": fixture_spec(), "output_dir": out.display().to_string()});
+        let report = write_cubism_model(&Registry::new(), &config, &args).unwrap();
+        (root, report)
+    }
+
+    fn census_facts(root: &Path, model: &Path) -> Value {
+        let config = test_config(root);
+        let args = json!({"target": model.display().to_string()});
+        let census = census_cubism_model(&Registry::new(), &config, &args).unwrap();
+        census["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|finding| finding["kind"] == "cubism_census")
+            .map(|finding| finding["facts"].clone())
+            .unwrap()
+    }
+
+    #[test]
+    fn round_trip_recovers_the_spec() {
+        let (root, report) = write_fixture("round-trip");
+        assert_eq!(report["counts"]["parts"], 2);
+        assert_eq!(report["counts"]["keyforms"], 7);
+        let model = root.join("model");
+        let facts = census_facts(&root, &model);
+        let moc = &facts["moc3"];
+        assert_eq!(moc["counts"]["parts"], 2);
+        assert_eq!(moc["counts"]["drawables"], 2);
+        assert_eq!(moc["counts"]["parameters"], 3);
+        assert_eq!(moc["counts"]["art_mesh_keyforms"], 7);
+        assert_eq!(moc["counts"]["deformers"], 0);
+        assert_eq!(moc["parts"], json!(["PartRoot", "PartEye"]));
+        assert_eq!(
+            moc["parameters"],
+            json!(["ParamAngleX", "ParamEyeLOpen", "ParamMouthOpenY"])
+        );
+        assert_eq!(moc["ranges_consistent"], true);
+        assert_eq!(moc["parameter_ranges"][0]["min"], -30.0);
+        assert_eq!(moc["parameter_ranges"][0]["max"], 30.0);
+        assert_eq!(moc["parameter_ranges"][1]["default"], 1.0);
+        assert_eq!(moc["canvas"]["origin_is_canvas_centre"], true);
+        // Geometry: present, with the spec's own values.
+        let eye = &moc["drawables"][0];
+        assert_eq!(eye["id"], "ArtMeshEye");
+        assert_eq!(eye["parent_part_index"], 1);
+        let geometry = &eye["geometry"];
+        assert_eq!(geometry["vertex_count"], 4);
+        assert_eq!(geometry["uvs"][1], json!([0.25, 0.125]));
+        assert_eq!(geometry["indices"], json!([0, 1, 2, 0, 2, 3]));
+        assert_eq!(geometry["keyforms"].as_array().unwrap().len(), 6);
+        assert_eq!(geometry["keyforms"][3]["positions"][0], json!([0.25, 0.25]));
+        assert_eq!(geometry["keyforms"][3]["draw_order"], 500.0);
+        let body = &moc["drawables"][1];
+        assert_eq!(body["geometry"]["masks"], json!([-1]));
+        assert_eq!(body["geometry"]["keyforms"].as_array().unwrap().len(), 1);
+        // Bindings: two, partitioning the total, key counts 3 and 2.
+        let bindings = moc["parameter_bindings"].as_array().unwrap();
+        assert_eq!(bindings[0]["bindings"].as_array().unwrap().len(), 1);
+        assert_eq!(bindings[0]["bindings"][0]["key_count"], 3);
+        assert_eq!(bindings[0]["bindings"][0]["target_index"], 0);
+        assert_eq!(bindings[1]["bindings"][0]["key_count"], 2);
+        assert_eq!(bindings[2]["bindings"].as_array().unwrap().len(), 0);
+        // Draw order: one group, both drawables, spec order.
+        let groups = moc["draw_order_groups"].as_array().unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0]["minimum"], 0);
+        assert_eq!(groups[0]["maximum"], 1000);
+        assert_eq!(groups[0]["objects"][0]["index"], 1);
+        assert_eq!(groups[0]["objects"][1]["type"], "art_mesh");
+        // Companions landed and are referenced.
+        assert_eq!(facts["model3"]["groups"][0]["name"], "EyeBlink");
+        assert_eq!(facts["model3"]["physics"]["present"], true);
+        assert!(model.join("idle.motion3.json").exists());
+        assert!(model.join("smile.exp3.json").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn structure_matches_specimen_shape() {
+        let (root, _) = write_fixture("structure");
+        let bytes = fs::read(root.join("model").join("FixtureRig.moc3")).unwrap();
+        assert_eq!(&bytes[..4], b"MOC3");
+        assert_eq!(bytes[4], 5);
+        assert_eq!(bytes[5], 0);
+        assert!(bytes[6..64].iter().all(|byte| *byte == 0));
+        // The count info terminates a 480-entry offset table,
+        // as in shipped specimens.
+        let count_info_at = u32::from_le_bytes(bytes[64..68].try_into().unwrap()) as usize;
+        assert_eq!(count_info_at, 64 + 480 * 4);
+        // Every offset-table entry points inside the file.
+        for index in 0..480 {
+            let offset =
+                u32::from_le_bytes(bytes[64 + index * 4..68 + index * 4].try_into().unwrap());
+            assert!(offset as usize <= bytes.len(), "entry {index} overruns");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adversarial_specs_are_refused_by_name() {
+        let root = std::env::temp_dir().join(format!(
+            "fathom-cubism-write-test-{}-refusals",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let config = test_config(&root);
+        let out = root.join("model");
+        let run = |spec: Value| {
+            write_cubism_model(
+                &Registry::new(),
+                &config,
+                &json!({"spec": spec, "output_dir": out.display().to_string()}),
+            )
+        };
+        // A deformer is refused, naming the evidence gap.
+        let mut spec = fixture_spec();
+        spec["deformers"] = json!([{"id": "Warp1"}]);
+        let error = run(spec).unwrap_err();
+        assert!(error.to_string().contains("deformers"), "{error}");
+        // A keyform count that is not the binding product.
+        let mut spec = fixture_spec();
+        spec["drawables"][0]["keyforms"]
+            .as_array_mut()
+            .unwrap()
+            .pop();
+        assert!(run(spec).is_err());
+        // A default outside its parameter's range.
+        let mut spec = fixture_spec();
+        spec["parameters"][0]["default"] = json!(45.0);
+        assert!(run(spec).is_err());
+        // An index naming a vertex the drawable does not have.
+        let mut spec = fixture_spec();
+        spec["drawables"][1]["indices"] = json!([0, 1, 9]);
+        assert!(run(spec).is_err());
+        // An unknown top-level key (closed vocabulary).
+        let mut spec = fixture_spec();
+        spec["surprise"] = json!(true);
+        assert!(run(spec).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn non_empty_output_dir_is_refused() {
+        let (root, _) = write_fixture("non-empty");
+        let config = test_config(&root);
+        let out = root.join("model");
+        let args = json!({"spec": fixture_spec(), "output_dir": out.display().to_string()});
+        assert!(write_cubism_model(&Registry::new(), &config, &args).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+}
