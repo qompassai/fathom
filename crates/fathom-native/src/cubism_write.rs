@@ -13,7 +13,7 @@
 //!
 //! Honesty contract — what this writer does NOT do, and why:
 //!
-//! - **Deformers are written with their keyform data**
+//! — **Deformers are written with their keyform data**
 //!   (deformer-recovery extension, 2026-12-27). The keyform
 //!   data layout was identified arithmetically on seven
 //!   shipped specimens, closure exact on 7/7 (lane account:
@@ -24,10 +24,10 @@
 //!   per keyform, zero-padded to a multiple of 16 floats,
 //!   with per-record scalars at entry 59 and float offsets
 //!   at entry 60; rotation keyforms are seven parallel f32
-//!   arrays at entries 61–67 (a constant-1.0 scalar, the
+//!   arrays at entries 61-67 (a constant-1.0 scalar, the
 //!   angle in degrees, the origin x/y, a per-deformer
 //!   scale — 1/pixels-per-unit for root deformers, 1.0 for
-//!   nested ones, carried by the spec when it names one —
+//!   nested ones, carried by the spec when it names one -
 //!   and two zero fields). The writer emits the
 //!   old-generation-complete form: five of the seven
 //!   specimens are complete files in exactly this form.
@@ -37,51 +37,138 @@
 //!   on the two largest specimens; their extents are
 //!   identified, their semantics are not, and no spec
 //!   field names them. Parameter bindings to deformers
-//!   remain inexpressible: spec bindings name drawables
-//!   only, because the shipped binding target space is
-//!   not identified (the C2 residual stands) — a spec has
-//!   no key with which to bind a parameter to a deformer,
-//!   and the closed vocabulary refuses any other.
-//! - **`.cmo3` is not emitted.** Fathom holds no recovered
-//!   evidence for the Cubism Editor project format at all.
-//! - **Count-info fields this writer cannot verify are
-//!   written 0 and named here**: fields 11, 12, 14, 20–22,
-//!   and 25–31. Fields the writer sets are the
-//!   reader-verified ones (0–5, 9, 10, 13, 15–19) plus
-//!   field 6 (part count — the value fathom's own fixture
-//!   builder and both censused specimens carry), field 7
-//!   (the deformer-keyform record-space length — the warp
-//!   keyform total in the form this writer emits), field 8
-//!   (the total rotation keyform count), and fields 23/24
-//!   (each the sum of fields 9, 7 and 8 — an identity exact
-//!   on all seven recovery specimens). Whether a commercial
-//!   Cubism runtime accepts a file with the unverified
-//!   fields at 0 is UNVERIFIED — no Live2D runtime exists
-//!   on the estate to load-test against; the gate is the
-//!   estate reader's round-trip.
-//! - **Binding target indices are this writer's convention**:
-//!   the target index of a binding is the index of the
-//!   drawable it drives, and its keyform begin is that
-//!   drawable's keyform begin. The reader records target
-//!   indices as the format records them and asserts no
-//!   target-kind semantics; shipped specimens keep targets in
-//!   a small range this writer does not claim to reproduce.
+//!   remain inexpressible in the spec: spec bindings name
+//!   drawables only, so the writer emits no deformer
+//!   binding tables (entries 12/19/25). The format's
+//!   deformer binding space itself is identified (see
+//!   the bindings bullet below), and the reader recovers
+//!   deformer keyform data from the deformer tables
+//!   regardless of binding attribution.
+//! — **`.cmo3` is not emitted.** Three estate-held
+//!   specimens (CAFF containers, 5.4-28.5 MB) exist, but
+//!   their payloads are compressed/enciphered by a route
+//!   the estate has not identified — no project text, no
+//!   embedded assets recoverable (G-T5 census, 2026-12-27).
+//!   A writer scoped on a header shape alone would be
+//!   speculative, so none is built.
+//! — **Count-info fields this writer cannot verify are
+//!   written 0 and named here**: fields 20-22 and 25-31.
+//!   Fields the writer sets are the reader-verified
+//!   ones (0-5, 9-19) plus field 6 (part count — the
+//!   value fathom's own fixture builder and both censused
+//!   specimens carry), field 7 (the deformer-keyform
+//!   record-space length — the warp keyform total in
+//!   the form this writer emits), field 8 (the total
+//!   rotation keyform count), and fields 23/24 (each
+//!   the sum of fields 9, 7 and 8 — an identity exact
+//!   on all seven deformer-recovery specimens, on the
+//!   G-T5 specimen fit, and enforced by the real
+//!   Core's consistency check). Load-testing against
+//!   the real Cubism Core (see the SDK-loadability
+//!   note below) shows the zeroed fields are not what
+//!   the Core's load path refuses: revive, initialize
+//!   and update all accept the file; the remaining
+//!   refusal is the consistency audit described in
+//!   that note.
+//! — **Bindings are emitted in the shipped structure**
+//!   (identified 2026-12-27, closure-verified on 118/118
+//!   shipped specimens): parameter bindings form a global
+//!   table owned per parameter (entries 56/57); their keys
+//!   are concatenated into the keys array (entry 77) with
+//!   begins (75) and counts (76); each bound drawable gets
+//!   one keyform binding whose axes — its bindings, in the
+//!   order the spec lists them for that drawable — are
+//!   flattened into the parameter-binding-index table
+//!   (entry 72) with begins/counts at entries 73/74, and
+//!   entry 34 records each drawable's keyform binding.
+//!   Keyform binding 0 is the empty binding (zero axes);
+//!   unbound drawables reference it — the shipped
+//!   convention in 119/119 specimens, with no -1 object
+//!   references anywhere. Count fields 11, 12 and 14 carry
+//!   the three table lengths. The C2-era emission (entry
+//!   72 as per-binding drawable indices, entry 73 as
+//!   per-binding keyform begins, no keyform-binding
+//!   layer, no keys) was this writer's own convention and
+//!   did not match the shipped format; it is superseded.
 //! - **Part-block arrays (entries 4–8)** are emitted in the
 //!   shape both censused specimens carry for parts with
 //!   exactly one keyform each — zeros, the identity, and
 //!   three all-ones arrays; v1 parts carry exactly one
 //!   keyform by construction. Their individual semantics are
 //!   pattern-level evidence, stated as such.
-//! - Sections the writer does not emit point at the file's
-//!   end offset — the shipped files' own convention for empty
-//!   sections (atomholly entries ≥143 all point at EOF).
+//! - Sections the writer does not emit take the next
+//!   emitted section's offset, entries past the shipped
+//!   table's used range (152) are zero, and the file size
+//!   is padded to a 64-byte multiple — the shipped offset
+//!   table shape (9/9 distinct v5 specimens). The C2 text
+//!   claimed un-emitted sections point at the file's end
+//!   as "the shipped files' own convention"; that was
+//!   wrong — it makes neighbouring-offset section sizes
+//!   negative, and the real Cubism Core refuses such a
+//!   file (see the SDK-loadability note below).
+//! - **SDK loadability (verified 2026-12-27, G-T5).**
+//!   Route: the estate-held Cubism Core for Windows
+//!   5.1.0 DLL (from a shipped title's plug-ins) run
+//!   under Wine on primo, driving csmReviveMocInPlace /
+//!   csmHasMocConsistency / csmInitializeModelInPlace /
+//!   csmUpdateModel through a small C harness; a
+//!   single-file Cubism Core for Web 4.2.2 covers
+//!   version 4 and below. Controls: the shipped
+//!   atomholly model (version 5) revives, initializes
+//!   and updates in Core 5.1.0; the shipped dora_cut
+//!   model (version 4) loads in Core 4.2.2. Estate-
+//!   written files: revive, initialize and update
+//!   all pass in Core 5.1.0 - the unbound fixture,
+//!   the single-bound fixture and the full
+//!   two-drawable bound C2 fixture alike (counts
+//!   read back by the Core: 3 parameters, 2
+//!   drawables, 2 parts on the C2 fixture). The
+//!   initialize fault that stood through several
+//!   fix rounds was root-caused inside the Core:
+//!   during initialization it converts entry 103's
+//!   per-parameter key indices into pointers written
+//!   into entry 102's reserve; with 102/103
+//!   un-emitted, the offset-table completion made
+//!   them share a live section's offset, the
+//!   conversion overwrote that section (entry 107),
+//!   and the keyform gather faulted on the pointer
+//!   read as an index (Core RVA 0xf034). Emitting
+//!   entries 102/103/104 in the shipped shapes, plus
+//!   entry 107 and the sized sections below, cured
+//!   it. One refusal remains: csmHasMocConsistency,
+//!   called in its (bytes, size) form on a fresh
+//!   buffer, returns 1 on the shipped controls and
+//!   0 on estate files, logging 'Header section is
+//!   invalid'. The cause is narrowed to that
+//!   checker's ~200 section range / non-overlap
+//!   comparisons over the runtime sections this
+//!   writer still does not emit (among them entries
+//!   88-101, 105/106, 108-113, 141/142; the per-
+//!   section content laws for 108-113 are not yet
+//!   derived from specimen evidence, so they are
+//!   not emitted speculatively). Loadability for
+//!   revive/initialize/update is verified; the
+//!   consistency audit is the standing gap.
+//! - **The runtime sections are emitted in the
+//!   shipped shapes**: entry 107 (per-drawable
+//!   keyform begins in the unified keyform space;
+//!   the Core's initializer reads it per drawable -
+//!   without it even an unbound fixture faults),
+//!   entries 102/103/104 (the parameter-key reserve
+//!   and tables of the SDK note), entries 2, 37, 38,
+//!   49, 54, 55 and 83 (sized reserves and flag
+//!   blocks whose shapes the censused specimens
+//!   fix exactly; see the constants' notes).
 //!
 //! Keyform order convention: a drawable bound by parameters
 //! p1, p2, … (in the order its bindings are listed) with key
 //! counts k1, k2, … holds k1 × k2 × … keyforms, ordered with
-//! p1's key index varying slowest. The writer validates the
-//! supplied keyform count against that product; spec authors
-//! supply positions in that order.
+//! p1's key index varying FASTEST — the shipped convention,
+//! verified by interpolation displacement on shipped models
+//! (the C2 text said slowest; that was wrong and is struck).
+//! The writer validates the supplied keyform count against
+//! that product; spec authors supply positions in that
+//! order.
 //!
 //! Clean-room note: this is format work from fathom's own
 //! recovered census data. No Live2D SDK code or headers are
@@ -110,6 +197,14 @@ const ENTRY_COUNT: usize = 480;
 /// The count-info block's size in shipped files (the canvas
 /// section follows it at +256).
 const COUNT_INFO_BYTES: usize = 256;
+
+/// Offset-table entries the shipped layout uses: entries
+/// 0..151 carry the section offsets (non-decreasing; an
+/// un-emitted section shares the next emitted section's
+/// offset and trailing empties point at the file's end),
+/// and entries 152..479 are zero — the shape of every
+/// censused v5 specimen (9/9 distinct files).
+const OFFSET_TABLE_USED_ENTRIES: usize = 152;
 
 // Offset-table entry indices — the reader's verified map in
 // cubism.rs. The round-trip test fails if these drift from
@@ -166,9 +261,13 @@ const MESH_KEYFORM_OPACITIES_ENTRY: usize = 68;
 const MESH_KEYFORM_DRAW_ORDERS_ENTRY: usize = 69;
 const MESH_KEYFORM_POSITION_BEGINS_ENTRY: usize = 70;
 const KEYFORM_POSITIONS_ENTRY: usize = 71;
-const BINDING_TARGET_INDICES_ENTRY: usize = 72;
-const BINDING_KEYFORM_BEGINS_ENTRY: usize = 73;
+const PARAMETER_BINDING_INDEX_ENTRY: usize = 72;
+const KEYFORM_BINDING_BEGINS_ENTRY: usize = 73;
+const KEYFORM_BINDING_COUNTS_ENTRY: usize = 74;
+const BINDING_KEY_BEGINS_ENTRY: usize = 75;
 const BINDING_KEY_COUNTS_ENTRY: usize = 76;
+const KEYS_ENTRY: usize = 77;
+const MESH_KEYFORM_BINDING_ENTRY: usize = 34;
 const UVS_ENTRY: usize = 78;
 const POSITION_INDICES_ENTRY: usize = 79;
 const DRAWABLE_MASKS_ENTRY: usize = 80;
@@ -178,6 +277,62 @@ const DRAW_ORDER_GROUP_MAXIMUMS_ENTRY: usize = 84;
 const DRAW_ORDER_GROUP_MINIMUMS_ENTRY: usize = 85;
 const DRAW_ORDER_OBJECT_TYPES_ENTRY: usize = 86;
 const DRAW_ORDER_OBJECT_INDICES_ENTRY: usize = 87;
+/// Per-drawable keyform begins in the runtime's unified
+/// keyform space (deformer keyforms first, then meshes):
+/// the section the real Cubism Core's model initializer
+/// reads per drawable (entry 107; identified 2026-12-27
+/// from the Core's own section map and specimen
+/// arithmetic - entry 107[i] equals the warp + rotation
+/// keyform totals + entry 35[i] on 10/10 specimens).
+/// The base is the writer's warp + rotation keyform
+/// total (zero for a deformer-free spec, when the
+/// content equals entry 35).
+const UNIFIED_KEYFORM_BEGINS_ENTRY: usize = 107;
+/// Per-part zero reserve, 8 bytes per part (entry 2;
+/// zeros in every censused specimen).
+const PART_RESERVE_ENTRY: usize = 2;
+/// Per-drawable visible flags (entry 37): 1 for every
+/// drawable an estate spec authors (specs carry no
+/// hidden-drawable state); shipped values are in
+/// {0, 1} over the allocated drawable slots.
+const MESH_VISIBLE_ENTRY: usize = 37;
+/// Per-drawable enabled flags (entry 38); same shape
+/// and disposition as entry 37.
+const MESH_ENABLED_ENTRY: usize = 38;
+/// Per-parameter zero reserve, 8 bytes per parameter
+/// (entry 49; zeros in every censused specimen).
+const PARAMETER_RESERVE_ENTRY: usize = 49;
+/// Per-parameter zero block (entry 54), parameter
+/// count rounded up to 16, times 4 bytes; zeros in
+/// every censused specimen.
+const PARAMETER_BLOCK54_ENTRY: usize = 54;
+/// Per-parameter block (entry 55), same span as entry
+/// 54: the value 3 on every parameter's slot and zero
+/// padding, in every censused specimen (semantics not
+/// identified; the shape is what the Core checks).
+const PARAMETER_BLOCK55_ENTRY: usize = 55;
+/// A 64-byte block whose first i32 is the drawable
+/// count and whose remaining bytes are zero (entry
+/// 83; same shape in every censused specimen).
+const DRAWABLE_COUNT_BLOCK_ENTRY: usize = 83;
+/// Reserved zero region the real Cubism Core converts
+/// in place during initialization: it writes one
+/// 8-byte key pointer per parameter here, built from
+/// entry 103's indices and entry 77's base (Core
+/// revive/initialize internals, read from the Core's
+/// own code and the shipped section shapes, 2026-12-27).
+/// Shipped span: parameter count rounded up to 8,
+/// times 8 bytes; content is zeros in every specimen.
+const PARAMETER_KEY_POINTERS_ENTRY: usize = 102;
+/// Per-parameter key begins in the keys array (entry
+/// 77) - the runtime form of entries 75/76, one row
+/// per parameter. Shipped span: parameter count
+/// rounded up to 16, times 4 bytes.
+const PARAMETER_KEY_BEGINS_RT_ENTRY: usize = 103;
+/// Per-parameter total key counts; on the censused
+/// specimens these equal the steps of entry 103.
+/// Same shipped span as entry 103.
+const PARAMETER_KEY_COUNTS_RT_ENTRY: usize = 104;
 
 fn invalid(message: impl Into<String>) -> FathomError {
     FathomError::new(ErrorCode::InvalidRequest, message.into()).with_target("cubism model write")
@@ -1248,23 +1403,83 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
         ));
     }
 
-    // Bindings flattened in parameter order (the reader's
-    // partition check walks the per-parameter ranges).
+    // Bindings, in the shipped layout (see the module
+    // contract). Parameter bindings are flattened in
+    // parameter order; each binding's flat index is
+    // recorded for the keyform-binding pass.
     let mut binding_begins: Vec<i32> = Vec::with_capacity(parameter_count);
     let mut binding_counts: Vec<i32> = Vec::with_capacity(parameter_count);
-    let mut binding_targets: Vec<i32> = Vec::new();
-    let mut binding_keyform_begins: Vec<i32> = Vec::new();
-    let mut binding_key_counts: Vec<i32> = Vec::new();
+    let mut key_begins: Vec<i32> = Vec::new();
+    let mut key_counts: Vec<i32> = Vec::new();
+    let mut all_keys: Vec<f32> = Vec::new();
+    let mut flat_of: Vec<(usize, usize, i32)> = Vec::new();
     for parameter in 0..parameter_count {
-        binding_begins.push(binding_targets.len() as i32);
+        binding_begins.push(key_counts.len() as i32);
         let mut count = 0_i32;
         for binding in spec.bindings.iter().filter(|b| b.parameter == parameter) {
-            binding_targets.push(binding.drawable as i32);
-            binding_keyform_begins.push(keyform_begins[binding.drawable]);
-            binding_key_counts.push(binding.keys.len() as i32);
+            flat_of.push((parameter, binding.drawable, key_counts.len() as i32));
+            key_begins.push(all_keys.len() as i32);
+            key_counts.push(binding.keys.len() as i32);
+            all_keys.extend_from_slice(&binding.keys);
             count += 1;
         }
         binding_counts.push(count);
+    }
+    // Runtime parameter-key tables (entries 102-104):
+    // per parameter, the begin of its first binding's
+    // keys and its total key count, in the same packed
+    // order as entries 75-77. A parameter with no
+    // bindings gets the running total as its begin and
+    // a zero count (an empty range, never dereferenced).
+    let mut param_key_begins: Vec<i32> = Vec::with_capacity(parameter_count);
+    let mut param_key_counts: Vec<i32> = Vec::with_capacity(parameter_count);
+    let mut keys_so_far = 0_i32;
+    for parameter in 0..parameter_count {
+        let first = binding_begins[parameter] as usize;
+        let total: i32 = key_counts[first..first + binding_counts[parameter] as usize]
+            .iter()
+            .sum();
+        param_key_begins.push(keys_so_far);
+        param_key_counts.push(total);
+        keys_so_far += total;
+    }
+    let rt_slots = parameter_count.next_multiple_of(16);
+    let mut param_key_begins_rt = param_key_begins.clone();
+    param_key_begins_rt.resize(rt_slots, 0);
+    let mut param_key_counts_rt = param_key_counts.clone();
+    param_key_counts_rt.resize(rt_slots, 0);
+    let key_pointer_reserve = vec![0_u8; parameter_count.next_multiple_of(8) * 8];
+    // Keyform bindings: index 0 is the empty binding
+    // (zero axes) that unbound drawables reference —
+    // the shipped convention in 119/119 specimens —
+    // then one per bound drawable, in drawable order;
+    // a drawable's axes are its bindings in the order
+    // the spec lists them.
+    let mut binding_index_table: Vec<i32> = Vec::new();
+    let mut keyform_binding_begins: Vec<i32> = vec![0];
+    let mut keyform_binding_counts: Vec<i32> = vec![0];
+    let mut mesh_binding_indices: Vec<i32> = Vec::with_capacity(drawable_count);
+    for drawable in 0..drawable_count {
+        let axes: Vec<i32> = spec
+            .bindings
+            .iter()
+            .filter(|b| b.drawable == drawable)
+            .map(|b| {
+                flat_of
+                    .iter()
+                    .find(|(parameter, target, _)| *parameter == b.parameter && *target == drawable)
+                    .map(|(_, _, flat)| *flat)
+                    .expect("every spec binding was flattened above")
+            })
+            .collect();
+        if axes.is_empty() {
+            mesh_binding_indices.push(0);
+        } else {
+            mesh_binding_indices.push(keyform_binding_begins.len() as i32);
+            keyform_binding_begins.push(binding_index_table.len() as i32);
+            keyform_binding_counts.push(axes.len() as i32);
+            binding_index_table.extend_from_slice(&axes);
+        }
     }
 
     // Draw-order groups flattened.
@@ -1297,6 +1512,14 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
         .map(|drawable| drawable.id.clone())
         .collect();
 
+    // Entry 107 values: the mesh keyform begins shifted
+    // by the deformer keyform total (the unified space
+    // orders deformer keyforms before mesh keyforms).
+    let unified_keyform_base = (warp_keyform_total + rotation_keyform_total) as i32;
+    let unified_keyform_begins: Vec<i32> = keyform_begins
+        .iter()
+        .map(|begin| begin + unified_keyform_base)
+        .collect();
     let mut sections: Vec<(usize, Vec<u8>)> = vec![
         (
             CANVAS_INFO_ENTRY,
@@ -1307,6 +1530,10 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
                 spec.canvas_width,
                 spec.canvas_height,
             ]),
+        ),
+        (
+            PART_RESERVE_ENTRY,
+            vec![0_u8; part_count * 8],
         ),
         (PART_IDS_ENTRY, id_table_bytes(&part_ids)),
         (PART_BLOCK_ZERO_ENTRY, i32_bytes(&vec![0; part_count])),
@@ -1361,6 +1588,10 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
         (MESH_POSITION_INDEX_COUNTS_ENTRY, i32_bytes(&index_counts)),
         (MESH_MASK_BEGIN_INDICES_ENTRY, i32_bytes(&mask_begins)),
         (MESH_MASK_COUNTS_ENTRY, i32_bytes(&mask_counts)),
+        (
+            PARAMETER_RESERVE_ENTRY,
+            vec![0_u8; parameter_count * 8],
+        ),
         (PARAMETER_IDS_ENTRY, id_table_bytes(&parameter_ids)),
         (
             PARAMETER_MAXIMA_ENTRY,
@@ -1380,6 +1611,20 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
                     .collect::<Vec<_>>(),
             ),
         ),
+        (
+            PARAMETER_BLOCK54_ENTRY,
+            i32_bytes(&vec![0; parameter_count.next_multiple_of(16)]),
+        ),
+        (
+            PARAMETER_BLOCK55_ENTRY,
+            i32_bytes(
+                &std::iter::repeat(3_i32)
+                    .take(parameter_count)
+                    .chain(std::iter::repeat(0_i32))
+                    .take(parameter_count.next_multiple_of(16))
+                    .collect::<Vec<_>>(),
+            ),
+        ),
         (PARAM_BINDING_BEGINS_ENTRY, i32_bytes(&binding_begins)),
         (PARAM_BINDING_COUNTS_ENTRY, i32_bytes(&binding_counts)),
         (MESH_KEYFORM_OPACITIES_ENTRY, f32_bytes(&keyform_opacities)),
@@ -1392,12 +1637,40 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
             i32_bytes(&keyform_position_begins),
         ),
         (KEYFORM_POSITIONS_ENTRY, f32_bytes(&keyform_positions)),
-        (BINDING_TARGET_INDICES_ENTRY, i32_bytes(&binding_targets)),
+        (MESH_VISIBLE_ENTRY, i32_bytes(&vec![1; drawable_count])),
+        (MESH_ENABLED_ENTRY, i32_bytes(&vec![1; drawable_count])),
+        (MESH_KEYFORM_BINDING_ENTRY, i32_bytes(&mesh_binding_indices)),
         (
-            BINDING_KEYFORM_BEGINS_ENTRY,
-            i32_bytes(&binding_keyform_begins),
+            UNIFIED_KEYFORM_BEGINS_ENTRY,
+            i32_bytes(&unified_keyform_begins),
         ),
-        (BINDING_KEY_COUNTS_ENTRY, i32_bytes(&binding_key_counts)),
+        (
+            PARAMETER_BINDING_INDEX_ENTRY,
+            i32_bytes(&binding_index_table),
+        ),
+        (
+            KEYFORM_BINDING_BEGINS_ENTRY,
+            i32_bytes(&keyform_binding_begins),
+        ),
+        (
+            KEYFORM_BINDING_COUNTS_ENTRY,
+            i32_bytes(&keyform_binding_counts),
+        ),
+        (
+            PARAMETER_KEY_POINTERS_ENTRY,
+            key_pointer_reserve,
+        ),
+        (
+            PARAMETER_KEY_BEGINS_RT_ENTRY,
+            i32_bytes(&param_key_begins_rt),
+        ),
+        (
+            PARAMETER_KEY_COUNTS_RT_ENTRY,
+            i32_bytes(&param_key_counts_rt),
+        ),
+        (BINDING_KEY_BEGINS_ENTRY, i32_bytes(&key_begins)),
+        (BINDING_KEY_COUNTS_ENTRY, i32_bytes(&key_counts)),
+        (KEYS_ENTRY, f32_bytes(&all_keys)),
         (UVS_ENTRY, f32_bytes(&all_uvs)),
         (
             POSITION_INDICES_ENTRY,
@@ -1407,6 +1680,14 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
                 .collect(),
         ),
         (DRAWABLE_MASKS_ENTRY, i32_bytes(&all_masks)),
+        (
+            DRAWABLE_COUNT_BLOCK_ENTRY,
+            {
+                let mut block = vec![0_u8; 64];
+                block[..4].copy_from_slice(&(drawable_count as i32).to_le_bytes());
+                block
+            },
+        ),
         (
             DRAW_ORDER_GROUP_OBJECT_BEGINS_ENTRY,
             i32_bytes(&group_begins),
@@ -1499,14 +1780,24 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
     counts[8] = rotation_keyform_total as i32;
     counts[9] = keyform_opacities.len() as i32;
     counts[10] = keyform_positions.len() as i32;
-    counts[13] = binding_targets.len() as i32;
-    counts[23] = counts[9] + counts[7] + counts[8];
-    counts[24] = counts[23];
+    counts[11] = binding_index_table.len() as i32;
+    counts[12] = keyform_binding_begins.len() as i32;
+    counts[13] = key_counts.len() as i32;
+    counts[14] = all_keys.len() as i32;
     counts[15] = all_uvs.len() as i32;
     counts[16] = all_indices.len() as i32;
     counts[17] = all_masks.len() as i32;
     counts[18] = spec.draw_order_groups.len() as i32;
     counts[19] = object_types.len() as i32;
+    // Fields 23/24: total keyforms (the three keyform
+    // table lengths, fields 7+8+9) - equal in both
+    // censused specimens (atomholly 1490, yukie 904),
+    // and the identity the real Core's consistency
+    // check enforces on the count info (its "header
+    // section"); zero here refused the file.
+    let total_keyforms = counts[7] + counts[8] + counts[9];
+    counts[23] = total_keyforms;
+    counts[24] = total_keyforms;
 
     let count_info_at = 64 + ENTRY_COUNT * 4;
     let mut offsets = vec![0_u32; ENTRY_COUNT];
@@ -1514,15 +1805,39 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
     let mut cursor = count_info_at + COUNT_INFO_BYTES;
     let mut placed: Vec<(usize, Vec<u8>)> = Vec::with_capacity(sections.len());
     for (entry, bytes) in sections {
-        cursor = cursor.next_multiple_of(4);
+        // Sections are 8-byte aligned, the shipped
+        // convention (every section offset in the
+        // censused specimens is 8-aligned; a 4-aligned
+        // layout is refused by the real Cubism Core at
+        // csmReviveMocInPlace, verified 2026-12-27).
+        cursor = cursor.next_multiple_of(8);
         offsets[entry] = cursor as u32;
         cursor += bytes.len();
         placed.push((entry, bytes));
     }
-    let total = cursor;
-    for offset in offsets.iter_mut() {
-        if *offset == 0 {
-            *offset = total as u32;
+    // The file size is padded to a 64-byte multiple —
+    // the shipped convention (121/121 specimens) and a
+    // hard requirement of the real Cubism Core, whose
+    // csmReviveMocInPlace refuses other sizes as
+    // '"size" is invalid' (verified against Core 5.1,
+    // 2026-12-27). Un-emitted sections point at this
+    // padded end, as in shipped files.
+    let total = cursor.next_multiple_of(64);
+    // Complete the offset table in the shipped shape (see
+    // OFFSET_TABLE_USED_ENTRIES): walking down from the
+    // last entry, every un-emitted entry inside the used
+    // range takes the next emitted section's offset (the
+    // padded file end above the highest emitted section),
+    // so the used range is non-decreasing and every
+    // section's size — the runtime computes it as the
+    // difference of neighbouring offsets — is non-negative.
+    // Entries past the used range stay zero.
+    let mut next_placed = total as u32;
+    for index in (0..ENTRY_COUNT).rev() {
+        if offsets[index] != 0 {
+            next_placed = offsets[index];
+        } else if index < OFFSET_TABLE_USED_ENTRIES {
+            offsets[index] = next_placed;
         }
     }
 
@@ -1945,8 +2260,23 @@ mod tests {
         let bindings = moc["parameter_bindings"].as_array().unwrap();
         assert_eq!(bindings[0]["bindings"].as_array().unwrap().len(), 1);
         assert_eq!(bindings[0]["bindings"][0]["key_count"], 3);
-        assert_eq!(bindings[0]["bindings"][0]["target_index"], 0);
+        assert_eq!(bindings[0]["bindings"][0]["keys"], json!([-30.0, 0.0, 30.0]));
         assert_eq!(bindings[1]["bindings"][0]["key_count"], 2);
+        assert_eq!(bindings[1]["bindings"][0]["keys"], json!([0.0, 1.0]));
+        // Keyform bindings: the empty binding at index 0
+        // (holding the unbound body drawable), then the
+        // eye drawable's binding with both parameters as
+        // axes in spec order.
+        let keyform_bindings = moc["keyform_bindings"].as_array().unwrap();
+        assert_eq!(keyform_bindings.len(), 2);
+        assert_eq!(keyform_bindings[0]["axes"].as_array().unwrap().len(), 0);
+        assert_eq!(keyform_bindings[0]["drawables"], json!([1]));
+        assert_eq!(keyform_bindings[1]["axes"].as_array().unwrap().len(), 2);
+        assert_eq!(keyform_bindings[1]["axes"][0]["parameter_index"], 0);
+        assert_eq!(keyform_bindings[1]["axes"][0]["keys"], json!([-30.0, 0.0, 30.0]));
+        assert_eq!(keyform_bindings[1]["axes"][1]["parameter_index"], 1);
+        assert_eq!(keyform_bindings[1]["drawables"], json!([0]));
+        assert_eq!(keyform_bindings[1]["deformers"], json!([]));
         assert_eq!(bindings[2]["bindings"].as_array().unwrap().len(), 0);
         // Draw order: one group, both drawables, spec order.
         let groups = moc["draw_order_groups"].as_array().unwrap();
@@ -1981,6 +2311,82 @@ mod tests {
                 u32::from_le_bytes(bytes[64 + index * 4..68 + index * 4].try_into().unwrap());
             assert!(offset as usize <= bytes.len(), "entry {index} overruns");
         }
+        // Entry 107 carries the per-drawable unified
+        // keyform begins: the fixture's deformer
+        // keyforms (2 warp + 3 rotation) precede the
+        // mesh keyforms, so the eye's six start at 5
+        // and the body's one at 11.
+        let e107_at =
+            u32::from_le_bytes(bytes[64 + 107 * 4..68 + 107 * 4].try_into().unwrap()) as usize;
+        let e107: Vec<i32> = (0..2)
+            .map(|i| {
+                i32::from_le_bytes(bytes[e107_at + i * 4..e107_at + i * 4 + 4].try_into().unwrap())
+            })
+            .collect();
+        assert_eq!(e107, vec![5, 11]);
+        // Entries 102-104: the runtime parameter-key
+        // tables. 102 is a zero reserve of
+        // round_up(3, 8) * 8 = 64 bytes; 103/104 carry
+        // the fixture's per-parameter key begins
+        // [0, 3, 5] and counts [3, 2, 0].
+        let offset_of = |entry: usize| {
+            u32::from_le_bytes(bytes[64 + entry * 4..68 + entry * 4].try_into().unwrap())
+                as usize
+        };
+        assert_eq!(offset_of(103) - offset_of(102), 64);
+        assert!(bytes[offset_of(102)..offset_of(103)]
+            .iter()
+            .all(|byte| *byte == 0));
+        let table_at = |entry: usize| {
+            (0..3)
+                .map(|i| {
+                    i32::from_le_bytes(
+                        bytes[offset_of(entry) + i * 4..offset_of(entry) + i * 4 + 4]
+                            .try_into()
+                            .unwrap(),
+                    )
+                })
+                .collect::<Vec<i32>>()
+        };
+        assert_eq!(table_at(103), vec![0, 3, 5]);
+        assert_eq!(table_at(104), vec![3, 2, 0]);
+        // Count-info fields 23/24: total keyforms
+        // (fields 7+8+9 = 2+3+7 on the fixture).
+        let count_field = |field: usize| {
+            i32::from_le_bytes(
+                bytes[count_info_at + field * 4..count_info_at + field * 4 + 4]
+                    .try_into()
+                    .unwrap(),
+            )
+        };
+        assert_eq!(count_field(23), 12);
+        assert_eq!(count_field(24), 12);
+        // The sized runtime sections: entry 37/38 are
+        // per-drawable ones; entry 55 is 3 per
+        // parameter; entry 83's first i32 is the
+        // drawable count; entries 2/49 are zero
+        // reserves of parts*8 / parameters*8 bytes.
+        let pair_at = |entry: usize| {
+            (0..2)
+                .map(|i| {
+                    i32::from_le_bytes(
+                        bytes[offset_of(entry) + i * 4..offset_of(entry) + i * 4 + 4]
+                            .try_into()
+                            .unwrap(),
+                    )
+                })
+                .collect::<Vec<i32>>()
+        };
+        assert_eq!(pair_at(37), vec![1, 1]);
+        assert_eq!(pair_at(38), vec![1, 1]);
+        assert_eq!(table_at(55), vec![3, 3, 3]);
+        assert_eq!(offset_of(3) - offset_of(2), 16);
+        assert_eq!(offset_of(50) - offset_of(49), 24);
+        let e83_at = offset_of(83);
+        assert_eq!(
+            i32::from_le_bytes(bytes[e83_at..e83_at + 4].try_into().unwrap()),
+            2
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
