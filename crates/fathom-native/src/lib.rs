@@ -69,12 +69,12 @@ pub mod mpab;
 pub mod mv_census;
 pub mod mvconvert;
 pub mod mvmz;
+pub mod mz_data;
 pub mod nwjs;
-pub mod pgmmv_enc;
 pub mod pe_exception;
-pub mod skipdata_census;
 pub mod pgmmv;
 pub mod pgmmv_decrypt;
+pub mod pgmmv_enc;
 pub mod protected_metadata;
 pub mod pycensus;
 pub mod python;
@@ -86,11 +86,11 @@ pub mod rpgmaker;
 pub mod rpyc;
 pub mod sections;
 pub mod shader_bytecode;
+pub mod skipdata_census;
 pub mod spec;
 pub mod spine;
 pub mod spine_grammar;
 pub mod spine_skel;
-pub mod mz_data;
 pub mod srd_data;
 pub mod srpg_database;
 pub mod srpg_studio;
@@ -3353,6 +3353,32 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(uasset::census_zen_package),
+    );
+    registry.register(
+        descriptor(
+            "census_usmap",
+            ToolClass::Read,
+            "unreal",
+            "Census one Unreal .usmap schema artefact: the mapping is \
+             parsed whole (format versions 0-5; a newer version or a \
+             malformed body refuses the call by name, never partially \
+             applies) and reported as version, engine version, and the \
+             name, enum and struct table sizes; with the optional \
+             `class` argument the answer carries that class's \
+             flattened slot list (super chain first, non-serialized \
+             slots named as gaps) with readable property types, and \
+             with the optional `enum` argument that enum's value \
+             table — a queried class or enum the schema does not \
+             define is a named refusal",
+            target_and(
+                json!({
+                    "class": {"type": "string", "description": "Optional schema class name to answer with its flattened slot list"},
+                    "enum": {"type": "string", "description": "Optional schema enum name to answer with its value table"},
+                }),
+                &[],
+            ),
+        ),
+        Arc::new(uasset::census_usmap),
     );
     registry.register(
         descriptor(

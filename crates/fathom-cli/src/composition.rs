@@ -944,6 +944,17 @@ mod tests {
         // or playback claimed). The count here is
         // re-measured mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 356);
+        // 357 at the GT18 .usmap recovery landing, 2026-12-28:
+        // +1 for census_usmap (fathom-native, provider
+        // `unreal`, read class) over the 356 above -- the
+        // queryable-schema census for .usmap artefacts
+        // (whole-parse with versions refused by name, plus
+        // optional class slot-list and enum-table answers),
+        // riding the existing `unreal` provider home beside
+        // census_zen_package and recover_zen_schema. The
+        // count here is re-measured mechanically by this
+        // test at this landing, not carried forward by
+        // arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 357);
     }
 }

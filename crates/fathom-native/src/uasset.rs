@@ -2000,9 +2000,9 @@ fn apply_schema_decode(
     export: &ZenExport,
     entry: &mut Value,
     hint: Option<&str>,
-) -> (String, Option<String>) {
+) -> (String, Option<String>, Option<&'static str>) {
     let Some(object) = entry.as_object_mut() else {
-        return ("unresolved".to_string(), None);
+        return ("unresolved".to_string(), None, None);
     };
     let Some((class, source)) =
         resolve_schema_class(&loaded.schema, &loaded.overrides, export, hint)
@@ -2011,7 +2011,7 @@ fn apply_schema_decode(
             "decode_refusal".to_string(),
             json!("class_unresolved: no schema class candidate for this export"),
         );
-        return ("unresolved".to_string(), None);
+        return ("unresolved".to_string(), None, None);
     };
     object.insert("schema_class".to_string(), json!(class));
     object.insert("class_source".to_string(), json!(source));
@@ -2028,7 +2028,7 @@ fn apply_schema_decode(
             "decode_refusal".to_string(),
             json!("schema_mismatch: export serial range is outside the package"),
         );
-        return ("refused".to_string(), Some(class));
+        return ("refused".to_string(), Some(class), None);
     };
     match walker.decode(&bytes[start..end], &class) {
         Ok(decoded) => {
@@ -2038,6 +2038,43 @@ fn apply_schema_decode(
                 "native_trailing_bytes".to_string(),
                 json!(decoded.trailing_bytes),
             );
+            // Round-trip reconciliation: re-serialise the
+            // typed decode and reconcile against the stored
+            // bytes. A mismatch is a report on this export,
+            // not a refusal of the decode.
+            let roundtrip = match walker.round_trip(&bytes[start..end], &class) {
+                Ok((_, report)) if report.matched => {
+                    object.insert(
+                        "roundtrip".to_string(),
+                        json!({
+                            "status": "matched",
+                            "encoded_bytes": report.encoded_bytes,
+                        }),
+                    );
+                    "matched"
+                }
+                Ok((_, report)) => {
+                    object.insert(
+                        "roundtrip".to_string(),
+                        json!({
+                            "status": "mismatch",
+                            "encoded_bytes": report.encoded_bytes,
+                            "first_divergence": report.first_divergence,
+                        }),
+                    );
+                    "mismatch"
+                }
+                Err(error) => {
+                    object.insert(
+                        "roundtrip".to_string(),
+                        json!({
+                            "status": "encode_refused",
+                            "reason": error.to_string(),
+                        }),
+                    );
+                    "encode_refused"
+                }
+            };
             object.insert(
                 "note".to_string(),
                 json!(
@@ -2046,14 +2083,14 @@ fn apply_schema_decode(
                      class's native serialization, counted not decoded"
                 ),
             );
-            ("decoded".to_string(), Some(class))
+            ("decoded".to_string(), Some(class), Some(roundtrip))
         }
         Err(error) => {
             object.insert(
                 "decode_refusal".to_string(),
                 json!(format!("schema_mismatch: {error}")),
             );
-            ("refused".to_string(), Some(class))
+            ("refused".to_string(), Some(class), None)
         }
     }
 }
@@ -2148,6 +2185,112 @@ pub(crate) fn decode_zen_exports(
     Ok(out)
 }
 
+/// Census one `.usmap` schema artefact: parse it whole
+/// (an unsupported version or a malformed body refuses the
+/// call by name, never partially applies) and report the
+/// schema's shape — version, engine version, and the name /
+/// enum / struct table sizes. With the optional `class`
+/// argument, answer that class's flattened slot list (super
+/// chain first, gaps named) with readable property types;
+/// with the optional `enum` argument, answer that enum's
+/// value table. A queried class or enum the schema does not
+/// define is a named refusal.
+pub fn census_usmap(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
+    let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
+    let sha256 = subject.sha256.clone();
+    let schema_bytes = subject.size_bytes;
+    let mut evidence = Evidence::new("census_usmap", "unreal_usmap_schema");
+    evidence.subject = Some(subject);
+    let bytes = std::fs::read(&path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactIntegrityMismatch,
+            format!("cannot read usmap schema: {error}"),
+        )
+    })?;
+    let schema = crate::usmap::parse_usmap(&bytes).map_err(|error| {
+        FathomError::new(
+            ErrorCode::ArtifactIntegrityMismatch,
+            format!("usmap schema refused: {error}"),
+        )
+    })?;
+    evidence.add_finding(Finding::new(
+        "schema",
+        Confidence::Observed,
+        json!({
+            "engine_version": schema.engine_version,
+            "enums": schema.enums.len(),
+            "names": schema.names.len(),
+            "schema_bytes": schema_bytes,
+            "schema_sha256": sha256,
+            "structs": schema.structs.len(),
+            "version": schema.version,
+        }),
+    ));
+    if let Some(raw_class) = args.get("class") {
+        let class = raw_class.as_str().ok_or_else(|| {
+            FathomError::new(ErrorCode::InvalidRequest, "class argument must be a string")
+        })?;
+        let flat = crate::usmap::flatten(&schema, class).map_err(|error| {
+            FathomError::new(
+                ErrorCode::ArtifactIntegrityMismatch,
+                format!("usmap class query refused: {error}"),
+            )
+        })?;
+        let def = schema.structs.get(class);
+        let slots: Vec<Value> = flat
+            .iter()
+            .enumerate()
+            .map(|(index, slot)| match slot {
+                Some(prop) => json!({
+                    "index": index,
+                    "name": prop.name,
+                    "type": prop.ty.describe(),
+                }),
+                None => json!({"index": index, "gap": true}),
+            })
+            .collect();
+        evidence.add_finding(Finding::new(
+            "class",
+            Confidence::Observed,
+            json!({
+                "name": class,
+                "own_prop_count": def.map(|def| def.prop_count),
+                "slot_count": flat.len(),
+                "slots": slots,
+                "super_name": def.and_then(|def| def.super_name.clone()),
+            }),
+        ));
+    }
+    if let Some(raw_enum) = args.get("enum") {
+        let name = raw_enum.as_str().ok_or_else(|| {
+            FathomError::new(ErrorCode::InvalidRequest, "enum argument must be a string")
+        })?;
+        let table = schema.enums.get(name).ok_or_else(|| {
+            FathomError::new(
+                ErrorCode::ArtifactIntegrityMismatch,
+                format!("usmap schema defines no enum named {name}"),
+            )
+        })?;
+        let members: Vec<Value> = table
+            .iter()
+            .map(|(value, member)| json!({"member": member, "value": value}))
+            .collect();
+        evidence.add_finding(Finding::new(
+            "enum",
+            Confidence::Observed,
+            json!({"members": members, "name": name}),
+        ));
+    }
+    evidence.add_unknown(
+        "schema provenance",
+        "a .usmap records the reflection schema of the build that produced it; \
+         whether it matches a given title's build is the caller's evidence, \
+         not something the artefact itself states",
+    );
+    Ok(evidence.to_value())
+}
+
 pub fn census_zen_package(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
     let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
     let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
@@ -2182,6 +2325,8 @@ pub fn census_zen_package(_registry: &Registry, config: &Config, args: &Value) -
         .as_ref()
         .map(|loaded| ZenWalker::new(&loaded.schema, &summary.names));
     let mut schema_class_split: std::collections::BTreeMap<String, (u64, u64)> =
+        std::collections::BTreeMap::new();
+    let mut schema_roundtrip: std::collections::BTreeMap<String, u64> =
         std::collections::BTreeMap::new();
     let mut schema_unresolved: u64 = 0;
     let mut status_counts: std::collections::BTreeMap<String, u64> =
@@ -2219,8 +2364,11 @@ pub fn census_zen_package(_registry: &Registry, config: &Config, args: &Value) -
                 entry.get("kind").and_then(Value::as_str) == Some("unversioned_properties");
             let is_not_decoded = entry.get("status").and_then(Value::as_str) == Some("not_decoded");
             if is_unversioned && is_not_decoded {
-                let (outcome, class) =
+                let (outcome, class, roundtrip) =
                     apply_schema_decode(&bytes, walker, loaded, export, &mut entry, None);
+                if let Some(status) = roundtrip {
+                    *schema_roundtrip.entry(status.to_string()).or_insert(0) += 1;
+                }
                 match (outcome.as_str(), class) {
                     ("decoded", Some(class)) => {
                         schema_class_split.entry(class).or_insert((0, 0)).0 += 1;
@@ -2316,6 +2464,7 @@ pub fn census_zen_package(_registry: &Registry, config: &Config, args: &Value) -
                 "class_split": class_split,
                 "decoded_total": decoded_total,
                 "refused_total": refused_total,
+                "roundtrip": schema_roundtrip,
                 "schema_engine_version": loaded.schema.engine_version,
                 "schema_enums": loaded.schema.enums.len(),
                 "schema_names": loaded.schema.names.len(),
@@ -2667,7 +2816,7 @@ mod zen_tests {
         assert_eq!(entry["status"], json!("not_decoded"));
         let loaded = loaded_fixture(5);
         let mut walker = ZenWalker::new(&loaded.schema, &summary.names);
-        let (outcome, class) = apply_schema_decode(
+        let (outcome, class, _) = apply_schema_decode(
             &bytes,
             &mut walker,
             &loaded,
@@ -2683,6 +2832,7 @@ mod zen_tests {
         assert_eq!(entry["properties"][0]["value"], json!("Rate"));
         assert_eq!(entry["properties"][1]["value"], json!(2.5));
         assert_eq!(entry["native_trailing_bytes"], json!(4));
+        assert_eq!(entry["roundtrip"]["status"], json!("matched"));
     }
 
     #[test]
@@ -2695,7 +2845,7 @@ mod zen_tests {
         let mut entry = census_zen_payload(&bytes, &summary.names, &summary.exports[0].payload);
         let loaded = loaded_fixture(36);
         let mut walker = ZenWalker::new(&loaded.schema, &summary.names);
-        let (outcome, _) = apply_schema_decode(
+        let (outcome, _, _) = apply_schema_decode(
             &bytes,
             &mut walker,
             &loaded,
@@ -2718,7 +2868,7 @@ mod zen_tests {
         let mut loaded = loaded_fixture(5);
         loaded.schema.structs.clear();
         let mut walker = ZenWalker::new(&loaded.schema, &summary.names);
-        let (outcome, class) = apply_schema_decode(
+        let (outcome, class, _) = apply_schema_decode(
             &bytes,
             &mut walker,
             &loaded,

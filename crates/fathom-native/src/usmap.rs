@@ -186,13 +186,29 @@ impl<'a> Reader<'a> {
         ))
     }
 
+    /// The unconsumed tail of the buffer.
+    fn remaining(&self) -> &'a [u8] {
+        &self.bytes[self.pos..]
+    }
+
     /// UE `FString`: i32 length (negative = UTF-16LE units),
     /// the stored bytes include a trailing null, which is
     /// dropped. Mirrors the proven reader exactly.
     fn fstring(&mut self) -> SResult<String> {
+        Ok(self.fstring_raw()?.text)
+    }
+
+    /// Read an `FString` keeping the stored form (length
+    /// word + raw bytes) beside the lossy text rendering, so
+    /// a decoded value can be re-serialised byte-exactly.
+    fn fstring_raw(&mut self) -> SResult<WalkFString> {
         let count = self.i32()?;
         if count == 0 {
-            return Ok(String::new());
+            return Ok(WalkFString {
+                count,
+                raw: Vec::new(),
+                text: String::new(),
+            });
         }
         if count < 0 {
             let units = count.unsigned_abs() as usize;
@@ -208,11 +224,19 @@ impl<'a> Reader<'a> {
                 .iter()
                 .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
                 .collect();
-            return Ok(String::from_utf16_lossy(&wide));
+            return Ok(WalkFString {
+                count,
+                raw: raw.to_vec(),
+                text: String::from_utf16_lossy(&wide),
+            });
         }
         let raw = self.take(count as usize)?;
         let body = raw.get(..raw.len().saturating_sub(1)).unwrap_or(&[]);
-        Ok(String::from_utf8_lossy(body).into_owned())
+        Ok(WalkFString {
+            count,
+            raw: raw.to_vec(),
+            text: String::from_utf8_lossy(body).into_owned(),
+        })
     }
 }
 
@@ -260,6 +284,59 @@ pub enum PropType {
     VerseDynamic,
     VerseFunction,
     Unknown(u8),
+}
+
+impl PropType {
+    /// A readable rendering of the type, for schema queries:
+    /// leaf types by their engine names, containers composed
+    /// (`Array<...>`, `Map<... , ...>`, `Enum<E> of ...`).
+    pub fn describe(&self) -> String {
+        match self {
+            PropType::Byte => "ByteProperty".to_string(),
+            PropType::Bool => "BoolProperty".to_string(),
+            PropType::Int => "IntProperty".to_string(),
+            PropType::Int8 => "Int8Property".to_string(),
+            PropType::Int16 => "Int16Property".to_string(),
+            PropType::Int64 => "Int64Property".to_string(),
+            PropType::UInt16 => "UInt16Property".to_string(),
+            PropType::UInt32 => "UInt32Property".to_string(),
+            PropType::UInt64 => "UInt64Property".to_string(),
+            PropType::Float => "FloatProperty".to_string(),
+            PropType::Double => "DoubleProperty".to_string(),
+            PropType::Name => "NameProperty".to_string(),
+            PropType::Object => "ObjectProperty".to_string(),
+            PropType::Class => "ClassProperty".to_string(),
+            PropType::WeakObject => "WeakObjectProperty".to_string(),
+            PropType::LazyObject => "LazyObjectProperty".to_string(),
+            PropType::Interface => "InterfaceProperty".to_string(),
+            PropType::AssetObject => "AssetObjectProperty".to_string(),
+            PropType::SoftObject => "SoftObjectProperty".to_string(),
+            PropType::SoftClass => "SoftClassProperty".to_string(),
+            PropType::Str => "StrProperty".to_string(),
+            PropType::Utf8Str => "Utf8StrProperty".to_string(),
+            PropType::AnsiStr => "AnsiStrProperty".to_string(),
+            PropType::Text => "TextProperty".to_string(),
+            PropType::Delegate => "DelegateProperty".to_string(),
+            PropType::MulticastDelegate => "MulticastDelegateProperty".to_string(),
+            PropType::MulticastInlineDelegate => "MulticastInlineDelegateProperty".to_string(),
+            PropType::FieldPath => "FieldPathProperty".to_string(),
+            PropType::VerseString => "VerseStringProperty".to_string(),
+            PropType::VerseDynamic => "VerseDynamicProperty".to_string(),
+            PropType::VerseFunction => "VerseFunctionProperty".to_string(),
+            PropType::Array(inner) => format!("ArrayProperty<{}>", inner.describe()),
+            PropType::Set(inner) => format!("SetProperty<{}>", inner.describe()),
+            PropType::Map(key, value) => {
+                format!("MapProperty<{}, {}>", key.describe(), value.describe())
+            }
+            PropType::Optional(inner) => format!("OptionalProperty<{}>", inner.describe()),
+            PropType::Struct(name) => format!("StructProperty<{name}>"),
+            PropType::Enum { inner, enum_name } => match enum_name {
+                Some(name) => format!("EnumProperty<{name}> of {}", inner.describe()),
+                None => format!("EnumProperty of {}", inner.describe()),
+            },
+            PropType::Unknown(tag) => format!("UnknownProperty({tag})"),
+        }
+    }
 }
 
 /// One serialized property slot definition.
@@ -891,6 +968,317 @@ pub struct DecodedStream {
     pub trailing_bytes: usize,
 }
 
+/// An `FString` as stored: the length word and the raw
+/// stored bytes (trailing null included), plus the decoded
+/// text the readers render. The raw form is what the
+/// re-serialiser writes back, so a lossy text decode can
+/// never silently change the bytes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WalkFString {
+    /// The stored length word (negative = UTF-16LE units).
+    pub count: i32,
+    /// The stored bytes after the length word.
+    pub raw: Vec<u8>,
+    /// The decoded text (lossy, as the readers render it).
+    pub text: String,
+}
+
+/// One mapped name as stored: the raw index word and the
+/// number word of an `FMappedName`.
+pub type WalkName = (u32, u32);
+
+/// One property value in typed form: everything the
+/// re-serialiser needs to reproduce the exact bytes the
+/// walker consumed (raw name words, raw float bits, set/map
+/// removed elements, native-struct fields). The JSON the
+/// census emits is rendered from this tree, so the decode
+/// and the re-serialisation can never drift apart.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WalkValue {
+    /// `ByteProperty` value byte.
+    Byte(u8),
+    /// `BoolProperty` value (stored as one byte).
+    Bool(u8),
+    /// `IntProperty` value.
+    Int(i32),
+    /// `Int8Property` value.
+    Int8(i8),
+    /// `Int16Property` value.
+    Int16(i16),
+    /// `Int64Property` value.
+    Int64(i64),
+    /// `UInt16Property` value.
+    UInt16(u16),
+    /// `UInt32Property` value.
+    UInt32(u32),
+    /// `UInt64Property` value.
+    UInt64(u64),
+    /// `FloatProperty` value (exact bits).
+    Float(f32),
+    /// `DoubleProperty` value (exact bits).
+    Double(f64),
+    /// `NameProperty` value: a mapped name.
+    Name(WalkName),
+    /// Object-family value: an `FPackageIndex`.
+    PackageIndex(i32),
+    /// `SoftObjectProperty` / `SoftClassProperty` value.
+    SoftObject {
+        /// Package name.
+        package: WalkName,
+        /// Asset name.
+        asset: WalkName,
+        /// Sub-path string, as stored.
+        sub_path: WalkFString,
+    },
+    /// `StrProperty`-family value, as stored.
+    Str(WalkFString),
+    /// `EnumProperty` value: the inner value plus the
+    /// schema enum name it renders through.
+    Enum {
+        /// The inner (underlying) value.
+        inner: Box<WalkValue>,
+        /// The enum's schema name, when the schema names one.
+        enum_name: Option<String>,
+    },
+    /// A struct value serialised as a nested unversioned
+    /// stream.
+    StructStream {
+        /// The struct (schema class) name.
+        name: String,
+        /// The nested stream.
+        stream: WalkStream,
+    },
+    /// A struct value in the engine's native
+    /// (`WithSerializer`) binary form.
+    Native(WalkNative),
+    /// `ArrayProperty` elements.
+    Array(Vec<WalkValue>),
+    /// `SetProperty` value: removed elements (serialised
+    /// first) and the live elements.
+    Set {
+        /// Elements removed by the serialisation.
+        removed: Vec<WalkValue>,
+        /// The live elements.
+        items: Vec<WalkValue>,
+    },
+    /// `MapProperty` value: removed pairs and live pairs.
+    Map {
+        /// Pairs removed by the serialisation.
+        removed: Vec<(WalkValue, WalkValue)>,
+        /// The live key/value pairs.
+        pairs: Vec<(WalkValue, WalkValue)>,
+    },
+    /// `OptionalProperty` value: the presence byte's
+    /// payload, when present.
+    Optional(Option<Box<WalkValue>>),
+    /// `DelegateProperty` / inline multicast delegate.
+    Delegate {
+        /// Owning object package index.
+        package_index: i32,
+        /// Delegate name.
+        name: WalkName,
+    },
+    /// `MulticastDelegateProperty` bindings.
+    MulticastDelegate(Vec<(i32, WalkName)>),
+    /// `FieldPathProperty` value.
+    FieldPath {
+        /// The field path's mapped names.
+        path: Vec<WalkName>,
+        /// The owner package index.
+        owner: i32,
+    },
+    /// `TextProperty` value.
+    Text(WalkText),
+}
+
+/// One `FText` value, by history kind (the only kinds the
+/// reader accepts; any other kind refuses at decode).
+#[derive(Clone, Debug, PartialEq)]
+pub enum WalkText {
+    /// History 0: namespace / key / source strings.
+    Base {
+        /// The text flags byte.
+        flags: u8,
+        /// Namespace string, as stored.
+        namespace: WalkFString,
+        /// Key string, as stored.
+        key: WalkFString,
+        /// Source string, as stored.
+        source: WalkFString,
+    },
+    /// History -1: no payload beyond the flags.
+    None {
+        /// The text flags byte.
+        flags: u8,
+    },
+    /// History 17: a string-table id and key.
+    StringTable {
+        /// The text flags byte.
+        flags: u8,
+        /// The string table id.
+        table: u64,
+        /// Key string, as stored.
+        key: WalkFString,
+    },
+}
+
+/// A float in its stored width (channel values and
+/// defaults are f32 in float channels, f64 in double ones).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WalkFloat {
+    /// A 32-bit float.
+    F32(f32),
+    /// A 64-bit float.
+    F64(f64),
+}
+
+/// One natively serialised channel key: the key value and
+/// the shared tangent block, byte for byte as stored
+/// (including the padding byte the JSON rendering omits).
+#[derive(Clone, Debug, PartialEq)]
+pub struct WalkChannelValue {
+    /// The key value.
+    pub value: WalkFloat,
+    /// Arrive tangent.
+    pub arrive: f64,
+    /// Leave tangent.
+    pub leave: f64,
+    /// Arrive tangent weight.
+    pub arrive_weight: f32,
+    /// Interpolation mode byte.
+    pub interp_mode: u8,
+    /// Tangent mode byte.
+    pub tangent_mode: u8,
+    /// Tangent weight mode byte.
+    pub weight_mode: u8,
+    /// The stored padding byte.
+    pub padding: u8,
+}
+
+/// One natively serialised (`WithSerializer`) struct value,
+/// in the native table's layouts.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WalkNative {
+    /// `FrameNumber`: a bare frame value.
+    FrameNumber(i32),
+    /// `MovieSceneFrameRange`: (bound type byte, value)
+    /// bounds, lower then upper.
+    FrameRange {
+        /// Lower bound.
+        lower: (u8, i32),
+        /// Upper bound.
+        upper: (u8, i32),
+    },
+    /// A MovieScene float/double channel.
+    Channel {
+        /// Struct name (`MovieSceneFloatChannel` or
+        /// `MovieSceneDoubleChannel`).
+        name: String,
+        /// Whether the channel is the double form.
+        double: bool,
+        /// Pre-infinity extrapolation byte.
+        pre: u8,
+        /// Post-infinity extrapolation byte.
+        post: u8,
+        /// Key times.
+        times: Vec<i32>,
+        /// Key values, paired with `times`.
+        values: Vec<WalkChannelValue>,
+        /// Default value.
+        default: WalkFloat,
+        /// Whether a default value is set.
+        has_default: bool,
+        /// Tick resolution numerator.
+        tick_num: i32,
+        /// Tick resolution denominator.
+        tick_den: i32,
+        /// Key handles as (handle, frame) pairs, as stored.
+        handles: Vec<(i32, i32)>,
+    },
+    /// Fixed f64 vectors (`Vector`, `Rotator`, `Vector2D`,
+    /// `Vector4`, `Quat`).
+    Floats(Vec<f64>),
+    /// `LinearColor`: four f32 components.
+    LinearColor([f32; 4]),
+    /// `Color`: four bytes.
+    Color([u8; 4]),
+    /// `Guid`: sixteen bytes.
+    Guid([u8; 16]),
+    /// `IntPoint` / `IntVector`: two or three i32s.
+    Ints(Vec<i32>),
+    /// `Box`: min/max f64 triples and the valid byte.
+    Box {
+        /// Minimum corner.
+        min: [f64; 3],
+        /// Maximum corner.
+        max: [f64; 3],
+        /// The `valid` byte, as stored.
+        valid: u8,
+    },
+    /// `Sphere`: center and radius.
+    Sphere {
+        /// Center.
+        center: [f64; 3],
+        /// Radius.
+        r: f64,
+    },
+    /// `Plane`: base point and w.
+    Plane {
+        /// Base point.
+        base: [f64; 3],
+        /// W component.
+        w: f64,
+    },
+}
+
+/// One slot of a decoded unversioned stream: a zero slot
+/// (signalled through the zero mask, no bytes stored) or a
+/// stored value. A zero slot's name is `None` for a schema
+/// gap slot and `Some` for a declared slot.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WalkSlot {
+    /// A zero-valued slot (name when the schema declares it).
+    Zero(Option<String>),
+    /// A stored value slot: property name and typed value.
+    Value(String, WalkValue),
+}
+
+/// One decoded unversioned property stream in typed form:
+/// the fragment list exactly as the header carried it and
+/// the slots in flattened order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WalkStream {
+    /// Fragment headers as (skip, has-zero-mask, value count).
+    pub fragments: Vec<(u16, bool, u16)>,
+    /// Slots in flattened schema order.
+    pub slots: Vec<WalkSlot>,
+}
+
+/// One stream decoded in typed form: the stream plus the
+/// payload bytes after it (the class's native
+/// serialization tail, carried verbatim).
+#[derive(Debug)]
+pub struct TypedStream {
+    /// The decoded property stream.
+    pub stream: WalkStream,
+    /// Bytes after the property stream within the payload.
+    pub trailing: Vec<u8>,
+}
+
+/// The outcome of re-serialising a decoded stream and
+/// reconciling it against the original payload bytes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoundTrip {
+    /// Whether the re-serialisation is byte-identical.
+    pub matched: bool,
+    /// Length of the re-serialised stream (property stream
+    /// plus trailing bytes).
+    pub encoded_bytes: usize,
+    /// Offset of the first differing byte, when the two
+    /// differ (or where the shorter one ends).
+    pub first_divergence: Option<usize>,
+}
+
 /// The unversioned-stream walker: decodes payloads against
 /// a parsed schema and a package's name map.
 pub struct ZenWalker<'a> {
@@ -922,18 +1310,160 @@ impl<'a> ZenWalker<'a> {
     /// disagreement with the schema is a refusal carrying
     /// the reason; the caller classifies it `schema_mismatch`.
     pub fn decode(&mut self, payload: &[u8], class: &str) -> SResult<DecodedStream> {
-        let mut cursor = Reader::new(payload);
-        let properties = self.walk_struct(&mut cursor, class, 0)?;
+        let typed = self.decode_typed(payload, class)?;
         Ok(DecodedStream {
-            properties,
-            trailing_bytes: payload.len() - cursor.pos,
+            properties: self.render_stream(&typed.stream)?,
+            trailing_bytes: typed.trailing.len(),
         })
     }
 
-    /// Read one `FMappedName` against the package name map.
-    fn mapped_name(&self, cursor: &mut Reader<'_>) -> SResult<String> {
-        let raw = cursor.u32()?;
-        let number = cursor.u32()?;
+    /// Decode one export payload into typed form: the
+    /// stream the re-serialiser consumes, plus the trailing
+    /// bytes carried verbatim.
+    pub fn decode_typed(&mut self, payload: &[u8], class: &str) -> SResult<TypedStream> {
+        let mut cursor = Reader::new(payload);
+        let stream = self.walk_stream(&mut cursor, class, 0)?;
+        Ok(TypedStream {
+            stream,
+            trailing: cursor.remaining().to_vec(),
+        })
+    }
+
+    /// Decode a payload, re-serialise the decoded stream,
+    /// and reconcile the result against the original bytes
+    /// (property stream plus trailing bytes). A decode or
+    /// encode refusal is this call's refusal; a byte
+    /// difference is a reported `RoundTrip`, not a refusal —
+    /// the caller decides what a mismatch means.
+    pub fn round_trip(
+        &mut self,
+        payload: &[u8],
+        class: &str,
+    ) -> SResult<(DecodedStream, RoundTrip)> {
+        let typed = self.decode_typed(payload, class)?;
+        let mut encoded = self.encode(&typed.stream, class)?;
+        encoded.extend_from_slice(&typed.trailing);
+        let matched = encoded == payload;
+        let first_divergence = if matched {
+            None
+        } else {
+            Some(
+                encoded
+                    .iter()
+                    .zip(payload.iter())
+                    .position(|(a, b)| a != b)
+                    .unwrap_or_else(|| encoded.len().min(payload.len())),
+            )
+        };
+        let report = RoundTrip {
+            matched,
+            encoded_bytes: encoded.len(),
+            first_divergence,
+        };
+        Ok((
+            DecodedStream {
+                properties: self.render_stream(&typed.stream)?,
+                trailing_bytes: typed.trailing.len(),
+            },
+            report,
+        ))
+    }
+
+    /// Re-serialise one typed stream as class `class`: the
+    /// fragment headers, the recomputed zero mask, and every
+    /// stored value re-encoded from its typed form. The
+    /// stream's slots are checked against the schema's
+    /// flattened slots as they are written — a slot that
+    /// disagrees with the schema refuses the encode.
+    pub fn encode(&mut self, stream: &WalkStream, class: &str) -> SResult<Vec<u8>> {
+        let slots = self.flat(class)?.clone();
+        let mut out: Vec<u8> = Vec::new();
+        // Fragment headers.
+        let fragment_count = stream.fragments.len();
+        for (index, (skip, has_zero, value_num)) in stream.fragments.iter().enumerate() {
+            let is_last = index + 1 == fragment_count;
+            let packed = u32::from(*skip)
+                | u32::from(*has_zero) << 7
+                | u32::from(is_last) << 8
+                | u32::from(*value_num) << 9;
+            let packed =
+                u16::try_from(packed).map_err(|_| serr("fragment header overflows u16"))?;
+            out.extend_from_slice(&packed.to_le_bytes());
+        }
+        // Zero mask, recomputed from the slots under the
+        // fragments that carry one.
+        let mut zero_bits: Vec<bool> = Vec::new();
+        let mut slot_cursor = 0usize;
+        for (_, has_zero, value_num) in &stream.fragments {
+            for _ in 0..*value_num {
+                let slot = stream
+                    .slots
+                    .get(slot_cursor)
+                    .ok_or_else(|| serr("stream ends inside its fragment list during encode"))?;
+                if *has_zero {
+                    zero_bits.push(matches!(slot, WalkSlot::Zero(_)));
+                }
+                slot_cursor += 1;
+            }
+        }
+        if slot_cursor != stream.slots.len() {
+            return Err(serr(format!(
+                "stream carries {} slots but its fragments cover {slot_cursor}",
+                stream.slots.len()
+            )));
+        }
+        if !zero_bits.is_empty() {
+            let mask_bytes = if zero_bits.len() <= 8 {
+                1
+            } else if zero_bits.len() <= 16 {
+                2
+            } else {
+                zero_bits.len().div_ceil(32) * 4
+            };
+            let mut mask = vec![0u8; mask_bytes];
+            for (bit, is_zero) in zero_bits.iter().enumerate() {
+                if *is_zero {
+                    mask[bit / 8] |= 1 << (bit % 8);
+                }
+            }
+            out.extend_from_slice(&mask);
+        }
+        // Values, in fragment order, checked against the
+        // flattened schema slots.
+        let mut slot_index = 0usize;
+        let mut slot_cursor = 0usize;
+        for (skip, _, value_num) in &stream.fragments {
+            slot_index += usize::from(*skip);
+            for _ in 0..*value_num {
+                let prop = slots.get(slot_index).ok_or_else(|| {
+                    serr(format!(
+                        "slot {slot_index} beyond schema slots {} for {class}",
+                        slots.len()
+                    ))
+                })?;
+                let slot = &stream.slots[slot_cursor];
+                match (prop, slot) {
+                    (None, WalkSlot::Zero(None)) => {}
+                    (Some(prop), WalkSlot::Zero(Some(name))) if name == &prop.name => {}
+                    (Some(prop), WalkSlot::Value(name, value)) if name == &prop.name => {
+                        self.encode_value(&mut out, value, &prop.ty)?;
+                    }
+                    _ => {
+                        return Err(serr(format!(
+                            "slot {slot_index} of the stream disagrees with the schema for {class}"
+                        )));
+                    }
+                }
+                slot_cursor += 1;
+                slot_index += 1;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Render one mapped name from its stored words.
+    fn render_mapped(&self, name: WalkName) -> SResult<String> {
+        let (raw, number) = name;
         let index = raw & 0x3FFF_FFFF;
         let base = self
             .names
@@ -952,8 +1482,223 @@ impl<'a> ZenWalker<'a> {
         }
     }
 
+    /// Read one `FMappedName` against the package name map,
+    /// validating the index as the proven reader did.
+    fn read_mapped(&self, cursor: &mut Reader<'_>) -> SResult<WalkName> {
+        let raw = cursor.u32()?;
+        let number = cursor.u32()?;
+        self.render_mapped((raw, number))?;
+        Ok((raw, number))
+    }
+
+    /// Render a typed stream as the census's property rows.
+    fn render_stream(&self, stream: &WalkStream) -> SResult<Value> {
+        let mut out: Vec<Value> = Vec::with_capacity(stream.slots.len());
+        for slot in &stream.slots {
+            match slot {
+                WalkSlot::Zero(name) => {
+                    out.push(json!({
+                        "name": name,
+                        "value": Value::Null,
+                        "zero": true,
+                    }));
+                }
+                WalkSlot::Value(name, value) => {
+                    out.push(json!({"name": name, "value": self.render_value(value)?}));
+                }
+            }
+        }
+        Ok(Value::Array(out))
+    }
+
+    /// Render one typed value in the census's JSON grammar.
+    fn render_value(&self, value: &WalkValue) -> SResult<Value> {
+        Ok(match value {
+            WalkValue::Byte(v) => json!(v),
+            WalkValue::Bool(v) => json!(*v != 0),
+            WalkValue::Int(v) => json!(v),
+            WalkValue::Int8(v) => json!(v),
+            WalkValue::Int16(v) => json!(v),
+            WalkValue::Int64(v) => json!(v),
+            WalkValue::UInt16(v) => json!(v),
+            WalkValue::UInt32(v) => json!(v),
+            WalkValue::UInt64(v) => json!(v),
+            WalkValue::Float(v) => fnum(f64::from(*v)),
+            WalkValue::Double(v) => fnum(*v),
+            WalkValue::Name(name) => json!(self.render_mapped(*name)?),
+            WalkValue::PackageIndex(v) => json!({"package_index": v}),
+            WalkValue::SoftObject {
+                package,
+                asset,
+                sub_path,
+            } => json!({
+                "package": self.render_mapped(*package)?,
+                "asset": self.render_mapped(*asset)?,
+                "sub_path": sub_path.text,
+            }),
+            WalkValue::Str(text) => json!(text.text),
+            WalkValue::Enum { inner, enum_name } => {
+                let raw = self.render_value(inner)?;
+                render_enum(enum_name.as_deref(), &self.schema.enums, &raw)
+            }
+            WalkValue::StructStream { name, stream } => json!({
+                "struct": name,
+                "properties": self.render_stream(stream)?,
+            }),
+            WalkValue::Native(native) => self.render_native(native)?,
+            WalkValue::Array(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for item in items {
+                    out.push(self.render_value(item)?);
+                }
+                Value::Array(out)
+            }
+            WalkValue::Set { items, .. } => {
+                let mut out = Vec::with_capacity(items.len());
+                for item in items {
+                    out.push(self.render_value(item)?);
+                }
+                Value::Array(out)
+            }
+            WalkValue::Map { pairs, .. } => {
+                let mut out = Vec::with_capacity(pairs.len());
+                for (key, value) in pairs {
+                    out.push(json!({
+                        "key": self.render_value(key)?,
+                        "value": self.render_value(value)?,
+                    }));
+                }
+                Value::Array(out)
+            }
+            WalkValue::Optional(inner) => match inner {
+                None => Value::Null,
+                Some(inner) => self.render_value(inner)?,
+            },
+            WalkValue::Delegate {
+                package_index,
+                name,
+            } => json!({
+                "package_index": package_index,
+                "name": self.render_mapped(*name)?,
+            }),
+            WalkValue::MulticastDelegate(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for (package_index, name) in items {
+                    out.push(json!({
+                        "package_index": package_index,
+                        "name": self.render_mapped(*name)?,
+                    }));
+                }
+                Value::Array(out)
+            }
+            WalkValue::FieldPath { path, owner } => {
+                let mut names = Vec::with_capacity(path.len());
+                for name in path {
+                    names.push(json!(self.render_mapped(*name)?));
+                }
+                json!({"path": names, "owner": owner})
+            }
+            WalkValue::Text(text) => render_text(text),
+        })
+    }
+
+    /// Render one native struct value in the census's JSON
+    /// grammar.
+    fn render_native(&self, native: &WalkNative) -> SResult<Value> {
+        Ok(match native {
+            WalkNative::FrameNumber(value) => json!(value),
+            WalkNative::FrameRange { lower, upper } => json!({
+                "struct": "MovieSceneFrameRange",
+                "properties": [
+                    {"name": "LowerBound", "value": render_frame_range_bound(*lower)?},
+                    {"name": "UpperBound", "value": render_frame_range_bound(*upper)?},
+                ],
+            }),
+            WalkNative::Channel {
+                name,
+                double,
+                pre,
+                post,
+                times,
+                values,
+                default,
+                has_default,
+                tick_num,
+                tick_den,
+                handles,
+            } => {
+                let mut rendered_values = Vec::with_capacity(values.len());
+                for value in values {
+                    rendered_values.push(render_channel_value(value, *double));
+                }
+                let mut rendered_handles = Vec::with_capacity(handles.len());
+                for (handle, frame) in handles {
+                    rendered_handles.push(json!({"frame": frame, "key_handle": handle}));
+                }
+                json!({
+                    "struct": name,
+                    "properties": [
+                        {"name": "PreInfinityExtrap", "value": pre},
+                        {"name": "PostInfinityExtrap", "value": post},
+                        {"name": "Times", "value": times},
+                        {"name": "Values", "value": rendered_values},
+                        {"name": "DefaultValue", "value": render_walk_float(*default)},
+                        {"name": "bHasDefaultValue", "value": has_default},
+                        {"name": "KeyHandles", "value": rendered_handles},
+                        {"name": "TickResolution", "value": {
+                            "struct": "FrameRate",
+                            "properties": [
+                                {"name": "Numerator", "value": tick_num},
+                                {"name": "Denominator", "value": tick_den},
+                            ],
+                        }},
+                    ],
+                })
+            }
+            WalkNative::Floats(values) => {
+                let mut out = Vec::with_capacity(values.len());
+                for value in values {
+                    out.push(fnum(*value));
+                }
+                Value::Array(out)
+            }
+            WalkNative::LinearColor(components) => {
+                let mut out = Vec::with_capacity(4);
+                for component in components {
+                    out.push(fnum(f64::from(*component)));
+                }
+                Value::Array(out)
+            }
+            WalkNative::Color(raw) => json!(raw.to_vec()),
+            WalkNative::Guid(raw) => json!(
+                raw.iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>()
+            ),
+            WalkNative::Ints(values) => json!(values),
+            WalkNative::Box { min, max, valid } => json!({
+                "min": render_f64s(min),
+                "max": render_f64s(max),
+                "valid": valid,
+            }),
+            WalkNative::Sphere { center, r } => json!({
+                "center": render_f64s(center),
+                "r": fnum(*r),
+            }),
+            WalkNative::Plane { base, w } => json!({
+                "base": render_f64s(base),
+                "w": fnum(*w),
+            }),
+        })
+    }
+
     /// Walk one unversioned property stream for `class`.
-    fn walk_struct(&mut self, cursor: &mut Reader<'_>, class: &str, depth: u32) -> SResult<Value> {
+    fn walk_stream(
+        &mut self,
+        cursor: &mut Reader<'_>,
+        class: &str,
+        depth: u32,
+    ) -> SResult<WalkStream> {
         if depth > WALK_DEPTH_MAX {
             return Err(serr("nesting depth cap exceeded"));
         }
@@ -994,19 +1739,19 @@ impl<'a> ZenWalker<'a> {
                 zero_mask.push(raw[bit / 8] >> (bit % 8) & 1 == 1);
             }
         }
-        let mut out: Vec<Value> = Vec::new();
+        let mut out: Vec<WalkSlot> = Vec::new();
         let mut slot_index: usize = 0;
         let mut zero_index: usize = 0;
-        for (skip, has_zero, value_num) in fragments {
-            slot_index += usize::from(skip);
-            for _ in 0..value_num {
+        for (skip, has_zero, value_num) in &fragments {
+            slot_index += usize::from(*skip);
+            for _ in 0..*value_num {
                 let prop = slots.get(slot_index).ok_or_else(|| {
                     serr(format!(
                         "slot {slot_index} beyond schema slots {} for {class}",
                         slots.len()
                     ))
                 })?;
-                let nonzero = if has_zero {
+                let nonzero = if *has_zero {
                     let is_zero = zero_mask.get(zero_index).copied().unwrap_or(false);
                     zero_index += 1;
                     !is_zero
@@ -1020,23 +1765,24 @@ impl<'a> ZenWalker<'a> {
                                 "nonzero value at gap slot {slot_index} in {class}"
                             )));
                         }
-                        out.push(json!({"name": Value::Null, "value": Value::Null, "zero": true}));
+                        out.push(WalkSlot::Zero(None));
                     }
                     Some(prop) => {
                         if nonzero {
-                            let value = self.read_value(cursor, &prop.ty, depth)?;
-                            out.push(json!({"name": prop.name, "value": value}));
+                            let value = self.read_typed(cursor, &prop.ty, depth)?;
+                            out.push(WalkSlot::Value(prop.name.clone(), value));
                         } else {
-                            out.push(
-                                json!({"name": prop.name, "value": Value::Null, "zero": true}),
-                            );
+                            out.push(WalkSlot::Zero(Some(prop.name.clone())));
                         }
                     }
                 }
                 slot_index += 1;
             }
         }
-        Ok(Value::Array(out))
+        Ok(WalkStream {
+            fragments,
+            slots: out,
+        })
     }
 
     /// Read a collection element count, bounded.
@@ -1048,105 +1794,129 @@ impl<'a> ZenWalker<'a> {
         Ok(count)
     }
 
-    /// Read one value of the given schema type.
-    fn read_value(&mut self, cursor: &mut Reader<'_>, ty: &PropType, depth: u32) -> SResult<Value> {
+    /// Read one value of the given schema type, in typed
+    /// form.
+    fn read_typed(
+        &mut self,
+        cursor: &mut Reader<'_>,
+        ty: &PropType,
+        depth: u32,
+    ) -> SResult<WalkValue> {
         match ty {
-            PropType::Byte => Ok(json!(cursor.u8()?)),
-            PropType::Bool => Ok(json!(cursor.u8()? != 0)),
-            PropType::Int => Ok(json!(cursor.i32()?)),
-            PropType::Int8 => Ok(json!(cursor.i8()?)),
-            PropType::Int16 => Ok(json!(cursor.i16()?)),
-            PropType::Int64 => Ok(json!(cursor.i64()?)),
-            PropType::UInt16 => Ok(json!(cursor.u16()?)),
-            PropType::UInt32 => Ok(json!(cursor.u32()?)),
-            PropType::UInt64 => Ok(json!(cursor.u64()?)),
-            PropType::Float => Ok(fnum(f64::from(cursor.f32()?))),
-            PropType::Double => Ok(fnum(cursor.f64()?)),
-            PropType::Name => Ok(json!(self.mapped_name(cursor)?)),
+            PropType::Byte => Ok(WalkValue::Byte(cursor.u8()?)),
+            PropType::Bool => Ok(WalkValue::Bool(cursor.u8()?)),
+            PropType::Int => Ok(WalkValue::Int(cursor.i32()?)),
+            PropType::Int8 => Ok(WalkValue::Int8(cursor.i8()?)),
+            PropType::Int16 => Ok(WalkValue::Int16(cursor.i16()?)),
+            PropType::Int64 => Ok(WalkValue::Int64(cursor.i64()?)),
+            PropType::UInt16 => Ok(WalkValue::UInt16(cursor.u16()?)),
+            PropType::UInt32 => Ok(WalkValue::UInt32(cursor.u32()?)),
+            PropType::UInt64 => Ok(WalkValue::UInt64(cursor.u64()?)),
+            PropType::Float => Ok(WalkValue::Float(cursor.f32()?)),
+            PropType::Double => Ok(WalkValue::Double(cursor.f64()?)),
+            PropType::Name => Ok(WalkValue::Name(self.read_mapped(cursor)?)),
             PropType::Object
             | PropType::Class
             | PropType::WeakObject
             | PropType::LazyObject
             | PropType::Interface
-            | PropType::AssetObject => Ok(json!({"package_index": cursor.i32()?})),
+            | PropType::AssetObject => Ok(WalkValue::PackageIndex(cursor.i32()?)),
             PropType::SoftObject | PropType::SoftClass => {
-                let package = self.mapped_name(cursor)?;
-                let asset = self.mapped_name(cursor)?;
-                let sub_path = cursor.fstring()?;
-                Ok(json!({"package": package, "asset": asset, "sub_path": sub_path}))
+                let package = self.read_mapped(cursor)?;
+                let asset = self.read_mapped(cursor)?;
+                let sub_path = cursor.fstring_raw()?;
+                Ok(WalkValue::SoftObject {
+                    package,
+                    asset,
+                    sub_path,
+                })
             }
-            PropType::Str | PropType::Utf8Str | PropType::AnsiStr => Ok(json!(cursor.fstring()?)),
+            PropType::Str | PropType::Utf8Str | PropType::AnsiStr => {
+                Ok(WalkValue::Str(cursor.fstring_raw()?))
+            }
             PropType::Enum { inner, enum_name } => {
-                let raw = self.read_value(cursor, inner, depth)?;
-                Ok(render_enum(enum_name.as_deref(), &self.schema.enums, &raw))
+                let raw = self.read_typed(cursor, inner, depth)?;
+                Ok(WalkValue::Enum {
+                    inner: Box::new(raw),
+                    enum_name: enum_name.clone(),
+                })
             }
-            PropType::Struct(name) => self.read_struct(cursor, name, depth),
+            PropType::Struct(name) => self.read_struct_typed(cursor, name, depth),
             PropType::Array(inner) => {
                 let count = self.count(cursor, "array")?;
                 let mut items = Vec::with_capacity(count as usize);
                 for _ in 0..count {
-                    items.push(self.read_value(cursor, inner, depth + 1)?);
+                    items.push(self.read_typed(cursor, inner, depth + 1)?);
                 }
-                Ok(Value::Array(items))
+                Ok(WalkValue::Array(items))
             }
             PropType::Set(inner) => {
-                let removed = self.count(cursor, "set removed")?;
-                for _ in 0..removed {
-                    self.read_value(cursor, inner, depth + 1)?;
+                let removed_count = self.count(cursor, "set removed")?;
+                let mut removed = Vec::with_capacity(removed_count as usize);
+                for _ in 0..removed_count {
+                    removed.push(self.read_typed(cursor, inner, depth + 1)?);
                 }
                 let count = self.count(cursor, "set")?;
                 let mut items = Vec::with_capacity(count as usize);
                 for _ in 0..count {
-                    items.push(self.read_value(cursor, inner, depth + 1)?);
+                    items.push(self.read_typed(cursor, inner, depth + 1)?);
                 }
-                Ok(Value::Array(items))
+                Ok(WalkValue::Set { removed, items })
             }
             PropType::Map(key_ty, value_ty) => {
-                let removed = self.count(cursor, "map removed")?;
-                for _ in 0..removed {
-                    self.read_value(cursor, key_ty, depth + 1)?;
+                let removed_count = self.count(cursor, "map removed")?;
+                let mut removed = Vec::with_capacity(removed_count as usize);
+                for _ in 0..removed_count {
+                    let key = self.read_typed(cursor, key_ty, depth + 1)?;
+                    let value = self.read_typed(cursor, value_ty, depth + 1)?;
+                    removed.push((key, value));
                 }
                 let count = self.count(cursor, "map")?;
                 let mut pairs = Vec::with_capacity(count as usize);
                 for _ in 0..count {
-                    let key = self.read_value(cursor, key_ty, depth + 1)?;
-                    let value = self.read_value(cursor, value_ty, depth + 1)?;
-                    pairs.push(json!({"key": key, "value": value}));
+                    let key = self.read_typed(cursor, key_ty, depth + 1)?;
+                    let value = self.read_typed(cursor, value_ty, depth + 1)?;
+                    pairs.push((key, value));
                 }
-                Ok(Value::Array(pairs))
+                Ok(WalkValue::Map { removed, pairs })
             }
             PropType::Optional(inner) => {
                 if cursor.u8()? == 0 {
-                    Ok(Value::Null)
+                    Ok(WalkValue::Optional(None))
                 } else {
-                    self.read_value(cursor, inner, depth)
+                    Ok(WalkValue::Optional(Some(Box::new(
+                        self.read_typed(cursor, inner, depth)?,
+                    ))))
                 }
             }
             PropType::Delegate | PropType::MulticastInlineDelegate => {
                 let package_index = cursor.i32()?;
-                let name = self.mapped_name(cursor)?;
-                Ok(json!({"package_index": package_index, "name": name}))
+                let name = self.read_mapped(cursor)?;
+                Ok(WalkValue::Delegate {
+                    package_index,
+                    name,
+                })
             }
             PropType::MulticastDelegate => {
                 let count = self.count(cursor, "delegate")?;
                 let mut items = Vec::with_capacity(count as usize);
                 for _ in 0..count {
                     let package_index = cursor.i32()?;
-                    let name = self.mapped_name(cursor)?;
-                    items.push(json!({"package_index": package_index, "name": name}));
+                    let name = self.read_mapped(cursor)?;
+                    items.push((package_index, name));
                 }
-                Ok(Value::Array(items))
+                Ok(WalkValue::MulticastDelegate(items))
             }
             PropType::FieldPath => {
                 let count = self.count(cursor, "field path")?;
                 let mut path = Vec::with_capacity(count as usize);
                 for _ in 0..count {
-                    path.push(json!(self.mapped_name(cursor)?));
+                    path.push(self.read_mapped(cursor)?);
                 }
                 let owner = cursor.i32()?;
-                Ok(json!({"path": path, "owner": owner}))
+                Ok(WalkValue::FieldPath { path, owner })
             }
-            PropType::Text => read_text(cursor),
+            PropType::Text => Ok(WalkValue::Text(read_text_typed(cursor)?)),
             PropType::VerseString | PropType::VerseDynamic | PropType::VerseFunction => Err(serr(
                 format!("property type {ty:?} has no unversioned reader"),
             )),
@@ -1171,7 +1941,7 @@ impl<'a> ZenWalker<'a> {
         cursor: &mut Reader<'_>,
         name: &str,
         double: bool,
-    ) -> SResult<Value> {
+    ) -> SResult<WalkNative> {
         let pre = cursor.u8()?;
         let post = cursor.u8()?;
         let times_size = cursor.i32()?;
@@ -1203,9 +1973,9 @@ impl<'a> ZenWalker<'a> {
             values.push(read_channel_value(cursor, double)?);
         }
         let default = if double {
-            fnum(cursor.f64()?)
+            WalkFloat::F64(cursor.f64()?)
         } else {
-            fnum(f64::from(cursor.f32()?))
+            WalkFloat::F32(cursor.f32()?)
         };
         let has_default_raw = cursor.i32()?;
         let has_default = match has_default_raw {
@@ -1229,83 +1999,449 @@ impl<'a> ZenWalker<'a> {
         for _ in 0..handles_count {
             let handle = cursor.i32()?;
             let frame = cursor.i32()?;
-            handles.push(json!({"frame": frame, "key_handle": handle}));
+            handles.push((handle, frame));
         }
-        Ok(json!({
-            "struct": name,
-            "properties": [
-                {"name": "PreInfinityExtrap", "value": pre},
-                {"name": "PostInfinityExtrap", "value": post},
-                {"name": "Times", "value": times},
-                {"name": "Values", "value": values},
-                {"name": "DefaultValue", "value": default},
-                {"name": "bHasDefaultValue", "value": has_default},
-                {"name": "KeyHandles", "value": handles},
-                {"name": "TickResolution", "value": {
-                    "struct": "FrameRate",
-                    "properties": [
-                        {"name": "Numerator", "value": tick_num},
-                        {"name": "Denominator", "value": tick_den},
-                    ],
-                }},
-            ],
-        }))
+        Ok(WalkNative::Channel {
+            name: name.to_string(),
+            double,
+            pre,
+            post,
+            times,
+            values,
+            default,
+            has_default,
+            tick_num,
+            tick_den,
+            handles,
+        })
     }
 
     /// Read a struct value: a native layout when the struct
     /// is in the native table, else a nested stream.
-    fn read_struct(&mut self, cursor: &mut Reader<'_>, name: &str, depth: u32) -> SResult<Value> {
+    fn read_struct_typed(
+        &mut self,
+        cursor: &mut Reader<'_>,
+        name: &str,
+        depth: u32,
+    ) -> SResult<WalkValue> {
         match name {
             // Native-serialised structs (the engine's
             // `WithSerializer` form): a bare binary layout,
             // never a nested unversioned stream. Each reader
             // validates its framing and refuses by name.
-            "FrameNumber" => Ok(json!(cursor.i32()?)),
-            "MovieSceneFrameRange" => read_frame_range(cursor),
-            "MovieSceneFloatChannel" => self.read_channel(cursor, name, false),
-            "MovieSceneDoubleChannel" => self.read_channel(cursor, name, true),
-            "Vector" | "Rotator" => read_f64s(cursor, 3),
-            "Vector2D" => read_f64s(cursor, 2),
-            "Vector4" | "Quat" => read_f64s(cursor, 4),
+            "FrameNumber" => Ok(WalkValue::Native(WalkNative::FrameNumber(cursor.i32()?))),
+            "MovieSceneFrameRange" => Ok(WalkValue::Native(read_frame_range(cursor)?)),
+            "MovieSceneFloatChannel" => {
+                Ok(WalkValue::Native(self.read_channel(cursor, name, false)?))
+            }
+            "MovieSceneDoubleChannel" => {
+                Ok(WalkValue::Native(self.read_channel(cursor, name, true)?))
+            }
+            "Vector" | "Rotator" => Ok(WalkValue::Native(WalkNative::Floats(read_f64_vec(
+                cursor, 3,
+            )?))),
+            "Vector2D" => Ok(WalkValue::Native(WalkNative::Floats(read_f64_vec(
+                cursor, 2,
+            )?))),
+            "Vector4" | "Quat" => Ok(WalkValue::Native(WalkNative::Floats(read_f64_vec(
+                cursor, 4,
+            )?))),
             "LinearColor" => {
-                let mut items = Vec::with_capacity(4);
-                for _ in 0..4 {
-                    items.push(fnum(f64::from(cursor.f32()?)));
+                let mut components = [0f32; 4];
+                for component in &mut components {
+                    *component = cursor.f32()?;
                 }
-                Ok(Value::Array(items))
+                Ok(WalkValue::Native(WalkNative::LinearColor(components)))
             }
             "Color" => {
                 let raw = cursor.take(4)?;
-                Ok(json!(raw.to_vec()))
+                Ok(WalkValue::Native(WalkNative::Color(
+                    raw.try_into().map_err(|_| serr("short color read"))?,
+                )))
             }
             "Guid" | "GUID" => {
                 let raw = cursor.take(16)?;
-                Ok(json!(
-                    raw.iter()
-                        .map(|byte| format!("{byte:02x}"))
-                        .collect::<String>()
-                ))
+                Ok(WalkValue::Native(WalkNative::Guid(
+                    raw.try_into().map_err(|_| serr("short guid read"))?,
+                )))
             }
-            "IntPoint" => Ok(json!([cursor.i32()?, cursor.i32()?])),
-            "IntVector" => Ok(json!([cursor.i32()?, cursor.i32()?, cursor.i32()?])),
-            "Box" => Ok(json!({
-                "min": read_f64s(cursor, 3)?,
-                "max": read_f64s(cursor, 3)?,
-                "valid": cursor.u8()?,
+            "IntPoint" => Ok(WalkValue::Native(WalkNative::Ints(vec![
+                cursor.i32()?,
+                cursor.i32()?,
+            ]))),
+            "IntVector" => Ok(WalkValue::Native(WalkNative::Ints(vec![
+                cursor.i32()?,
+                cursor.i32()?,
+                cursor.i32()?,
+            ]))),
+            "Box" => Ok(WalkValue::Native(WalkNative::Box {
+                min: read_f64_triple(cursor)?,
+                max: read_f64_triple(cursor)?,
+                valid: cursor.u8()?,
             })),
-            "Sphere" => Ok(json!({"center": read_f64s(cursor, 3)?, "r": fnum(cursor.f64()?) })),
-            "Plane" => Ok(json!({"base": read_f64s(cursor, 3)?, "w": fnum(cursor.f64()?) })),
+            "Sphere" => Ok(WalkValue::Native(WalkNative::Sphere {
+                center: read_f64_triple(cursor)?,
+                r: cursor.f64()?,
+            })),
+            "Plane" => Ok(WalkValue::Native(WalkNative::Plane {
+                base: read_f64_triple(cursor)?,
+                w: cursor.f64()?,
+            })),
             _ => {
-                let properties = self.walk_struct(cursor, name, depth + 1)?;
-                Ok(json!({"struct": name, "properties": properties}))
+                let stream = self.walk_stream(cursor, name, depth + 1)?;
+                Ok(WalkValue::StructStream {
+                    name: name.to_string(),
+                    stream,
+                })
             }
         }
+    }
+
+    /// Encode one typed value under its schema type.
+    fn encode_value(&mut self, out: &mut Vec<u8>, value: &WalkValue, ty: &PropType) -> SResult<()> {
+        match (value, ty) {
+            (WalkValue::Byte(v), PropType::Byte) => out.push(*v),
+            (WalkValue::Bool(v), PropType::Bool) => out.push(*v),
+            (WalkValue::Int(v), PropType::Int) => out.extend_from_slice(&v.to_le_bytes()),
+            (WalkValue::Int8(v), PropType::Int8) => out.extend_from_slice(&v.to_le_bytes()),
+            (WalkValue::Int16(v), PropType::Int16) => out.extend_from_slice(&v.to_le_bytes()),
+            (WalkValue::Int64(v), PropType::Int64) => out.extend_from_slice(&v.to_le_bytes()),
+            (WalkValue::UInt16(v), PropType::UInt16) => out.extend_from_slice(&v.to_le_bytes()),
+            (WalkValue::UInt32(v), PropType::UInt32) => out.extend_from_slice(&v.to_le_bytes()),
+            (WalkValue::UInt64(v), PropType::UInt64) => out.extend_from_slice(&v.to_le_bytes()),
+            (WalkValue::Float(v), PropType::Float) => out.extend_from_slice(&v.to_le_bytes()),
+            (WalkValue::Double(v), PropType::Double) => out.extend_from_slice(&v.to_le_bytes()),
+            (WalkValue::Name(name), PropType::Name) => encode_mapped(out, *name),
+            (
+                WalkValue::PackageIndex(v),
+                PropType::Object
+                | PropType::Class
+                | PropType::WeakObject
+                | PropType::LazyObject
+                | PropType::Interface
+                | PropType::AssetObject,
+            ) => out.extend_from_slice(&v.to_le_bytes()),
+            (
+                WalkValue::SoftObject {
+                    package,
+                    asset,
+                    sub_path,
+                },
+                PropType::SoftObject | PropType::SoftClass,
+            ) => {
+                encode_mapped(out, *package);
+                encode_mapped(out, *asset);
+                encode_fstring(out, sub_path);
+            }
+            (WalkValue::Str(text), PropType::Str | PropType::Utf8Str | PropType::AnsiStr) => {
+                encode_fstring(out, text);
+            }
+            (
+                WalkValue::Enum { inner, .. },
+                PropType::Enum {
+                    inner: inner_ty, ..
+                },
+            ) => self.encode_value(out, inner, inner_ty)?,
+            (WalkValue::StructStream { name, stream }, PropType::Struct(expected))
+                if name == expected =>
+            {
+                let encoded = self.encode(stream, name)?;
+                out.extend_from_slice(&encoded);
+            }
+            (WalkValue::Native(native), PropType::Struct(name))
+                if native_struct_name(native) == Some(name.as_str())
+                    || matches!(name.as_str(), "Guid" | "GUID")
+                        && matches!(native, WalkNative::Guid(_)) =>
+            {
+                encode_native(out, native)?;
+            }
+            (WalkValue::Native(WalkNative::Floats(values)), PropType::Struct(name))
+                if matches!(
+                    (name.as_str(), values.len()),
+                    ("Vector", 3)
+                        | ("Rotator", 3)
+                        | ("Vector2D", 2)
+                        | ("Vector4", 4)
+                        | ("Quat", 4)
+                ) =>
+            {
+                encode_native(out, &WalkNative::Floats(values.clone()))?;
+            }
+            (WalkValue::Native(WalkNative::Ints(values)), PropType::Struct(name))
+                if matches!((name.as_str(), values.len()), ("IntVector", 3) | ("IntPoint", 2)) =>
+            {
+                encode_native(out, &WalkNative::Ints(values.clone()))?;
+            }
+            (WalkValue::Array(items), PropType::Array(inner)) => {
+                encode_count(out, items.len(), "array")?;
+                for item in items {
+                    self.encode_value(out, item, inner)?;
+                }
+            }
+            (WalkValue::Set { removed, items }, PropType::Set(inner)) => {
+                encode_count(out, removed.len(), "set removed")?;
+                for item in removed {
+                    self.encode_value(out, item, inner)?;
+                }
+                encode_count(out, items.len(), "set")?;
+                for item in items {
+                    self.encode_value(out, item, inner)?;
+                }
+            }
+            (WalkValue::Map { removed, pairs }, PropType::Map(key_ty, value_ty)) => {
+                encode_count(out, removed.len(), "map removed")?;
+                for (key, value) in removed {
+                    self.encode_value(out, key, key_ty)?;
+                    self.encode_value(out, value, value_ty)?;
+                }
+                encode_count(out, pairs.len(), "map")?;
+                for (key, value) in pairs {
+                    self.encode_value(out, key, key_ty)?;
+                    self.encode_value(out, value, value_ty)?;
+                }
+            }
+            (WalkValue::Optional(inner), PropType::Optional(inner_ty)) => match inner {
+                None => out.push(0),
+                Some(value) => {
+                    out.push(1);
+                    self.encode_value(out, value, inner_ty)?;
+                }
+            },
+            (
+                WalkValue::Delegate {
+                    package_index,
+                    name,
+                },
+                PropType::Delegate | PropType::MulticastInlineDelegate,
+            ) => {
+                out.extend_from_slice(&package_index.to_le_bytes());
+                encode_mapped(out, *name);
+            }
+            (WalkValue::MulticastDelegate(items), PropType::MulticastDelegate) => {
+                encode_count(out, items.len(), "delegate")?;
+                for (package_index, name) in items {
+                    out.extend_from_slice(&package_index.to_le_bytes());
+                    encode_mapped(out, *name);
+                }
+            }
+            (WalkValue::FieldPath { path, owner }, PropType::FieldPath) => {
+                encode_count(out, path.len(), "field path")?;
+                for name in path {
+                    encode_mapped(out, *name);
+                }
+                out.extend_from_slice(&owner.to_le_bytes());
+            }
+            (WalkValue::Text(text), PropType::Text) => encode_text(out, text),
+            _ => {
+                return Err(serr(format!(
+                    "value does not match schema type {ty:?} during encode"
+                )));
+            }
+        }
+        Ok(())
     }
 }
 
 /// The empty flattened list (never indexed; `flat` errors
 /// first for absent classes).
 static EMPTY_FLAT: Vec<Option<PropDef>> = Vec::new();
+
+/// The schema struct name a native value serialises as,
+/// where the name is fixed by the variant. Channels carry
+/// their own name; `Floats` and `Ints` cover several names
+/// each and return `None` (any struct slot accepts them —
+/// their widths are checked by the byte reconciliation).
+fn native_struct_name(native: &WalkNative) -> Option<&str> {
+    match native {
+        WalkNative::FrameNumber(_) => Some("FrameNumber"),
+        WalkNative::FrameRange { .. } => Some("MovieSceneFrameRange"),
+        WalkNative::Channel { name, .. } => Some(name.as_str()),
+        WalkNative::LinearColor(_) => Some("LinearColor"),
+        WalkNative::Color(_) => Some("Color"),
+        WalkNative::Guid(_) => Some("Guid"),
+        WalkNative::Box { .. } => Some("Box"),
+        WalkNative::Sphere { .. } => Some("Sphere"),
+        WalkNative::Plane { .. } => Some("Plane"),
+        WalkNative::Floats(_) | WalkNative::Ints(_) => None,
+    }
+}
+
+/// Write one mapped name's stored words.
+fn encode_mapped(out: &mut Vec<u8>, name: WalkName) {
+    out.extend_from_slice(&name.0.to_le_bytes());
+    out.extend_from_slice(&name.1.to_le_bytes());
+}
+
+/// Write an `FString` exactly as stored: length word, then
+/// the raw stored bytes.
+fn encode_fstring(out: &mut Vec<u8>, text: &WalkFString) {
+    out.extend_from_slice(&text.count.to_le_bytes());
+    out.extend_from_slice(&text.raw);
+}
+
+/// Write a collection count, bounded as the reader bounds it.
+fn encode_count(out: &mut Vec<u8>, count: usize, what: &str) -> SResult<()> {
+    let count =
+        i32::try_from(count).map_err(|_| serr(format!("{what} count {count} out of bounds")))?;
+    if !(0..=WALK_ELEMENTS_MAX).contains(&count) {
+        return Err(serr(format!("{what} count {count} out of bounds")));
+    }
+    out.extend_from_slice(&count.to_le_bytes());
+    Ok(())
+}
+
+/// Write one float in its stored width.
+fn encode_walk_float(out: &mut Vec<u8>, value: WalkFloat) {
+    match value {
+        WalkFloat::F32(v) => out.extend_from_slice(&v.to_le_bytes()),
+        WalkFloat::F64(v) => out.extend_from_slice(&v.to_le_bytes()),
+    }
+}
+
+/// Encode one native struct value in its stored layout.
+fn encode_native(out: &mut Vec<u8>, native: &WalkNative) -> SResult<()> {
+    match native {
+        WalkNative::FrameNumber(value) => out.extend_from_slice(&value.to_le_bytes()),
+        WalkNative::FrameRange { lower, upper } => {
+            for (kind, value) in [lower, upper] {
+                out.push(*kind);
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        WalkNative::Channel {
+            double,
+            pre,
+            post,
+            times,
+            values,
+            default,
+            has_default,
+            tick_num,
+            tick_den,
+            handles,
+            ..
+        } => {
+            out.push(*pre);
+            out.push(*post);
+            out.extend_from_slice(&4i32.to_le_bytes());
+            encode_count(out, times.len(), "channel times")?;
+            for time in times {
+                out.extend_from_slice(&time.to_le_bytes());
+            }
+            let value_size: i32 = if *double { 32 } else { 28 };
+            out.extend_from_slice(&value_size.to_le_bytes());
+            encode_count(out, values.len(), "channel values")?;
+            for value in values {
+                encode_channel_value(out, value, *double)?;
+            }
+            encode_walk_float(out, *default);
+            out.extend_from_slice(&i32::from(*has_default).to_le_bytes());
+            out.extend_from_slice(&tick_num.to_le_bytes());
+            out.extend_from_slice(&tick_den.to_le_bytes());
+            encode_count(out, handles.len(), "channel key handles")?;
+            for (handle, frame) in handles {
+                out.extend_from_slice(&handle.to_le_bytes());
+                out.extend_from_slice(&frame.to_le_bytes());
+            }
+        }
+        WalkNative::Floats(values) => {
+            for value in values {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        WalkNative::LinearColor(components) => {
+            for component in components {
+                out.extend_from_slice(&component.to_le_bytes());
+            }
+        }
+        WalkNative::Color(raw) => out.extend_from_slice(raw),
+        WalkNative::Guid(raw) => out.extend_from_slice(raw),
+        WalkNative::Ints(values) => {
+            for value in values {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        WalkNative::Box { min, max, valid } => {
+            for value in min.iter().chain(max.iter()) {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            out.push(*valid);
+        }
+        WalkNative::Sphere { center, r } => {
+            for value in center {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            out.extend_from_slice(&r.to_le_bytes());
+        }
+        WalkNative::Plane { base, w } => {
+            for value in base {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            out.extend_from_slice(&w.to_le_bytes());
+        }
+    }
+    Ok(())
+}
+
+/// Encode one channel key: value, tangent block, mode
+/// bytes and the stored padding byte.
+fn encode_channel_value(out: &mut Vec<u8>, value: &WalkChannelValue, double: bool) -> SResult<()> {
+    match (double, value.value) {
+        (true, WalkFloat::F64(_)) | (false, WalkFloat::F32(_)) => {}
+        _ => return Err(serr("channel value width disagrees with its channel")),
+    }
+    encode_walk_float(out, value.value);
+    out.extend_from_slice(&value.arrive.to_le_bytes());
+    out.extend_from_slice(&value.leave.to_le_bytes());
+    out.extend_from_slice(&value.arrive_weight.to_le_bytes());
+    out.push(value.interp_mode);
+    out.push(value.tangent_mode);
+    out.push(value.weight_mode);
+    out.push(value.padding);
+    Ok(())
+}
+
+/// Encode an `FText` value: flags byte, history byte, and
+/// the history payload.
+fn encode_text(out: &mut Vec<u8>, text: &WalkText) {
+    match text {
+        WalkText::Base {
+            flags,
+            namespace,
+            key,
+            source,
+        } => {
+            out.push(*flags);
+            out.push(0);
+            encode_fstring(out, namespace);
+            encode_fstring(out, key);
+            encode_fstring(out, source);
+        }
+        WalkText::None { flags } => {
+            out.push(*flags);
+            out.extend_from_slice(&(-1i8).to_le_bytes());
+        }
+        WalkText::StringTable { flags, table, key } => {
+            out.push(*flags);
+            out.push(17);
+            out.extend_from_slice(&table.to_le_bytes());
+            encode_fstring(out, key);
+        }
+    }
+}
+
+/// Render a stored-width float as a JSON number.
+fn render_walk_float(value: WalkFloat) -> Value {
+    match value {
+        WalkFloat::F32(v) => fnum(f64::from(v)),
+        WalkFloat::F64(v) => fnum(v),
+    }
+}
+
+/// Render three f64 values as a JSON array.
+fn render_f64s(values: &[f64; 3]) -> Value {
+    Value::Array(values.iter().map(|value| fnum(*value)).collect())
+}
 
 /// One range bound type name, by the engine's
 /// `ERangeBoundTypes` order; an out-of-range byte refuses.
@@ -1320,16 +2456,13 @@ fn range_bound_type(byte: u8) -> SResult<&'static str> {
     }
 }
 
-/// One bound of a natively serialised frame range: a bound
-/// type byte and a frame value (written for every bound
-/// type, Open included, in this serialization).
-fn read_frame_range_bound(cursor: &mut Reader<'_>) -> SResult<Value> {
-    let kind = range_bound_type(cursor.u8()?)?;
-    let value = cursor.i32()?;
+/// Render one bound of a natively serialised frame range.
+fn render_frame_range_bound(bound: (u8, i32)) -> SResult<Value> {
+    let (kind, value) = bound;
     Ok(json!({
         "struct": "FrameNumberRangeBound",
         "properties": [
-            {"name": "Type", "value": kind},
+            {"name": "Type", "value": range_bound_type(kind)?},
             {"name": "Value", "value": value},
         ],
     }))
@@ -1338,16 +2471,16 @@ fn read_frame_range_bound(cursor: &mut Reader<'_>) -> SResult<Value> {
 /// Read a natively serialised `TRange<FFrameNumber>` (the
 /// `MovieSceneFrameRange` struct, which carries no schema
 /// slots): the lower bound, then the upper bound.
-fn read_frame_range(cursor: &mut Reader<'_>) -> SResult<Value> {
-    let lower = read_frame_range_bound(cursor)?;
-    let upper = read_frame_range_bound(cursor)?;
-    Ok(json!({
-        "struct": "MovieSceneFrameRange",
-        "properties": [
-            {"name": "LowerBound", "value": lower},
-            {"name": "UpperBound", "value": upper},
-        ],
-    }))
+fn read_frame_range(cursor: &mut Reader<'_>) -> SResult<WalkNative> {
+    fn bound(cursor: &mut Reader<'_>) -> SResult<(u8, i32)> {
+        let kind = cursor.u8()?;
+        range_bound_type(kind)?;
+        let value = cursor.i32()?;
+        Ok((kind, value))
+    }
+    let lower = bound(cursor)?;
+    let upper = bound(cursor)?;
+    Ok(WalkNative::FrameRange { lower, upper })
 }
 
 /// Read one natively serialised channel value (a float or
@@ -1355,11 +2488,11 @@ fn read_frame_range(cursor: &mut Reader<'_>) -> SResult<Value> {
 /// tangent block (arrive/leave tangents as f64, the arrive
 /// tangent weight as f32, and the interp / tangent /
 /// tangent-weight mode bytes plus a padding byte).
-fn read_channel_value(cursor: &mut Reader<'_>, double: bool) -> SResult<Value> {
+fn read_channel_value(cursor: &mut Reader<'_>, double: bool) -> SResult<WalkChannelValue> {
     let value = if double {
-        fnum(cursor.f64()?)
+        WalkFloat::F64(cursor.f64()?)
     } else {
-        fnum(f64::from(cursor.f32()?))
+        WalkFloat::F32(cursor.f32()?)
     };
     let arrive = cursor.f64()?;
     let leave = cursor.f64()?;
@@ -1372,38 +2505,57 @@ fn read_channel_value(cursor: &mut Reader<'_>, double: bool) -> SResult<Value> {
     }
     let tangent_mode = cursor.u8()?;
     let weight_mode = cursor.u8()?;
-    let _padding = cursor.u8()?;
+    let padding = cursor.u8()?;
+    Ok(WalkChannelValue {
+        value,
+        arrive,
+        leave,
+        arrive_weight,
+        interp_mode,
+        tangent_mode,
+        weight_mode,
+        padding,
+    })
+}
+
+/// Render one channel value in the census's JSON grammar.
+fn render_channel_value(value: &WalkChannelValue, double: bool) -> Value {
     let struct_name = if double {
         "MovieSceneDoubleValue"
     } else {
         "MovieSceneFloatValue"
     };
-    Ok(json!({
+    json!({
         "struct": struct_name,
         "properties": [
-            {"name": "Value", "value": value},
+            {"name": "Value", "value": render_walk_float(value.value)},
             {"name": "Tangent", "value": {
                 "struct": "MovieSceneTangentData",
                 "properties": [
-                    {"name": "ArriveTangent", "value": fnum(arrive)},
-                    {"name": "LeaveTangent", "value": fnum(leave)},
-                    {"name": "ArriveTangentWeight", "value": fnum(f64::from(arrive_weight))},
-                    {"name": "TangentWeightMode", "value": weight_mode},
+                    {"name": "ArriveTangent", "value": fnum(value.arrive)},
+                    {"name": "LeaveTangent", "value": fnum(value.leave)},
+                    {"name": "ArriveTangentWeight", "value": fnum(f64::from(value.arrive_weight))},
+                    {"name": "TangentWeightMode", "value": value.weight_mode},
                 ],
             }},
-            {"name": "InterpMode", "value": interp_mode},
-            {"name": "TangentMode", "value": tangent_mode},
+            {"name": "InterpMode", "value": value.interp_mode},
+            {"name": "TangentMode", "value": value.tangent_mode},
         ],
-    }))
+    })
 }
 
-/// Read `count` f64 values as a JSON array.
-fn read_f64s(cursor: &mut Reader<'_>, count: usize) -> SResult<Value> {
+/// Read `count` f64 values.
+fn read_f64_vec(cursor: &mut Reader<'_>, count: usize) -> SResult<Vec<f64>> {
     let mut items = Vec::with_capacity(count);
     for _ in 0..count {
-        items.push(fnum(cursor.f64()?));
+        items.push(cursor.f64()?);
     }
-    Ok(Value::Array(items))
+    Ok(items)
+}
+
+/// Read three f64 values as an array.
+fn read_f64_triple(cursor: &mut Reader<'_>) -> SResult<[f64; 3]> {
+    Ok([cursor.f64()?, cursor.f64()?, cursor.f64()?])
 }
 
 /// Render an enum value: `Enum::Member` when the schema
@@ -1425,25 +2577,51 @@ fn render_enum(
     json!(format!("{enum_name}::{raw}"))
 }
 
-/// Read an `FText` value; unsupported history kinds are a
-/// named refusal, never a guess.
-fn read_text(cursor: &mut Reader<'_>) -> SResult<Value> {
+/// Read an `FText` value in typed form; unsupported
+/// history kinds are a named refusal, never a guess.
+fn read_text_typed(cursor: &mut Reader<'_>) -> SResult<WalkText> {
     let flags = cursor.u8()?;
     let history = cursor.i8()?;
     match history {
         0 => {
-            let namespace = cursor.fstring()?;
-            let key = cursor.fstring()?;
-            let source = cursor.fstring()?;
-            Ok(json!({"namespace": namespace, "key": key, "source": source}))
+            let namespace = cursor.fstring_raw()?;
+            let key = cursor.fstring_raw()?;
+            let source = cursor.fstring_raw()?;
+            Ok(WalkText::Base {
+                flags,
+                namespace,
+                key,
+                source,
+            })
         }
-        -1 => Ok(json!({"flags": flags})),
+        -1 => Ok(WalkText::None { flags }),
         17 => {
             let table = cursor.u64()?;
-            let key = cursor.fstring()?;
-            Ok(json!({"table": table, "key": key}))
+            let key = cursor.fstring_raw()?;
+            Ok(WalkText::StringTable { flags, table, key })
         }
         other => Err(serr(format!("text history {other} unsupported"))),
+    }
+}
+
+/// Render an `FText` value in the census's JSON grammar.
+fn render_text(text: &WalkText) -> Value {
+    match text {
+        WalkText::Base {
+            namespace,
+            key,
+            source,
+            ..
+        } => json!({
+            "namespace": namespace.text,
+            "key": key.text,
+            "source": source.text,
+        }),
+        WalkText::None { flags } => json!({"flags": flags}),
+        WalkText::StringTable { table, key, .. } => json!({
+            "table": table,
+            "key": key.text,
+        }),
     }
 }
 
@@ -2082,6 +3260,23 @@ mod tests {
         let mut walker = ZenWalker::new(&schema, &names);
         assert!(walker.decode(&section[..6], "Section").is_err());
     }
+    #[test]
+    fn round_trip_reconciles_native_payloads() {
+        // The native frame-range / frame-number section and
+        // the float channel (with its key-handle map and
+        // stored padding bytes) re-serialise byte-identically.
+        let schema = native_schema();
+        let names = package_names();
+        let mut walker = ZenWalker::new(&schema, &names);
+        let (_, report) = walker
+            .round_trip(&section_payload(), "Section")
+            .expect("section round-trips");
+        assert!(report.matched, "{report:?}");
+        let (_, report) = walker
+            .round_trip(&float_channel_payload(), "FloatSection")
+            .expect("channel round-trips");
+        assert!(report.matched, "{report:?}");
+    }
 }
 
 #[cfg(test)]
@@ -2234,6 +3429,147 @@ mod writer_tests {
         let rows = decoded.properties.as_array().expect("rows");
         assert_eq!(rows[3]["name"], json!("Flags"));
         assert_eq!(rows[3]["value"], json!("EFlags::Four"));
+    }
+
+    #[test]
+    fn round_trip_reconciles_the_widget_payloads() {
+        // The zero payload and the enum-carrying payload
+        // both re-serialise byte-identically, trailer
+        // included.
+        let schema = sample_schema();
+        let bytes = serialize_usmap(&schema).expect("serialize");
+        let parsed = parse_usmap(&bytes).expect("parse back");
+        let names = parsed.names.clone();
+        let mut walker = ZenWalker::new(&parsed, &names);
+        let (_, report) = walker
+            .round_trip(&child_zero_payload(), "Child")
+            .expect("zero payload round-trips");
+        assert!(report.matched, "{report:?}");
+        let mut payload: Vec<u8> = Vec::new();
+        payload.extend_from_slice(&0x0D80u16.to_le_bytes());
+        payload.push(0x37);
+        payload.push(4);
+        payload.extend_from_slice(&[0; 4]);
+        let (_, report) = walker
+            .round_trip(&payload, "Child")
+            .expect("flags payload round-trips");
+        assert!(report.matched, "{report:?}");
+        assert_eq!(report.encoded_bytes, payload.len());
+    }
+
+    #[test]
+    fn round_trip_preserves_a_noncanonical_bool_byte() {
+        // A bool slot's stored byte is carried verbatim:
+        // engines write bitfield-shared bytes whose value is
+        // not the canonical 0/1, and the decode renders the
+        // boolean while the encode restores the byte.
+        let schema = UsmapSchema {
+            version: 4,
+            engine_version: None,
+            names: vec!["Flag".to_string()],
+            enums: BTreeMap::new(),
+            structs: BTreeMap::from([(
+                "Bools".to_string(),
+                StructDef {
+                    super_name: None,
+                    prop_count: 1,
+                    props: BTreeMap::from([(
+                        0u16,
+                        PropDef {
+                            name: "Flag".to_string(),
+                            ty: PropType::Bool,
+                        },
+                    )]),
+                },
+            )]),
+        };
+        let names = schema.names.clone();
+        let mut walker = ZenWalker::new(&schema, &names);
+        let mut payload: Vec<u8> = Vec::new();
+        payload.extend_from_slice(&0x0300u16.to_le_bytes());
+        payload.push(0x03);
+        let (decoded, report) = walker
+            .round_trip(&payload, "Bools")
+            .expect("bool payload round-trips");
+        assert!(report.matched, "{report:?}");
+        assert_eq!(decoded.properties[0]["value"], json!(true));
+    }
+
+    #[test]
+    fn round_trip_reconciles_a_native_vector_slot() {
+        // A Struct("Vector") slot decodes to the unnamed
+        // Floats native; the encode accepts it under the
+        // schema name validated by the layout length.
+        let schema = UsmapSchema {
+            version: 4,
+            engine_version: None,
+            names: vec!["Loc".to_string()],
+            enums: BTreeMap::new(),
+            structs: BTreeMap::from([(
+                "Vecs".to_string(),
+                StructDef {
+                    super_name: None,
+                    prop_count: 1,
+                    props: BTreeMap::from([(
+                        0u16,
+                        PropDef {
+                            name: "Loc".to_string(),
+                            ty: PropType::Struct("Vector".to_string()),
+                        },
+                    )]),
+                },
+            )]),
+        };
+        let names = schema.names.clone();
+        let mut walker = ZenWalker::new(&schema, &names);
+        let mut payload: Vec<u8> = Vec::new();
+        payload.extend_from_slice(&0x0300u16.to_le_bytes());
+        for component in [1.5f64, -2.25, 3.0] {
+            payload.extend_from_slice(&component.to_le_bytes());
+        }
+        let (_, report) = walker
+            .round_trip(&payload, "Vecs")
+            .expect("vector payload round-trips");
+        assert!(report.matched, "{report:?}");
+    }
+
+    #[test]
+    fn round_trip_reconciles_a_map_payload_with_removed_pairs() {
+        // Slot 4 (Table: Map<Name, Array<Float>>) carries a
+        // removed pair and a live pair; the removed elements
+        // are retained by the typed decode, so the payload
+        // re-serialises byte-identically. A truncated
+        // payload refuses the reconciliation outright.
+        let schema = sample_schema();
+        let bytes = serialize_usmap(&schema).expect("serialize");
+        let parsed = parse_usmap(&bytes).expect("parse back");
+        let names = vec!["KeyName".to_string()];
+        let mut walker = ZenWalker::new(&parsed, &names);
+        let mut payload: Vec<u8> = Vec::new();
+        payload.extend_from_slice(&0x0D80u16.to_le_bytes());
+        payload.push(0x2F); // only slot 4 nonzero
+        payload.extend_from_slice(&1i32.to_le_bytes()); // one removed pair
+        payload.extend_from_slice(&0u32.to_le_bytes()); // removed key: name 0
+        payload.extend_from_slice(&0u32.to_le_bytes());
+        payload.extend_from_slice(&0i32.to_le_bytes()); // removed value: empty array
+        payload.extend_from_slice(&1i32.to_le_bytes()); // one live pair
+        payload.extend_from_slice(&0u32.to_le_bytes()); // live key: name 0
+        payload.extend_from_slice(&0u32.to_le_bytes());
+        payload.extend_from_slice(&2i32.to_le_bytes()); // two floats
+        payload.extend_from_slice(&1.5f32.to_le_bytes());
+        payload.extend_from_slice(&(-0.25f32).to_le_bytes());
+        payload.extend_from_slice(&[0; 4]); // trailer
+        let (_, report) = walker
+            .round_trip(&payload, "Child")
+            .expect("map payload round-trips");
+        assert!(report.matched, "{report:?}");
+        assert!(walker.round_trip(&payload[..payload.len() - 6], "Child").is_err());
+        // The plain decode renders the live pair and drops
+        // nothing it claims: one row per slot, Table present.
+        let decoded = walker.decode(&payload, "Child").expect("decode");
+        let rows = decoded.properties.as_array().expect("rows");
+        assert_eq!(rows.len(), 6);
+        assert_eq!(rows[4]["name"], json!("Table"));
     }
 
     #[test]
