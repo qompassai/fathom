@@ -924,6 +924,14 @@ mod tests {
         // in its own tests. The count here is re-measured
         // mechanically by this test at this landing, not carried
         // forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 353);
+        // 355 at the rig pack-home cure, 2026-12-28:
+        // the estate-rig/1 landing (dbe3211) registered
+        // +2 tools under the new provider `rig` over the
+        // 353 above without updating this count or the
+        // pack table; this cure homes `rig` in the games
+        // pack (fathom-core profile) and re-measures the
+        // count mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 355);
     }
 }
