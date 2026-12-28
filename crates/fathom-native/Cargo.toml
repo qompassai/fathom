@@ -25,6 +25,7 @@ lewton = "0.10"
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "intel", "instr_info", "op_code_info"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+serde_path_to_error = "0.1"
 sha1.workspace = true
 sha2.workspace = true
 zstd = "0.13"

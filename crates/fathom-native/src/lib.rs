@@ -80,6 +80,7 @@ pub mod pycensus;
 pub mod python;
 pub mod renpy;
 pub mod resources;
+pub mod rig;
 pub mod rijndael;
 pub mod rpgmaker;
 pub mod rpyc;
@@ -537,6 +538,41 @@ pub fn register(registry: &mut Registry) {
             }),
         ),
         Arc::new(cubism_write::write_cubism_model),
+    );
+    registry.register(
+        descriptor(
+            "convert_estate_rig_parameters",
+            ToolClass::Observe,
+            "rig",
+            "Convert a parameter vector between estate-faceparams/1 normalised \
+             values and an estate-rig/1 model's own parameter values (scaled \
+             from each declared parameter's default toward its min or max, \
+             clamped; the two directions are exact inverses on declared ids). \
+             Undeclared ids are refused by name",
+            target_and(
+                json!({
+                    "direction": {"type": "string", "enum": ["to_rig", "to_faceparams"], "description": "Conversion direction; default to_rig"},
+                    "values": {"type": "object", "description": "Map of parameter id to number"}
+                }),
+                &["values"],
+            ),
+        ),
+        Arc::new(rig::convert_estate_rig_parameters),
+    );
+    registry.register(
+        descriptor(
+            "validate_estate_rig",
+            ToolClass::Observe,
+            "rig",
+            "Validate one estate-rig/1 model file (the estate-owned rig format \
+             on the iki v1 contract: parts, meshes, warp keyforms, deformer \
+             hierarchies, clipping, occlusion, physics, expressions, motions, \
+             loops) with a fail-fast path-qualified validator, and summarise \
+             it, including its parameter declarations in the shape the \
+             Cubism writer's spec consumes",
+            target_schema(),
+        ),
+        Arc::new(rig::validate_estate_rig),
     );
     registry.register(
         descriptor(
