@@ -36,14 +36,22 @@
 //!   keyform slots past the drawable-owned ones, seen only
 //!   on the two largest specimens; their extents are
 //!   identified, their semantics are not, and no spec
-//!   field names them. Parameter bindings to deformers
-//!   remain inexpressible in the spec: spec bindings name
-//!   drawables only, so the writer emits no deformer
-//!   binding tables (entries 12/19/25). The format's
-//!   deformer binding space itself is identified (see
-//!   the bindings bullet below), and the reader recovers
-//!   deformer keyform data from the deformer tables
-//!   regardless of binding attribution.
+//!   field names them. Spec bindings name a drawable or
+//!   a deformer target (E2 extension, 2026-12-27): when
+//!   any binding names a deformer, every deformer's
+//!   keyform count must equal the product of its
+//!   bindings' key counts (1 when unbound), and the
+//!   writer emits the deformer binding tables (entry 12
+//!   unified, entry 18 specific indices, entries 19/25
+//!   per-class) the reader cross-checks; a spec with no
+//!   deformer bindings keeps the geometry-only form
+//!   (no deformer binding tables). Part keyforms
+//!   carry no binding reference in the shipped layout:
+//!   count field 6 equals the part count on both
+//!   new-generation specimens (29/29, 30/30), so parts
+//!   hold exactly one keyform and are unbound by the
+//!   format's own construction — the part block this
+//!   writer emits is that form.
 //! — **`.cmo3` is not emitted.** Three estate-held
 //!   specimens (CAFF containers, 5.4-28.5 MB) exist, but
 //!   their payloads are compressed/enciphered by a route
@@ -75,12 +83,14 @@
 //!   shipped specimens): parameter bindings form a global
 //!   table owned per parameter (entries 56/57); their keys
 //!   are concatenated into the keys array (entry 77) with
-//!   begins (75) and counts (76); each bound drawable gets
-//!   one keyform binding whose axes — its bindings, in the
-//!   order the spec lists them for that drawable — are
-//!   flattened into the parameter-binding-index table
-//!   (entry 72) with begins/counts at entries 73/74, and
-//!   entry 34 records each drawable's keyform binding.
+//!   begins (75) and counts (76); each bound drawable or
+//!   deformer gets one keyform binding whose axes — its
+//!   bindings, in the order the spec lists them for that
+//!   target — are flattened into the
+//!   parameter-binding-index table
+//!   (entry 72) with begins/counts at entries 73/74;
+//!   entry 34 records each drawable's keyform binding
+//!   and entries 12/19/25 record each deformer's.
 //!   Keyform binding 0 is the empty binding (zero axes);
 //!   unbound drawables reference it — the shipped
 //!   convention in 119/119 specimens, with no -1 object
@@ -135,20 +145,39 @@
 //!   read as an index (Core RVA 0xf034). Emitting
 //!   entries 102/103/104 in the shipped shapes, plus
 //!   entry 107 and the sized sections below, cured
-//!   it. One refusal remains: csmHasMocConsistency,
-//!   called in its (bytes, size) form on a fresh
-//!   buffer, returns 1 on the shipped controls and
-//!   0 on estate files, logging 'Header section is
-//!   invalid'. The cause is narrowed to that
-//!   checker's ~200 section range / non-overlap
-//!   comparisons over the runtime sections this
-//!   writer still does not emit (among them entries
-//!   88-101, 105/106, 108-113, 141/142; the per-
-//!   section content laws for 108-113 are not yet
-//!   derived from specimen evidence, so they are
-//!   not emitted speculatively). Loadability for
-//!   revive/initialize/update is verified; the
-//!   consistency audit is the standing gap.
+//!   it. The last refusal, csmHasMocConsistency,
+//!   was closed 2026-12-27 (E2): the checker ranges
+//!   over essentially the whole section table, and
+//!   two writer defects fed it — sections were
+//!   packed back-to-back instead of following the
+//!   shipped span laws (array sections span their
+//!   content rounded up to a 64-byte multiple from
+//!   their own start; ID sections span their
+//!   content plus padding to the next 64-byte
+//!   boundary; entries 2/10/32/49/71 span exactly
+//!   their content — laws fitted on four specimens,
+//!   exact on all four), and the runtime sections
+//!   were un-emitted (now emitted as zero blocks at
+//!   their law sizes; the differential of record
+//!   showed the checker requires their presence
+//!   whenever the driving counts are non-zero).
+//!   One content is validated at the checker's data
+//!   stage: entry 22, the per-warp vertex counts
+//!   (rows+1)×(cols+1), now written for real
+//!   (bisection of record: every other runtime
+//!   content passes as zeros). With those, the
+//!   bound fixture returns consistency 1 alongside
+//!   revive/initialize/update in Core 5.1.0.
+//!   Residuals: entry 90's span law fits no count
+//!   expression on the specimens (it is glue-driven
+//!   and spans 0 while glue is 0, matching this
+//!   writer's un-emitted form); the runtime arrays'
+//!   shipped contents (per-drawable -1 tables,
+//!   per-part 500.0 tables, sequential index
+//!   tables) are the runtime's own scratch in
+//!   shipped files and are written as zeros, which
+//!   both the loader and the checker accept on the
+//!   fixture.
 //! - **The runtime sections are emitted in the
 //!   shipped shapes**: entry 107 (per-drawable
 //!   keyform begins in the unified keyform space;
@@ -219,13 +248,18 @@ const PART_BLOCK_ONES_B_ENTRY: usize = 7;
 const PART_BLOCK_ONES_C_ENTRY: usize = 8;
 const PART_PARENT_INDICES_ENTRY: usize = 9;
 const DEFORMER_IDS_ENTRY: usize = 11;
+const DEFORMER_KEYFORM_BINDING_ENTRY: usize = 12;
 const DEFORMER_PARENT_PART_ENTRY: usize = 15;
 const DEFORMER_PARENT_DEFORMER_ENTRY: usize = 16;
 const DEFORMER_TYPES_ENTRY: usize = 17;
+const DEFORMER_SPECIFIC_INDICES_ENTRY: usize = 18;
+const WARP_KEYFORM_BINDING_ENTRY: usize = 19;
 const WARP_KEYFORM_BEGINS_ENTRY: usize = 20;
 const WARP_KEYFORM_COUNTS_ENTRY: usize = 21;
+const WARP_VERTEX_COUNTS_ENTRY: usize = 22;
 const WARP_ROWS_ENTRY: usize = 23;
 const WARP_COLS_ENTRY: usize = 24;
+const ROTATION_KEYFORM_BINDING_ENTRY: usize = 25;
 const ROTATION_KEYFORM_BEGINS_ENTRY: usize = 26;
 const ROTATION_KEYFORM_COUNTS_ENTRY: usize = 27;
 const ROTATION_BASE_ANGLES_ENTRY: usize = 28;
@@ -412,9 +446,15 @@ struct DeformerSpec {
     kind: DeformerKindSpec,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum BindingTarget {
+    Drawable(usize),
+    Deformer(usize),
+}
+
 struct BindingSpec {
     parameter: usize,
-    drawable: usize,
+    target: BindingTarget,
     keys: Vec<f32>,
 }
 
@@ -916,9 +956,20 @@ impl Spec {
             for (index, item) in as_array(value, "spec bindings")?.iter().enumerate() {
                 let what = format!("spec bindings[{index}]");
                 let obj = as_object(item, &what)?;
-                check_keys(obj, &["parameter", "drawable", "keys"], &what)?;
+                check_keys(obj, &["parameter", "drawable", "deformer", "keys"], &what)?;
                 let parameter = as_i32(field(obj, "parameter", &what)?, &what)?;
-                let drawable = as_i32(field(obj, "drawable", &what)?, &what)?;
+                // A binding names exactly one target: a
+                // drawable or a deformer (the shipped
+                // keyform-binding layer drives both).
+                let target = match (obj.get("drawable"), obj.get("deformer")) {
+                    (Some(value), None) => BindingTarget::Drawable(as_i32(value, &what)? as usize),
+                    (None, Some(value)) => BindingTarget::Deformer(as_i32(value, &what)? as usize),
+                    _ => {
+                        return Err(invalid(format!(
+                            "{what} must name exactly one of 'drawable' or 'deformer'"
+                        )));
+                    }
+                };
                 if parameter < 0 || parameter as usize >= parameters.len() {
                     return Err(invalid(format!(
                         "{what} parameter index {parameter} is out of range"
@@ -939,7 +990,7 @@ impl Spec {
                 }
                 bindings.push(BindingSpec {
                     parameter: parameter as usize,
-                    drawable: drawable as usize,
+                    target,
                     keys,
                 });
             }
@@ -947,10 +998,43 @@ impl Spec {
         {
             let mut pairs = BTreeSet::new();
             for binding in &bindings {
-                if !pairs.insert((binding.parameter, binding.drawable)) {
+                if !pairs.insert((binding.parameter, binding.target)) {
                     return Err(invalid(format!(
-                        "parameter {} is bound to drawable {} twice",
-                        binding.parameter, binding.drawable
+                        "parameter {} is bound to the same target twice",
+                        binding.parameter
+                    )));
+                }
+            }
+        }
+        // Deformer keyform counts are the product of
+        // their bindings' key counts (1 when unbound) —
+        // the shipped identity the reader enforces once
+        // the deformer binding tables are emitted. The
+        // tables are emitted when any binding names a
+        // deformer; a spec with no deformer bindings is
+        // the geometry-only form (no tables, as before),
+        // so the identity is enforced exactly when the
+        // tables will exist.
+        if bindings
+            .iter()
+            .any(|binding| matches!(binding.target, BindingTarget::Deformer(_)))
+        {
+            for (index, deformer) in deformers.iter().enumerate() {
+                let keyform_count = match &deformer.kind {
+                    DeformerKindSpec::Warp { keyforms, .. } => keyforms.len(),
+                    DeformerKindSpec::Rotation { keyforms, .. } => keyforms.len(),
+                };
+                let expected: usize = bindings
+                    .iter()
+                    .filter(|binding| binding.target == BindingTarget::Deformer(index))
+                    .map(|binding| binding.keys.len())
+                    .product::<usize>()
+                    .max(1);
+                if keyform_count != expected {
+                    return Err(invalid(format!(
+                        "deformer '{}' supplies {keyform_count} keyforms; its bindings require \
+                     {expected} (the product of its bound parameters' key counts)",
+                        deformer.id
                     )));
                 }
             }
@@ -1061,7 +1145,7 @@ impl Spec {
             // combinatorics for this drawable's keyforms.
             let expected: usize = bindings
                 .iter()
-                .filter(|binding| binding.drawable == index)
+                .filter(|binding| binding.target == BindingTarget::Drawable(index))
                 .map(|binding| binding.keys.len())
                 .product::<usize>()
                 .max(1);
@@ -1118,11 +1202,12 @@ impl Spec {
             "drawable",
         )?;
         for binding in &bindings {
-            if binding.drawable >= drawables.len() {
-                return Err(invalid(format!(
-                    "a binding names drawable {}, out of range",
-                    binding.drawable
-                )));
+            let out_of_range = match binding.target {
+                BindingTarget::Drawable(index) => index >= drawables.len(),
+                BindingTarget::Deformer(index) => index >= deformers.len(),
+            };
+            if out_of_range {
+                return Err(invalid("a binding names a target out of range"));
             }
         }
 
@@ -1412,12 +1497,12 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
     let mut key_begins: Vec<i32> = Vec::new();
     let mut key_counts: Vec<i32> = Vec::new();
     let mut all_keys: Vec<f32> = Vec::new();
-    let mut flat_of: Vec<(usize, usize, i32)> = Vec::new();
+    let mut flat_of: Vec<(usize, BindingTarget, i32)> = Vec::new();
     for parameter in 0..parameter_count {
         binding_begins.push(key_counts.len() as i32);
         let mut count = 0_i32;
         for binding in spec.bindings.iter().filter(|b| b.parameter == parameter) {
-            flat_of.push((parameter, binding.drawable, key_counts.len() as i32));
+            flat_of.push((parameter, binding.target, key_counts.len() as i32));
             key_begins.push(all_keys.len() as i32);
             key_counts.push(binding.keys.len() as i32);
             all_keys.extend_from_slice(&binding.keys);
@@ -1459,26 +1544,81 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
     let mut keyform_binding_begins: Vec<i32> = vec![0];
     let mut keyform_binding_counts: Vec<i32> = vec![0];
     let mut mesh_binding_indices: Vec<i32> = Vec::with_capacity(drawable_count);
-    for drawable in 0..drawable_count {
+    // One keyform binding per bound object: drawables
+    // first (in drawable order), then deformers (in
+    // deformer order). Unbound objects reference the
+    // empty binding 0.
+    let mut assign_binding = |target: BindingTarget,
+                              binding_index_table: &mut Vec<i32>,
+                              keyform_binding_begins: &mut Vec<i32>,
+                              keyform_binding_counts: &mut Vec<i32>|
+     -> i32 {
         let axes: Vec<i32> = spec
             .bindings
             .iter()
-            .filter(|b| b.drawable == drawable)
+            .filter(|b| b.target == target)
             .map(|b| {
                 flat_of
                     .iter()
-                    .find(|(parameter, target, _)| *parameter == b.parameter && *target == drawable)
+                    .find(|(parameter, flat_target, _)| {
+                        *parameter == b.parameter && *flat_target == target
+                    })
                     .map(|(_, _, flat)| *flat)
                     .expect("every spec binding was flattened above")
             })
             .collect();
         if axes.is_empty() {
-            mesh_binding_indices.push(0);
+            0
         } else {
-            mesh_binding_indices.push(keyform_binding_begins.len() as i32);
+            let index = keyform_binding_begins.len() as i32;
             keyform_binding_begins.push(binding_index_table.len() as i32);
             keyform_binding_counts.push(axes.len() as i32);
             binding_index_table.extend_from_slice(&axes);
+            index
+        }
+    };
+    for drawable in 0..drawable_count {
+        mesh_binding_indices.push(assign_binding(
+            BindingTarget::Drawable(drawable),
+            &mut binding_index_table,
+            &mut keyform_binding_begins,
+            &mut keyform_binding_counts,
+        ));
+    }
+    // Deformer binding tables (entries 12/18/19/25):
+    // entry 12 is the unified per-deformer reference;
+    // entries 19/25 repeat it per warp / rotation ordinal
+    // and entry 18 gives each deformer's ordinal within
+    // its class — the reader cross-checks all four.
+    let mut deformer_binding_indices: Vec<i32> = Vec::with_capacity(deformer_count);
+    let mut specific_indices: Vec<i32> = Vec::with_capacity(deformer_count);
+    let mut warp_binding_indices: Vec<i32> = Vec::new();
+    let mut rotation_binding_indices: Vec<i32> = Vec::new();
+    let any_deformer_bound = spec
+        .bindings
+        .iter()
+        .any(|b| matches!(b.target, BindingTarget::Deformer(_)));
+    for deformer in 0..deformer_count {
+        let index = if any_deformer_bound {
+            assign_binding(
+                BindingTarget::Deformer(deformer),
+                &mut binding_index_table,
+                &mut keyform_binding_begins,
+                &mut keyform_binding_counts,
+            )
+        } else {
+            0
+        };
+        deformer_binding_indices.push(index);
+        match &spec.deformers[deformer].kind {
+            DeformerKindSpec::Warp { .. } => {
+                specific_indices.push(warp_binding_indices.len() as i32);
+                warp_binding_indices.push(index);
+            }
+            DeformerKindSpec::Rotation { .. } => {
+                specific_indices.push(rotation_binding_indices.len() as i32);
+                rotation_binding_indices.push(index);
+            }
         }
     }
 
@@ -1523,13 +1663,19 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
     let mut sections: Vec<(usize, Vec<u8>)> = vec![
         (
             CANVAS_INFO_ENTRY,
-            f32_bytes(&[
-                spec.canvas_ppu,
-                spec.canvas_width / 2.0,
-                spec.canvas_height / 2.0,
-                spec.canvas_width,
-                spec.canvas_height,
-            ]),
+            // The shipped canvas block is 64 bytes: the
+            // five f32 values, then zeros.
+            {
+                let mut block = vec![0_u8; 64];
+                block[..20].copy_from_slice(&f32_bytes(&[
+                    spec.canvas_ppu,
+                    spec.canvas_width / 2.0,
+                    spec.canvas_height / 2.0,
+                    spec.canvas_width,
+                    spec.canvas_height,
+                ]));
+                block
+            },
         ),
         (
             PART_RESERVE_ENTRY,
@@ -1642,7 +1788,17 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
         (MESH_KEYFORM_BINDING_ENTRY, i32_bytes(&mesh_binding_indices)),
         (
             UNIFIED_KEYFORM_BEGINS_ENTRY,
-            i32_bytes(&unified_keyform_begins),
+            // Shipped span: drawable count rounded up
+            // to 16, times 4 (atomholly 512 B / 128
+            // drawables, Puerincatenis 448 B / 109).
+            i32_bytes(
+                &unified_keyform_begins
+                    .iter()
+                    .copied()
+                    .chain(std::iter::repeat(0))
+                    .take(drawable_count.next_multiple_of(16))
+                    .collect::<Vec<_>>(),
+            ),
         ),
         (
             PARAMETER_BINDING_INDEX_ENTRY,
@@ -1701,6 +1857,70 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
         (DRAW_ORDER_OBJECT_TYPES_ENTRY, i32_bytes(&object_types)),
         (DRAW_ORDER_OBJECT_INDICES_ENTRY, i32_bytes(&object_indices)),
     ];
+    // Runtime sections the base writer never emitted
+    // (E2 consistency build, 2026-12-27): shipped files
+    // carry a runtime section for nearly every count
+    // class, sized by the span laws fitted on four
+    // specimens (yukie_choose, research_yukie, atomholly,
+    // Puerincatenis — neighbour-offset spans, exact on
+    // 4/4 unless noted): entry 10 = deformers × 8 (exact
+    // span, packed class), 13/14 = deformers × 4,
+    // 29/30/31 = drawables × 8,
+    // 32 = drawables × 8 (exact span, packed class),
+    // 58 = parts × 4, 88 = drawables × 4, 101/105 =
+    // warp deformers × 4, 106 = rotation deformers × 4,
+    // 108–113 = total keyforms × 4, 114–116 =
+    // parameters × 4, 137/138 = warp keyforms × 4,
+    // 139/140 = rotation keyforms × 4, 141/142 = mesh
+    // keyforms × 4. Contents are zero blocks: the laws
+    // of record are span laws, and the sections are the
+    // runtime's own scratch/result arrays in shipped
+    // files. Sections driven by counts this writer
+    // always writes 0 (glue fields 20–22 → entries
+    // 89–100; fields 25–28 → entries 117–130) stay
+    // un-emitted, matching the shipped files' own
+    // zero-count form (span 0 on the glue-free
+    // specimens); entry 90's span law fits no count
+    // expression on the specimens and it is
+    // glue-driven (span 0 when glue is 0), so it stays
+    // un-emitted while glue is unmodelled.
+    {
+        let mesh_keyform_total = keyform_opacities.len();
+        let total_keyforms = warp_keyform_total + rotation_keyform_total + mesh_keyform_total;
+        let warp_deformer_count = warp_counts.len();
+        let rotation_deformer_count = rotation_counts.len();
+        let mut runtime: Vec<(usize, usize)> = vec![
+            (10, deformer_count * 8),
+            (13, deformer_count * 4),
+            (14, deformer_count * 4),
+            (29, drawable_count * 8),
+            (30, drawable_count * 8),
+            (31, drawable_count * 8),
+            (32, drawable_count * 8),
+            (58, part_count * 4),
+            (88, drawable_count * 4),
+            (101, warp_deformer_count * 4),
+            (105, warp_deformer_count * 4),
+            (106, rotation_deformer_count * 4),
+            (137, warp_keyform_total * 4),
+            (138, warp_keyform_total * 4),
+            (139, rotation_keyform_total * 4),
+            (140, rotation_keyform_total * 4),
+            (141, mesh_keyform_total * 4),
+            (142, mesh_keyform_total * 4),
+        ];
+        for entry in 108..=113 {
+            runtime.push((entry, total_keyforms * 4));
+        }
+        for entry in 114..=116 {
+            runtime.push((entry, parameter_count * 4));
+        }
+        for (entry, size) in runtime {
+            if size > 0 {
+                sections.push((entry, vec![0_u8; size]));
+            }
+        }
+    }
     if deformer_count > 0 {
         let deformer_ids: Vec<String> = spec
             .deformers
@@ -1708,6 +1928,21 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
             .map(|deformer| deformer.id.clone())
             .collect();
         sections.push((DEFORMER_IDS_ENTRY, id_table_bytes(&deformer_ids)));
+        if any_deformer_bound {
+            sections.push((
+                DEFORMER_KEYFORM_BINDING_ENTRY,
+                i32_bytes(&deformer_binding_indices),
+            ));
+            sections.push((
+                DEFORMER_SPECIFIC_INDICES_ENTRY,
+                i32_bytes(&specific_indices),
+            ));
+            sections.push((WARP_KEYFORM_BINDING_ENTRY, i32_bytes(&warp_binding_indices)));
+            sections.push((
+                ROTATION_KEYFORM_BINDING_ENTRY,
+                i32_bytes(&rotation_binding_indices),
+            ));
+        }
         sections.push((
             DEFORMER_PARENT_PART_ENTRY,
             i32_bytes(&deformer_parent_parts),
@@ -1719,6 +1954,27 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
         sections.push((DEFORMER_TYPES_ENTRY, i32_bytes(&deformer_types)));
         sections.push((WARP_KEYFORM_BEGINS_ENTRY, i32_bytes(&warp_begins)));
         sections.push((WARP_KEYFORM_COUNTS_ENTRY, i32_bytes(&warp_counts)));
+        // Entry 22 (warp vertex counts): (rows+1) ×
+        // (cols+1) per warp deformer — the one runtime
+        // section whose CONTENT the real Core's
+        // consistency checker validates at its data
+        // stage (bisection of record, E2 account: with
+        // every other runtime section present as a zero
+        // block, a zero here alone flips the verdict to
+        // "Data section is invalid").
+        sections.push((
+            WARP_VERTEX_COUNTS_ENTRY,
+            i32_bytes(
+                &spec
+                    .deformers
+                    .iter()
+                    .filter_map(|deformer| match &deformer.kind {
+                        DeformerKindSpec::Warp { rows, cols, .. } => Some((rows + 1) * (cols + 1)),
+                        DeformerKindSpec::Rotation { .. } => None,
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+        ));
         sections.push((WARP_ROWS_ENTRY, i32_bytes(&warp_rows)));
         sections.push((WARP_COLS_ENTRY, i32_bytes(&warp_cols)));
         sections.push((ROTATION_KEYFORM_BEGINS_ENTRY, i32_bytes(&rotation_begins)));
@@ -1805,14 +2061,36 @@ fn build_moc3(spec: &Spec) -> Result<Vec<u8>, FathomError> {
     let mut cursor = count_info_at + COUNT_INFO_BYTES;
     let mut placed: Vec<(usize, Vec<u8>)> = Vec::with_capacity(sections.len());
     for (entry, bytes) in sections {
-        // Sections are 8-byte aligned, the shipped
-        // convention (every section offset in the
-        // censused specimens is 8-aligned; a 4-aligned
-        // layout is refused by the real Cubism Core at
-        // csmReviveMocInPlace, verified 2026-12-27).
-        cursor = cursor.next_multiple_of(8);
+        // Shipped layout (E2 span census, 2026-12-27,
+        // four specimens, neighbour-offset spans fitted
+        // on 4/4): every section occupies its law span.
+        // Array sections (the default) span their
+        // content size rounded up to a multiple of 64 —
+        // including when the next section is a packed
+        // one (shipped entry 9 spans 128 before packed
+        // entry 10, not its 116-byte content). Packed
+        // sections (entries 2/10/32/49 — per-class ×8
+        // reserves with exact spans; entry 71 — the
+        // keyform positions, a multiple of 64 long in
+        // shipped files) span exactly their content.
+        // ID-table sections (3/11/33/50) and the canvas
+        // block (1) span their content plus the padding
+        // that brings the next section to a 64-byte
+        // boundary. The earlier 8-byte alignment
+        // produced spans the real Core's consistency
+        // checker does not derive (see the module
+        // contract's SDK note).
+        const PACKED: [usize; 5] = [2, 10, 32, 49, 71];
+        const ID_CLASS: [usize; 5] = [1, 3, 11, 33, 50];
         offsets[entry] = cursor as u32;
         cursor += bytes.len();
+        if ID_CLASS.contains(&entry) {
+            cursor = cursor.next_multiple_of(64);
+        } else if !PACKED.contains(&entry) {
+            // Array span: content rounded up to 64,
+            // measured from this section's own start.
+            cursor = (offsets[entry] as usize + bytes.len()).next_multiple_of(64);
+        }
         placed.push((entry, bytes));
     }
     // The file size is padded to a 64-byte multiple —
@@ -2106,6 +2384,8 @@ mod tests {
             "bindings": [
                 {"parameter": 0, "drawable": 0, "keys": [-30.0, 0.0, 30.0]},
                 {"parameter": 1, "drawable": 0, "keys": [0.0, 1.0]},
+                {"parameter": 1, "deformer": 0, "keys": [0.0, 1.0]},
+                {"parameter": 0, "deformer": 1, "keys": [-30.0, 0.0, 30.0]},
             ],
             "draw_order_groups": [
                 {"min": 0, "max": 1000, "objects": [
@@ -2256,27 +2536,43 @@ mod tests {
         assert_eq!(body["geometry"]["parent_deformer_index"], 0);
         assert_eq!(body["geometry"]["masks"], json!([-1]));
         assert_eq!(body["geometry"]["keyforms"].as_array().unwrap().len(), 1);
-        // Bindings: two, partitioning the total, key counts 3 and 2.
+        // Bindings: four, partitioning the total — each
+        // parameter binds the eye drawable and one
+        // deformer.
         let bindings = moc["parameter_bindings"].as_array().unwrap();
-        assert_eq!(bindings[0]["bindings"].as_array().unwrap().len(), 1);
+        assert_eq!(bindings[0]["bindings"].as_array().unwrap().len(), 2);
         assert_eq!(bindings[0]["bindings"][0]["key_count"], 3);
-        assert_eq!(bindings[0]["bindings"][0]["keys"], json!([-30.0, 0.0, 30.0]));
+        assert_eq!(
+            bindings[0]["bindings"][0]["keys"],
+            json!([-30.0, 0.0, 30.0])
+        );
+        assert_eq!(bindings[1]["bindings"].as_array().unwrap().len(), 2);
         assert_eq!(bindings[1]["bindings"][0]["key_count"], 2);
         assert_eq!(bindings[1]["bindings"][0]["keys"], json!([0.0, 1.0]));
         // Keyform bindings: the empty binding at index 0
         // (holding the unbound body drawable), then the
         // eye drawable's binding with both parameters as
-        // axes in spec order.
+        // axes in spec order, then the two deformer
+        // bindings in deformer order.
         let keyform_bindings = moc["keyform_bindings"].as_array().unwrap();
-        assert_eq!(keyform_bindings.len(), 2);
+        assert_eq!(keyform_bindings.len(), 4);
         assert_eq!(keyform_bindings[0]["axes"].as_array().unwrap().len(), 0);
         assert_eq!(keyform_bindings[0]["drawables"], json!([1]));
         assert_eq!(keyform_bindings[1]["axes"].as_array().unwrap().len(), 2);
         assert_eq!(keyform_bindings[1]["axes"][0]["parameter_index"], 0);
-        assert_eq!(keyform_bindings[1]["axes"][0]["keys"], json!([-30.0, 0.0, 30.0]));
+        assert_eq!(
+            keyform_bindings[1]["axes"][0]["keys"],
+            json!([-30.0, 0.0, 30.0])
+        );
         assert_eq!(keyform_bindings[1]["axes"][1]["parameter_index"], 1);
         assert_eq!(keyform_bindings[1]["drawables"], json!([0]));
         assert_eq!(keyform_bindings[1]["deformers"], json!([]));
+        assert_eq!(keyform_bindings[2]["axes"].as_array().unwrap().len(), 1);
+        assert_eq!(keyform_bindings[2]["axes"][0]["parameter_index"], 1);
+        assert_eq!(keyform_bindings[2]["deformers"], json!([0]));
+        assert_eq!(keyform_bindings[3]["axes"].as_array().unwrap().len(), 1);
+        assert_eq!(keyform_bindings[3]["axes"][0]["parameter_index"], 0);
+        assert_eq!(keyform_bindings[3]["deformers"], json!([1]));
         assert_eq!(bindings[2]["bindings"].as_array().unwrap().len(), 0);
         // Draw order: one group, both drawables, spec order.
         let groups = moc["draw_order_groups"].as_array().unwrap();
@@ -2328,7 +2624,8 @@ mod tests {
         // tables. 102 is a zero reserve of
         // round_up(3, 8) * 8 = 64 bytes; 103/104 carry
         // the fixture's per-parameter key begins
-        // [0, 3, 5] and counts [3, 2, 0].
+        // [0, 6, 10] and counts [6, 4, 0] (each
+        // parameter's two bindings pooled).
         let offset_of = |entry: usize| {
             u32::from_le_bytes(bytes[64 + entry * 4..68 + entry * 4].try_into().unwrap())
                 as usize
@@ -2348,8 +2645,8 @@ mod tests {
                 })
                 .collect::<Vec<i32>>()
         };
-        assert_eq!(table_at(103), vec![0, 3, 5]);
-        assert_eq!(table_at(104), vec![3, 2, 0]);
+        assert_eq!(table_at(103), vec![0, 6, 10]);
+        assert_eq!(table_at(104), vec![6, 4, 0]);
         // Count-info fields 23/24: total keyforms
         // (fields 7+8+9 = 2+3+7 on the fixture).
         let count_field = |field: usize| {
