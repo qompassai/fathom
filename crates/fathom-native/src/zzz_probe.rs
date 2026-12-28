@@ -391,3 +391,40 @@ fn zzz_specimen_export() {
     }
     eprintln!("specimen-export: {counts}");
 }
+#[test]
+fn zzz_bindprobe() {
+    let Ok(path) = std::env::var("ZZZ_FORK_PIN_PAYLOAD") else { return; };
+    let bytes = std::fs::read(&path).expect("pinned payload readable");
+    let (record, _curves, raw) =
+        crate::unity::parse_animation_clip(&bytes, true, true).expect("fork clip parses");
+    let raw = raw.expect("raw retained");
+    let mut transform_paths: Vec<u32> = Vec::new();
+    let mut float_bindings = 0usize;
+    let mut pptr = 0usize;
+    let mut int_bindings = 0usize;
+    let mut other = 0usize;
+    for b in &raw.bindings {
+        if b.is_pptr_curve { pptr += 1; continue; }
+        if b.tail_flags[0] != 0 { int_bindings += 1; continue; }
+        if b.type_id == 4 {
+            if !transform_paths.contains(&b.path) { transform_paths.push(b.path); }
+        } else { float_bindings += 1; }
+    }
+    eprintln!("bindings={} distinct_transform_paths={} float_bindings={} pptr={} int={} other={}",
+        raw.bindings.len(), transform_paths.len(), float_bindings, pptr, int_bindings, other);
+    eprintln!("record generic_bindings={}", record["generic_bindings"]);
+    // attribute histogram for type-4 bindings
+    let mut attrs: std::collections::BTreeMap<u32, usize> = Default::default();
+    for b in &raw.bindings { if b.type_id == 4 && !b.is_pptr_curve { *attrs.entry(b.attribute).or_default() += 1; } }
+    eprintln!("type4 attribute histogram: {attrs:?}");
+    // are transform bindings grouped contiguously by path?
+    let mut grouped = true;
+    let mut seen: Vec<u32> = Vec::new();
+    for b in &raw.bindings {
+        if b.type_id != 4 || b.is_pptr_curve { continue; }
+        if seen.last() == Some(&b.path) { continue; }
+        if seen.contains(&b.path) { grouped = false; }
+        seen.push(b.path);
+    }
+    eprintln!("transform bindings grouped by path: {grouped}");
+}

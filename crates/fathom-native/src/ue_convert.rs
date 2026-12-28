@@ -176,7 +176,7 @@ const CURVE_RATE_NUM: i64 = 1000;
 // ---------------------------------------------------------------------
 
 /// Serialise a value in the estate canonical byte form.
-fn canonical_json(value: &Value) -> String {
+pub(crate) fn canonical_json(value: &Value) -> String {
     let mut out = String::new();
     write_value(value, &mut out);
     out
@@ -351,7 +351,7 @@ fn freeze_hash(doc: &Value) -> String {
 /// the freeze block is inserted. The caller has already
 /// held the document to the format's construction rules;
 /// the estate checker re-validates the frozen form.
-fn freeze_clip(doc: &Value) -> std::result::Result<Value, String> {
+pub(crate) fn freeze_clip(doc: &Value) -> std::result::Result<Value, String> {
     let root = doc
         .as_object()
         .ok_or_else(|| "the document root is not an object".to_string())?;
