@@ -932,6 +932,18 @@ mod tests {
         // pack (fathom-core profile) and re-measures the
         // count mechanically by this test at this
         // landing, not carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 355);
+        // 356 at the KC6 USD re-scope landing, 2026-12-28:
+        // +1 for census_usd (fathom-native, provider
+        // `game`, observe class) over the 355 above -- the
+        // census-class time-sample reader for USD crate
+        // files and .usdz packages (the re-scope the Owner
+        // ruled after KC6's static-only premise was
+        // falsified by the specimen set: read-and-report of
+        // SkelAnimation prims, per-attribute time-sample
+        // counts, time ranges, and frame rates; no ingest
+        // or playback claimed). The count here is
+        // re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 356);
     }
 }

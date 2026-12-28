@@ -109,6 +109,7 @@ pub mod unity_payload;
 pub mod unity_shader;
 pub mod unity_shader_census;
 pub mod unreal;
+pub mod usd;
 pub mod usmap;
 pub mod vp9;
 pub mod vp9_tables;
@@ -973,6 +974,30 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(vrm_census::census_vrm),
+    );
+    registry.register(
+        descriptor(
+            "census_usd",
+            ToolClass::Observe,
+            "game",
+            "Time-sample census of one USD file (.usdz package or \
+             .usdc crate layer, crate versions 0.4.0 through \
+             0.8.x): package entries and root layer, crate \
+             structural counts (specs, paths, tokens, fields), \
+             prim counts by typeName, authored stage time \
+             metadata (start/end time codes, timeCodesPerSecond, \
+             framesPerSecond), and the animation census — \
+             SkelAnimation prims and every time-sampled attribute \
+             with its sample count and first/last sample times. \
+             Read-and-report only: no ingest, playback, or \
+             conversion is claimed. Fail-closed: a text (.usda) \
+             root layer is refused_format by name, a crate \
+             version outside the implemented range is \
+             refused_version by name, and a truncated or \
+             inconsistent crate fails with the defect named",
+            target_schema(),
+        ),
+        Arc::new(usd::census_usd),
     );
     registry.register(
         descriptor(
