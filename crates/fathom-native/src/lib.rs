@@ -92,6 +92,7 @@ pub mod spine_grammar;
 pub mod spine_skel;
 pub mod mz_data;
 pub mod srd_data;
+pub mod srpg_database;
 pub mod srpg_studio;
 pub mod swift_demangle;
 pub mod system4;
