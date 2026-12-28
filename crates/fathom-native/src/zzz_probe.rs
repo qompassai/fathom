@@ -302,3 +302,92 @@ fn zzz_dump_one_payload() {
     }
     panic!("clip {needle} not found in {blk}");
 }
+
+/// Specimen export (lane kc-zzz-curve, phase 1/2):
+/// inert unless ZZZ_SPEC_BLOCKS_DIR, ZZZ_SPEC_LIST
+/// (comma-separated .blk names) and ZZZ_SPEC_OUT are
+/// set. For every fork-metadata AnimationClip in the
+/// listed blocks, writes the payload bytes and the
+/// companion .resS entry bytes (the first .resS entry
+/// following the clip entry in the container entry
+/// order, per the semantics record layout) via the
+/// landed `decode_container_entries_estate` seam, plus
+/// one manifest JSONL line per clip.
+#[test]
+fn zzz_specimen_export() {
+    let Ok(blocks_dir) = std::env::var("ZZZ_SPEC_BLOCKS_DIR") else {
+        return;
+    };
+    let list = std::env::var("ZZZ_SPEC_LIST").expect("ZZZ_SPEC_LIST");
+    let out_dir = PathBuf::from(std::env::var("ZZZ_SPEC_OUT").expect("ZZZ_SPEC_OUT"));
+    let payload_dir = out_dir.join("payloads");
+    let ress_dir = out_dir.join("ress");
+    std::fs::create_dir_all(&payload_dir).expect("payload dir");
+    std::fs::create_dir_all(&ress_dir).expect("ress dir");
+    let mut manifest = std::fs::File::create(out_dir.join("manifest.jsonl")).expect("manifest");
+    let mut counts = json!({"blks": 0, "fork_clips": 0, "ress_written": 0});
+    for name in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let bytes = std::fs::read(Path::new(&blocks_dir).join(name)).expect("blk readable");
+        let (_doc, _u, entries) = decode_container_entries_estate(&bytes).expect("decode entries");
+        counts["blks"] = json!(counts["blks"].as_u64().unwrap_or(0) + 1);
+        for (i, (ename, ebytes)) in entries.iter().enumerate() {
+            if ename.ends_with(".resS") {
+                continue;
+            }
+            // Companion: first .resS entry after this entry.
+            let companion = entries[i + 1..]
+                .iter()
+                .find(|(n, _)| n.ends_with(".resS"));
+            let source = SfSource::Memory(Rc::clone(ebytes));
+            let Ok(summary) = source.parse_capped(1_000_000) else {
+                continue;
+            };
+            for payload in &summary.payloads {
+                if payload.class_id != 74 {
+                    continue;
+                }
+                let Ok(Some(pbytes)) = source.payload(&summary, payload) else {
+                    continue;
+                };
+                let cname = clip_name(&pbytes, summary.little).unwrap_or_default();
+                let meta = clip_meta(&pbytes, summary.little, Some(cname.clone()));
+                if meta["status"] != json!("metadata") {
+                    continue;
+                }
+                let stem = format!(
+                    "{}__{}",
+                    name.trim_end_matches(".blk"),
+                    cname.replace(|ch: char| !ch.is_ascii_alphanumeric(), "_")
+                );
+                std::fs::write(payload_dir.join(format!("{stem}.bin")), &pbytes)
+                    .expect("write payload");
+                let mut ress_name: Option<String> = None;
+                let mut ress_size: Option<usize> = None;
+                if let Some((rn, rb)) = companion {
+                    std::fs::write(ress_dir.join(format!("{stem}.resS")), rb.as_slice())
+                        .expect("write ress");
+                    ress_name = Some((*rn).clone());
+                    ress_size = Some(rb.len());
+                    counts["ress_written"] =
+                        json!(counts["ress_written"].as_u64().unwrap_or(0) + 1);
+                }
+                counts["fork_clips"] = json!(counts["fork_clips"].as_u64().unwrap_or(0) + 1);
+                writeln!(
+                    manifest,
+                    "{}",
+                    json!({
+                        "blk": name, "entry": ename, "clip": cname,
+                        "payload_bytes": pbytes.len(),
+                        "payload_sha256": fathom_core::evidence::sha256_hex(pbytes.as_slice()),
+                        "ress_entry": ress_name, "ress_bytes": ress_size,
+                        "frames": meta["frames"], "lanes": meta["lanes_max"],
+                        "bindings": meta["bindings"], "rate": meta["rate"],
+                        "ress_size_field": meta["ress_size"],
+                    })
+                )
+                .expect("manifest line");
+            }
+        }
+    }
+    eprintln!("specimen-export: {counts}");
+}
