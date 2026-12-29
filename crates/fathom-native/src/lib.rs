@@ -120,7 +120,6 @@ pub mod web;
 pub mod wolf;
 pub mod xor_bundle;
 pub mod zen_schema;
-#[cfg(test)]
 pub mod zzz_acl;
 mod zzz_probe;
 
@@ -1976,6 +1975,35 @@ pub fn register(registry: &mut Registry) {
             ),
         ),
         Arc::new(ue_convert::convert_unreal_cooked_spec),
+    );
+    registry.register(
+        descriptor(
+            "convert_zzz_fork_clip",
+            ToolClass::Read,
+            "unity",
+            "Convert one ZZZ fork AnimationClip payload (the `target` \
+             file, a raw little-endian AnimationClip serialised form) \
+             plus its optional companion `.resS` (the `ress` file, ACL \
+             database bulk data) into the frozen torogao-motion-clip/2 \
+             document, returned as the tool result. The clip name and \
+             its generic binding table are parsed from the payload \
+             itself, and the document is frozen by the substrate's own \
+             freeze route (freeze_clip), so converting the same inputs \
+             twice yields a byte-identical document. Nothing is \
+             written. Every decoder refusal surfaces by name as a \
+             structured refusal: an error whose details carry \
+             {status: \"refused\", refusal: <the decoder's exact \
+             reason>} -- never a partial document, never a silent \
+             failure. Bounded: each input file is capped at \
+             67,108,864 bytes; the decoder's own track/sample/channel \
+             bounds apply inside. Read-class: pure conversion of two \
+             input files into a returned document",
+            target_and(
+                json!({"ress": {"type": "string", "description": "Optional companion .resS file (ACL database bulk data) under a configured target root; required by clips whose payload carries a compressed_database descriptor"}}),
+                &[],
+            ),
+        ),
+        Arc::new(zzz_acl::convert_zzz_fork_clip),
     );
     registry.register(
         descriptor(

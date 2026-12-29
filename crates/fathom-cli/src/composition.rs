@@ -955,6 +955,17 @@ mod tests {
         // count here is re-measured mechanically by this
         // test at this landing, not carried forward by
         // arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 357);
+        // 358 at the ZZZ fork-clip production-wiring landing,
+        // 2026-12-28: +1 for convert_zzz_fork_clip
+        // (fathom-native, provider `unity`, read class) over
+        // the 357 above -- the production surface for the
+        // landed zzz_acl decoder (payload file + optional
+        // companion .resS -> frozen torogao-motion-clip/2
+        // document), riding the existing `unity` provider
+        // home in the games pack beside the other Unity
+        // converters. The count here is re-measured
+        // mechanically by this test at this landing, not
+        // carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 358);
     }
 }

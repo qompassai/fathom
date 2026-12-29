@@ -36,10 +36,17 @@
 //! ranges the specimens did not verify are refused by
 //! name (see the build record for the R1 evidence).
 
+use std::path::Path;
+
 use serde_json::{Value, json};
 
+use fathom_core::config::Config;
+use fathom_core::error::{ErrorCode, FathomError};
+use fathom_core::paths;
+use fathom_core::registry::{Registry, require_str};
+
 use crate::ue_convert::{canonical_json, freeze_clip};
-use crate::unity::GenericBindingRow;
+use crate::unity::{GenericBindingRow, parse_animation_clip};
 use crate::unity_clip_census::binding_lane_range;
 
 /// The ACL tracks tag (`compressed_tracks`).
@@ -1528,7 +1535,7 @@ fn vec_keys<T: Copy>(column: &[T], render: fn(&T) -> Value, frames: usize) -> Ve
 /// distinct binding paths in first-appearance order,
 /// and scalar tracks follow the float bindings in
 /// table order — the estate's muscle-curve convention.
-pub fn fork_clip_document(
+pub(crate) fn fork_clip_document(
     name: &str,
     clip: &ForkClip,
     bindings: &[GenericBindingRow],
@@ -1683,7 +1690,7 @@ pub fn fork_clip_document(
 /// Decode, build, and freeze a fork clip into its
 /// final `torogao-motion-clip/2` document (the freeze
 /// block attached by the substrate's own route).
-pub fn convert_fork_clip(
+pub(crate) fn convert_fork_clip(
     name: &str,
     payload: &[u8],
     ress: Option<&[u8]>,
@@ -1692,6 +1699,111 @@ pub fn convert_fork_clip(
     let clip = decode_fork_clip(payload, ress)?;
     let doc = fork_clip_document(name, &clip, bindings)?;
     freeze_clip(&doc)
+}
+
+/// Byte bound for one production-surface input file (the
+/// payload or the companion `.resS`). Specimen inputs are
+/// ~28 KiB; the bound exists so a misdirected target is
+/// refused by name instead of read without limit.
+const FORK_CLIP_FILE_BYTES_MAX: u64 = 67_108_864;
+
+/// A decoder refusal in the surface's structured form:
+/// the error message is the decoder's exact reason, and
+/// `details` carries it again under `refusal` with
+/// `status: "refused"`, so a caller can branch on the
+/// structure and quote the name verbatim.
+fn refusal(reason: String) -> FathomError {
+    FathomError::new(ErrorCode::UnsupportedTarget, reason.clone()).with_details(json!({
+        "refusal": reason,
+        "status": "refused",
+        "tool": "convert_zzz_fork_clip",
+    }))
+}
+
+/// Read one input file under the byte bound; failures
+/// name the file and the cause, never panic.
+fn read_fork_clip_file(path: &Path, what: &str) -> Result<Vec<u8>, FathomError> {
+    let len = std::fs::metadata(path)
+        .map_err(|error| {
+            FathomError::new(
+                ErrorCode::TargetUnavailable,
+                format!("cannot stat {what} {}: {error}", path.display()),
+            )
+        })?
+        .len();
+    if len > FORK_CLIP_FILE_BYTES_MAX {
+        return Err(FathomError::new(
+            ErrorCode::ResourceConstraint,
+            format!(
+                "{what} {} is {len} bytes, over the {FORK_CLIP_FILE_BYTES_MAX}-byte bound for one fork-clip input",
+                path.display()
+            ),
+        ));
+    }
+    std::fs::read(path).map_err(|error| {
+        FathomError::new(
+            ErrorCode::TargetUnavailable,
+            format!("cannot read {what} {}: {error}", path.display()),
+        )
+    })
+}
+
+/// Visibility note: `fork_clip_document` and
+/// `convert_fork_clip` are `pub(crate)`, not `pub` --
+/// their signatures carry the crate-private
+/// `GenericBindingRow`, and the production surface of
+/// record is the tool handler below, whose signature
+/// uses only public types. (As a `#[cfg(test)]` module
+/// the wider visibility warned about nothing; as a
+/// production module it would trip private-bounds
+/// warnings on every build.)
+///
+/// The production tool surface for this decoder
+/// (`convert_zzz_fork_clip`, registered in `crate::register`):
+/// convert one fork-clip payload file (`target`) plus its
+/// optional companion `.resS` (`ress`) into the frozen
+/// torogao-motion-clip/2 document. The clip name and the
+/// generic binding table the conversion accounts against
+/// are parsed from the payload itself (the specimen gates
+/// do the same via `parse_animation_clip`), so the surface
+/// needs no manifest or sidecar beyond the `.resS`. ZZZ
+/// payloads are the little-endian serialised form, as in
+/// every gate of record. Decoder refusals surface through
+/// [`refusal`] with their names intact.
+pub fn convert_zzz_fork_clip(
+    _registry: &Registry,
+    config: &Config,
+    args: &Value,
+) -> Result<Value, FathomError> {
+    let target = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let payload = read_fork_clip_file(&target, "target")?;
+    let ress = match args.get("ress") {
+        Some(value) => {
+            let ress_arg = value.as_str().ok_or_else(|| {
+                FathomError::new(
+                    ErrorCode::InvalidRequest,
+                    "ress must be a string path under a configured target root",
+                )
+            })?;
+            let ress_path = paths::validate_target(config, Path::new(ress_arg))?;
+            Some(read_fork_clip_file(&ress_path, "ress")?)
+        }
+        None => None,
+    };
+    let (record, _curves, raw) = parse_animation_clip(&payload, true, true).ok_or_else(|| {
+        refusal("clip payload did not parse (structure outside the retained grammar)".to_string())
+    })?;
+    if record["muscle_clip"].get("fork").is_none() {
+        return Err(refusal(
+            "clip carries no fork data (muscle_clip.fork absent); not a ZZZ fork clip".to_string(),
+        ));
+    }
+    let raw =
+        raw.ok_or_else(|| refusal("fork clip parsed without retained raw data".to_string()))?;
+    let name = record["name"]
+        .as_str()
+        .ok_or_else(|| refusal("clip payload carries no name".to_string()))?;
+    convert_fork_clip(name, &payload, ress.as_deref(), &raw.bindings).map_err(refusal)
 }
 
 // ---------------------------------------------------------------------
@@ -1783,6 +1895,58 @@ mod tests {
         }
         let raw = bytes.get(4..4 + len as usize)?;
         String::from_utf8(raw.to_vec()).ok()
+    }
+
+    /// The production surface refuses an unparseable
+    /// payload by name, in its structured form (the
+    /// error's details carry status "refused" and the
+    /// refusal text verbatim) -- no panic, no partial
+    /// document.
+    #[test]
+    fn surface_refuses_unparseable_payload_by_name() {
+        use fathom_core::config::ConfigFile;
+        let dir = std::env::temp_dir().join(format!("fathom-zzz-surface-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("clip.bin"), b"not an animation clip payload").unwrap();
+        let config = Config::from_file_form(ConfigFile {
+            target_roots: Some(vec![dir.clone()]),
+            ..ConfigFile::default()
+        })
+        .unwrap();
+        let registry = Registry::new();
+        // validate_target canonicalises the argument, so
+        // the call names the file by its absolute path
+        // under the configured root (the handler-test
+        // pattern of record, e.g. audio_re).
+        let target = dir.join("clip.bin");
+        let error = convert_zzz_fork_clip(
+            &registry,
+            &config,
+            &json!({"target": target.to_str().unwrap()}),
+        )
+        .expect_err("garbage payload refuses");
+        assert!(
+            error.message.contains("did not parse"),
+            "refusal names the cause: {}",
+            error.message
+        );
+        let details = error.details.expect("structured refusal details");
+        assert_eq!(details["status"], "refused");
+        assert_eq!(details["refusal"], error.message);
+        assert_eq!(details["tool"], "convert_zzz_fork_clip");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The production surface requires `target`: a call
+    /// without it is an invalid request, not a panic.
+    #[test]
+    fn surface_requires_target_argument() {
+        use fathom_core::config::ConfigFile;
+        let config = Config::from_file_form(ConfigFile::default()).unwrap();
+        let registry = Registry::new();
+        let error = convert_zzz_fork_clip(&registry, &config, &json!({}))
+            .expect_err("missing target refuses");
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
     }
 
     /// Gate 1 + 2 + 4: the specimen gate. Inert unless
