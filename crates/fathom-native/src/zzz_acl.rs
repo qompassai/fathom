@@ -350,6 +350,42 @@ fn build_range<T: Copy>(
     Ok(out)
 }
 
+/// Build one segment's range entries from its raw
+/// bytes, with the native per-kind layout (R1 record,
+/// Rule A): rotation entries are stored transposed in
+/// groups of four (the rotation count is already
+/// padded to a multiple of four), while translation
+/// and scale entries are stored sequentially — six
+/// consecutive bytes each (min xyz, extent xyz).
+fn build_segment_range(raw: &[u8], counts: &[usize]) -> Result<Vec<RangeEntry>, String> {
+    let total: usize = counts.iter().sum();
+    if raw.len() != total * 6 {
+        return Err(format!(
+            "segment range data carries {} bytes for {total} entries ({} expected)",
+            raw.len(),
+            total * 6
+        ));
+    }
+    let mut out = Vec::with_capacity(total);
+    out.extend(build_range(
+        &raw[..counts[KIND_R] * 6],
+        &counts[KIND_R..=KIND_R],
+        |v| f32::from(*v),
+    )?);
+    let mut start = counts[KIND_R] * 6;
+    for &count in &counts[KIND_T..] {
+        for i in 0..count {
+            let e = &raw[start + 6 * i..start + 6 * i + 6];
+            out.push((
+                [f32::from(e[0]), f32::from(e[1]), f32::from(e[2])],
+                [f32::from(e[3]), f32::from(e[4]), f32::from(e[5])],
+            ));
+        }
+        start += count * 6;
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------------
 // Transform blob (stock ACL path, version 7–8,
 // track-type 12). Layout per the spec of record as
@@ -544,7 +580,34 @@ fn parse_transform_head(data: &[u8], off: usize) -> Result<TransformHead, String
     let const_end = base + words[12] as usize;
     let mut const_values = Vec::with_capacity(consts.len());
     for kind in 0..num_kinds {
-        for &(track, _) in consts.iter().filter(|(_, k)| *k == kind) {
+        let kind_tracks: Vec<u32> = consts
+            .iter()
+            .filter(|(_, k)| *k == kind)
+            .map(|&(track, _)| track)
+            .collect();
+        if kind == KIND_R {
+            // Rule B: constant rotations are stored
+            // transposed in groups of up to four —
+            // three component rows (x, y, z) of
+            // group-width floats per group.
+            let mut done = 0usize;
+            while done < kind_tracks.len() {
+                let width = (kind_tracks.len() - done).min(4);
+                let mut rows = [[0f32; 4]; 3];
+                for row in &mut rows {
+                    for slot in &mut row[..width] {
+                        *slot = f32_at(data, cursor)?;
+                        cursor += 4;
+                    }
+                }
+                for (j, &track) in kind_tracks[done..done + width].iter().enumerate() {
+                    const_values.push(((track, kind), [rows[0][j], rows[1][j], rows[2][j]]));
+                }
+                done += width;
+            }
+            continue;
+        }
+        for &track in &kind_tracks {
             let mut triple = [0f32; 3];
             for slot in &mut triple {
                 *slot = f32_at(data, cursor)?;
@@ -654,10 +717,18 @@ fn decode_transform_segments(
             ));
         }
         let seg_range = if num_segments > 1 {
-            let raw = slice_at(data, seg_data + num_variable, range_size)?;
-            Some(build_range(raw, &head.var_counts[..head.num_kinds], |v| {
-                f32::from(*v)
-            })?)
+            // Rule A: the native seek starts the range
+            // block at align2(seg_data + num_variable);
+            // the pad is the parity of the segment data
+            // offset plus the variable count. The bit
+            // data start below is unchanged: the pad is
+            // always absorbed by its 4-byte alignment.
+            let pad = (seg_header[3] as usize + num_variable) & 1;
+            let raw = slice_at(data, seg_data + num_variable + pad, range_size)?;
+            Some(build_segment_range(
+                raw,
+                &head.var_counts[..head.num_kinds],
+            )?)
         } else {
             None
         };
@@ -1633,6 +1704,22 @@ mod tests {
         assert_eq!(entries[3], ([3.0, 7.0, 11.0], [15.0, 19.0, 23.0]));
         assert_eq!(entries[4], ([24.0, 25.0, 26.0], [27.0, 28.0, 29.0]));
         assert!(build_range(&raw[..29], &[5], |v| *v).is_err());
+    }
+
+    #[test]
+    fn segment_range_layout() {
+        // Rotation count 4 (one full group, transposed),
+        // then one translation and one scale entry,
+        // stored sequentially (Rule A).
+        let mut raw: Vec<u8> = (0..24).collect();
+        raw.extend([100, 101, 102, 103, 104, 105]);
+        raw.extend([200, 201, 202, 203, 204, 205]);
+        let entries = build_segment_range(&raw, &[4, 1, 1]).unwrap();
+        assert_eq!(entries[0], ([0.0, 4.0, 8.0], [12.0, 16.0, 20.0]));
+        assert_eq!(entries[3], ([3.0, 7.0, 11.0], [15.0, 19.0, 23.0]));
+        assert_eq!(entries[4], ([100.0, 101.0, 102.0], [103.0, 104.0, 105.0]));
+        assert_eq!(entries[5], ([200.0, 201.0, 202.0], [203.0, 204.0, 205.0]));
+        assert!(build_segment_range(&raw[..35], &[4, 1, 1]).is_err());
     }
 
     #[test]
