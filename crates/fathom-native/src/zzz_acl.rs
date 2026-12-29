@@ -1207,8 +1207,17 @@ fn parse_ress<'a>(
             offsets[0], first_chunk
         ));
     }
+    // Chunk offsets are non-decreasing, not strictly
+    // increasing: equal neighbours are an empty chunk,
+    // which is how the encoder records a segment that
+    // contributes no bulk data (its pose bit size is
+    // zero, or every sample is payload-resident so the
+    // chunk is never read). An offset may also equal
+    // the bulk end (an empty final chunk); only a
+    // decrease or an offset past the bulk end is
+    // malformed.
     for pair in offsets.windows(2) {
-        if pair[1] <= pair[0] || pair[1] >= bulk.len() {
+        if pair[1] < pair[0] || pair[1] > bulk.len() {
             return Err(".resS chunk offsets are not increasing within the bulk data".to_string());
         }
     }
