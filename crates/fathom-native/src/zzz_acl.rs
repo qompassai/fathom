@@ -1362,6 +1362,40 @@ fn check_descriptor(
 // Top-level decode and conversion.
 // ---------------------------------------------------------------------
 
+/// Slice the companion `.resS` entry to this clip's
+/// streamed data, per the fork streamed-data
+/// descriptor in the payload tail (the unity
+/// grammar's descriptor read): its first word is the
+/// offset of this clip's slice inside a shared entry
+/// and its size word is the slice length. The pinned
+/// family is the offset-0 special case and keeps the
+/// whole entry. A non-zero offset whose slice falls
+/// outside the entry is a named refusal.
+fn streamed_data_slice<'a>(payload: &[u8], ress: &'a [u8]) -> Result<&'a [u8], String> {
+    let Some((record, _curves, _raw)) = crate::unity::parse_animation_clip(payload, true, false)
+    else {
+        return Ok(ress);
+    };
+    let Some(streamed) = record.get("fork_streamed_data") else {
+        return Ok(ress);
+    };
+    let offset = streamed["offset"].as_u64().unwrap_or(0) as usize;
+    if offset == 0 {
+        return Ok(ress);
+    }
+    let size = streamed["size"].as_u64().unwrap_or(0) as usize;
+    let end = offset
+        .checked_add(size)
+        .filter(|end| *end <= ress.len())
+        .ok_or_else(|| {
+            format!(
+                "streamed-data slice [{offset}, +{size}) outside the .resS entry ({} bytes)",
+                ress.len()
+            )
+        })?;
+    Ok(&ress[offset..end])
+}
+
 /// Decode a fork clip payload (and its `.resS`
 /// companion when the payload carries a database
 /// descriptor) into dense per-frame samples.
@@ -1381,6 +1415,7 @@ pub fn decode_fork_clip(payload: &[u8], ress: Option<&[u8]>) -> Result<ForkClip,
     let (transform_chunks, scalar_chunks) = match descriptor_off {
         Some(off) => {
             let ress = ress.ok_or("database descriptor present but no .resS supplied")?;
+            let ress = streamed_data_slice(payload, ress)?;
             let (first_hash, t_chunks, s_chunks, bulk_size) =
                 parse_ress(ress, transform_segments, scalar_segments)?;
             if first_hash != transform_header.hash {

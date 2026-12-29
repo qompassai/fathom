@@ -5257,13 +5257,14 @@ pub(crate) fn parse_animation_clip(
         }
     }
     // Fork clips carry a trailing streamed-data
-    // descriptor after the events: a zero word, the
-    // companion .resS entry size, and its archive path,
-    // NUL-terminated, ending exactly at the payload end.
+    // descriptor after the events: the offset of this
+    // clip's streamed data inside the companion .resS
+    // entry (the pinned family is the offset-0 special
+    // case), the streamed-data size, and its archive
+    // path, NUL-terminated, ending exactly at the
+    // payload end.
     let fork_streamed_data = if muscle.get("fork").is_some() {
-        if cursor.u32()? != 0 {
-            return None;
-        }
+        let offset = cursor.u32()?;
         let size = cursor.u32()?;
         let path_len = usize::try_from(cursor.u32()?).ok()?;
         if path_len > 4096 {
@@ -5279,7 +5280,7 @@ pub(crate) fn parse_animation_clip(
             None if path_len == 0 => {}
             _ => return None,
         }
-        Some(json!({"path": path, "size": size}))
+        Some(json!({"offset": offset, "path": path, "size": size}))
     } else {
         None
     };
