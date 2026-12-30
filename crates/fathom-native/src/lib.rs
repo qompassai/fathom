@@ -121,6 +121,7 @@ pub mod wolf;
 pub mod xor_bundle;
 pub mod zen_schema;
 pub mod zzz_acl;
+pub mod zzz_bonedict;
 // zzz_probe is a test-only census probe: its contents are
 // #[test] functions and their helpers, so in the non-test
 // build it only produced unused-import / dead-code warnings.
