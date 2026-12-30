@@ -1012,7 +1012,6 @@ fn decode_transform(
 /// The parsed HoYo scalar header block.
 struct ScalarHead {
     num_samples: u32,
-    sample_rate: f32,
     /// Animated track indices, in track order.
     anim: Vec<u32>,
     /// Constant values: (track, value) in track order.
@@ -1115,7 +1114,6 @@ fn parse_scalar_head(data: &[u8], off: usize) -> Result<ScalarHead, String> {
     }
     Ok(ScalarHead {
         num_samples: header.num_samples,
-        sample_rate: header.sample_rate,
         anim,
         consts,
         ranges,

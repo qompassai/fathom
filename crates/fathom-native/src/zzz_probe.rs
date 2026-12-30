@@ -402,7 +402,7 @@ fn zzz_bindprobe() {
     let mut float_bindings = 0usize;
     let mut pptr = 0usize;
     let mut int_bindings = 0usize;
-    let mut other = 0usize;
+    let other = 0usize;
     for b in &raw.bindings {
         if b.is_pptr_curve { pptr += 1; continue; }
         if b.tail_flags[0] != 0 { int_bindings += 1; continue; }
