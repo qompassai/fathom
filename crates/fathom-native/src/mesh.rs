@@ -26,6 +26,7 @@ use fathom_core::error::{ErrorCode, FathomError};
 use fathom_core::evidence::{Confidence, Evidence, Finding, subject_for_file_with_bound};
 use fathom_core::limits::{
     ARCHIVE_TARGET_BYTES_MAX, FBX_DEPTH_MAX, FBX_NODES_MAX, GLTF_BYTES_MAX, GLTF_ITEMS_MAX,
+    NAVMESH_TILES_MAX,
 };
 use fathom_core::paths;
 use fathom_core::proof;
@@ -218,6 +219,353 @@ pub fn inspect_fbx_binary(_registry: &Registry, config: &Config, args: &Value) -
     evidence.add_unknown(
         "geometry",
         "FBX property payloads (vertices, indices, skin weights) are skipped by declared length, not parsed",
+    );
+    if let Some(note) = retention_note {
+        evidence.add_unknown(
+            "retention",
+            format!(
+                "census retention failed ({note}); the census facts stand, but no proof can bind this run"
+            ),
+        );
+    }
+    Ok(evidence.to_value())
+}
+
+// ----------------------------------------------------------------
+// Detour navmesh tile census: recognise Detour (Recast
+// runtime) tile data — a stream of dtMeshHeader-framed tile
+// blobs as a game artefact carries them — and report the
+// tile structure: tile/polygon/detail/vertex/link/BV counts,
+// off-mesh connections, the polyref width the stream was
+// built with, and the union bounds. Census only: nothing is
+// generated, linked, or queried — fathom censuses, engines
+// navigate.
+//
+// Format facts (dtMeshHeader and the tile payload layout,
+// read as text from the upstream Detour headers for this
+// census; the implementation is clean-room):
+//   header, 100 bytes, little-endian fields in order:
+//     magic i32 ('D'<<24|'N'<<16|'A'<<8|'V'), version i32
+//     (7), x/y/layer i32, userId u32, polyCount, vertCount,
+//     maxLinkCount, detailMeshCount, detailVertCount,
+//     detailTriCount, bvNodeCount, offMeshConCount,
+//     offMeshBase (all i32), walkableHeight/Radius/Climb
+//     f32, bmin[3] f32, bmax[3] f32, bvQuantFactor f32.
+//   payload sections, in order, each sized by its header
+//   count: verts (vertCount * 3 f32), polys (polyCount *
+//   32-byte dtPoly), links (maxLinkCount * dtLink),
+//   detail meshes (detailMeshCount * 12-byte dtPolyDetail),
+//   detail verts (detailVertCount * 3 f32), detail tris
+//   (detailTriCount * 4 bytes), BV nodes (bvNodeCount *
+//   16-byte dtBVNode), off-mesh connections
+//   (offMeshConCount * 36-byte dtOffMeshConnection).
+//   dtLink is the one width-dependent section: its leading
+//   polyref is 4 bytes in a 32-bit-polyref build (dtLink 12
+//   bytes) and 8 bytes in a 64-bit build (dtLink 16 bytes).
+//   The width is therefore resolved by exact fit: the stream
+//   must tile the file exactly under one width; when both
+//   widths fit (only possible with no links anywhere) the
+//   width is reported as undetermined, never guessed.
+
+/// Detour tile magic, as the little-endian u32 on disk.
+const NAVMESH_MAGIC: u32 = 0x444e_4156;
+/// The tile data format version this census recognises.
+const NAVMESH_VERSION: i32 = 7;
+/// Byte length of the Detour tile header.
+const NAVMESH_HEADER_BYTES: usize = 100;
+
+/// One tile's census row.
+struct NavmeshTile {
+    /// Tile grid x.
+    x: i32,
+    /// Tile grid y.
+    y: i32,
+    /// Tile layer.
+    layer: i32,
+    /// Polygons in the tile.
+    polys: u64,
+    /// Vertices in the tile.
+    verts: u64,
+    /// Allocated links in the tile.
+    links: u64,
+    /// Detail sub-meshes in the tile.
+    detail_meshes: u64,
+    /// Detail-mesh unique vertices.
+    detail_verts: u64,
+    /// Detail-mesh triangles.
+    detail_tris: u64,
+    /// Bounding-volume nodes.
+    bv_nodes: u64,
+    /// Off-mesh connections.
+    off_mesh_cons: u64,
+    /// Byte length of the tile blob.
+    data_bytes: u64,
+    /// Tile AABB minimum.
+    bmin: [f32; 3],
+    /// Tile AABB maximum.
+    bmax: [f32; 3],
+}
+
+/// A whole-stream Detour navmesh census.
+struct NavmeshCensus {
+    /// Polyref width in bits: 32 or 64, or 0 when the stream
+    /// carries no links and the width cannot be determined.
+    polyref_bits: u32,
+    /// Tiles in file order.
+    tiles: Vec<NavmeshTile>,
+    /// Union bounds over all tiles.
+    bmin: [f32; 3],
+    /// Union bounds over all tiles.
+    bmax: [f32; 3],
+}
+
+fn navmesh_i32(bytes: &[u8], at: usize) -> i32 {
+    i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap_or([0; 4]))
+}
+
+fn navmesh_u32(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap_or([0; 4]))
+}
+
+fn navmesh_f32(bytes: &[u8], at: usize) -> f32 {
+    f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap_or([0; 4]))
+}
+
+/// A header count field: negative counts are corrupt data,
+/// never a size.
+fn navmesh_count(bytes: &[u8], at: usize, field: &str) -> Result<u64> {
+    let value = navmesh_i32(bytes, at);
+    if value < 0 {
+        return Err(mismatch(format!(
+            "detour tile header {field} is negative ({value})"
+        )));
+    }
+    Ok(value as u64)
+}
+
+/// Parse the tile stream under one polyref width hypothesis
+/// (`link_bytes` 12 for 32-bit refs, 16 for 64-bit). Every
+/// tile must start with the magic and tile the stream
+/// exactly; any deviation is a typed refusal.
+fn navmesh_parse(bytes: &[u8], link_bytes: u64) -> Result<Vec<NavmeshTile>> {
+    let mut tiles: Vec<NavmeshTile> = Vec::new();
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        if tiles.len() >= NAVMESH_TILES_MAX {
+            return Err(mismatch(
+                "detour tile count exceeds the census bound".into(),
+            ));
+        }
+        let header = bytes
+            .get(pos..pos + NAVMESH_HEADER_BYTES)
+            .ok_or_else(|| mismatch("detour tile header is truncated".into()))?;
+        if navmesh_u32(header, 0) != NAVMESH_MAGIC {
+            return Err(FathomError::new(
+                ErrorCode::UnsupportedTarget,
+                "target lacks the Detour navmesh tile magic (DNAV)",
+            ));
+        }
+        let version = navmesh_i32(header, 4);
+        if version != NAVMESH_VERSION {
+            return Err(FathomError::new(
+                ErrorCode::UnsupportedTarget,
+                format!("Detour navmesh tile version {version} is not supported (7 only)"),
+            ));
+        }
+        let polys = navmesh_count(header, 24, "polyCount")?;
+        let verts = navmesh_count(header, 28, "vertCount")?;
+        let links = navmesh_count(header, 32, "maxLinkCount")?;
+        let detail_meshes = navmesh_count(header, 36, "detailMeshCount")?;
+        let detail_verts = navmesh_count(header, 40, "detailVertCount")?;
+        let detail_tris = navmesh_count(header, 44, "detailTriCount")?;
+        let bv_nodes = navmesh_count(header, 48, "bvNodeCount")?;
+        let off_mesh_cons = navmesh_count(header, 52, "offMeshConCount")?;
+        let off_mesh_base = navmesh_count(header, 56, "offMeshBase")?;
+        if off_mesh_base > polys {
+            return Err(mismatch(
+                "detour tile offMeshBase lies past the polygon array".into(),
+            ));
+        }
+        // Section sizes in payload order; every term is a
+        // header count times a fixed record size, summed
+        // with checked arithmetic so a hostile count refuses
+        // instead of wrapping.
+        let sections: [u64; 8] = [
+            verts
+                .checked_mul(12)
+                .ok_or_else(|| mismatch("detour vert section overflows".into()))?,
+            polys
+                .checked_mul(32)
+                .ok_or_else(|| mismatch("detour poly section overflows".into()))?,
+            links
+                .checked_mul(link_bytes)
+                .ok_or_else(|| mismatch("detour link section overflows".into()))?,
+            detail_meshes
+                .checked_mul(12)
+                .ok_or_else(|| mismatch("detour detail mesh section overflows".into()))?,
+            detail_verts
+                .checked_mul(12)
+                .ok_or_else(|| mismatch("detour detail vert section overflows".into()))?,
+            detail_tris
+                .checked_mul(4)
+                .ok_or_else(|| mismatch("detour detail tri section overflows".into()))?,
+            bv_nodes
+                .checked_mul(16)
+                .ok_or_else(|| mismatch("detour bv section overflows".into()))?,
+            off_mesh_cons
+                .checked_mul(36)
+                .ok_or_else(|| mismatch("detour off-mesh section overflows".into()))?,
+        ];
+        let mut data_bytes = NAVMESH_HEADER_BYTES as u64;
+        for section in sections {
+            data_bytes = data_bytes
+                .checked_add(section)
+                .ok_or_else(|| mismatch("detour tile size overflows".into()))?;
+        }
+        let end = (pos as u64)
+            .checked_add(data_bytes)
+            .filter(|end| *end <= bytes.len() as u64)
+            .ok_or_else(|| mismatch("detour tile sections overrun the file".into()))?;
+        let mut bmin = [0f32; 3];
+        let mut bmax = [0f32; 3];
+        for axis in 0..3 {
+            bmin[axis] = navmesh_f32(header, 72 + axis * 4);
+            bmax[axis] = navmesh_f32(header, 84 + axis * 4);
+            if !bmin[axis].is_finite() || !bmax[axis].is_finite() || bmin[axis] > bmax[axis] {
+                return Err(mismatch("detour tile bounds are not a finite AABB".into()));
+            }
+        }
+        tiles.push(NavmeshTile {
+            x: navmesh_i32(header, 8),
+            y: navmesh_i32(header, 12),
+            layer: navmesh_i32(header, 16),
+            polys,
+            verts,
+            links,
+            detail_meshes,
+            detail_verts,
+            detail_tris,
+            bv_nodes,
+            off_mesh_cons,
+            data_bytes,
+            bmin,
+            bmax,
+        });
+        pos = end as usize;
+    }
+    if tiles.is_empty() {
+        return Err(FathomError::new(
+            ErrorCode::UnsupportedTarget,
+            "target lacks the Detour navmesh tile magic (DNAV)",
+        ));
+    }
+    Ok(tiles)
+}
+
+/// Census a whole Detour tile stream, resolving the polyref
+/// width by exact fit (see the section note above).
+fn navmesh_census(bytes: &[u8]) -> Result<NavmeshCensus> {
+    let narrow = navmesh_parse(bytes, 12);
+    let wide = navmesh_parse(bytes, 16);
+    let (polyref_bits, tiles) = match (narrow, wide) {
+        (Ok(tiles), Err(_)) => (32, tiles),
+        (Err(_), Ok(tiles)) => (64, tiles),
+        (Ok(tiles), Ok(_)) => (0, tiles),
+        (Err(error), Err(_)) => return Err(error),
+    };
+    let mut bmin = [f32::INFINITY; 3];
+    let mut bmax = [f32::NEG_INFINITY; 3];
+    for tile in &tiles {
+        for axis in 0..3 {
+            bmin[axis] = bmin[axis].min(tile.bmin[axis]);
+            bmax[axis] = bmax[axis].max(tile.bmax[axis]);
+        }
+    }
+    Ok(NavmeshCensus {
+        polyref_bits,
+        tiles,
+        bmin,
+        bmax,
+    })
+}
+
+pub fn census_detour_navmesh(_registry: &Registry, config: &Config, args: &Value) -> Result<Value> {
+    let path = paths::validate_target(config, Path::new(require_str(args, "target")?))?;
+    let subject = subject_for_file_with_bound(&path, ARCHIVE_TARGET_BYTES_MAX)?;
+    let sha256 = subject.sha256.clone();
+    let file_len = subject.size_bytes;
+    let mut evidence = Evidence::new("census_detour_navmesh", "mesh");
+    evidence.subject = Some(subject);
+    let mut file = File::open(&path)
+        .map_err(|error| mismatch(format!("cannot open navmesh file: {error}")))?;
+    let bytes = read_at(&mut file, 0, file_len as usize)?;
+    let census = navmesh_census(&bytes)?;
+    let total = |pick: fn(&NavmeshTile) -> u64| census.tiles.iter().map(pick).sum::<u64>();
+    let document = json!({
+        "bounds": {"max": census.bmax, "min": census.bmin},
+        "polyref_bits": census.polyref_bits,
+        "tiles": census.tiles.iter().map(|tile| json!({
+            "bounds": {"max": tile.bmax, "min": tile.bmin},
+            "bv_nodes": tile.bv_nodes,
+            "data_bytes": tile.data_bytes,
+            "detail_meshes": tile.detail_meshes,
+            "detail_tris": tile.detail_tris,
+            "detail_verts": tile.detail_verts,
+            "layer": tile.layer,
+            "links": tile.links,
+            "off_mesh_cons": tile.off_mesh_cons,
+            "polys": tile.polys,
+            "verts": tile.verts,
+            "x": tile.x,
+            "y": tile.y,
+        })).collect::<Vec<Value>>(),
+        "totals": {
+            "bv_nodes": total(|tile| tile.bv_nodes),
+            "detail_meshes": total(|tile| tile.detail_meshes),
+            "detail_tris": total(|tile| tile.detail_tris),
+            "detail_verts": total(|tile| tile.detail_verts),
+            "links": total(|tile| tile.links),
+            "off_mesh_cons": total(|tile| tile.off_mesh_cons),
+            "polys": total(|tile| tile.polys),
+            "tiles": census.tiles.len(),
+            "verts": total(|tile| tile.verts),
+        },
+    });
+    let (digest, retention_note) =
+        match proof::retain_export(config, &sha256, "detour_navmesh_census", &document) {
+            Ok(digest) => (Some(digest), None),
+            Err(error) => (None, Some(error.message)),
+        };
+    evidence.add_finding(Finding::new(
+        "detour_navmesh",
+        Confidence::Observed,
+        json!({
+            "bounds": document["bounds"],
+            "counts": document["totals"],
+            "export_digest": digest,
+            "format": "Detour navmesh tile data (dtMeshHeader stream, version 7)",
+            "polyref_bits": census.polyref_bits,
+            "target_sha256": sha256,
+        }),
+    ));
+    evidence.add_finding(Finding::new(
+        "tiles",
+        Confidence::Observed,
+        json!({
+            "entries": document["tiles"],
+            "returned": census.tiles.len(),
+            "total": census.tiles.len(),
+        }),
+    ));
+    if census.polyref_bits == 0 {
+        evidence.add_unknown(
+            "polyref_width",
+            "the stream carries no links, so the 32/64-bit polyref width cannot be determined from tile sizes",
+        );
+    }
+    evidence.add_unknown(
+        "tile_payloads",
+        "tile payload sections are sized and skipped by header counts, not interpreted (no links are followed, no path is queried)",
     );
     if let Some(note) = retention_note {
         evidence.add_unknown(
@@ -457,6 +805,192 @@ mod tests {
         let mut walk = FbxWalk::default();
         let result = fbx_node(&bytes, 27, bytes.len(), true, 0, &mut walk);
         assert!(result.is_err());
+    }
+
+    // ------------------------------------------------------------
+    // Detour navmesh fixtures: synthetic dtMeshHeader tiles
+    // built from the format facts in the census note above.
+    // Payload sections are zero-filled at their exact sizes;
+    // the census sizes and skips them, never interprets them.
+
+    struct TileSpec {
+        x: i32,
+        polys: i32,
+        verts: i32,
+        links: i32,
+        detail_meshes: i32,
+        detail_verts: i32,
+        detail_tris: i32,
+        bv_nodes: i32,
+        off_mesh_cons: i32,
+        off_mesh_base: i32,
+    }
+
+    fn build_tile(spec: &TileSpec, link_bytes: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        let put_i32 = |out: &mut Vec<u8>, value: i32| {
+            out.extend_from_slice(&value.to_le_bytes());
+        };
+        put_i32(&mut out, NAVMESH_MAGIC as i32);
+        put_i32(&mut out, NAVMESH_VERSION);
+        put_i32(&mut out, spec.x);
+        put_i32(&mut out, 0); // y
+        put_i32(&mut out, 0); // layer
+        put_i32(&mut out, 0); // userId
+        put_i32(&mut out, spec.polys);
+        put_i32(&mut out, spec.verts);
+        put_i32(&mut out, spec.links);
+        put_i32(&mut out, spec.detail_meshes);
+        put_i32(&mut out, spec.detail_verts);
+        put_i32(&mut out, spec.detail_tris);
+        put_i32(&mut out, spec.bv_nodes);
+        put_i32(&mut out, spec.off_mesh_cons);
+        put_i32(&mut out, spec.off_mesh_base);
+        for value in [1.8f32, 0.35, 0.9] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in [-10.0f32, 0.0, -10.0] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in [10.0f32, 3.0, 10.0] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&1.0f32.to_le_bytes()); // bvQuantFactor
+        assert_eq!(out.len(), NAVMESH_HEADER_BYTES);
+        let payload = spec.verts as usize * 12
+            + spec.polys as usize * 32
+            + spec.links as usize * link_bytes
+            + spec.detail_meshes as usize * 12
+            + spec.detail_verts as usize * 12
+            + spec.detail_tris as usize * 4
+            + spec.bv_nodes as usize * 16
+            + spec.off_mesh_cons as usize * 36;
+        out.resize(out.len() + payload, 0);
+        out
+    }
+
+    fn spec_single() -> TileSpec {
+        TileSpec {
+            x: 3,
+            polys: 2,
+            verts: 4,
+            links: 3,
+            detail_meshes: 2,
+            detail_verts: 5,
+            detail_tris: 4,
+            bv_nodes: 3,
+            off_mesh_cons: 1,
+            off_mesh_base: 1,
+        }
+    }
+
+    #[test]
+    fn validation_navmesh_single_tile_32bit() {
+        let bytes = build_tile(&spec_single(), 12);
+        assert_eq!(bytes.len(), 432);
+        let census = navmesh_census(&bytes).expect("census");
+        assert_eq!(census.polyref_bits, 32);
+        assert_eq!(census.tiles.len(), 1);
+        let tile = &census.tiles[0];
+        assert_eq!(tile.x, 3);
+        assert_eq!(tile.polys, 2);
+        assert_eq!(tile.verts, 4);
+        assert_eq!(tile.links, 3);
+        assert_eq!(tile.detail_meshes, 2);
+        assert_eq!(tile.detail_verts, 5);
+        assert_eq!(tile.detail_tris, 4);
+        assert_eq!(tile.bv_nodes, 3);
+        assert_eq!(tile.off_mesh_cons, 1);
+        assert_eq!(tile.data_bytes, 432);
+        assert_eq!(census.bmin, [-10.0, 0.0, -10.0]);
+        assert_eq!(census.bmax, [10.0, 3.0, 10.0]);
+    }
+
+    #[test]
+    fn validation_navmesh_multi_tile() {
+        let mut bytes = build_tile(&spec_single(), 12);
+        let second = TileSpec {
+            x: 4,
+            polys: 1,
+            verts: 3,
+            links: 1,
+            detail_meshes: 1,
+            detail_verts: 0,
+            detail_tris: 1,
+            bv_nodes: 1,
+            off_mesh_cons: 0,
+            off_mesh_base: 1,
+        };
+        bytes.extend_from_slice(&build_tile(&second, 12));
+        let census = navmesh_census(&bytes).expect("census");
+        assert_eq!(census.polyref_bits, 32);
+        assert_eq!(census.tiles.len(), 2);
+        assert_eq!(census.tiles.iter().map(|tile| tile.polys).sum::<u64>(), 3);
+        assert_eq!(
+            census
+                .tiles
+                .iter()
+                .map(|tile| tile.off_mesh_cons)
+                .sum::<u64>(),
+            1
+        );
+    }
+
+    #[test]
+    fn validation_navmesh_64bit_polyref() {
+        let bytes = build_tile(&spec_single(), 16);
+        let census = navmesh_census(&bytes).expect("census");
+        assert_eq!(census.polyref_bits, 64);
+        assert_eq!(census.tiles[0].data_bytes, bytes.len() as u64);
+    }
+
+    #[test]
+    fn adversarial_navmesh_truncated_header_is_refused() {
+        let bytes = build_tile(&spec_single(), 12);
+        assert!(navmesh_census(&bytes[..50]).is_err());
+    }
+
+    #[test]
+    fn adversarial_navmesh_bad_magic_is_refused() {
+        let mut bytes = build_tile(&spec_single(), 12);
+        bytes[0] = b'X';
+        assert!(navmesh_census(&bytes).is_err());
+    }
+
+    #[test]
+    fn adversarial_navmesh_bad_version_is_refused() {
+        let mut bytes = build_tile(&spec_single(), 12);
+        bytes[4..8].copy_from_slice(&6i32.to_le_bytes());
+        assert!(navmesh_census(&bytes).is_err());
+    }
+
+    #[test]
+    fn adversarial_navmesh_overflowing_counts_are_refused() {
+        let mut bytes = build_tile(&spec_single(), 12);
+        bytes[24..28].copy_from_slice(&i32::MAX.to_le_bytes());
+        assert!(navmesh_census(&bytes).is_err());
+    }
+
+    #[test]
+    fn adversarial_navmesh_random_bytes_are_refused() {
+        // Deterministic pseudo-random bytes (xorshift), no
+        // valid magic at the start.
+        let mut state = 0x2545_f491u32;
+        let bytes: Vec<u8> = (0..512)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                (state >> 24) as u8
+            })
+            .collect();
+        assert!(navmesh_census(&bytes).is_err());
+    }
+
+    #[test]
+    fn adversarial_navmesh_non_navmesh_file_is_refused() {
+        let bytes = build_fbx();
+        assert!(navmesh_census(&bytes).is_err());
     }
 
     #[test]

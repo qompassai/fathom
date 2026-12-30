@@ -2906,6 +2906,23 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "census_detour_navmesh",
+            ToolClass::Read,
+            "mesh",
+            "Census one Detour navmesh tile-data file (a stream of \
+             dtMeshHeader-framed tile blobs, version 7): tile count, \
+             per-tile and total polygon/vertex/link counts, detail-mesh \
+             and BV-node counts, off-mesh connection count, the polyref \
+             width resolved by exact fit (32 or 64; undetermined when \
+             the stream carries no links), and union bounds. Payload \
+             sections are sized and skipped by header counts, never \
+             interpreted; no navmesh is generated and no path is queried",
+            target_schema(),
+        ),
+        Arc::new(mesh::census_detour_navmesh),
+    );
+    registry.register(
+        descriptor(
             "inspect_gamemaker_datawin",
             ToolClass::Read,
             "gamemaker",

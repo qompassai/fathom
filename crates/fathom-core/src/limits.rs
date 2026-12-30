@@ -612,6 +612,9 @@ pub const FBX_NODES_MAX: usize = 1_000_000;
 /// Deepest nesting the FBX census will walk.
 pub const FBX_DEPTH_MAX: usize = 64;
 
+/// Largest Detour tile count the navmesh census will walk.
+pub const NAVMESH_TILES_MAX: usize = 4_096;
+
 /// Largest glTF file the census will read whole.
 pub const GLTF_BYTES_MAX: u64 = 268_435_456;
 
