@@ -4936,6 +4936,7 @@ fn parse_muscle_clip(
         cursor.skip_f32s(constant_word_count)?;
         Vec::new()
     };
+    let tail_start = cursor.position;
     // Fork layout: the fork magic sits 12 bytes into the
     // would-be settings tail. A miss falls through to
     // the estate tail untouched; a hit commits — any
@@ -4982,22 +4983,19 @@ fn parse_muscle_clip(
             None,
         ));
     }
-    let start_time = cursor.f32()?;
-    let stop_time = cursor.f32()?;
-    cursor.skip_f32s(4)?; // orientation offset, level, cycle offset, angular speed
-    let index_count = cursor.count_sized(4)?;
-    cursor.skip_f32s(index_count)?;
-    let deltas = cursor.count_sized(8)?;
-    cursor.skip_f32s(deltas.checked_mul(2)?)?;
-    let reference_pose = cursor.count_sized(4)?;
-    cursor.skip_f32s(reference_pose)?;
-    for _ in 0..11 {
-        cursor.boolean()?;
-    }
-    cursor.align();
-    if !start_time.is_finite() || !stop_time.is_finite() || stop_time < start_time {
-        return None;
-    }
+    let (start_time, stop_time, s16_index_variant) = match muscle_settings_tail(cursor, false) {
+        Some(pair) => (pair.0, pair.1, false),
+        None => {
+            // Fork small-clip variant (ZZZ Recorded/UI
+            // family): the estate tail desyncs and the
+            // declared muscle size overruns the payload;
+            // rewind and walk the variant tail (see
+            // muscle_settings_tail).
+            cursor.position = tail_start;
+            let pair = muscle_settings_tail(cursor, true)?;
+            (pair.0, pair.1, true)
+        }
+    };
     let raw = if keep_samples {
         Some(MuscleClipRaw {
             streamed_words,
@@ -5023,19 +5021,87 @@ fn parse_muscle_clip(
     if !dense_sample_values.is_empty() {
         dense_clip["sample_array"] = json!(dense_sample_values);
     }
-    Some((
-        json!({
-            "constant_data_words": constant_word_count,
-            "dense_clip": dense_clip,
-            "start_time": start_time,
-            "stop_time": stop_time,
-            "streamed_clip": {
-                "curve_count": streamed_curve_count,
-                "data_words": streamed_word_count,
-            },
-        }),
-        raw,
-    ))
+    let mut muscle_record = json!({
+        "constant_data_words": constant_word_count,
+        "dense_clip": dense_clip,
+        "start_time": start_time,
+        "stop_time": stop_time,
+        "streamed_clip": {
+            "curve_count": streamed_curve_count,
+            "data_words": streamed_word_count,
+        },
+    });
+    if s16_index_variant {
+        muscle_record["s16_index_variant"] = json!(true);
+    }
+    Some((muscle_record, raw))
+}
+
+/// The muscle settings tail after the constant clip:
+/// start/stop times, the four orientation/level/cycle/
+/// angular-speed words, the index array, the value
+/// delta array, the reference pose, and the eleven
+/// setting bools. The estate form carries the index
+/// array as f32 elements. The fork small-clip variant
+/// (ZZZ Recorded/UI family, specimen-walked in the PF-3
+/// leg record) carries three further f32 words before
+/// the index count - the third is the 0xffc00000 NaN
+/// sentinel on every dissected specimen - and the
+/// index array as s16 elements (200 entries, all -1 on
+/// the specimens). Its declared muscle size overruns
+/// the payload because the size accounting carries a
+/// fixed 424-byte binding-constant region (the fork
+/// backset) that this variant serializes in the clip
+/// tail instead: declared size = serialized muscle
+/// size + 424 on 7/7 dissected specimens.
+fn muscle_settings_tail(cursor: &mut MediaCursor, s16_index_variant: bool) -> Option<(f32, f32)> {
+    let start_time = cursor.f32()?;
+    let stop_time = cursor.f32()?;
+    cursor.skip_f32s(4)?; // orientation offset, level, cycle offset, angular speed
+    if s16_index_variant {
+        cursor.skip_f32s(3)?;
+        let index_count = cursor.count_sized(2)?;
+        cursor.take(index_count.checked_mul(2)?)?;
+    } else {
+        let index_count = cursor.count_sized(4)?;
+        cursor.skip_f32s(index_count)?;
+    }
+    let deltas = cursor.count_sized(8)?;
+    cursor.skip_f32s(deltas.checked_mul(2)?)?;
+    let reference_pose = cursor.count_sized(4)?;
+    cursor.skip_f32s(reference_pose)?;
+    for _ in 0..11 {
+        cursor.boolean()?;
+    }
+    cursor.align();
+    if !start_time.is_finite() || !stop_time.is_finite() || stop_time < start_time {
+        return None;
+    }
+    Some((start_time, stop_time))
+}
+
+/// Read one streamed-data descriptor: the offset of
+/// this clip's streamed data inside the companion
+/// `.resS` entry (the pinned family is the offset-0
+/// special case), the streamed-data size, and its
+/// archive path. A non-empty path is NUL-terminated;
+/// the degenerate descriptor (size 0, empty path, the
+/// Avatar family form) may end the payload with no
+/// terminator byte.
+fn read_streamed_descriptor(cursor: &mut MediaCursor) -> Option<Value> {
+    let offset = cursor.u32()?;
+    let size = cursor.u32()?;
+    let path_len = usize::try_from(cursor.u32()?).ok()?;
+    if path_len > 4096 {
+        return None;
+    }
+    let path = String::from_utf8(cursor.take(path_len)?.to_vec()).ok()?;
+    match cursor.u8() {
+        Some(0) => {}
+        None if path_len == 0 => {}
+        _ => return None,
+    }
+    Some(json!({"offset": offset, "path": path, "size": size}))
 }
 
 /// One xform (translation 3, rotation 4, scale 3).
@@ -5264,23 +5330,22 @@ pub(crate) fn parse_animation_clip(
     // path, NUL-terminated, ending exactly at the
     // payload end.
     let fork_streamed_data = if muscle.get("fork").is_some() {
-        let offset = cursor.u32()?;
-        let size = cursor.u32()?;
-        let path_len = usize::try_from(cursor.u32()?).ok()?;
-        if path_len > 4096 {
-            return None;
+        Some(read_streamed_descriptor(&mut cursor)?)
+    } else if !cursor.at_end() {
+        // The fork small-clip variant carries the same
+        // descriptor after the events in degenerate form
+        // (offset 0, size 0, empty path, no terminator);
+        // accept it only when it consumes the payload
+        // exactly - the at_end check below still decides
+        // every other shape.
+        let save = cursor.position;
+        match read_streamed_descriptor(&mut cursor) {
+            Some(descriptor) if cursor.at_end() => Some(descriptor),
+            _ => {
+                cursor.position = save;
+                None
+            }
         }
-        let path = String::from_utf8(cursor.take(path_len)?.to_vec()).ok()?;
-        // A non-empty path is NUL-terminated; the
-        // degenerate descriptor (size 0, empty path,
-        // the Avatar family form) may end the payload
-        // with no terminator byte.
-        match cursor.u8() {
-            Some(0) => {}
-            None if path_len == 0 => {}
-            _ => return None,
-        }
-        Some(json!({"offset": offset, "path": path, "size": size}))
     } else {
         None
     };
