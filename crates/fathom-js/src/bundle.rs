@@ -134,7 +134,13 @@ pub fn extract_html_references(text: &str) -> Vec<HtmlReference> {
 }
 
 fn starts_with_ci(text: &str, prefix: &str) -> bool {
-    text.len() >= prefix.len() && text[..prefix.len()].eq_ignore_ascii_case(prefix)
+    // Compare on bytes: slicing `text` at `prefix.len()` panics when
+    // a multi-byte character straddles that byte index (the scanned
+    // text is arbitrary file content, e.g. an inline script holding
+    // a `\u{d7}` within the prefix window after a `<`).
+    text.as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
 /// Parse the attributes of one tag's text into name → value
@@ -421,8 +427,15 @@ fn percent_decode(data: &str) -> String {
     let mut i = 0usize;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hex = &data[i + 1..i + 3];
-            if let Ok(value) = u8::from_str_radix(hex, 16) {
+            // Read the hex pair from the byte view: slicing `data`
+            // at i + 3 panics when a multi-byte character follows
+            // the `%`. Non-ASCII pairs are not hex and fall through
+            // to the literal copy, exactly as a failed parse did.
+            let hex = &bytes[i + 1..i + 3];
+            let value = std::str::from_utf8(hex)
+                .ok()
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            if let Some(value) = value {
                 out.push(value);
                 i += 3;
                 continue;
@@ -1391,6 +1404,62 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&first).unwrap(),
             serde_json::to_string(&second).unwrap()
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    // -- Regression: multi-byte characters in the HTML scan --
+    // `starts_with_ci` sliced the scanned text at the prefix's
+    // byte length; a multi-byte character straddling that index
+    // panicked the whole census (the body-toy specimen,
+    // 2026-12-30: an inline script holding a multiplication
+    // sign within the window after a `<`). The scan now compares
+    // on bytes, and the percent decoder reads its hex pair from
+    // the byte view for the same reason.
+
+    #[test]
+    fn html_scan_multibyte_window_no_panic() {
+        // 2-byte char straddling the "<script" window (byte 7).
+        assert!(extract_html_references("<abcde× rest").is_empty());
+        // 3-byte char straddling the "<link" window (byte 5)
+        // while the "<script" window ends on a boundary.
+        assert!(extract_html_references("<abc€x rest").is_empty());
+        // 4-byte char straddling the "<script" window.
+        assert!(extract_html_references("<abcd𝄞 rest").is_empty());
+        // A real tag after the tricky text is still found, and
+        // the case-insensitive match is unchanged.
+        let refs = extract_html_references("<abcde× <SCRIPT SRC='./up.js'></SCRIPT>");
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].reference, "./up.js");
+        assert_eq!(refs[0].kind, "script");
+    }
+
+    #[test]
+    fn percent_decode_multibyte_after_percent_no_panic() {
+        assert_eq!(percent_decode("%41"), "A");
+        assert_eq!(percent_decode("a%20b"), "a b");
+        assert_eq!(percent_decode("%zz"), "%zz");
+        // A multi-byte character after `%` is not a hex pair:
+        // it falls through to the literal copy, never a panic.
+        assert_eq!(percent_decode("%×"), "%×");
+        assert_eq!(percent_decode("%a×"), "%a×");
+        assert_eq!(percent_decode("%あ"), "%あ");
+        // The data-URI path that reaches the decoder.
+        let decoded = decode_data_uri("data:application/json,a=%×").expect("data uri decodes");
+        assert_eq!(decoded, "a=%×");
+    }
+
+    #[test]
+    fn regression_multibyte_html_fixture() {
+        let (root, value) = run_fixture("multibyte-html", "bundle-multibyte-html");
+        let facts = census_facts(&value);
+        assert_eq!(facts["files"]["total"], 2);
+        let entries = facts["entry_points"].as_array().unwrap();
+        assert!(
+            entries
+                .iter()
+                .any(|e| e["file"] == "main.js" && e["via"] == "html"),
+            "entries: {entries:?}"
         );
         fs::remove_dir_all(&root).ok();
     }
