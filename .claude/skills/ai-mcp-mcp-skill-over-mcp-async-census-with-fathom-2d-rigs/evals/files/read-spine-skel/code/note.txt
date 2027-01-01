@@ -1,0 +1,1 @@
+staged scenario: Run read_spine_skel on the staged target — the eval sandbox supplies the target files

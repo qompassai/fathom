@@ -1,0 +1,1 @@
+a PCK with encrypted entries; no 64-hex script encryption key is available

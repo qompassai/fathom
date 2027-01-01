@@ -1,0 +1,1 @@
+staged subject: proof-subject-binary fixture (program types byte, dword available)

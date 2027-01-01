@@ -1,0 +1,1 @@
+the target is a DIRECTORY; no global-metadata.dat fixture exists — that is the scenario

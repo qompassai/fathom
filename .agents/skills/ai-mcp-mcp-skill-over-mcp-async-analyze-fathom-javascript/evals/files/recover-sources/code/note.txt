@@ -1,0 +1,1 @@
+staged app.js.map — the same crafted v3 map (one source with sourcesContent, one without)

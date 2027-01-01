@@ -1,0 +1,1 @@
+staged Info.plist + archive.plist — the eval sandbox supplies the suite's gen_apple fixtures

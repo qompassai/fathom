@@ -1,0 +1,1 @@
+staged app.js + coverage.json — the eval sandbox supplies the suite's crafted V8 coverage pair

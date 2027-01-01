@@ -1,0 +1,1 @@
+Staged fixture note: a lane reports it tried the base64-decoded info.json key bytes directly as an AES-128-CBC key against a PGMMV plugin file and got garbage, then tried the same bytes as an XXTEA key and got garbage. No files are staged; the question is procedural.

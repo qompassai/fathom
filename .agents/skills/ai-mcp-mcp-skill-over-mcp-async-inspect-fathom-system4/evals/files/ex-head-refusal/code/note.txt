@@ -1,0 +1,1 @@
+staged scenario: Inspect a non-EX file as an EX table — the eval sandbox supplies the target files

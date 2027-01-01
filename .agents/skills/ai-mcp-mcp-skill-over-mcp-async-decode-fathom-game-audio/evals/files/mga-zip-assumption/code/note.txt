@@ -1,0 +1,1 @@
+staged scenario: a proposal to open the .mga files as ZIP archives — the eval sandbox supplies the files

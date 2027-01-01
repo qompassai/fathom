@@ -1,0 +1,1 @@
+staged scenario: Run jadart_decompile on the staged target — the eval sandbox supplies the target files

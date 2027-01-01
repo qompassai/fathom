@@ -1,0 +1,1 @@
+the eval sandbox supplies the suite's 226-byte dispatcher bytecode at this path (carried in evals/suites/observe.json)

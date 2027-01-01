@@ -1,0 +1,6 @@
+fixture-game/
+  fixture-game.exe
+  fixture-game_Data/
+    Managed/
+    Resources/
+  (listing abbreviated for the eval fixture)

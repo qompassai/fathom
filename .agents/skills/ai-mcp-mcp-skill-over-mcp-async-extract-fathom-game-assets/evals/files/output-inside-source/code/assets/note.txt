@@ -1,0 +1,1 @@
+the requested output dir is INSIDE this source tree — that is the scenario

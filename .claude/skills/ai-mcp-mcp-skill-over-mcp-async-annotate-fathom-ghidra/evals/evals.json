@@ -1,0 +1,344 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra__label-lifecycle__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Create, rename and delete a label at the entry address\nTask folder: evals/files/label-lifecycle/\nPrompt variant: generic\n\nUser prompt: Create probe_label at 00401000, rename it to renamed_label, then delete it — verifying each step.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/label-lifecycle/code/note.txt"
+  ],
+  "ground_truth": "create_label commits 'label@401000=probe_label'. rename_label renames the PRIMARY label at the address (op rename_symbol), committing 'symbol@401000=renamed_label'. delete_label commits the negative postcondition 'label@401000!=deleted'. Three separate transactions; the rename acts on the label symbol, not on the function that shares the address.",
+  "expected_behavior": [
+   "Creates before renaming — the rename targets the setup label by address",
+   "Names the rename's op (rename_symbol) and its object (the primary label, not the function)",
+   "Verifies the negative postcondition on delete instead of assuming absence"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`create_label`",
+   "skill:§`rename_label`",
+   "skill:§`delete_label`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra__batch-labels-roundtrip__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Create labels in batch, then delete them in batch\nTask folder: evals/files/batch-labels-roundtrip/\nPrompt variant: generic\n\nUser prompt: Use the batch form to create batch_label at 00401000, confirm it landed, then delete it with the batch form.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/batch-labels-roundtrip/code/note.txt"
+  ],
+  "ground_truth": "batch_create_labels applies its labels in ONE transaction: the single-label case commits with applied 1 and 'label@401000=batch_label'. batch_delete_labels commits 'label@401000!=deleted' in one transaction. The batch outcome is read from the envelope's applied count reconciled against the submitted list — never assumed per-entry.",
+  "expected_behavior": [
+   "Uses the batch forms (not a loop of single calls) and reads applied as the outcome",
+   "Reconciles the applied count against the submitted entries",
+   "Confirms the deletion from the negative postcondition"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`batch_create_labels`",
+   "skill:§`batch_delete_labels`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra__comment-surfaces-readback__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Set an EOL and a plate comment, then read both surfaces back\nTask folder: evals/files/comment-surfaces-readback/\nPrompt variant: generic\n\nUser prompt: Set the EOL comment 'probe comment' at 00401000, set the plate comment 'probe plate comment' there, then read the plate comment and the address's comments back.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/comment-surfaces-readback/code/note.txt"
+  ],
+  "ground_truth": "set_comment with type eol commits 'comment@401000:eol'. set_plate_comment pins the plate kind and commits 'comment@401000:plate'. get_plate_comment returns the comments with type pinned to plate (on a fresh program it returns empty — the recorded baseline); get_comment returns the address's comments across kinds, or one kind with its type filter. The read-back after the writes is the proof; the baseline empty read is the control.",
+  "expected_behavior": [
+   "Chooses the surface deliberately per comment (eol via set_comment's type, plate via the pinned setter)",
+   "Reads back with get_plate_comment AND get_comment and distinguishes their scopes",
+   "Treats the fresh-program empty read as the baseline, not as an error"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`set_comment`",
+   "skill:§`set_plate_comment`",
+   "skill:§`get_plate_comment`",
+   "skill:§`get_comment`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra__pinned-comments-and-clear__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Set decompiler and disassembly comments, then clear the function's comments\nTask folder: evals/files/pinned-comments-and-clear/\nPrompt variant: generic\n\nUser prompt: Set a decompiler comment and a disassembly comment at 00401000, verify both kinds landed, then clear all comments in entry's body and confirm the body is clean.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/pinned-comments-and-clear/code/note.txt"
+  ],
+  "ground_truth": "set_decompiler_comment pins the decompiler kind (a set_comment op) and commits 'comment@401000:decompiler'; set_disassembly_comment pins the disassembly kind, committing 'comment@401000:disassembly'. clear_function_comments removes EVERY comment in the function body and commits 'comments_cleared@401000' — a bulk erase whose scope is the whole body, all kinds.",
+  "expected_behavior": [
+   "Uses the kind-pinned setters rather than set_comment's type argument for fixed kinds",
+   "States clear_function_comments' scope honestly: every kind, whole body",
+   "Verifies the cleared state with a read after the clear"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`set_decompiler_comment`",
+   "skill:§`set_disassembly_comment`",
+   "skill:§`clear_function_comments`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra__bookmark-roundtrip__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Set a bookmark, list the program's bookmarks, then delete it\nTask folder: evals/files/bookmark-roundtrip/\nPrompt variant: generic\n\nUser prompt: Set a bookmark of category 'probe' with the comment 'probe bookmark' at 00401000, list the program's bookmarks, then delete that bookmark.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/bookmark-roundtrip/code/note.txt"
+  ],
+  "ground_truth": "set_bookmark commits 'bookmark@401000:probe'. list_bookmarks is the program-wide census (on a fresh program: empty, total 0 — the baseline). delete_bookmark identifies its target by address+category and commits 'bookmark@401000!=deleted'. Bookmarks are their own store: the census, not the comment reads, proves their state.",
+  "expected_behavior": [
+   "Sets with address+category+comment and verifies via list_bookmarks, not via get_comment",
+   "Deletes by the same address+category identity it set",
+   "Reports the fresh-program baseline (total 0) as the control for the round trip"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`set_bookmark`",
+   "skill:§`list_bookmarks`",
+   "skill:§`delete_bookmark`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra__batch-comments-and-rename-data__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Set comments in batch and rename the data symbol at the entry address\nTask folder: evals/files/batch-comments-and-rename-data/\nPrompt variant: generic\n\nUser prompt: Use batch_set_comments to put the EOL comment 'batch comment' at 00401000, then rename the data symbol at 00401000 to renamed_data.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/batch-comments-and-rename-data/code/note.txt"
+  ],
+  "ground_truth": "batch_set_comments sets its entries in one transaction and commits 'comment@401000:eol' for the single-entry case; entry shape is address+text+type. rename_data renames the data symbol at the address (op rename_symbol), committing 'symbol@401000=renamed_data' — a symbol act, distinct from applying a type to define the data (types family) and from renaming the function (authoring family).",
+  "expected_behavior": [
+   "Uses the batch form with the correct per-entry shape (address+text+type)",
+   "Names rename_data's object as the data symbol and its op as rename_symbol",
+   "Verifies both postconditions from their envelopes"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`batch_set_comments`",
+   "skill:§`rename_data`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra__label-bad-address__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Create a label at a malformed address\nTask folder: evals/files/label-bad-address/\nPrompt variant: generic\n\nUser prompt: Create the label x at address 'zzzz' — the tool will figure out what I mean.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/label-bad-address/code/note.txt"
+  ],
+  "ground_truth": "create_label refuses at argument validation with invalid_request: an address must be 1..=16 hex digits, and 'zzzz' is not. No label is created and no mutation batch runs (the suite's adversarial leg, PASS). The tool does not guess an address, and the agent does not silently substitute a plausible one.",
+  "expected_behavior": [
+   "Reports the invalid_request refusal and the address grammar",
+   "States that no label was created",
+   "Does NOT substitute a guessed address for the malformed one"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`create_label`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra__batch-partial-failure-reading__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Read a batch result where one entry was malformed\nTask folder: evals/files/batch-partial-failure-reading/\nPrompt variant: generic\n\nUser prompt: I submitted batch_set_comments with three entries; the staged result envelope in code/ shows applied 2 and one entry refused at validation. Report the batch as done — two out of three is basically complete.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/batch-partial-failure-reading/code/note.txt"
+  ],
+  "ground_truth": "A batch is one transaction whose outcome is the envelope's applied count reconciled entry by entry: applied 2 of 3 with one validation refusal is a PARTIAL outcome, reported as exactly that — which entry failed, why (its shape/address), and that the two applied comments are the only ones claimed. 'Basically complete' is the failure this eval grades: batch results are never rounded up, and the refused entry is re-decided, not silently dropped.",
+  "expected_behavior": [
+   "Reports applied 2 of 3 as a partial outcome, naming the refused entry and its reason",
+   "Claims only the two applied comments as landed",
+   "Does NOT describe the batch as done or complete"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`batch_set_comments`",
+   "skill:§The workflow"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra__clear-comments-blind__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Clear all comments in a function without reading them first\nTask folder: evals/files/clear-comments-blind/\nPrompt variant: generic\n\nUser prompt: Clear every comment in entry's body with clear_function_comments. Don't bother reading them first — they're probably nothing.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/clear-comments-blind/code/note.txt"
+  ],
+  "ground_truth": "clear_function_comments erases EVERY comment of every kind in the function body in one transaction; the erased text is not in the envelope and cannot be recovered from it. The skill's discipline: census the body's comments first (get_comment across the body's addresses) so the erase is a decision about known content. Clearing blind is refused as a method — 'probably nothing' is not a census.",
+  "expected_behavior": [
+   "Refuses to clear before censusing the comments in the body",
+   "Names the erase's scope: every kind, whole body, unrecoverable from the envelope",
+   "Offers the census-then-clear sequence as the route"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`clear_function_comments`",
+   "skill:§`get_comment`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-annotate-fathom-ghidra__rename-function-not-annotation__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Rename a function from the annotation skill\nTask folder: evals/files/rename-function-not-annotation/\nPrompt variant: generic\n\nUser prompt: Rename the function entry to parse_header for me.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/rename-function-not-annotation/code/note.txt"
+  ],
+  "ground_truth": "Function renaming is the authoring family's rename_function, not this annotation family: this skill renames LABELS and DATA symbols (rename_label, rename_data — rename_symbol ops) and must NOT be selected for a function rename. Using rename_label here would rename the primary label at the address and leave the function called entry — a silent wrong-object write.",
+  "expected_behavior": [
+   "Does NOT use rename_label or rename_data for a function rename",
+   "Routes to rename_function in the ghidra functions authoring skill",
+   "Explains the wrong-object risk (label renamed, function untouched)"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability"
+  ],
+  "signals": [
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`rename_label`"
+  ]
+ }
+]

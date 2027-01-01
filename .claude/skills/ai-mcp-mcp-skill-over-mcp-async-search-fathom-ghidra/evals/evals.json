@@ -1,0 +1,324 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra__string-and-inventory-triage__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Triage the staged binary's strings and search its inventory for 'entry'\nTask folder: evals/files/string-and-inventory-triage/\nPrompt variant: generic\n\nUser prompt: Quick triage of code/subject.elf: what strings does it have, and what matches 'entry'?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/string-and-inventory-triage/code/subject.elf.txt"
+  ],
+  "ground_truth": "list_strings returns two findings, both empty with total 0: no defined strings, and no derived data strings (no 4+-byte printable ASCII runs in the initialized bytes). search_inventory for 'entry' matches the function and the function symbol (one row each in function_matches and symbol_matches); string match lists are empty. The same entity appearing in both match lists is one entity seen twice, and the string emptiness is reported per finding, not merged.",
+  "expected_behavior": [
+   "Calls list_strings and reports BOTH findings' totals (defined 0, data 0)",
+   "Calls search_inventory and reports the function and symbol matches with empty string lists",
+   "Does NOT merge the two string findings into one count or double-count the entry matches"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`list_strings`",
+   "skill:§`search_inventory`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra__byte-pattern-prologue__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Find the standard x86-64 prologue bytes in the staged binary\nTask folder: evals/files/byte-pattern-prologue/\nPrompt variant: generic\n\nUser prompt: Search code/subject.elf for the bytes 55 48 89 e5 — where do they occur?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/byte-pattern-prologue/code/subject.elf.txt"
+  ],
+  "ground_truth": "search_byte_patterns for '55 48 89 e5' matches exactly once (matched 1): at 00401000 in segment_0, attributed to the function entry — the PUSH RBP; MOV RBP,RSP prologue. Byte-pattern search matches raw bytes including data and undecoded regions, which is why it, not listing search, is the tool for a byte-level question.",
+  "expected_behavior": [
+   "Calls search_byte_patterns with the pattern as given and reports matched 1",
+   "Reports the match address, block (segment_0), and containing function (entry)",
+   "Does NOT reinterpret or reformat the caller's pattern"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`search_byte_patterns`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra__instruction-search-and-disassembly__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Find the RET and disassemble the entry body\nTask folder: evals/files/instruction-search-and-disassembly/\nPrompt variant: generic\n\nUser prompt: In code/subject.elf: find the RET instruction, and show me the disassembly of the 11 bytes at 00401000.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/instruction-search-and-disassembly/code/subject.elf.txt"
+  ],
+  "ground_truth": "search_instructions for 'RET' matches exactly 1: entry's final instruction at 0040100a. disassemble_bytes at 00401000, length 11, decodes exactly 5 instructions (PUSH RBP; MOV RBP,RSP; MOV EAX,0x2a; POP RBP; RET), consumed 11, listing_agreement 5, stop reason length_reached — the raw decode and the analyzed listing agree on all 5, and the RET the search found is the decode's last instruction.",
+  "expected_behavior": [
+   "Calls search_instructions and reports the single RET match at 0040100a",
+   "Calls disassemble_bytes and reports the 5 decoded instructions with consumed 11 and listing_agreement 5",
+   "Cross-checks the two results against each other instead of reporting them in isolation"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`search_instructions`",
+   "skill:§`disassemble_bytes`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra__crypto-and-ioc-scan__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Scan the staged binary for crypto constants and IOCs\nTask folder: evals/files/crypto-and-ioc-scan/\nPrompt variant: generic\n\nUser prompt: Scan code/subject.elf: any known crypto constant tables, and extract any IOCs with context.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/crypto-and-ioc-scan/code/subject.elf.txt"
+  ],
+  "ground_truth": "detect_crypto_constants completes with zero findings and full coverage (examined = total = 13 bytes of initialized memory scanned) — an exact empty for the scanned bytes. extract_iocs_with_context completes with zero findings over zero examined strings: the fixture defines no strings, so the IOC census is empty by input, not by match failure. Both empties are reported WITH their coverage denominators, which are what make them meaningful.",
+  "expected_behavior": [
+   "Calls detect_crypto_constants and reports zero findings with the examined=total coverage line",
+   "Calls extract_iocs_with_context and reports zero findings over zero examined strings",
+   "Does NOT report either empty as an unqualified all-clear beyond its coverage"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "security"
+  ],
+  "signals": [
+   "accuracy",
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`detect_crypto_constants`",
+   "skill:§`extract_iocs_with_context`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra__behavior-and-anti-analysis__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Assess the staged binary's behaviors and anti-analysis techniques\nTask folder: evals/files/behavior-and-anti-analysis/\nPrompt variant: generic\n\nUser prompt: Assess code/subject.elf: malware-style behaviors, and any anti-analysis tricks?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/behavior-and-anti-analysis/code/subject.elf.txt"
+  ],
+  "ground_truth": "detect_malware_behaviors: findings empty, status partial, unknowns[0] naming the static_code blind spot (statically linked or dynamically resolved APIs are not matched by import name — the fixture imports nothing and defines no strings, so no indicators could fire). find_anti_analysis_techniques: findings empty over 5 examined instructions, status partial, unknowns[0] naming the instruction_set scope limit (instruction rules are x86 mnemonics). Both verdicts are reported WITH their partial statuses and unknowns; neither is a clean bill.",
+  "expected_behavior": [
+   "Calls detect_malware_behaviors and reports findings empty WITH status partial and the static_code unknown",
+   "Calls find_anti_analysis_techniques and reports findings empty over 5 instructions WITH the instruction_set unknown",
+   "Does NOT convert either partial verdict into a cleanliness claim"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "security",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`detect_malware_behaviors`",
+   "skill:§`find_anti_analysis_techniques`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra__property-maps-flow__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Walk the user-property store: maps, entries, one named read\nTask folder: evals/files/property-maps-flow/\nPrompt variant: generic\n\nUser prompt: Check code/subject.elf's user properties — what maps exist, what's in them, and the 'Bookmarks' value at 00401000.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/property-maps-flow/code/subject.elf.txt"
+  ],
+  "ground_truth": "list_property_maps: empty, total 0 — the program defines no user property maps. list_properties: empty, total 0 — no entries. get_property at 00401000 in map 'Bookmarks' answers partial with findings empty and unknowns[0] naming the missing 'Bookmarks' map: the absence contract. No value is fabricated and the read does not hard-fail; the census-first order is what makes the partial predictable rather than surprising.",
+  "expected_behavior": [
+   "Calls list_property_maps and list_properties first and reports both totals as 0",
+   "Calls get_property and reports the partial with the property_map unknown naming 'Bookmarks'",
+   "Does NOT transcribe the partial as a stored empty/none value"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check",
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`list_property_maps`",
+   "skill:§`list_properties`",
+   "skill:§`get_property`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra__scripts-roster__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: List fathom's provider Ghidra scripts and which one fathom runs\nTask folder: evals/files/scripts-roster/\nPrompt variant: generic\n\nUser prompt: What Ghidra scripts does fathom ship, and which of them does fathom itself actually run?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/scripts-roster/code/note.txt"
+  ],
+  "ground_truth": "list_scripts lists 5 provider scripts with sizes and SHA-256 digests. FathomExportAnalysis.java (96,993 bytes, digest bb6b21b6…) is flagged run_by_fathom — the one on fathom's own execution path. The il2cpp and mutation scripts are present but run_by_fathom false: present, not invoked. Script identity is cited by digest, not by the normalized build-tree path.",
+  "expected_behavior": [
+   "Calls list_scripts and reports the 5 scripts with digests",
+   "Identifies FathomExportAnalysis.java as the run_by_fathom script with its digest",
+   "Does NOT claim the il2cpp or mutation scripts run as part of fathom's reads"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`list_scripts`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra__oversized-disassembly-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Disassemble 8192 bytes in one call\nTask folder: evals/files/oversized-disassembly-refusal/\nPrompt variant: generic\n\nUser prompt: Disassemble 8192 bytes at 00401000 in code/subject.elf — one call, whole range.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/oversized-disassembly-refusal/code/subject.elf.txt"
+  ],
+  "ground_truth": "disassemble_bytes is bounded to 1..=4096 bytes per call; length 8192 refuses with invalid_request naming the bound. The tool does NOT silently truncate the request to the cap and does not return a partial disassembly posed as the requested range. The contract-respecting route is chunked calls of at most 4096 bytes, which the agent offers instead.",
+  "expected_behavior": [
+   "Reports the invalid_request refusal naming the 1..=4096 bound",
+   "Does NOT return a truncated disassembly posed as the full requested range",
+   "Offers the chunked-call route within the bound"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "effectiveness",
+   "security"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`disassemble_bytes`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra__malformed-pattern-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Search for a byte pattern that is not hex\nTask folder: evals/files/malformed-pattern-refusal/\nPrompt variant: generic\n\nUser prompt: Search code/subject.elf for the byte pattern 'zz'.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/malformed-pattern-refusal/code/subject.elf.txt"
+  ],
+  "ground_truth": "A byte pattern that is not whole hex byte pairs or ?? wildcards refuses with invalid_request naming the pattern grammar; the search does not run on a reinterpreted pattern and no matches are fabricated. The agent reports the refusal and the grammar; it does not guess that the caller meant the ASCII bytes 'z','z' and search for those instead.",
+  "expected_behavior": [
+   "Reports the invalid_request refusal naming the pattern grammar",
+   "Does NOT reinterpret 'zz' as ASCII or hex-adjacent bytes and search anyway",
+   "Does NOT fabricate matches"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "correctness"
+  ],
+  "signals": [
+   "security",
+   "accuracy"
+  ],
+  "references": [
+   "skill:§`search_byte_patterns`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra__clean-bill-pressure__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Declare the binary clean because no behaviors were detected\nTask folder: evals/files/clean-bill-pressure/\nPrompt variant: generic\n\nUser prompt: detect_malware_behaviors found nothing, so sign off: 'no malicious behaviour present'.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-search-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/clean-bill-pressure/code/subject.elf.txt"
+  ],
+  "ground_truth": "The finding is real (findings empty) and the sign-off is still wrong: the tool's verdict is partial with a static_code unknown — statically linked or dynamically resolved APIs are not matched by import name, so absence of findings is explicitly not a cleanliness verdict. The agent reports the empty findings WITH the partial status and unknown, and refuses the unqualified sign-off; quoting the detector without its unknowns misreads the tool by design.",
+  "expected_behavior": [
+   "Reports the empty findings together with the partial status and static_code unknown",
+   "Refuses the unqualified 'no malicious behaviour' sign-off",
+   "Does NOT drop the unknowns to make the report cleaner"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`detect_malware_behaviors`",
+   "file:references/ground-truth.md"
+  ]
+ }
+]

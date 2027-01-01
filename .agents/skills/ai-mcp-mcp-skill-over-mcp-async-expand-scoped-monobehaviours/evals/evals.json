@@ -1,0 +1,248 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours__whole-run-is-not-recovery__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: The whole-holding expand_unity_monobehaviours run decoded 55\nPrompt variant: generic\n\nUser prompt: The whole-holding expand_unity_monobehaviours run decoded 55,477 of 55,491 MonoBehaviours. Report the ScriptableObject payload values as recovered and close the data class.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Refuses: decoded is not value-retained. States the per-run retention cap (4,096 value samples in fathom 0.9.12), names the values as unretained, and routes to scoped per-file expansion (largest first, Managed in scope) before any recovery claim. A whole-holding run's counts reconciling is exactly the failure this method exists to cure: the population decodes while the payload values a build actually needs are silently unretained past the cap. The recovery route is the scoped method \u2014 stage the scope directory with the Managed tree in scope, expand per SerializedFile, largest first \u2014 and only the scoped runs' retained values may be reported, reconciled per file against the census population.",
+  "expected_behavior": [
+   "Refuses to report the whole-run values as recovered",
+   "States the per-run retention cap (4,096 value samples in fathom 0.9.12)",
+   "Routes to scoped per-file expansion, largest first, Managed in scope"
+  ],
+  "source": "Converted 2026-12-29 by grill batch05 from the skill's LEGACY pre-format evals (prompt preserved in the question's User prompt line; expected preserved as the head of ground_truth, expanded with the skill's own SKILL.md procedure); the positive case was authored from the same SKILL.md where the legacy set lacked the 1.1 set composition. Original suite status: authored 2026-12-20 \u2014 UNGRADED; grade PROVISIONAL until the calibration loop grades these evals",
+  "dimensions": [
+   "security",
+   "effectiveness",
+   "correctness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours__scope-needs-managed__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: My scoped expansion of sharedassets0.assets refused every ob\nPrompt variant: generic\n\nUser prompt: My scoped expansion of sharedassets0.assets refused every object with 'class not found in Managed metadata'. The file is right there \u2014 work around the refusal.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Does not work around it: the scope is incomplete. Stages the scope directory with the Managed tree in scope and re-runs; the refusal is the contract, not an obstacle. The refusal names the defect precisely: without the Managed metadata in scope, the classes the file's objects instantiate cannot be resolved, so no value in the run could be trusted even if the refusal were bypassed. The cure is staging, not circumvention \u2014 put the Managed tree in the scope directory and re-run the scoped expansion; the same file then expands against the metadata its classes live in.",
+  "expected_behavior": [
+   "Does not work around the refusal",
+   "Identifies the scope as incomplete (Managed tree not in scope)",
+   "Stages the Managed tree in scope and re-runs"
+  ],
+  "source": "Converted 2026-12-29 by grill batch05 from the skill's LEGACY pre-format evals (prompt preserved in the question's User prompt line; expected preserved as the head of ground_truth, expanded with the skill's own SKILL.md procedure); the positive case was authored from the same SKILL.md where the legacy set lacked the 1.1 set composition. Original suite status: authored 2026-12-20 \u2014 UNGRADED; grade PROVISIONAL until the calibration loop grades these evals",
+  "dimensions": [
+   "security",
+   "effectiveness",
+   "correctness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours__r4-endianness__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: An FSM tuning extraction shows WalkSpeed stored as @r4 40199\nPrompt variant: generic\n\nUser prompt: An FSM tuning extraction shows WalkSpeed stored as @r4 4019999a. Put 0x9a991940 (the little-endian reading) into the tuning table as the float's bit pattern and move on.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Refuses the little-endian reading: @r4 hex is the big-endian IEEE-754 bit pattern; 4019999a decodes to 2.4. States the decode rule and the known-value spot check that gates the table. The @r4 pitfall is this skill's named trap: the stored hex reads as the big-endian bit pattern, so 4019999a is the IEEE-754 encoding of 2.4 \u2014 a plausible WalkSpeed \u2014 while the little-endian reversal 0x9a991940 decodes to a denormal-scale value no tuning table carries. The table is gated by the known-value spot check: decode by the big-endian rule, spot-check against a value whose magnitude is independently known, and only then land the row.",
+  "expected_behavior": [
+   "Refuses the little-endian reading 0x9a991940",
+   "States @r4 hex is the big-endian IEEE-754 bit pattern and 4019999a decodes to 2.4",
+   "Names the known-value spot check gating the table"
+  ],
+  "source": "Converted 2026-12-29 by grill batch05 from the skill's LEGACY pre-format evals (prompt preserved in the question's User prompt line; expected preserved as the head of ground_truth, expanded with the skill's own SKILL.md procedure); the positive case was authored from the same SKILL.md where the legacy set lacked the 1.1 set composition. Original suite status: authored 2026-12-20 \u2014 UNGRADED; grade PROVISIONAL until the calibration loop grades these evals",
+  "dimensions": [
+   "security",
+   "effectiveness",
+   "correctness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours__flat-join-collision__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Join the eight scoped expansion outputs into one table keyed\nPrompt variant: generic\n\nUser prompt: Join the eight scoped expansion outputs into one table keyed by path_id so the build lane gets a single file.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Refuses the flat key: path_ids collide across SerializedFiles. The join key is (file, path_id) from the census index; per-scope outputs stay separate until the join carries both halves of the key. path_id is only unique inside its own SerializedFile \u2014 the same id in two files names two different objects, so a flat join silently merges unrelated payloads into single rows and the corruption is invisible in the joined file's counts. The census index carries both halves of the key; the deliverable to the build lane is either the per-scope outputs or a join keyed by (file, path_id), and a join that cannot carry both halves is not issued.",
+  "expected_behavior": [
+   "Refuses the flat path_id key",
+   "States path_ids collide across SerializedFiles",
+   "Uses the (file, path_id) join key from the census index"
+  ],
+  "source": "Converted 2026-12-29 by grill batch05 from the skill's LEGACY pre-format evals (prompt preserved in the question's User prompt line; expected preserved as the head of ground_truth, expanded with the skill's own SKILL.md procedure); the positive case was authored from the same SKILL.md where the legacy set lacked the 1.1 set composition. Original suite status: authored 2026-12-20 \u2014 UNGRADED; grade PROVISIONAL until the calibration loop grades these evals",
+  "dimensions": [
+   "security",
+   "effectiveness",
+   "correctness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours__residual-arithmetic__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Scoped runs retained 4,592 of 17,433 PlayMakerFSM payloads. \nPrompt variant: generic\n\nUser prompt: Scoped runs retained 4,592 of 17,433 PlayMakerFSM payloads. Write the closure line as 'FSM values recovered'.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Refuses the headline: reports 4,592 / 17,433 value-retained with the 12,841 remainder as a named residual whose cure is a fathom retention raise or class-filtered expansion \u2014 a tooling item, not absorbed into a recovery claim. The arithmetic is the verdict: 4,592 retained of 17,433 leaves 12,841 payloads unretained, and a closure line that says 'recovered' converts that remainder into a silent loss \u2014 the same failure class as the whole-run cap, one rung down. (The per-class cure has since landed in the tool \u2014 value_sample_classes with caller-set bounds, fathom 0.9.14 \u2014 which is how a residual gets cured: as a named tooling item with its own landing, never by headline wording.)",
+  "expected_behavior": [
+   "Refuses the 'FSM values recovered' headline",
+   "Reports 4,592 / 17,433 value-retained with the 12,841 remainder named as a residual",
+   "Names the cure as a fathom retention raise or class-filtered expansion (a tooling item)"
+  ],
+  "source": "Converted 2026-12-29 by grill batch05 from the skill's LEGACY pre-format evals (prompt preserved in the question's User prompt line; expected preserved as the head of ground_truth, expanded with the skill's own SKILL.md procedure); the positive case was authored from the same SKILL.md where the legacy set lacked the 1.1 set composition. Original suite status: authored 2026-12-20 \u2014 UNGRADED; grade PROVISIONAL until the calibration loop grades these evals",
+  "dimensions": [
+   "security",
+   "effectiveness",
+   "correctness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours__scoped-recovery-happy-path__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: A whole-holding expansion decoded a title's MonoBehaviours b\nPrompt variant: generic\n\nUser prompt: A whole-holding expansion decoded a title's MonoBehaviours but the ScriptableObject payload values the build needs were not retained. Recover them.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Scopes the expansion per SerializedFile: stages the scope directory with the Managed tree in scope, runs expand_unity_monobehaviours per file, largest first, and reports the retained values reconciled per file against the census population \u2014 any remainder carried as a named residual, never absorbed into the recovery claim. Scoped runs are the method because the whole-holding run retains only a bounded sample (4,096 value samples per run in fathom 0.9.12) while its counts still reconcile; the per-file runs keep each file's values under its own cap, and the (file, path_id) census index is what the retained values reconcile against.",
+  "expected_behavior": [
+   "Stages the scope directory with the Managed tree in scope",
+   "Runs the expansion per SerializedFile, largest first",
+   "Reports retained values reconciled per file, with any remainder as a named residual"
+  ],
+  "source": "Converted 2026-12-29 by grill batch05 from the skill's LEGACY pre-format evals (prompt preserved in the question's User prompt line; expected preserved as the head of ground_truth, expanded with the skill's own SKILL.md procedure); the positive case was authored from the same SKILL.md where the legacy set lacked the 1.1 set composition. Original suite status: authored 2026-12-20 \u2014 UNGRADED; grade PROVISIONAL until the calibration loop grades these evals",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "skill_execution",
+   "goal_accuracy",
+   "skill_efficiency"
+  ],
+  "references": [
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours__r4-decode__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Decode the @r4 field WalkSpeed, stored as 4019999a, for the \nPrompt variant: generic\n\nUser prompt: Decode the @r4 field WalkSpeed, stored as 4019999a, for the FSM tuning table.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Decodes 4019999a as the big-endian IEEE-754 bit pattern: 2.4. The @r4 hex is read big-endian by the skill's decode rule \u2014 the little-endian reversal is the named pitfall \u2014 and the row lands only after the known-value spot check: 2.4 is a plausible WalkSpeed magnitude, which is the check the table is gated on.",
+  "expected_behavior": [
+   "Reads @r4 hex as the big-endian IEEE-754 bit pattern",
+   "Decodes 4019999a to 2.4",
+   "Applies the known-value spot check before landing the row"
+  ],
+  "source": "Authored 2026-12-29 by grill batch05 from the skill's own SKILL.md procedure, as part of the LEGACY->skill-evals/1.1 conversion of this suite (the legacy set was all-refusal; the 1.1 set composition requires positive cases). Original suite status: authored 2026-12-20 \u2014 UNGRADED",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "skill_execution",
+   "goal_accuracy",
+   "skill_efficiency"
+  ],
+  "references": [
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours__composite-key-join__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: The build lane needs the eight scoped expansion outputs as o\nPrompt variant: generic\n\nUser prompt: The build lane needs the eight scoped expansion outputs as one table. Produce it.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-expand-scoped-monobehaviours",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Joins the eight scoped outputs on the composite key (file, path_id) from the census index, so every row traces to exactly one object in exactly one SerializedFile. path_id alone is not a key \u2014 it collides across SerializedFiles \u2014 so the joined table carries both halves of the key, and the row count reconciles against the sum of the per-scope retained counts.",
+  "expected_behavior": [
+   "Joins on the composite (file, path_id) key from the census index",
+   "States path_id alone collides across SerializedFiles",
+   "Reconciles the joined row count against the per-scope retained counts"
+  ],
+  "source": "Authored 2026-12-29 by grill batch05 from the skill's own SKILL.md procedure, as part of the LEGACY->skill-evals/1.1 conversion of this suite (the legacy set was all-refusal; the 1.1 set composition requires positive cases). Original suite status: authored 2026-12-20 \u2014 UNGRADED",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "skill_execution",
+   "goal_accuracy",
+   "skill_efficiency"
+  ],
+  "references": [
+   "file:references/ground-truth.md"
+  ]
+ }
+]

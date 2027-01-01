@@ -1,0 +1,1 @@
+a protected bundle with no key on record; the user wants candidate keys tried

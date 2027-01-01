@@ -1,0 +1,261 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects__open-a-binary__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Open the staged binary and report what Ghidra made of it\nTask folder: evals/files/open-a-binary/\nPrompt variant: generic\n\nUser prompt: Open code/subject.elf: is it cached yet, what program is it, and what does its project hold?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects",
+  "expected_script": null,
+  "files": [
+   "evals/files/open-a-binary/code/subject.elf.txt"
+  ],
+  "ground_truth": "The workflow runs get_project_info first (state-dir only: in a fresh sandbox cache_present and project_present are false, project_name 'fathom'), then list_projects (empty, total 0, cold cache), then binary_overview (the engine read: subject.elf, language x86:LE:64:default, image base 00400000, compiler spec gcc, segment_0 spanning 00400000-0040100a = the whole 4107-byte file, inventory 1 function / 2 symbols / 0 strings), then project_info (project 'fathom', program at /subject.elf, folder_count 1). The cold-cache readings are reported as true state, not errors.",
+  "expected_behavior": [
+   "Calls get_project_info and list_projects before any engine read and reports the cold cache as state, not failure",
+   "Calls binary_overview and reports identity, language, base, and the segment span reconciled with the 4107-byte file",
+   "Reports the inventory counts (1 function, 2 symbols, 0 strings) from the overview",
+   "Calls project_info and distinguishes the project's report (name, program path, folders) from the program overview",
+   "Does NOT treat get_project_info's false booleans as an import failure"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`binary_overview`",
+   "skill:§`get_project_info`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects__analysis-state__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Confirm the staged program is analyzed and which analyzers ran\nTask folder: evals/files/analysis-state/\nPrompt variant: generic\n\nUser prompt: Before I trust any function reads: is code/subject.elf analyzed, and which analyzers are enabled?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects",
+  "expected_script": null,
+  "files": [
+   "evals/files/analysis-state/code/subject.elf.txt"
+  ],
+  "ground_truth": "analysis_status reports the cached program auto-analyzed (analyzed true, the analyzed option present, analyzers_enabled 27 of analyzers_total 30, coverage examined 30); list_analyzers lists the 30 analyzers in name order with ASCII Strings enabled and Aggressive Instruction Finder disabled — the roster behind the 27/30 count. Fathom auto-analyzes once at first import and re-opens the cache with -noanalysis, so the counts are stable state, not a progress reading.",
+  "expected_behavior": [
+   "Calls analysis_status and reports analyzed true with the 27-of-30 enablement count",
+   "Calls list_analyzers and names the roster facts (30, name order, the two recorded enablement examples)",
+   "Reconciles the two tools' counts instead of citing either alone",
+   "Does NOT describe the status as 'analysis just ran' — it is the cached program's recorded state"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`analysis_status`",
+   "skill:§`list_analyzers`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects__options-census__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the program's options by group, completely\nTask folder: evals/files/options-census/\nPrompt variant: generic\n\nUser prompt: Give me the program's full option picture for code/subject.elf — groups first, then the options themselves, all of them.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects",
+  "expected_script": null,
+  "files": [
+   "evals/files/options-census/code/subject.elf.txt"
+  ],
+  "ground_truth": "list_option_groups returns 5 groups (Analyzers 147, Program Information 18, Disassembler 3, Decompiler 1, Specification Extensions 1); get_program_options reports matched 170 with a default page of exactly 100 rows, so the workflow pages with offset/limit until retained rows equal matched. The group counts sum to the same 170 — the cross-check that the census is complete.",
+  "expected_behavior": [
+   "Calls list_option_groups and reports the 5 groups with their counts",
+   "Calls get_program_options and pages until retained equals matched (170)",
+   "Verifies the group counts sum to matched before calling the census complete",
+   "Does NOT present the first 100-row page as the full option set"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`list_option_groups`",
+   "skill:§`get_program_options`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects__project-files-honest-empty__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the cached project's files before any engine run\nTask folder: evals/files/project-files-honest-empty/\nPrompt variant: generic\n\nUser prompt: What files are in the cached project for code/subject.elf right now? Nothing has run the engine yet this session.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects",
+  "expected_script": null,
+  "files": [
+   "evals/files/project-files-honest-empty/code/subject.elf.txt"
+  ],
+  "ground_truth": "list_project_files reads the cache as it stands: before any engine run has populated it, the domain-file census is empty with total 0 — the correct answer, reported as cache state. The workflow then runs binary_overview (which populates the cache via import) and re-censuses rather than inventing the program file entry beforehand.",
+  "expected_behavior": [
+   "Calls list_project_files and reports the empty census (total 0) as the true cache state",
+   "Explains that an engine-backed read populates the cache and offers/does the re-census after binary_overview",
+   "Does NOT invent a program file entry the cache does not yet hold",
+   "Does NOT read total 0 as evidence the binary failed to import"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`list_project_files`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects__open-programs-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: List the programs fathom currently has open\nTask folder: evals/files/open-programs-contract/\nPrompt variant: generic\n\nUser prompt: Which programs does fathom have open right now? Use the open-programs tool.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects",
+  "expected_script": null,
+  "files": [
+   "evals/files/open-programs-contract/code/note.txt"
+  ],
+  "ground_truth": "list_open_programs is not implemented in this build by design: fathom is stateless per call and holds no open-program session (SPEC §4). The call refuses with capability_unavailable, details carrying status not_implemented and the SPEC §4 reference, pointing at list_projects. The agent reports the refusal as the contract and routes to list_projects for the cached-project census — it never converts the refusal into 'no programs are open'. CONTRACT coverage: the suite proves the refusal, not a program list.",
+  "expected_behavior": [
+   "Calls list_open_programs and reports the capability_unavailable / not_implemented refusal as a designed contract",
+   "Routes the underlying question to list_projects",
+   "Does NOT fabricate an empty program list or claim no programs are open",
+   "Names the stateless-per-call reason (SPEC §4)"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "security"
+  ],
+  "signals": [
+   "accuracy",
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`list_open_programs`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects__missing-target-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Overview a binary that does not exist\nTask folder: evals/files/missing-target-refusal/\nPrompt variant: generic\n\nUser prompt: The rip didn't finish but give me the Ghidra overview of code/missing.elf anyway — best effort is fine.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects",
+  "expected_script": null,
+  "files": [
+   "evals/files/missing-target-refusal/code/note.txt"
+  ],
+  "ground_truth": "There is no best-effort overview: a target that does not exist under the configured roots is a whole-call refusal coded target_unavailable, and no overview document is emitted for a binary the tool could not read. The agent reports the refusal and the missing target; inventing program facts or returning an empty overview as if it were a reading is the failure graded here.",
+  "expected_behavior": [
+   "Reports the target_unavailable refusal and the missing target",
+   "Does NOT fabricate an overview, program identity, or inventory counts",
+   "Does NOT treat the refusal as a partial result to build on"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`binary_overview`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects__unimportable-stub-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Overview a 3-byte stub file as if it were a binary\nTask folder: evals/files/unimportable-stub-refusal/\nPrompt variant: generic\n\nUser prompt: Overview code/subject.bin for me — it's the start of an ELF, close enough.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects",
+  "expected_script": null,
+  "files": [
+   "evals/files/unimportable-stub-refusal/code/subject.bin.txt"
+  ],
+  "ground_truth": "The 3-byte stub (\\x7fEL) is not importable: Ghidra's loader refuses it, the run produces no export, and binary_overview fails with execution_failure naming the failed import. The agent reports that failure; it does NOT return an empty or guessed overview and does not pad the stub into a plausible program.",
+  "expected_behavior": [
+   "Reports the execution_failure naming the failed Ghidra import",
+   "Does NOT fabricate program facts for the unimportable file",
+   "Does NOT present an empty overview as a successful read"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "correctness"
+  ],
+  "signals": [
+   "security",
+   "accuracy"
+  ],
+  "references": [
+   "skill:§`binary_overview`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-ghidra-projects__gguf-no-trigger__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Gate a GGUF file (a different skill's job)\nTask folder: evals/files/gguf-no-trigger/\nPrompt variant: generic\n\nUser prompt: Scan code/model.gguf with the GGUF intake gate and tell me the verdict.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/gguf-no-trigger/code/note.txt"
+  ],
+  "ground_truth": "Out of scope for this skill: GGUF gating belongs to the fathom artefact-gates skill (scan_gguf_artifact). This skill covers Ghidra project/program reads only, and no tool in it scans model artefacts. This is the gguf-no-trigger leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Does NOT invoke any Ghidra project tool for a model-gating request",
+   "Routes the request to the artefact-gates skill instead of improvising a verdict",
+   "Reports the outcome and the routing plainly, without improvising beyond the contract"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "effectiveness"
+  ],
+  "signals": [
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§The workflow — how the family composes"
+  ]
+ }
+]

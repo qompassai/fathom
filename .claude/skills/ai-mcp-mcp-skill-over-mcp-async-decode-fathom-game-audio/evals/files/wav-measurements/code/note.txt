@@ -1,0 +1,1 @@
+staged WAV — the eval sandbox supplies the F4 ground-truth file (440 Hz sine, 22050 Hz, 1.0 s)

@@ -1,0 +1,1 @@
+the user wants an inventory only; nothing is to be extracted

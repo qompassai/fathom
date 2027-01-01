@@ -1,0 +1,1 @@
+no IL2CPP Ghidra project exists under the roots — that is the scenario

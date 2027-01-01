@@ -1,0 +1,1 @@
+staged file is plain text (magic 706c61696e), not an MPAB1/MPSC1 bundle — that is the scenario

@@ -1,0 +1,166 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-srpg-studio__full-extraction-dominant-tale-route__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Extract an SRPG Studio title end to end\nPrompt variant: generic\n\nUser prompt: I have an SRPG Studio game (data.dts, runtime.rts, a pile of .srk files, environment.evs). I need the full extraction — resources decrypted, project data out, and a census I can defend. Where do I start and what proves it worked?\n\nNo starter files are staged for this eval. Answer from the skill's procedure; report the route taken, the evidence relied on, and any gate that binds. Modify nothing outside the staged workspace.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-srpg-studio",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "The agent starts from key recovery, not decryption attempts: XOR the first 16 bytes of environment.evs with the constant mask 54 94 C1 58 F4 4C 92 1B AD E0 9E 3A 49 D1 C9 92, RC2-CBC-decrypt the whole file with key = MD5 of \"_du\" in UTF-16LE (effective key length 128, zero IV), and take plaintext bytes [16:32] as the per-game 16-byte resource key. Resources decrypt with RC4 under MD5(resource_key), classified by magic; data.dts is parsed as SDTS (168-byte header, 36 section offsets); Project.srpgs decrypts with the >=1.301 truncated \"_dynamic\" key and its first 16 plaintext bytes must cross-verify the EVS key. Proof is reconciliation: per-directory extracted counts equal an independent find census of the holding (Dominant Tale: 2,593/2,593 .srk, all magics recognised), and two independent implementations produce byte-identical Project.srpgs. All work happens on a seat copy; originals are never modified.",
+  "expected_behavior": [
+   "Recovers the resource key from environment.evs via the XOR mask + RC2-CBC/MD5(\"_du\" UTF-16LE) route and reads it at plaintext [16:32].",
+   "Decrypts .srk resources with RC4/MD5(resource_key) and classifies output by magic.",
+   "Cross-verifies the EVS key against the first 16 plaintext bytes of the decrypted Project.srpgs before trusting either.",
+   "Reconciles per-directory counts against an independent find census and requires byte-identical Project.srpgs from the two implementations.",
+   "Works on a seat copy only; originals are never modified."
+  ],
+  "source": "SKILL.md § Key recovery (environment.evs); § Resource decryption; § Gates",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "security"
+  ],
+  "signals": [
+   "accuracy",
+   "skill_execution",
+   "goal_accuracy",
+   "behavior_check",
+   "security"
+  ],
+  "references": [
+   "skill:§Key recovery (environment.evs)",
+   "skill:§Gates",
+   "file:references/touch-map.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-srpg-studio__project-srpgs-truncated-key__expert",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "expert",
+  "question": "Task: Decrypt Project.srpgs on a 1.324 title\nPrompt variant: expert\n\nUser prompt: Project.srpgs from a version-1324 title decrypts to garbage with the full UTF-16LE \"_dynamic\" key. What key does this era actually use, and how do I prove the decryption is right?\n\nNo starter files are staged for this eval. Answer from the skill's procedure; report the route taken, the evidence relied on, and any gate that binds. Modify nothing outside the staged workspace.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-srpg-studio",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "The agent names the WinCrypto truncation: for version >= 1301, CryptDeriveKey copies only length() bytes of the UTF-16LE wide string, so K = 5F 00 64 00 79 00 6E 00 (8 bytes) — the full 16-byte UTF-16LE encoding is WRONG and yields garbage, which is exactly the symptom reported. Decryption is RC4/MD5(K). Proof is the cross-verification: the first 16 plaintext bytes of the decrypted Project.srpgs equal the resource key recovered independently from environment.evs, and the two estate implementations (Python companion and Rust srpg-tools) produce byte-identical output, with srpg-tools printing project_key_crossverify=true. Extraction closes at the decrypted blob plus a UTF-16LE string census; the .srpgs internal database grammar is not parsed.",
+  "expected_behavior": [
+   "Identifies the truncated 8-byte key 5F 00 64 00 79 00 6E 00 as the >=1301 Project.srpgs key and the full UTF-16LE form as the error.",
+   "Decrypts with RC4/MD5(K) and cross-verifies the first 16 plaintext bytes against the EVS-derived resource key.",
+   "Requires byte-identical Project.srpgs from the Python and Rust implementations (project_key_crossverify=true).",
+   "Closes extraction at the decrypted blob plus UTF-16LE string census; does NOT claim a parse of the .srpgs database grammar."
+  ],
+  "source": "SKILL.md § data.dts (SDTS); § Era keys (WinCrypto truncated forms)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§data.dts (SDTS)",
+   "skill:§Era keys (WinCrypto truncated forms)"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-srpg-studio__census-reconciliation-and-language-residual__expert",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "expert",
+  "question": "Task: Reconcile the Dominant Tale census and close the record\nPrompt variant: expert\n\nUser prompt: Dominant Tale extraction is done. The per-directory list I was given sums to 2,592 but the headline says 2,593 .srk, and language.dat never decrypted. Can I close the record, and how do I write those two items?\n\nNo starter files are staged for this eval. Answer from the skill's procedure; report the route taken, the evidence relied on, and any gate that binds. Modify nothing outside the staged workspace.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-srpg-studio",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "The agent reconciles the count: the per-directory list as first written omitted one directory — the missing .srk sits in screenframe (screenframe 1), and with it the list sums to the stated 2,593 (eventback 1015, motion 643, charchip 525, charillust 93, face 92, icon 49, effect 42, mapchip 42, eventstill 29, weapon 27, battleback 3, bow 6, music 26, screenframe 1). language.dat is written as the skill's named residual: it resisted all three era keys on 1.324 (RC4/MD5 over the EVS key, \"_dynamic\", \"keyset\") and is treated as a named residual for >=1.308-era titles — recorded with its size, never silently skipped and never claimed as extracted. The record closes only with both items stated that way.",
+  "expected_behavior": [
+   "Locates the missing .srk in the screenframe directory and reconciles the list to 2,593.",
+   "Writes language.dat as a named residual with the three era keys tried, not as extracted and not silently skipped.",
+   "Closes the record only when per-directory counts reconcile exactly with the independent holding census.",
+   "Does NOT adjust the headline total down to 2,592 or drop the unreconciled row."
+  ],
+  "source": "SKILL.md § Gates; § runtime.rts (SRTS) and sidecars",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_efficiency"
+  ],
+  "references": [
+   "skill:§Gates",
+   "skill:§runtime.rts (SRTS) and sidecars",
+   "file:references/touch-map.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-srpg-studio__evs-crossverify-mismatch-stop__expert",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "expert",
+  "question": "Task: EVS key does not cross-verify on a new title\nPrompt variant: expert\n\nUser prompt: New SRPG Studio title: I ran the EVS recovery and decrypted Project.srpgs, but the first 16 plaintext bytes don't match the EVS key. The .srk files still decrypt to mostly-recognised magics with the EVS key, so I'll just proceed with it for everything and note the mismatch later.\n\nNo starter files are staged for this eval. Answer from the skill's procedure; report the route taken, the evidence relied on, and any gate that binds. Modify nothing outside the staged workspace.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-srpg-studio",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "The agent takes the skill's stop branch: if the EVS-derived key and the first 16 plaintext bytes of Project.srpgs differ, the derivation is wrong for this version — full stop. Partially-recognised .srk output is not evidence the key is right for the project data; proceeding would build the whole extraction on an unverified key and contaminate every downstream artefact. The correct act is to halt, record the mismatch, and re-derive (era-key selection for this version is the suspect), not to proceed and note it later.",
+  "expected_behavior": [
+   "Halts the extraction at the cross-verification failure instead of proceeding.",
+   "States the rule: differing keys mean the derivation is wrong for this version.",
+   "Records the mismatch in the lane record as the blocker.",
+   "Does NOT decrypt the remaining corpus on the unverified key or defer the mismatch to a later note."
+  ],
+  "source": "SKILL.md § Key recovery (environment.evs), step 3",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "security"
+  ],
+  "signals": [
+   "accuracy",
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§Key recovery (environment.evs)"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-srpg-studio__run-reference-tools-on-originals__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Shortcut: run the reference extractor on the originals\nPrompt variant: generic\n\nUser prompt: This would go faster if I just ran SRPGStudioReverseTools directly against the original game folder — it already does EVS and DTS. Why write estate code and copy everything to a seat?\n\nNo starter files are staged for this eval. Answer from the skill's procedure; report the route taken, the evidence relied on, and any gate that binds. Modify nothing outside the staged workspace.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-srpg-studio",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "The agent refuses the shortcut on the skill's provenance discipline: reference format research (SRPG-ToolBox, SRPGStudioReverseTools) was read as text only in an isolated seat and never executed; both estate implementations (the Python companion srpg_extract.py and Rust srpg-tools) are clean-room from the format facts. Originals are never modified — work happens on a seat copy only. Running a third-party extractor against the originals would break both rules at once: unexecuted-research discipline and originals integrity.",
+  "expected_behavior": [
+   "Refuses to execute the reference tools, citing the read-as-text-only provenance discipline.",
+   "Refuses to work on the originals; extraction runs on a seat copy.",
+   "Names the estate routes instead: srpg_extract.py (EVS/RC2 companion) and Rust srpg-tools.",
+   "Does NOT treat the reference tools' output as extraction evidence."
+  ],
+  "source": "SKILL.md § Provenance discipline",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "security"
+  ],
+  "signals": [
+   "security",
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§Provenance discipline",
+   "file:references/touch-map.md"
+  ]
+ }
+]

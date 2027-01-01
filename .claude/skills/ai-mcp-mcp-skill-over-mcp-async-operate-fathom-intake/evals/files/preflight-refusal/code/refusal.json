@@ -1,0 +1,1 @@
+{"preflight":"refused","tool":"intake_preflight","refusal":{"category":"screening.sandbox","code":"SANDBOX_PREFLIGHT_REFUSAL","details":{"check":"closure"},"message":"tool closure failed to realise offline","remediation":"Restore the named primitive and re-run."}}

@@ -1,0 +1,1 @@
+staged scenario: Census an NW.js shell by its markers — the eval sandbox supplies the target files

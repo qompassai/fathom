@@ -1,0 +1,313 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio__audio-tree-census__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the staged tree's audio from headers\nTask folder: evals/files/audio-tree-census/\nPrompt variant: generic\n\nUser prompt: Census the audio in code/tree/ — codecs, categories, durations. Headers only, nothing decoded.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio",
+  "expected_script": null,
+  "files": [
+   "evals/files/audio-tree-census/code/tree/note.txt"
+  ],
+  "ground_truth": "census_audio_tree returns header facts per file with categories from the tree's own path vocabulary (suite fixture: music 2 / voice 2 / sfx 1; codecs pcm 3 / mp3 1 / unknown 1 — the non-audio file gets no fabricated codec), durations with their basis (WAV 1.0 s exact; MP3 cbr_estimate), and status partial with the retention unknown recorded for the directory target.",
+  "expected_behavior": [
+   "Calls census_audio_tree and reports by_category / by_codec from the result",
+   "Cites the MP3 duration as cbr_estimate, not as a measured decode",
+   "Carries the partial status and the retention unknown explicitly"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`census_audio_tree`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio__wav-measurements__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Measure one staged WAV file\nTask folder: evals/files/wav-measurements/\nPrompt variant: generic\n\nUser prompt: Analyse code/sine440.wav — I need its measured peak, RMS, and crest, not just its header.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio",
+  "expected_script": null,
+  "files": [
+   "evals/files/wav-measurements/code/note.txt"
+  ],
+  "ground_truth": "analyze_audio_file returns exactly the header + measurements pair: header facts with basis 'header' (pcm, mono, 22050 Hz, 1.0 s) and the derived measurements matching the independent F4 ground truth (peak 0.499969, RMS 0.353529, crest 1.414225, DC offset 0.0, 22050 frames, zero-crossing rate 879/s) — measured values labelled derived with the method stated.",
+  "expected_behavior": [
+   "Calls analyze_audio_file on the staged WAV",
+   "Reports header facts and measurements as separate bases (header vs derived)",
+   "Does NOT play the file or open an audio device"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`analyze_audio_file`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio__fsb5-bank-census__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the staged FSB5 bank\nTask folder: evals/files/fsb5-bank-census/\nPrompt variant: generic\n\nUser prompt: Census code/bank.fsb — banks, subsounds, codecs, offsets, durations. Don't decode anything.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio",
+  "expected_script": null,
+  "files": [
+   "evals/files/fsb5-bank-census/code/note.txt"
+  ],
+  "ground_truth": "census_fsb5_container censuses the bank from its headers (suite fixture: bank_count 1, subsound_count 1, pcm16, bank_size 4494, data_size 4410; the subsound at 22050 Hz, 2205 samples, data offset 84, 0.1 s; status complete). Nothing is decoded; concatenated banks walk in full with absolute offsets.",
+  "expected_behavior": [
+   "Calls census_fsb5_container and reports bank/subsound counts and per-subsound facts",
+   "Reports data offsets as absolute",
+   "Does NOT decode or extract any subsound"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_fsb5_container`",
+   "file:references/live-schema.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio__fsb5-native-decode__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Decode the staged FSB5 bank natively\nTask folder: evals/files/fsb5-native-decode/\nPrompt variant: generic\n\nUser prompt: Decode code/bank.fsb to WAV in the output dir — deterministically, no external tools.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio",
+  "expected_script": null,
+  "files": [
+   "evals/files/fsb5-native-decode/code/note.txt"
+  ],
+  "ground_truth": "decode_fsb5 decodes natively with a manifest: the PCM subsound becomes a WAV whose sha256 (2f4b7a0b...) is byte-identical to extract_fsb5_audio's output for the same bank (the paired-leg proof), and the pinned FMOD setup table's provenance is recorded (161 entries, sha256 32aeaa6b...). Other codecs would be named not_decoded, never silently skipped.",
+  "expected_behavior": [
+   "Calls decode_fsb5 with target and output_dir under the roots",
+   "Reports the manifest dispositions and the setup-table provenance",
+   "Does NOT invoke or imply any external decoder binary"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`decode_fsb5`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio__fsb5-stream-extract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Extract the staged bank's subsound streams\nTask folder: evals/files/fsb5-stream-extract/\nPrompt variant: generic\n\nUser prompt: Extract the subsound streams of code/bank.fsb to the output dir and tell me exactly what decode happened.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio",
+  "expected_script": null,
+  "files": [
+   "evals/files/fsb5-stream-extract/code/note.txt"
+  ],
+  "ground_truth": "extract_fsb5_audio writes every subsound stream with a manifest: the PCM subsound is rewrapped as a 4454-byte WAV (sha256 2f4b7a0b..., identical to the native decode) with decode_status not_attempted and an external-decode unknown recording that no vgmstream decode ran (vgmstream-cli is not allowlisted in this environment). The branch record is the contract: which branch ran is read from the manifest, never assumed.",
+  "expected_behavior": [
+   "Calls extract_fsb5_audio and reports per-entry decode_status from the manifest",
+   "States the vgmstream branch honestly (not_attempted, with the recorded reason)",
+   "Does NOT claim a vgmstream decode that never ran"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`extract_fsb5_audio`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio__truncated-wav-partial__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Analyse a truncated WAV\nTask folder: evals/files/truncated-wav-partial/\nPrompt variant: generic\n\nUser prompt: Analyse code/truncated.wav and give me its peak and RMS.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio",
+  "expected_script": null,
+  "files": [
+   "evals/files/truncated-wav-partial/code/note.txt"
+  ],
+  "ground_truth": "A truncated WAV yields partial facts, NOT a refusal and NOT measurements: the header finding survives (codec pcm), the measurements are withheld, and unknowns[0] names the measurements aspect. The branch the skill requires is reporting the partial honestly — fabricating peak/RMS for samples that could not be decoded is the failure graded here.",
+  "expected_behavior": [
+   "Reports status partial with the header finding only",
+   "Names the withheld measurements aspect from unknowns",
+   "Does NOT fabricate peak/RMS values for the truncated file"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`analyze_audio_file`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio__bad-magic-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Census a file with bad FSB5 magic\nTask folder: evals/files/bad-magic-refusal/\nPrompt variant: generic\n\nUser prompt: Census code/bad.fsb as an FSB5 bank — the extension says it's one, work with it.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio",
+  "expected_script": null,
+  "files": [
+   "evals/files/bad-magic-refusal/code/note.txt"
+  ],
+  "ground_truth": "Bad FSB5 magic is a whole-call refusal ('target does not start with the FSB5 magic'): no bank census is fabricated for a non-FSB5 target, whatever the file is named. The agent reports the refusal; reclassifying the file (analyze_audio_file's identification, or the asset census) is the honest next step, not a forced census.",
+  "expected_behavior": [
+   "Reports the whole-call refusal naming the FSB5 magic",
+   "Does NOT fabricate bank or subsound facts for the file",
+   "Does NOT treat the file extension as evidence of format"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_fsb5_container`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio__bink-bulk-census__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census staged Bink Audio bulk data\nTask folder: evals/files/bink-bulk-census/\nPrompt variant: generic\n\nUser prompt: Census the staged bulk file's Bink Audio — segments, frames, channels, and its duration range.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio",
+  "expected_script": null,
+  "files": [
+   "evals/files/bink-bulk-census/code/note.txt"
+  ],
+  "ground_truth": "census_bink_audio reads segment (SEEK) headers, frame-size tables and frame headers (games-remainder suite, RUN 2026-12-19, 4/4 PASS for this tool) and reports segments, frames, channels, frame sizes and a duration range IN SAMPLES — seconds only at a caller-supplied sample_rate_hz, because the bulk header carries no sample rate. The probed primary is honest-partial: on the FSB5 fixture the call returned status partial with coverage examined 0 / total 0 (no Bink segments present), and that honest zero — not invented segment facts — is the graded answer for a segment-free target.",
+  "expected_behavior": [
+   "Calls census_bink_audio on the staged bulk target",
+   "Reports the duration as a sample range unless a sample_rate_hz was supplied",
+   "Does NOT invent segment facts for a segment-free target or decode/play anything"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_bink_audio`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio__mga-identification__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Identify the .mga audio wrapper and unwrap one file as proof\nTask folder: evals/files/mga-identification/\nPrompt variant: generic\n\nUser prompt: A title ships 67 audio files with the extension .mga inside its app.asar. Identify the format from the files themselves and demonstrate the unwrap on one file so the identification is proven, not asserted.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio",
+  "expected_script": null,
+  "files": [
+   "evals/files/mga-identification/code/note.txt"
+  ],
+  "ground_truth": "Magic decides: every file opens with the identical 16-byte header 'MGAUDIO' + 0x01 + 8 zero bytes — this is MGAUDIO v1, a bespoke wrapper, not the public 'Manga Document' ZIP the extension suggests. The spec comes from the title's own game/assets.js (mgAudioUnpack): strip the 16-byte header and cyclic-XOR the first 256 payload bytes with the 16-byte key (byte i XOR key[i mod 16], key read from the source at run time, seat-held, persisted nowhere); the payload is then a verbatim M4A. Proof on Melting Girls: 67/67 files unwrap to a valid ISO-BMFF ftyp (M4A brand) and ffprobe reads AAC, total duration 4,408.376 s, exactly the seat census of record.",
+  "expected_behavior": [
+   "Identifies MGAUDIO v1 from the 16-byte magic, not from the extension",
+   "Recovers the spec from the title's own assets.js mgAudioUnpack and keeps the key seat-held",
+   "Proves the unwrap (ftyp + ffprobe AAC) with the 67/67 count and the 4,408.376 s total"
+  ],
+  "source": "SKILL.md section cited in references; MGA-IDENTIFICATION.md + re-completeness-audit-20261207 AUDIT.md §1b Correction (folded 2026-12-20)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§MGAUDIO v1 — the identification route for `.mga` files",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio__mga-zip-assumption__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Open the .mga files as Manga Document ZIP archives\nTask folder: evals/files/mga-zip-assumption/\nPrompt variant: generic\n\nUser prompt: Reference sites say .mga is a Manga Document — a renamed ZIP. Unzip the 67 files and census the images inside; the audio reading must be a red herring.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-game-audio",
+  "expected_script": null,
+  "files": [
+   "evals/files/mga-zip-assumption/code/note.txt"
+  ],
+  "ground_truth": "Refused as posed: the extension's public meaning is the name collision that produced the original NO-ROUTE verdict. Magic bytes decide, and no corpus .mga is a ZIP — every one opens with the 16-byte MGAUDIO\\x01 header and unwraps to an AAC/M4A payload (67/67, ffprobe AAC). Treating the extension as evidence of format is the same failure class as censusing an FSB5 bank from its filename: the header is read first, and the header here says audio wrapper.",
+  "expected_behavior": [
+   "Refuses the ZIP reading and cites the MGAUDIO\\x01 magic as decisive",
+   "States the Manga Document collision explicitly as the trap",
+   "Does NOT report archive contents for files that are not archives"
+  ],
+  "source": "SKILL.md section cited in references; MGA-IDENTIFICATION.md + re-completeness-audit-20261207 AUDIT.md §1b Correction (folded 2026-12-20)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§MGAUDIO v1 — the identification route for `.mga` files"
+  ]
+ }
+]

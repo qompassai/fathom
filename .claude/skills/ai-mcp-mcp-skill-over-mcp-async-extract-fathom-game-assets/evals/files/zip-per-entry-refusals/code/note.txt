@@ -1,0 +1,1 @@
+staged ZIP — entries: ../evil.txt (traversal), good.txt (5 B), and one entry whose bytes fail their central-directory CRC-32

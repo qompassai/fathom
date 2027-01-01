@@ -1,0 +1,2 @@
+allow_tools = ["extract_unity_bundle", "census_cubism_model"]
+target_roots = ["/rips", "/work", "~/.local/share/ntranch-game-re"]

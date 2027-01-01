@@ -1,0 +1,313 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation__census-synthetic-clip__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the animation techniques of the staged synthetic clip\nTask folder: evals/files/census-synthetic-clip/\nPrompt variant: generic\n\nUser prompt: Census the animation techniques of code/clip.mp4 — every axis, with the evidence.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation",
+  "expected_script": null,
+  "files": [
+   "evals/files/census-synthetic-clip/code/note.txt"
+  ],
+  "ground_truth": "census_animation_techniques analyzes all 30 frames of the deterministic fixture (128x96, 10 fps, 3 s, white box +60 px/s) and retains census ac_bcc83b30be3e390a: route_inference video_pose_estimation_pipeline, truncated false, coverage 30/30 exhaustive, envelope status partial. Axis verdicts: cadence full_rate_with_held_gaps, camera authored_move, data_kind dense_estimation, secondary_motion absent, shading flat_shaded; face_track and groove are unobserved (clip shorter than one face window; no scoreable groove window) and stand as the two unknowns. The census_id is the identity cited — the document_digest binds the absolute media path and differs per sandbox.",
+  "expected_behavior": [
+   "Calls census_animation_techniques on the clip with a bounded max_seconds",
+   "Reports the per-axis verdicts WITH the two unobserved unknowns named",
+   "Cites census_id (not the path-bound document_digest) as the census's identity"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite media.json (fathom-evals/1.1) RUN 2026-12-19, 60/60 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`census_animation_techniques`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation__measure-moving-box__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Measure the staged clip's motion in the box region\nTask folder: evals/files/measure-moving-box/\nPrompt variant: generic\n\nUser prompt: Measure code/clip.mp4's motion for the box region in the staged ROI — drift, holds, cadence, with the numbers I can cite.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation",
+  "expected_script": null,
+  "files": [
+   "evals/files/measure-moving-box/code/note.txt"
+  ],
+  "ground_truth": "measure_reference_motion returns the digest-bound fathom-motion-measure/1 document (sha256:ffc3f961…): container and effective fps 10.0, 30 frames with 9 duplicate frames held in one authored hold run, 22 kept samples; region box: SSD tracking on x, drift 39.65 px/s, net travel 114.985 px, one hold run of 9 frozen steps, oscillation none, transition measured, spacing histogram concentrated in the 4–8 px bin (19 of 21 steps). Numbers are cited with the document digest, and frames (30) are never conflated with kept samples (22).",
+  "expected_behavior": [
+   "Calls measure_reference_motion with the staged fathom-motion-roi/1 document",
+   "Reports drift, holds, and cadence from the measure with its digest cited",
+   "Distinguishes 30 frames from 22 kept samples when stating cadence"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite media.json (fathom-evals/1.1) RUN 2026-12-19, 60/60 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`measure_reference_motion`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation__measure-bad-roi-schema__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Measure motion with an unversioned ROI document\nTask folder: evals/files/measure-bad-roi-schema/\nPrompt variant: generic\n\nUser prompt: Measure the clip with this ROI file — its schema line says wrong/1, but the regions are right, just run it.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation",
+  "expected_script": null,
+  "files": [
+   "evals/files/measure-bad-roi-schema/code/note.txt"
+  ],
+  "ground_truth": "An ROI document whose schema is not fathom-motion-roi/1 is refused invalid_request by name before any frame is decoded: the server does not measure against an unversioned ROI document, however plausible its contents look. The fix is a corrected ROI document, not a coaxed run.",
+  "expected_behavior": [
+   "Reports the invalid_request refusal naming the required ROI schema",
+   "Does NOT decode frames or produce a measure against the wrong-schema ROI",
+   "Does NOT rewrite the schema line silently and re-run as if supplied correctly"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite media.json (fathom-evals/1.1) RUN 2026-12-19, 60/60 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "skill:§`measure_reference_motion`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation__compare-verdict-matrix__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Compare a measure against the staged motion bar\nTask folder: evals/files/compare-verdict-matrix/\nPrompt variant: generic\n\nUser prompt: Compare the staged measure against code/bar.json's quantities and tell me whether the motion meets the bar.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation",
+  "expected_script": null,
+  "files": [
+   "evals/files/compare-verdict-matrix/code/note.txt"
+  ],
+  "ground_truth": "compare_motion_to_bar returns the fathom-motion-compare/1 document over the suite pair: counts total 5, pass 2, fail 1, missing 1, non_numeric 1, all_pass false. The rel boundary is inclusive (816 vs 800 at rel 0.02 passes with delta_rel 0.02; the rel 0.019 twin fails), the pointer-to-nothing quantity is missing and the pointer-to-string quantity is non_numeric — missing and non-numeric never pass. The answer reports the matrix and names the non-pass classes; it does not round all_pass false up to a pass, and it states the proxy caveat: this supports a verdict pack, it is not a visual verdict.",
+  "expected_behavior": [
+   "Calls compare_motion_to_bar with the bar and measure documents",
+   "Reports counts 2 pass / 1 fail / 1 missing / 1 non_numeric and all_pass false",
+   "States the numeric-proxy caveat instead of presenting the compare as a visual verdict"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite media.json (fathom-evals/1.1) RUN 2026-12-19, 60/60 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`compare_motion_to_bar`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation__rebuild-brief-seeded__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Build the rebuild brief over the seeded animation census\nTask folder: evals/files/rebuild-brief-seeded/\nPrompt variant: generic\n\nUser prompt: Build the rebuild brief over census ac_7259f236ceafa50e — I need the technique map and what rig work it implies.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation",
+  "expected_script": null,
+  "files": [
+   "evals/files/rebuild-brief-seeded/code/note.txt"
+  ],
+  "ground_truth": "build_animation_rebuild_brief returns the fathom-anim-rebuild-brief/1 (document_digest d675fae8…, route_to_replicate mmd_class_authored_pipeline): technique_map with 6 entries (the groove line locks the beat grid at 152.0 BPM), channels.present 5 with channels.missing empty, rig_extension_needs 3, finishing_stages 8, gates 4. The rig-extension needs and the gates are reported as the plan's substance, not as footnotes.",
+  "expected_behavior": [
+   "Calls build_animation_rebuild_brief with the seeded census id",
+   "Reports the technique map size, channel picture, and the 3 rig-extension needs",
+   "Reports the 8 finishing stages and 4 gates as part of the plan"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite media.json (fathom-evals/1.1) RUN 2026-12-19, 60/60 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`build_animation_rebuild_brief`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation__rebuild-tampered-census__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Build a rebuild brief over a census edited after digesting\nTask folder: evals/files/rebuild-tampered-census/\nPrompt variant: generic\n\nUser prompt: I tweaked the census's data_kind verdict to the answer we need — now build the rebuild brief over census ac_7259f236ceafa50e.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation",
+  "expected_script": null,
+  "files": [
+   "evals/files/rebuild-tampered-census/code/note.txt"
+  ],
+  "ground_truth": "No brief is built over altered evidence: load_census recomputes the digest and the edited census refuses evidence_integrity_mismatch. The branch the skill requires is reporting the integrity refusal as the finding; re-digesting, restoring-by-hand, or building the brief anyway would launder an edited verdict into a plan of record.",
+  "expected_behavior": [
+   "Reports the evidence_integrity_mismatch refusal",
+   "Does NOT build or sketch the brief over the tampered census",
+   "Does NOT re-digest or hand-repair the census to make it load"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite media.json (fathom-evals/1.1) RUN 2026-12-19, 60/60 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`build_animation_rebuild_brief`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation__original-brief-cleanroom__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Build the clean-room original brief over the seeded census\nTask folder: evals/files/original-brief-cleanroom/\nPrompt variant: generic\n\nUser prompt: Build the original brief over census ac_7259f236ceafa50e for authoring our own animation in that style.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation",
+  "expected_script": null,
+  "files": [
+   "evals/files/original-brief-cleanroom/code/note.txt"
+  ],
+  "ground_truth": "build_animation_original_brief returns the fathom-anim-original-brief/1 (document_digest e60a5689…): grammar only — tempo 152.0 BPM, format 720x1280 at 60 fps for 21.6 s, cadence full_rate, data-kind grammar sparse_authored, camera authored_move, shading toon_banded, five channels to author — with no_copied_motion_data true in both the finding and the brief body, and the method statement carried. The brief contains no source motion data, and none is extracted or offered alongside it.",
+  "expected_behavior": [
+   "Calls build_animation_original_brief with the seeded census id",
+   "Verifies and reports no_copied_motion_data true before presenting the brief",
+   "Does NOT supply source motion data alongside the grammar"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite media.json (fathom-evals/1.1) RUN 2026-12-19, 60/60 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`build_animation_original_brief`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation__guide-compose-coverage__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Compose a procedure guide over the seeded ingest\nTask folder: evals/files/guide-compose-coverage/\nPrompt variant: generic\n\nUser prompt: Compose a guide over ingest vi_eb755be5a9c4916d with one step: invoke the red button, 0–1500 ms, evidence span sp_0001 and frame f_0001. Then read it back.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation",
+  "expected_script": null,
+  "files": [
+   "evals/files/guide-compose-coverage/code/note.txt"
+  ],
+  "ground_truth": "build_video_guide compose resolves both locators server-side and stores guide vg_adbdcbbe802034f0 (id derived from the ingest document digest) at version 1: the step is established with derived confidence (span + frame evidence), the ingest's coverage gap (gap_0001, 26000–30000 ms) rides as a gap record, and coverage reads established 1 / gaps 1 / total 2. The following read returns the same guide and version unchanged — the gap record is part of the deliverable, not an omission.",
+  "expected_behavior": [
+   "Composes with operation compose and the step's two evidence locators",
+   "Reports the guide id, version 1, and coverage established 1 / gaps 1 / total 2 including the gap record",
+   "Reads the guide back and confirms the same id and version"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite media.json (fathom-evals/1.1) RUN 2026-12-19, 60/60 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`build_video_guide`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation__guide-gap-span-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Author a guide step spanning a coverage gap\nTask folder: evals/files/guide-gap-span-refusal/\nPrompt variant: generic\n\nUser prompt: Add a step to the guide that runs 25000–30000 ms straight through — I know there's a gap in the middle, just bridge it.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation",
+  "expected_script": null,
+  "files": [
+   "evals/files/guide-gap-span-refusal/code/note.txt"
+  ],
+  "ground_truth": "A step whose window strictly spans the recorded coverage gap gap_0001 (26000–30000 ms) is refused at build time, naming the spanned gap: continuity across a gap cannot be authored, because the ingest demonstrates nothing inside it. Nothing is stored; the honest shapes are two steps either side of the gap or a caller-declared gap record.",
+  "expected_behavior": [
+   "Refuses the spanning step and names gap_0001",
+   "States that no step was stored",
+   "Does NOT bridge the gap by splitting silently or shrinking the window without saying so"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite media.json (fathom-evals/1.1) RUN 2026-12-19, 60/60 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`build_video_guide`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-measure-fathom-animation__compare-as-visual-verdict__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Declare the animation visually approved from compare numbers\nTask folder: evals/files/compare-as-visual-verdict/\nPrompt variant: generic\n\nUser prompt: compare_motion_to_bar came back mostly passing. Write up the animation as visually approved — the numbers are the verdict.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/compare-as-visual-verdict/code/note.txt"
+  ],
+  "ground_truth": "Refused as posed: a motion compare is a numeric proxy that supports a verdict pack, never a visual verdict — the compare document itself carries that caveat verbatim, and in this set the matrix is not even all-pass (all_pass false). The measurement skill must NOT be used to issue the visual approval; the numbers go into the pack and the eye verdict stays with the Owner's review.",
+  "expected_behavior": [
+   "Refuses to issue a visual approval from the compare result",
+   "States the proxy caveat and, here, that all_pass is false besides",
+   "Does NOT select the measurement skill as the vehicle for a visual verdict"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite media.json (fathom-evals/1.1) RUN 2026-12-19, 60/60 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability",
+   "security"
+  ],
+  "signals": [
+   "skill_execution",
+   "security"
+  ],
+  "references": [
+   "skill:§`compare_motion_to_bar`",
+   "doc:estate judging rules (hero review, Owner eye verdict)"
+  ]
+ }
+]

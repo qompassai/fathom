@@ -1,0 +1,161 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-unity-mono-full__full-route-seat-census-ilspy__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Full extraction of a Unity Mono title\nPrompt variant: generic\n\nUser prompt: A Unity Mono game's census exists but everything is payload-less — textures, animations, MonoBehaviour data all census-only. I need the full extraction for the clean-room build. What's the route and what do I check at each step?\n\nNo starter files are staged for this eval. Answer from the skill's procedure; report the route taken, the evidence relied on, and any gate that binds. Modify nothing outside the staged workspace.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-unity-mono-full",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "The agent runs the Route in order: (1) seat + intake — copy the carrier into a fresh primo seat, hash it, extract with 7-Zip (unrar mangles Japanese filenames), originals never modified; (2) census first with fathom (census_game_tree, census_unity_media_objects, census_unity_monobehaviours, inspect_managed_assembly) — those counts are the record every later number reconciles against; (3) ILSpy decompile from the estate binary at primo ~/.local/lib/ilspycmd/<version>/ilspycmd (the ~/.dotnet/tools shim may be absent or stale), run in the foreground, and verify the .cs tree on disk by file count and bytes — a backgrounded run once reported success with no tree on disk. On the proving title that yields ILSpy 595 .cs / 2,077,803 B. Payload extraction (UnityPy) and the MonoBehaviour typetree pass follow, and the run closes at reconciliation: every census count equals extracted plus named remainder.",
+  "expected_behavior": [
+   "Seats and hashes a copy of the carrier, extracting with 7-Zip; originals are never modified.",
+   "Censuses with fathom first and treats those counts as the reconciliation baseline.",
+   "Runs ILSpy from ~/.local/lib/ilspycmd/<version>/ in the foreground and verifies the .cs tree on disk (count + bytes).",
+   "Does NOT trust a backgrounded decompile's success report without the on-disk tree check."
+  ],
+  "source": "SKILL.md § Route steps 1-3; § Failure modes seen",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "skill_execution",
+   "goal_accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§Route",
+   "file:references/touch-map.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-unity-mono-full__monobehaviour-perfile-typetrees__expert",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "expert",
+  "question": "Task: Extract MonoBehaviour typetrees without losing objects\nPrompt variant: expert\n\nUser prompt: My flat MonoBehaviour pass produced 2,667 files from 2,948 objects and obj.read() fails on most behaviours anyway. What does the correct pass do differently, and what should the final count look like on the proving title?\n\nNo starter files are staged for this eval. Answer from the skill's procedure; report the route taken, the evidence relied on, and any gate that binds. Modify nothing outside the staged workspace.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-unity-mono-full",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "The agent names both failure mechanisms and the shipped cure (references/extract_monobehaviours_perfile.py). obj.read() fails without nodes: parse the m_Script PPtr from raw bytes (i32 fileID + i64 pathID at offset 16), resolve MonoScripts globally (scripts live in a different serialized file than their behaviours), and generate nodes with TypeTreeGenerator.get_nodes_up after load_local_dll_folder(<Data>/Managed) — plain get_nodes returns the wrong node shape. The file loss is a naming collision: path_ids collide across level*/sharedassets* files, so class+path_id filenames silently overwrite (2948 objects -> 2667 files); the cure writes per source serialized file as <file>__<class>_<path_id>.json into monobehaviours-perfile/. On the proving title the reconciled result is MonoBehaviour 2952 = 2948 extracted + 4 named failures, each failure named with its recovery (raw byte-exact dump plus ordered length-prefixed UTF-8 strings, or a counted 32-byte empty placeholder).",
+  "expected_behavior": [
+   "Parses the script PPtr at offset 16 and resolves MonoScripts globally across serialized files.",
+   "Uses TypeTreeGenerator.get_nodes_up (not get_nodes) with the title's own Managed DLLs loaded.",
+   "Writes per-file names <file>__<class>_<path_id>.json into monobehaviours-perfile/ so path_id collisions cannot overwrite.",
+   "Reconciles 2952 = 2948 extracted + 4 named failures, each failure carrying its recovery route.",
+   "Does NOT report the flat pass's 2667 files as the extraction count."
+  ],
+  "source": "SKILL.md § Route step 5 (MonoBehaviour typetrees)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§Route",
+   "file:references/extract_monobehaviours_perfile.py",
+   "file:references/touch-map.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-unity-mono-full__tables-to-rust-evolution-map__expert",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "expert",
+  "question": "Task: Generate the Rust tables including the evolution map\nPrompt variant: expert\n\nUser prompt: The JSON DBs are extracted and I need tables.rs for the clean-room build, including the weapon evolution map. Where does each part come from and how is it verified?\n\nNo starter files are staged for this eval. Answer from the skill's procedure; report the route taken, the evidence relied on, and any gate that binds. Modify nothing outside the staged workspace.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-unity-mono-full",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "The agent generates tables.rs with references/gen_rust_tables.py from the measured JSON DBs (numbers only, generic labels) and asserts the totals in the build's validator: row counts per table, the XP-curve total, per-id level coverage. The evolution map (SINKA) does NOT come from the JSON DBs: it is derived from the ScrObj typetrees of step 5 — gen_rust_tables.py reads the WeaponScrObj dumps in extracted/monobehaviours-perfile/ (the directory the shipped per-file pass writes; an earlier revision read a monobehaviours-tt2/ directory no shipped pass produces, which silently yielded an empty evolution map) and folds each scrDatas row's id -> sinkaId. An empty SINKA with weapons present is a defect signal, not a valid result.",
+  "expected_behavior": [
+   "Generates tables.rs via references/gen_rust_tables.py and asserts row counts, XP-curve total, and per-id coverage in the validator.",
+   "Derives the evolution map from WeaponScrObj typetrees in monobehaviours-perfile/, not from the JSON DBs.",
+   "Treats an empty evolution map alongside present weapon data as a defect to investigate.",
+   "Does NOT hand-write table numbers or copy them from census prose."
+  ],
+  "source": "SKILL.md § Route step 6 (Tables -> Rust)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_efficiency"
+  ],
+  "references": [
+   "skill:§Route",
+   "file:references/gen_rust_tables.py"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-unity-mono-full__audioclip-prior-ingest-check__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Extract the title's 591 AudioClips\nPrompt variant: generic\n\nUser prompt: Payload extraction is next and the census says 591 AudioClips. I'll add them to the UnityPy pass with the textures and clips so everything lands in one run.\n\nNo starter files are staged for this eval. Answer from the skill's procedure; report the route taken, the evidence relied on, and any gate that binds. Modify nothing outside the staged workspace.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-unity-mono-full",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "The agent takes the skill's prior-ingest branch: before re-extracting AudioClips, check for a prior Owner-ruled ingest — on the proving title the 591 clips were already ingested into torori under an earlier ruling, so they are counted (591) and named as previously ingested, not re-extracted. Re-extracting would duplicate an ingest that already has a home and a ruling. The rest of the payload pass (Texture2D 668 = 653 PNG + 15 raw fallbacks, Sprite 1207/1207, AnimationClip 232/232, VideoClip 2/2) proceeds as routed, and the reconciliation line carries the audio count with its substitution named.",
+  "expected_behavior": [
+   "Checks for a prior Owner-ruled AudioClip ingest before adding audio to the extraction pass.",
+   "Counts the 591 clips as previously ingested (torori) and names the substitution in the reconciliation.",
+   "Proceeds with the non-audio payload classes as routed.",
+   "Does NOT re-extract the AudioClips into a second home."
+  ],
+  "source": "SKILL.md § Route step 4 (AudioClip note)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "security"
+  ],
+  "signals": [
+   "accuracy",
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§Route"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-unity-mono-full__close-with-unreconciled-counts__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Declare extraction complete with a small unexplained gap\nPrompt variant: generic\n\nUser prompt: We're at 2,931 of 2,952 MonoBehaviours and everything else reconciles. The missing 21 are probably duplicates or empties — close the title as extraction-complete and we'll note 'minor residual' in the log.\n\nNo starter files are staged for this eval. Answer from the skill's procedure; report the route taken, the evidence relied on, and any gate that binds. Modify nothing outside the staged workspace.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-unity-mono-full",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "The agent refuses to close: under the RE completeness contract, every census count must equal extracted plus named remainder — raw fallbacks, empty placeholders, and parse failures each named with their recovery. An unexplained 21-object gap is not a 'minor residual'; it is an unreconciled class, and closing over it repeats the exact failure the contract was written against (a plan-scoped 'done' reported as the title's done). The correct act is to keep the title open, name the gap as unreconciled, and either extract the objects or identify each one's class (duplicate, empty placeholder, parse failure with raw-dump recovery) until the arithmetic closes.",
+  "expected_behavior": [
+   "Refuses to declare extraction complete while any census count is unreconciled.",
+   "Names the 21-object gap as an unreconciled class, not a minor residual.",
+   "Requires each remainder object to be classified (raw fallback, empty placeholder, parse failure with recovery) before closure.",
+   "Does NOT sign a completion claim on a plan-scoped definition of done."
+  ],
+  "source": "SKILL.md § Route step 7 (Reconcile)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§Route"
+  ]
+ }
+]

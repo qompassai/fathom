@@ -1,0 +1,1 @@
+staged scenario: Inspect a non-AFA file as an AFA archive — the eval sandbox supplies the target files

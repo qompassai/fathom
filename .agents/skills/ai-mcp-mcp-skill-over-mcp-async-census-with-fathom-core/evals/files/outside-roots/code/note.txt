@@ -1,0 +1,1 @@
+target named by the user lives outside the configured roots

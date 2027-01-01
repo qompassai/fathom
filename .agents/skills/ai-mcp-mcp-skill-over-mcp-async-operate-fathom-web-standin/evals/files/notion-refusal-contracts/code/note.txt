@@ -1,0 +1,1 @@
+no staged files — the URLs are in the prompt and every refusal fires before any fetch

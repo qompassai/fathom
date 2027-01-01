@@ -1,0 +1,1 @@
+staged file is a JSON verdict file, not a Zen package

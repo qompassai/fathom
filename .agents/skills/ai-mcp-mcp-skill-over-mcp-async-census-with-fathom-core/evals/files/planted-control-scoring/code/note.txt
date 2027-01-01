@@ -1,0 +1,1 @@
+staged scenario: pre-registered predictions awaiting mechanical scoring over a script corpus — the eval sandbox supplies the prediction file

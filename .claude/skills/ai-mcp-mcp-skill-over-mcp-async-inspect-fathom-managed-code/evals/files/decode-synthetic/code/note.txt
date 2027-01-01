@@ -1,0 +1,1 @@
+staged packed instance — the eval sandbox supplies the suite's synthetic MHY fixture (GameAssembly.dll, global-metadata.dat, startup-metadata.dat)

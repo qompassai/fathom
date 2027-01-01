@@ -1,0 +1,1 @@
+staged binary — the eval sandbox supplies the real fixture (statically self-contained, imports nothing)

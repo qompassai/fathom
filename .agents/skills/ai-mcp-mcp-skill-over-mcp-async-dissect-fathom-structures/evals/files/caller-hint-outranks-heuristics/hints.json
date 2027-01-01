@@ -1,0 +1,4 @@
+[
+  {"offset": 0, "type": "u32", "name": "counter"},
+  {"offset": 24, "type": "f32", "name": "scale"}
+]

@@ -1,0 +1,1 @@
+staged subject: one program used as both source and target

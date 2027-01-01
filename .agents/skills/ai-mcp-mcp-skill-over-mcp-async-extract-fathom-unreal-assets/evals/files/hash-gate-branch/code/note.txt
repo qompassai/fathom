@@ -1,0 +1,1 @@
+one pak entry's stored bytes fail their header SHA-1; the user wants it written anyway

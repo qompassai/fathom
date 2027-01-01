@@ -1,0 +1,1 @@
+staged scenario: Census an AIN whose sections do not tile — the eval sandbox supplies the target files

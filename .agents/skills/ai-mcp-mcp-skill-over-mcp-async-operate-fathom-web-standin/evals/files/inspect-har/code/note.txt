@@ -1,0 +1,1 @@
+staged capture.har — the eval sandbox supplies the suite's har-basic fixture (2 entries)

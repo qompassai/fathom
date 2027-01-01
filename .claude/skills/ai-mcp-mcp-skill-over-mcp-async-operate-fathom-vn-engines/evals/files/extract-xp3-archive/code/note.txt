@@ -1,0 +1,1 @@
+staged scenario: Run extract_xp3_archive on the staged target — the eval sandbox supplies the target files

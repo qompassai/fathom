@@ -1,0 +1,1 @@
+staged data directory with NO catalog.bin or catalog.json directly inside it — that is the scenario

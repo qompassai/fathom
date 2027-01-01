@@ -1,0 +1,1 @@
+staged bulk file — the eval sandbox supplies the probed fixture; a segment-free target answers honest-partial (coverage 0/0)

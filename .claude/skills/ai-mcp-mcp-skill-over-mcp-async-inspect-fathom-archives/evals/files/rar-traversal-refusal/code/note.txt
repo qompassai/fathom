@@ -1,0 +1,1 @@
+a RAR archive carrying ../ traversal entries alongside honest ones

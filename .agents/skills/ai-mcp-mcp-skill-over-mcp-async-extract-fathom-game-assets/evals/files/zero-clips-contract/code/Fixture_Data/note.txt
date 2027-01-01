@@ -1,0 +1,1 @@
+staged data dir — media population is 1 Texture2D + 1 Sprite, no AudioClip

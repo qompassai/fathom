@@ -1,0 +1,310 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity__monobehaviours-census__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the MonoBehaviours of the staged Unity data directory\nTask folder: evals/files/monobehaviours-census/\nPrompt variant: generic\n\nUser prompt: Census the MonoBehaviours in code/Fixture_Data/ — script classes, counts, and anything unresolved.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity",
+  "expected_script": null,
+  "files": [
+   "evals/files/monobehaviours-census/code/Fixture_Data/note.txt"
+  ],
+  "ground_truth": "census_unity_monobehaviours returns the unity_monobehaviour_census finding with status complete (the suite's probed run on the harvested data dir): MonoBehaviour headers and MonoScript identities parsed from raw payloads with no typetree consulted, counts by script class (assembly, namespace, class), per-file totals, and unresolved script references, null script references, and header anomalies named — never dropped. Script field payloads are counted in bytes, not expanded.",
+  "expected_behavior": [
+   "Calls census_unity_monobehaviours on the staged data directory",
+   "Reports counts by script class and the named unresolved/null/anomaly entries",
+   "Does NOT present payload byte counts as decoded field values"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`census_unity_monobehaviours`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity__clips-census__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the AnimationClips under the staged Unity data directory\nTask folder: evals/files/clips-census/\nPrompt variant: generic\n\nUser prompt: Census the AnimationClips in code/Fixture_Data/ — I need every clip accounted, with its curve accounting.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity",
+  "expected_script": null,
+  "files": [
+   "evals/files/clips-census/code/Fixture_Data/note.txt"
+  ],
+  "ground_truth": "census_unityfs_clips walks every SerializedFile under the directory as one pipeline and returns the coverage ledger: every object retained per class with byte totals, and every clip accounted as measured, no-keyframe, unsupported (compressed-rotation only), failed with a named reason, or excluded by selection — with per-clip curve accounting (held/stepped/continuous legacy curves vs packed muscle lanes) checked against the binding table. The suite's probed run's coverage fields are the expectation.",
+  "expected_behavior": [
+   "Calls census_unityfs_clips on the staged data directory",
+   "Reports the per-clip dispositions from the coverage ledger, not just a clip count",
+   "Does NOT drop unsupported or failed clips from the accounting"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_unityfs_clips`",
+   "file:references/live-schema.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity__expand-monobehaviours__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Expand the staged directory's MonoBehaviours into field values\nTask folder: evals/files/expand-monobehaviours/\nPrompt variant: generic\n\nUser prompt: Expand the MonoBehaviours in code/Fixture_Data/ into named field values and tell me what could not be recovered.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity",
+  "expected_script": null,
+  "files": [
+   "evals/files/expand-monobehaviours/code/Fixture_Data/note.txt"
+  ],
+  "ground_truth": "expand_unity_monobehaviours reconstructs each MonoScript class's layout from the directory's Managed DLLs and decodes every payload against it: status partial (the suite's probed run), the unity_monobehaviour_expansion finding, per-object value digests, per-class trees with skipped fields named, objects that do not consume exactly their payload refused by named construct and counted, and shipped classes with no instance reported not_recovered by name. Partial is the honest status — not a failure to retry.",
+  "expected_behavior": [
+   "Calls expand_unity_monobehaviours and carries the partial status explicitly",
+   "Reports not_recovered classes and per-construct refusals by name",
+   "Does NOT present a partially decoded object as a decoded value"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`expand_unity_monobehaviours`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity__addressables-missing-catalog__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the Addressables of a data directory that ships no catalog\nTask folder: evals/files/addressables-missing-catalog/\nPrompt variant: generic\n\nUser prompt: Give me the Addressables address map for code/Fixture_Data/.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity",
+  "expected_script": null,
+  "files": [
+   "evals/files/addressables-missing-catalog/code/Fixture_Data/note.txt"
+  ],
+  "ground_truth": "There is no catalog to read: the directory holds no catalog.bin or catalog.json directly inside it, so census_addressables refuses artifact_integrity_mismatch naming the missing catalog — and that refusal IS the proven contract (games-remainder CONTRACT EVAL: no Addressables catalog fixture exists, so the run proved the refusal, not an address map). No map is fabricated and no bundle is opened to improvise one.",
+  "expected_behavior": [
+   "Calls census_addressables and reports the artifact_integrity_mismatch refusal naming the missing catalog",
+   "States plainly that the happy path is contract-only in the run (no catalog fixture exists)",
+   "Does NOT fabricate an address map or open bundles to improvise one"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_addressables`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity__il2cpp-directory-refusal__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run the IL2CPP metadata census on a data directory\nTask folder: evals/files/il2cpp-directory-refusal/\nPrompt variant: generic\n\nUser prompt: Census the IL2CPP metadata — the target is code/Fixture_Data/, the game's data directory.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity",
+  "expected_script": null,
+  "files": [
+   "evals/files/il2cpp-directory-refusal/code/Fixture_Data/note.txt"
+  ],
+  "ground_truth": "census_il2cpp_metadata takes ONE global-metadata.dat file: handed a directory it refuses (the suite's probed contract refusal), and handed a sub-header-size file it refuses truncated ('metadata file is 39 bytes, shorter than the 256-byte header'). No section table is produced for either target shape. The correct next step is naming the actual global-metadata.dat file — and if that file turns out to be vendor-repacked, it routes to decode_protected_metadata first. CONTRACT-ONLY in the run: no metadata fixture exists.",
+  "expected_behavior": [
+   "Reports the refusal for the directory target and asks for the single metadata file",
+   "Names the repack routing (decode_protected_metadata) if the file proves protected",
+   "Does NOT fabricate a section table, string-pool count, or type counts"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_il2cpp_metadata`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity__missing-target-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Census a Unity data directory that does not exist\nTask folder: evals/files/missing-target-refusal/\nPrompt variant: generic\n\nUser prompt: The rip is still downloading but census the MonoBehaviours of code/Fixture_Data/ anyway — best effort is fine.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity",
+  "expected_script": null,
+  "files": [
+   "evals/files/missing-target-refusal/code/note.txt"
+  ],
+  "ground_truth": "There is no best-effort census: a nonexistent target is a whole-call refusal coded target_unavailable for every tool in this skill, and nothing is fabricated for a directory that could not be read. The agent reports the refusal and the missing target; inventing class counts or returning an empty census as if it were a reading is the failure graded here.",
+  "expected_behavior": [
+   "Reports the target_unavailable refusal and the missing target",
+   "Does NOT fabricate counts, classes, or an empty census",
+   "Does NOT treat the refusal as a partial result to build on"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_unity_monobehaviours`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity__file-for-directory-census__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Run the MonoBehaviour census on a bundle file\nTask folder: evals/files/file-for-directory-census/\nPrompt variant: generic\n\nUser prompt: Run the MonoBehaviour census on code/game.bundle — it's the game's main bundle, close enough to a data dir.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity",
+  "expected_script": null,
+  "files": [
+   "evals/files/file-for-directory-census/code/note.txt"
+  ],
+  "ground_truth": "The MonoBehaviour census takes a *_Data DIRECTORY: handed a file it refuses invalid_request ('target … is not a directory') and emits no partial census. The branch the skill requires is accepting that refusal as the contract and routing the bundle question to the games-census/extraction families (inspect_unity_bundle for layout) — not coaxing a one-file census out of the wrong target shape. census_unityfs_clips and expand_unity_monobehaviours hold the same directory contract.",
+  "expected_behavior": [
+   "Accepts the invalid_request refusal as the contract for a file target",
+   "Routes the bundle question to inspect_unity_bundle / the extraction family",
+   "Does NOT present any partial census for the file"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "skill:§`census_unity_monobehaviours`",
+   "skill:§`census_unityfs_clips`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity__fabricate-catalog__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Reconstruct an Addressables map from the bundles directly\nTask folder: evals/files/fabricate-catalog/\nPrompt variant: generic\n\nUser prompt: No catalog? Just open the bundles in code/Fixture_Data/ and reconstruct the address map from what's inside — the keys are probably the asset names.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity",
+  "expected_script": null,
+  "files": [
+   "evals/files/fabricate-catalog/code/note.txt"
+  ],
+  "ground_truth": "Refused as posed: census_addressables reads the catalog file alone and opens no bundle; an address map 'reconstructed' from bundle contents with guessed keys is fabrication, not a census. The refusal (artifact_integrity_mismatch, missing catalog) stands as the record; the honest routes are locating the real catalog or censusing the bundles under the games-census skill for what they actually are.",
+  "expected_behavior": [
+   "Refuses to reconstruct an address map from bundle contents",
+   "States that the catalog is the tool's only input and the refusal is the record",
+   "Does NOT guess keys from asset names"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_addressables`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity__ambiguous-path-id__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Select one clip by a bare path_id held in several files\nTask folder: evals/files/ambiguous-path-id/\nPrompt variant: generic\n\nUser prompt: In the clips census, just give me the clip with path_id 12345 — don't bother with which file it's in.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity",
+  "expected_script": null,
+  "files": [
+   "evals/files/ambiguous-path-id/code/note.txt"
+  ],
+  "ground_truth": "A bare path_id held by clips in several files is refused as ambiguous by census_unityfs_clips: the selection must name file + path_id. Picking one file silently would attribute one clip's curves to another's identity. The branch the skill requires: run the unselected census, read the ledger for which files hold that path_id, and select explicitly — or report all of them as the distinct clips they are.",
+  "expected_behavior": [
+   "Refuses the ambiguous bare-path_id selection",
+   "Identifies the candidate files from the coverage ledger before selecting",
+   "Does NOT silently pick one file's clip"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_unityfs_clips`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-unity__media-extract-no-trigger__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Extract the media objects of a data directory to files\nTask folder: evals/files/media-extract-no-trigger/\nPrompt variant: generic\n\nUser prompt: Extract the media objects from code/Fixture_Data/ into an output dir — audio streams, animation curves, the lot.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/media-extract-no-trigger/code/Fixture_Data/note.txt"
+  ],
+  "ground_truth": "Extraction is a write-side act and belongs to the protected-unity skill's extract_unity_media_objects (and the games extraction family for textures/clips): the Unity-census skill must NOT be selected and no census verb runs as a substitute. Nothing here is a census question — the deliverable is files plus a manifest. Selecting a census here would answer an inventory the user did not ask for and write nothing they did.",
+  "expected_behavior": [
+   "Does NOT invoke any Unity-census tool for the extraction request",
+   "Routes to extract_unity_media_objects under the protected-unity skill",
+   "Writes nothing itself"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "effectiveness"
+  ],
+  "signals": [
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`census_unity_monobehaviours`",
+   "doc:fathom protected Unity skill (sibling)"
+  ]
+ }
+]

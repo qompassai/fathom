@@ -1,0 +1,1 @@
+staged file is 39 bytes — too small to carry a pak footer

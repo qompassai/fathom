@@ -1,0 +1,1 @@
+staged scenario: Run inspect_binary_layout on the staged target — the eval sandbox supplies the target files

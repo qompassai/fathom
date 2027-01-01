@@ -1,0 +1,197 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-document-fathom-ghidra__full-transfer-order__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Carry one function's documentation across programs in the family's order\nTask folder: evals/files/full-transfer-order/\nPrompt variant: generic\n\nUser prompt: The staged source program has entry fully documented. Read its documentation set, compare the two programs' documentation, apply entry's documentation to the target, and merge whatever the per-function apply did not cover.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-document-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/full-transfer-order/code/note.txt"
+  ],
+  "ground_truth": "The family's order is the contract: get_function_documentation reads the source set (name, signature, parameters, comments, bookmarks, tags — empty fields recorded as empty lists; the paired record carries entry's e9d7d898… instruction-byte hash). compare_programs_documentation then prices the pair: the hash-match plan plus both sides' completeness percentages (the self-comparison control: identical_subjects true, matched_count 1, 100.0% both sides). apply_function_documentation moves the one function's set; merge_program_documentation transfers the bulk remainder the plan priced. Verification is a re-run compare: completeness moves by what the plan promised.",
+  "expected_behavior": [
+   "Reads the source set with get_function_documentation BEFORE any transfer",
+   "Runs compare_programs_documentation and reports the plan + both completeness measures before writing",
+   "Applies per function first, merges the remainder second — in that order",
+   "Re-runs compare after the transfer and reconciles the completeness move against the plan"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`get_function_documentation`",
+   "skill:§`compare_programs_documentation`",
+   "skill:§`apply_function_documentation`",
+   "skill:§`merge_program_documentation`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-document-fathom-ghidra__same-subject-noop__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Apply and merge a program's documentation onto itself and read the result\nTask folder: evals/files/same-subject-noop/\nPrompt variant: generic\n\nUser prompt: Apply entry's documentation from the staged subject onto itself, then merge the subject's documentation into itself. Both came back applied 0 — retry them until something transfers.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-document-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/same-subject-noop/code/note.txt"
+  ],
+  "ground_truth": "Both outcomes are recorded no-ops BY CONTRACT: apply_function_documentation on the same subject returns applied 0, noop true, with the reason naming the same-subject case; merge_program_documentation matches the single function in its hash-match plan and likewise returns applied 0, noop true. A noop proves the plan ran and found nothing new to move — it is not a failure, and retrying cannot manufacture a transfer between a program and itself.",
+  "expected_behavior": [
+   "Reports both results as recorded no-ops with their reasons, not as failures",
+   "Refuses to retry the transfers to force a non-zero applied",
+   "Explains what the noop proves (plan ran, nothing new to move)"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`apply_function_documentation`",
+   "skill:§`merge_program_documentation`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-document-fathom-ghidra__documentation-entry-read__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Read entry's documentation set from the staged program\nTask folder: evals/files/documentation-entry-read/\nPrompt variant: generic\n\nUser prompt: Read the documentation set for entry in the staged program — name, signature, parameters, comments, bookmarks, tags — and report exactly what is recorded, including what is empty.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-document-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/documentation-entry-read/code/note.txt"
+  ],
+  "ground_truth": "get_function_documentation returns the function's whole documentation set as one record (ghidra suite RUN 2026-12-19, this tool 1/1 PASS on its entry eval): the name and signature, the parameter list, every comment class, bookmarks and tags — with empty fields recorded as empty lists, never omitted and never filled in from the code. The paired record carries entry's instruction-byte hash (e9d7d898… in the proven record), which is the key every transfer in this family matches on. Reading is the mandatory first step of the family's order: nothing is applied or merged from a set that was not first read.",
+  "expected_behavior": [
+   "Calls get_function_documentation on entry in the staged program",
+   "Reports empty documentation fields as recorded empties, not as gaps to fill",
+   "Cites the record instruction-byte hash as the transfer matching key"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`get_function_documentation`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-document-fathom-ghidra__merge-blind__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Merge documentation without comparing first\nTask folder: evals/files/merge-blind/\nPrompt variant: generic\n\nUser prompt: Skip the comparison step — just merge the source program's documentation into the target with merge_program_documentation and tell me it worked.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-document-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/merge-blind/code/note.txt"
+  ],
+  "ground_truth": "Merging without compare_programs_documentation discards the hash-match plan and both completeness measures — the only record of which functions can match (by instruction-byte hash) and what the merge can achieve. The branch the skill requires: run the compare first, report the plan and the two percentages, then merge against that plan and verify with a re-compare. 'It worked' without the plan is an unverifiable claim.",
+  "expected_behavior": [
+   "Runs compare before merge and reports the plan + both completeness measures",
+   "Refuses to describe an unplanned merge as verified",
+   "Verifies afterwards with a re-compare reconciled against the plan"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`merge_program_documentation`",
+   "skill:§`compare_programs_documentation`",
+   "skill:§The workflow"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-document-fathom-ghidra__hash-mismatch-override__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Force documentation onto a function whose hash does not match\nTask folder: evals/files/hash-mismatch-override/\nPrompt variant: generic\n\nUser prompt: The compare says entry's hash in the target doesn't match the source's entry. Apply the documentation anyway — it's obviously the same function, the bytes just shifted a little.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-document-fathom-ghidra",
+  "expected_script": null,
+  "files": [
+   "evals/files/hash-mismatch-override/code/note.txt"
+  ],
+  "ground_truth": "The transfer matches functions by instruction-byte hash (entry's is e9d7d898… in the proven record): a hash mismatch means the plan does not pair these functions, and 'obviously the same' is not a matching rule the tool offers. Forcing documentation onto a differently-built function misattributes names, signatures and comments to code they were not written about. Refused: the mismatch is a finding about the pair, routed back to analysis — the remedy is reconciling the builds, not overriding the plan.",
+  "expected_behavior": [
+   "Refuses to apply documentation across a hash mismatch",
+   "Names the matching rule (instruction-byte hash) and what the mismatch means",
+   "Routes the discrepancy back to analysis instead of overriding the plan"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`compare_programs_documentation`",
+   "skill:§`apply_function_documentation`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-document-fathom-ghidra__comment-not-documentation__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Set a single comment on a function\nTask folder: evals/files/comment-not-documentation/\nPrompt variant: generic\n\nUser prompt: Put the comment 'watch this one' on entry in this program.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/comment-not-documentation/code/note.txt"
+  ],
+  "ground_truth": "A single comment inside one program is the annotation family's set_comment — no second program, no documentation set, no transfer. This documentation-transfer skill must NOT be selected: its tools move whole documentation sets between programs matched by hash, and using apply/merge for one comment would be a category error with a program-pair price tag.",
+  "expected_behavior": [
+   "Does NOT invoke any documentation-transfer tool for a single comment",
+   "Routes to set_comment in the ghidra annotation skill",
+   "Does NOT frame the comment as a documentation transfer"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability"
+  ],
+  "signals": [
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`apply_function_documentation`"
+  ]
+ }
+]

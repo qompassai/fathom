@@ -1,0 +1,1 @@
+staged scenario: Report the RPG Maker encryption key value — the eval sandbox supplies the target files

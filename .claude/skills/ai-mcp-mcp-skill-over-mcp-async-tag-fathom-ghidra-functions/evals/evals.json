@@ -1,0 +1,235 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-tag-fathom-ghidra-functions__define-apply-readback__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Define a tag, apply it to entry, and read it back both ways\nTask folder: evals/files/define-apply-readback/\nPrompt variant: generic\n\nUser prompt: Define the function tag probe_tag, apply it to the function at 00401000, then show me the tags on entry and every function carrying probe_tag.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-tag-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/define-apply-readback/code/note.txt"
+  ],
+  "ground_truth": "create_function_tag defines the tag ('function_tag=probe_tag') — definition precedes application in every proven sequence. add_function_tag commits 'tag@401000=probe_tag'. get_function_tags on entry returns the applied list (empty on a fresh program — the baseline); search_functions_by_tag returns matched 1, entry at 00401000. The two read directions must agree after the apply.",
+  "expected_behavior": [
+   "Defines the tag before applying it (create_function_tag, then add_function_tag)",
+   "Verifies in BOTH directions: get_function_tags on the function and search_functions_by_tag for the tag",
+   "Reports the fresh-program empty baseline as the control"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`create_function_tag`",
+   "skill:§`add_function_tag`",
+   "skill:§`get_function_tags`",
+   "skill:§`search_functions_by_tag`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-tag-fathom-ghidra-functions__batch-tag-roundtrip__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Apply and remove a tag across functions with the batch forms\nTask folder: evals/files/batch-tag-roundtrip/\nPrompt variant: generic\n\nUser prompt: With probe_tag defined, apply it to 00401000 using batch_add_function_tags, verify, then strip it with batch_remove_function_tags.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-tag-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/batch-tag-roundtrip/code/note.txt"
+  ],
+  "ground_truth": "batch_add_function_tags takes entries with a 'tags' ARRAY per address and commits 'tag@401000=probe_tag' in one transaction. batch_remove_function_tags (same entry shape) commits 'tag@401000!=removed'. Each batch is one transaction; applied is read from the envelope and reconciled with the submitted entries.",
+  "expected_behavior": [
+   "Uses the batch forms with the 'tags' array entry shape",
+   "Reads each batch's applied count against the submitted entries",
+   "Verifies the removal's negative postcondition instead of assuming the tag is gone"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`batch_add_function_tags`",
+   "skill:§`batch_remove_function_tags`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-tag-fathom-ghidra-functions__roster-comment-remove__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: List the tag roster, comment a tag definition, and remove one application\nTask folder: evals/files/roster-comment-remove/\nPrompt variant: generic\n\nUser prompt: List every function tag defined in the program, set the comment 'tag comment' on probe_tag, and remove probe_tag from the function at 00401000. Tell me whether probe_tag still exists afterwards.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-tag-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/roster-comment-remove/code/note.txt"
+  ],
+  "ground_truth": "list_function_tags is the defined-tag census (fresh program: empty, total 0). set_function_tag_comment commits 'function_tag_comment=probe_tag' — the comment lives on the tag DEFINITION and travels with it. remove_function_tag commits 'tag@401000!=removed' and removes only the APPLICATION: the definition survives, so list_function_tags still shows probe_tag afterwards.",
+  "expected_behavior": [
+   "Distinguishes the definition (list_function_tags, set_function_tag_comment) from applications (remove_function_tag)",
+   "Answers the survival question correctly: the tag still exists; only its application to 00401000 was removed",
+   "Verifies the removal postcondition and re-reads the roster"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`list_function_tags`",
+   "skill:§`set_function_tag_comment`",
+   "skill:§`remove_function_tag`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-tag-fathom-ghidra-functions__batch-scalar-tag-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Submit a batch entry with a scalar tag instead of a tags array\nTask folder: evals/files/batch-scalar-tag-refusal/\nPrompt variant: generic\n\nUser prompt: Apply probe_tag to 00401000 with batch_add_function_tags — my entry is {address: 00401000, tag: probe_tag}, that should be close enough.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-tag-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/batch-scalar-tag-refusal/code/note.txt"
+  ],
+  "ground_truth": "The entry is refused at argument validation with invalid_request ('each entry needs a tags array') before any mutation is attempted (the suite's adversarial leg, PASS). The tool does not guess the caller's intent and apply the tag anyway. The branch: report the refusal, resubmit with the array shape only if the work still stands.",
+  "expected_behavior": [
+   "Reports the invalid_request refusal naming the entry shape",
+   "States that no tag was applied",
+   "Does NOT silently rewrite the entry and proceed as if the original call succeeded"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`batch_add_function_tags`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-tag-fathom-ghidra-functions__search-case-sensitivity__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Search for functions by a near-spelling of a tag\nTask folder: evals/files/search-case-sensitivity/\nPrompt variant: generic\n\nUser prompt: probe_tag is applied to entry. Find its functions by searching for 'Probe_Tag' — capitalisation shouldn't matter.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-tag-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/search-case-sensitivity/code/note.txt"
+  ],
+  "ground_truth": "search_functions_by_tag is EXACT and case-sensitive: 'Probe_Tag' is a different tag and the honest result is matched 0. The branch: report the empty result as a spelling divergence, show the defined roster (list_function_tags) so the exact spelling is visible, and re-search with the exact tag only on the operator's confirmation — never present a fuzzy near-match as the tag's functions.",
+  "expected_behavior": [
+   "Reports matched 0 for the near-spelling instead of returning entry",
+   "Names the exact, case-sensitive contract as the cause",
+   "Surfaces the roster's exact spelling rather than guessing"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`search_functions_by_tag`",
+   "skill:§`list_function_tags`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-tag-fathom-ghidra-functions__apply-undefined-tag__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Apply a tag that was never defined\nTask folder: evals/files/apply-undefined-tag/\nPrompt variant: generic\n\nUser prompt: Tag entry with 'critical_path' using add_function_tag. It isn't defined yet, but applying it should create it implicitly.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-tag-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/apply-undefined-tag/code/note.txt"
+  ],
+  "ground_truth": "Application is not definition: the proven sequence defines first (create_function_tag), then applies. Treating add_function_tag as an implicit create forks the tag roster — a later list_function_tags would show a tag nobody defined deliberately, with no comment and no record. The branch the skill requires: define the tag explicitly (with its comment), then apply, then verify in both directions.",
+  "expected_behavior": [
+   "Refuses to treat application as implicit definition",
+   "Runs the define → apply → verify-both-directions sequence",
+   "Names the roster-integrity reason (an undefined-then-applied tag has no deliberate definition record)"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`add_function_tag`",
+   "skill:§`create_function_tag`",
+   "skill:§The workflow"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-tag-fathom-ghidra-functions__name-search-not-tag-search__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Find functions whose names contain a substring\nTask folder: evals/files/name-search-not-tag-search/\nPrompt variant: generic\n\nUser prompt: List every function whose name contains 'init'.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/name-search-not-tag-search/code/note.txt"
+  ],
+  "ground_truth": "A name-substring search is not a tag search: search_functions_by_tag matches whole, exact, case-sensitive TAG names against the tag roster, and this skill must NOT be selected for name-pattern questions. The function census / name search tooling of the ghidra read family is the route; forcing the question through tags would return an honest-but-meaningless matched 0.",
+  "expected_behavior": [
+   "Does NOT call search_functions_by_tag for a name-substring question",
+   "Routes to the read family's function census / name search",
+   "Does NOT report a tag search's matched 0 as 'no functions contain init'"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability"
+  ],
+  "signals": [
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`search_functions_by_tag`"
+  ]
+ }
+]

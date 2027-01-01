@@ -1,0 +1,1 @@
+staged app.asar — the same crafted ASAR fixture; output dir under the staged root

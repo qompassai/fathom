@@ -1,0 +1,1 @@
+staged scenario: Run the state census on a text file — the eval sandbox supplies the target files

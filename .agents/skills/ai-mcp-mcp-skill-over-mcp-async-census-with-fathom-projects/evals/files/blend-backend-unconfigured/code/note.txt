@@ -1,0 +1,1 @@
+staged scenario: Census a .gltf through an unconfigured Blender backend — the eval sandbox supplies the target files

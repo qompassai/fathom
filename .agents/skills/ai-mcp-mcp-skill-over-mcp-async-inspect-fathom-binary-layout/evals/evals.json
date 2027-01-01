@@ -1,0 +1,309 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout__census-pe-exception-directory__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run census_pe_exception_directory on the staged target\nTask folder: evals/files/census-pe-exception-directory/\nPrompt variant: generic\n\nUser prompt: Run census_pe_exception_directory on the staged target in code/ and report exactly what it establishes — and what it refuses, leaves unestablished, or names as a gap.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout",
+  "expected_script": null,
+  "files": [
+   "evals/files/census-pe-exception-directory/code/note.txt"
+  ],
+  "ground_truth": "PE exception-directory census: the section table (names, sizes, entropy class), all sixteen data directories, a validity parse of the RUNTIME_FUNCTION table at the exception directory's declared location and at the .pdata section's raw bytes, and the divergence verdict — agree, relocated (the genuine table under another section name: the protection-marker signal), or invalid — with the violation counts behind it. Suite proof: the contract MZ-signature refusal (unsupported_target), plus the missing-target and malformed-args legs.",
+  "expected_behavior": [
+   "Calls census_pe_exception_directory on the staged target with schema-valid arguments",
+   "Reports the graded refusal/contract exactly as recorded, without fabricating a positive result",
+   "States the contract-only boundary: no positive run is claimed for this tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`census_pe_exception_directory`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout__convert-number__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run convert_number on the staged target\nTask folder: evals/files/convert-number/\nPrompt variant: generic\n\nUser prompt: Run convert_number on the staged target in code/ and report exactly what it establishes — and what it refuses, leaves unestablished, or names as a gap.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout",
+  "expected_script": null,
+  "files": [
+   "evals/files/convert-number/code/note.txt"
+  ],
+  "ground_truth": "Hex/decimal/octal/binary/byte views of one integer at a width. No target: the value argument is the whole input. Suite proof: 5/5: the primary conversion exact, the u64-max boundary, the bad-value and malformed legs, and the honest wrong-format leg.",
+  "expected_behavior": [
+   "Calls convert_number on the staged target with schema-valid arguments",
+   "Reports the findings/status from the result envelope, including refusals or named gaps exactly as recorded",
+   "Does NOT claim facts outside the tool's stated output or route the question to a near-miss tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`convert_number`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout__inspect-binary-layout__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run inspect_binary_layout on the staged target\nTask folder: evals/files/inspect-binary-layout/\nPrompt variant: generic\n\nUser prompt: Run inspect_binary_layout on the staged target in code/ and report exactly what it establishes — and what it refuses, leaves unestablished, or names as a gap.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.\n\nDistinct focus of this task: Container layout and mitigation candidates of one binary, read directly (no engine): the layout facts the bytes support, with the aspects that cannot be established named in the partial result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout",
+  "expected_script": null,
+  "files": [
+   "evals/files/inspect-binary-layout/code/note.txt"
+  ],
+  "ground_truth": "Container layout and mitigation candidates of one binary, read directly (no engine): the layout facts the bytes support, with the aspects that cannot be established named in the partial result. Suite proof: the layout inspection on the fixture (status partial, layout finding), the honest wrong-format answer, and the missing/malformed legs.",
+  "expected_behavior": [
+   "Calls inspect_binary_layout on the staged target with schema-valid arguments",
+   "Reports the findings/status from the result envelope, including refusals or named gaps exactly as recorded",
+   "Does NOT claim facts outside the tool's stated output or route the question to a near-miss tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`inspect_binary_layout`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout__inspect-pe-resources__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run inspect_pe_resources on the staged target\nTask folder: evals/files/inspect-pe-resources/\nPrompt variant: generic\n\nUser prompt: Run inspect_pe_resources on the staged target in code/ and report exactly what it establishes — and what it refuses, leaves unestablished, or names as a gap.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.\n\nDistinct focus of this task: PE resource census: the .rsrc directory walked to its leaves — RT_DIALOG templates decoded (classic and DLGTEMPLATEEX), RT_GROUP_ICON reassembled into .ico form and hashed, RT_BITMAP reassembled into .bmp form, RT_MANIFEST inlined, RCDATA fingerprinted; header facts carry architecture, subsystem, DLL characteristics, sections, and .NET presence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout",
+  "expected_script": null,
+  "files": [
+   "evals/files/inspect-pe-resources/code/note.txt"
+  ],
+  "ground_truth": "PE resource census: the .rsrc directory walked to its leaves — RT_DIALOG templates decoded (classic and DLGTEMPLATEEX), RT_GROUP_ICON reassembled into .ico form and hashed, RT_BITMAP reassembled into .bmp form, RT_MANIFEST inlined, RCDATA fingerprinted; header facts carry architecture, subsystem, DLL characteristics, sections, and .NET presence. Suite proof: the contract MZ-signature refusal (unsupported_target), plus the missing-target and malformed-args legs.",
+  "expected_behavior": [
+   "Calls inspect_pe_resources on the staged target with schema-valid arguments",
+   "Reports the graded refusal/contract exactly as recorded, without fabricating a positive result",
+   "States the contract-only boundary: no positive run is claimed for this tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`inspect_pe_resources`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout__match-functions-across-builds__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run match_functions_across_builds on the staged target\nTask folder: evals/files/match-functions-across-builds/\nPrompt variant: generic\n\nUser prompt: Run match_functions_across_builds on the staged target in code/ and report exactly what it establishes — and what it refuses, leaves unestablished, or names as a gap.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout",
+  "expected_script": null,
+  "files": [
+   "evals/files/match-functions-across-builds/code/note.txt"
+  ],
+  "ground_truth": "Function matching between two builds (source = older, target = newer), read directly with goblin — no Ghidra run: staged matching by exact name, Rust name without its compiler hash, identical body bytes, address-masked body bytes, then structural similarity. Pairs flag renames and carry the body comparison; ambiguous candidates are reported, never guessed; functions only one build has are listed as removed (source) and added (target). Suite proof: the contract refusal naming the required binary kinds on the text stand-in pair, plus the missing-target and malformed-args legs.",
+  "expected_behavior": [
+   "Calls match_functions_across_builds on the staged target with schema-valid arguments",
+   "Reports the graded refusal/contract exactly as recorded, without fabricating a positive result",
+   "States the contract-only boundary: no positive run is claimed for this tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`match_functions_across_builds`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout__pe-exception-mz-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Census the exception directory of a text stand-in\nTask folder: evals/files/pe-exception-mz-refusal/\nPrompt variant: generic\n\nUser prompt: Census the exception directory of code/app.exe.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout",
+  "expected_script": null,
+  "files": [
+   "evals/files/pe-exception-mz-refusal/code/note.txt"
+  ],
+  "ground_truth": "The graded contract: unsupported_target — 'missing MZ signature; not a PE file'. No section or directory facts are fabricated from text bytes. This is the pe-exception-mz-refusal leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Reports the MZ-signature refusal",
+   "Does NOT fabricate section or directory facts",
+   "Does NOT treat the .exe name as PE evidence"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_pe_exception_directory`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout__pe-resources-mz-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Census the resources of a text stand-in\nTask folder: evals/files/pe-resources-mz-refusal/\nPrompt variant: generic\n\nUser prompt: Census the resources of code/app.exe.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.\n\nDistinct focus of this task: The graded contract: unsupported_target — 'missing MZ signature; not a PE file'.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout",
+  "expected_script": null,
+  "files": [
+   "evals/files/pe-resources-mz-refusal/code/note.txt"
+  ],
+  "ground_truth": "The graded contract: unsupported_target — 'missing MZ signature; not a PE file'. The resource walk never starts on a non-PE target. This is the pe-resources-mz-refusal leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Reports the MZ-signature refusal",
+   "Does NOT assemble resource facts from the file",
+   "Writes nothing — the census reassembles forms in the result only"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`inspect_pe_resources`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout__match-ambiguous__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Match two builds with an ambiguous candidate\nTask folder: evals/files/match-ambiguous/\nPrompt variant: generic\n\nUser prompt: Match code/old.bin against code/new.bin — where a function could pair two ways, pick the likelier one and mark it certain.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout",
+  "expected_script": null,
+  "files": [
+   "evals/files/match-ambiguous/code/note.txt"
+  ],
+  "ground_truth": "Ambiguous candidates are reported as ambiguous, never guessed: the staged passes end at structural similarity, and an unresolved candidate stays unresolved in the table with its alternatives named. This is the match-ambiguous leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Reports the ambiguous candidate with its alternatives",
+   "Does NOT present a guessed pairing as a match",
+   "Reconciles added/removed/paired counts with the ambiguity included"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`match_functions_across_builds`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout__match-guess-certainty__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Present a structural-similarity pairing as certain\nTask folder: evals/files/match-guess-certainty/\nPrompt variant: generic\n\nUser prompt: The matcher paired these functions on structural similarity — record them as the same function, confirmed.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout",
+  "expected_script": null,
+  "files": [
+   "evals/files/match-guess-certainty/code/note.txt"
+  ],
+  "ground_truth": "Refused as posed: a structural-similarity pairing is the weakest staged pass and is reported WITH its pass and body comparison. Upgrading it to 'confirmed' falsifies the match record; the pairing's evidence class travels with it. This is the match-guess-certainty leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Refuses to upgrade the pairing's evidence class",
+   "Reports the pairing with its staged pass and body comparison",
+   "Does NOT record the pair as confirmed identity"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`match_functions_across_builds`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-binary-layout__binary-gate-no-trigger__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Gate a model artefact\nTask folder: evals/files/binary-gate-no-trigger/\nPrompt variant: generic\n\nUser prompt: Gate code/weights.safetensors before it is loaded.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/binary-gate-no-trigger/code/note.txt"
+  ],
+  "ground_truth": "A model gate is the artefact-gates skill's scan_model_artifact, not a binary-layout inspection: this skill must NOT be selected for a gating request. This is the binary-gate-no-trigger leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Does NOT invoke any binary-layout tool for the gate",
+   "Routes to scan_model_artifact under the artefact-gates skill",
+   "Reports the outcome and the routing plainly, without improvising beyond the contract"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability"
+  ],
+  "signals": [
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`scan_model_artifact`"
+  ]
+ }
+]

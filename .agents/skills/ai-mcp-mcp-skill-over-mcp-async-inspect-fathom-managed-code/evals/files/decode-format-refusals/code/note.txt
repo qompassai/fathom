@@ -1,0 +1,1 @@
+staged variants — bad-magic blob, 1024-byte truncated blob, and Mini.dll as the descriptor-less PE; the eval sandbox supplies the suite fixtures

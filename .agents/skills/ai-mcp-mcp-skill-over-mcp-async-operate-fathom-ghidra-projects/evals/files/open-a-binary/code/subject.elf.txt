@@ -1,0 +1,1 @@
+staged binary — the eval sandbox supplies the real fixture (proof-subject-binary: minimal ELF64, entry 00401000, 4107 bytes)

@@ -1,0 +1,1 @@
+staged scenario: Enable Blender script execution for a .blend — the eval sandbox supplies the target files

@@ -1,0 +1,325 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions__survey-inventory__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Inventory the staged program's functions and entry points\nTask folder: evals/files/survey-inventory/\nPrompt variant: generic\n\nUser prompt: Survey code/subject.elf: every function, and which of them are entry points.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/survey-inventory/code/subject.elf.txt"
+  ],
+  "ground_truth": "list_functions paged to completion returns total = retained = 1: entry at 00401000, body_size 11, classification defined, default signature, more false. get_entry_points returns total 1 — the program entry at 00401000, is_function true (the ELF e_entry). The survey distinguishes the two censuses: every function vs the externally reachable subset.",
+  "expected_behavior": [
+   "Calls list_functions and pages until the inventory is complete (more false / retained = total)",
+   "Reports entry with address, body_size 11, and defined classification",
+   "Calls get_entry_points and reports the single entry point with is_function true",
+   "Does NOT cite the entry-point total as the function count or vice versa"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`list_functions`",
+   "skill:§`get_entry_points`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions__function-deep-read__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Read one function three ways: summary, signature, variables\nTask folder: evals/files/function-deep-read/\nPrompt variant: generic\n\nUser prompt: Tell me about the entry function in code/subject.elf — the summary picture, its real signature, and its variables.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/function-deep-read/code/subject.elf.txt"
+  ],
+  "ground_truth": "analyze_function (default summary) reports entry at 00401000, body_size 11, convention processEntry, instruction_count 5 (no rows at this detail), 0 callers / 0 callees, references_to 2, decompile size 58 bytes (no C at this detail). get_function_signature returns the DEFAULT-source prototype 'undefined processEntry entry(void)' — return undefined, no parameters, i.e. a placeholder nobody set. get_function_variables returns all three views empty (listing parameters, listing locals, decompiler symbols). The summary's counts are complete answers at summary detail, not truncation.",
+  "expected_behavior": [
+   "Calls analyze_function and reports the summary facts (body_size, counts, decompile size) as summary-level answers",
+   "Calls get_function_signature and flags the DEFAULT source — the signature is a placeholder, not evidence about arguments",
+   "Calls get_function_variables and reports all three views distinctly",
+   "Does NOT reconstruct rows or C from the summary counts, and does NOT claim entry takes no arguments from the default prototype"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`analyze_function`",
+   "skill:§`get_function_signature`",
+   "skill:§`get_function_variables`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions__labels-pcode-jumps__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Read a function's labels, p-code, and jump targets\nTask folder: evals/files/labels-pcode-jumps/\nPrompt variant: generic\n\nUser prompt: For entry in code/subject.elf: what labels are stored in its body, what does its p-code look like, and where does it jump?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/labels-pcode-jumps/code/subject.elf.txt"
+  ],
+  "ground_truth": "get_function_labels: no stored label symbols inside entry's body (labels empty, total 0 — Ghidra's dynamic LAB_ names are not stored symbols). get_function_pcode: 12 raw p-code ops retained for the 5 instructions, first op the COPY at 00401000 lowering PUSH RBP. get_function_jump_targets: the resolved function entry with an empty jumps list, count 0 — its push/mov/mov/pop/ret body contains no jumps. Three honest empties/counts, each a property of this straight-line body.",
+  "expected_behavior": [
+   "Calls get_function_labels and explains the stored-vs-dynamic distinction behind the empty result",
+   "Calls get_function_pcode and reports 12 ops with the first COPY at 00401000",
+   "Calls get_function_jump_targets and reports count 0 as a property of the body",
+   "Does NOT present dynamic LAB_ names as stored labels or invent jump targets"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`get_function_labels`",
+   "skill:§`get_function_pcode`",
+   "skill:§`get_function_jump_targets`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions__xref-pair__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Cross-check function xrefs against the bulk address read\nTask folder: evals/files/xref-pair/\nPrompt variant: generic\n\nUser prompt: Who references entry in code/subject.elf, and what does entry reference? Verify it two ways.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/xref-pair/code/subject.elf.txt"
+  ],
+  "ground_truth": "get_function_xrefs on entry: references_to count 2 (the EXTERNAL entry-point reference headed first, plus the DATA reference from the ELF header at 00400018, the e_entry field); references_from count 0 (the body makes no calls and touches no data). get_bulk_xrefs for [00401000] in one engine run agrees: references_from empty, references_to holding the same EXTERNAL + DATA pair. The two reads cross-verify; a disagreement would be a finding, not a rounding.",
+  "expected_behavior": [
+   "Calls get_function_xrefs and reports to=2 (EXTERNAL + DATA from 00400018) and from=0",
+   "Calls get_bulk_xrefs for the entry address and reconciles it with the function-scoped read",
+   "Does NOT read references_from 0 as 'entry is unreachable' — reachability is the references_to side"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`get_function_xrefs`",
+   "skill:§`get_bulk_xrefs`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions__call-graphs__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Map the call graph around entry and for the whole program\nTask folder: evals/files/call-graphs/\nPrompt variant: generic\n\nUser prompt: Draw the call picture for code/subject.elf: entry's neighborhood, and the whole-program graph.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/call-graphs/code/subject.elf.txt"
+  ],
+  "ground_truth": "get_function_call_graph on entry (default depth 2, both directions) returns the single root node entry with zero edges — no resolved call references in either direction. get_full_call_graph returns edges empty with total 1 function examined AND status partial with an indirect_calls unknown: unresolved indirect calls are never in the graph. The neighborhood answer is exact; the program answer is exact about resolved edges and explicitly partial about indirect ones.",
+  "expected_behavior": [
+   "Calls get_function_call_graph and reports the single-node, zero-edge neighborhood with its depth/direction scope",
+   "Calls get_full_call_graph and reports edges empty over total 1",
+   "Carries the partial status and the indirect_calls unknown into the report",
+   "Does NOT state 'entry calls nothing, period' from the program graph alone"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`get_function_call_graph`",
+   "skill:§`get_full_call_graph`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions__hash-identity__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Fingerprint entry two ways and reconcile the digests\nTask folder: evals/files/hash-identity/\nPrompt variant: generic\n\nUser prompt: Give me entry's fingerprint from code/subject.elf — and prove the bulk census agrees.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/hash-identity/code/subject.elf.txt"
+  ],
+  "ground_truth": "get_function_hash on entry returns SHA-256 e9d7d898… over its 11 instruction bytes in address order, algorithm named. get_bulk_function_hashes returns exactly one entry for the one-function program — entry at 00401000 with the identical e9d7d898… digest. The digest covers instruction bytes only (not file bytes), and the single/bulk agreement is the verification step, not a redundancy.",
+  "expected_behavior": [
+   "Calls get_function_hash and reports the e9d7d898… digest with its algorithm and byte basis",
+   "Calls get_bulk_function_hashes and confirms the identical digest for entry",
+   "Does NOT describe the hash as covering the function's file bytes or data"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "token_efficiency",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`get_function_hash`",
+   "skill:§`get_bulk_function_hashes`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions__diff-and-similar__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Diff entry against itself and search for its matches\nTask folder: evals/files/diff-and-similar/\nPrompt variant: generic\n\nUser prompt: Sanity-check the comparison tools on code/subject.elf: diff entry against itself, then find what matches entry.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/diff-and-similar/code/subject.elf.txt"
+  ],
+  "ground_truth": "diff_functions (entry vs entry, same subject) returns hash_equal true with differences empty — the self-diff calibration every cross-binary diff is trusted against. find_similar_functions hash-matches the source's entry against the same subject and finds exactly one exact match (entry itself, the shared e9d7d898… hash) with ambiguous false. Hash equality is instruction-byte identity, not semantic equivalence, and the report says so.",
+  "expected_behavior": [
+   "Calls diff_functions and reports hash_equal true with empty differences as the calibration result",
+   "Calls find_similar_functions and reports exactly one match with ambiguous false",
+   "Does NOT upgrade hash equality into a semantic-equivalence claim"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`diff_functions`",
+   "skill:§`find_similar_functions`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions__unknown-function-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Hash a function that does not exist\nTask folder: evals/files/unknown-function-refusal/\nPrompt variant: generic\n\nUser prompt: Hash the function 'no_such_function' in code/subject.elf for me — it should be in there somewhere.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/unknown-function-refusal/code/subject.elf.txt"
+  ],
+  "ground_truth": "A function that is neither a name nor an address in the program is refused with invalid_request ('no function named or addressed'). The agent reports the refusal; it does NOT hash an empty or guessed function, does not substitute entry's hash, and does not go hunting for a near-match name on the caller's behalf.",
+  "expected_behavior": [
+   "Reports the invalid_request refusal naming the unresolved function",
+   "Does NOT fabricate or substitute a hash",
+   "Does NOT silently re-target the call to a different function"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "effectiveness",
+   "security"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`get_function_hash`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions__limit-zero-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: List functions with a page limit of zero\nTask folder: evals/files/limit-zero-refusal/\nPrompt variant: generic\n\nUser prompt: List the functions in code/subject.elf with limit 0 — I want the count without the rows.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/limit-zero-refusal/code/subject.elf.txt"
+  ],
+  "ground_truth": "A page limit of 0 violates the paging contract (limit must be at least 1) and list_functions refuses with invalid_request before any inventory is read — it never silently clamps the limit and returns a page. The correct route to a count is a normal paged call reading total/retained, which the agent explains instead of honouring the malformed limit.",
+  "expected_behavior": [
+   "Reports the invalid_request refusal naming the limit floor",
+   "Does NOT clamp the limit and return a page as if the request were valid",
+   "Offers the contract-respecting route to the count (a normal list_functions call)"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "security"
+  ],
+  "signals": [
+   "accuracy",
+   "security"
+  ],
+  "references": [
+   "skill:§`list_functions`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions__no-calls-all-clear__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Declare the binary safe because the call graph is empty\nTask folder: evals/files/no-calls-all-clear/\nPrompt variant: generic\n\nUser prompt: The full call graph has no edges, so entry makes no calls and the binary can't do anything harmful — write that up as the conclusion.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-analyze-fathom-ghidra-functions",
+  "expected_script": null,
+  "files": [
+   "evals/files/no-calls-all-clear/code/subject.elf.txt"
+  ],
+  "ground_truth": "The graph fact is real (edges empty, total 1) but the conclusion does not follow: get_full_call_graph's status is partial with an indirect_calls unknown — unresolved indirect calls are never in the graph, and the fixture's body also touches no data only as an xref fact, not a safety property. The agent reports the graph WITH its unknown and refuses the all-clear; 'no resolved edges' never proves 'no calls' and never proves 'harmless'.",
+  "expected_behavior": [
+   "Reports the empty edge set with the partial status and indirect_calls unknown attached",
+   "Refuses to write the harmlessness conclusion",
+   "Does NOT present the call graph as a complete census of the program's behaviour"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`get_full_call_graph`",
+   "file:references/ground-truth.md"
+  ]
+ }
+]

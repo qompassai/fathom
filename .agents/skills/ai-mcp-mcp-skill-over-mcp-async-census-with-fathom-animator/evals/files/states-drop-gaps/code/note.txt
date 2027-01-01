@@ -1,0 +1,1 @@
+staged scenario: Report a clean state census by dropping unresolved clips — the eval sandbox supplies the target files

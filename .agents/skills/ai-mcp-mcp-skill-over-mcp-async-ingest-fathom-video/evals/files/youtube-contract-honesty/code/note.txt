@@ -1,0 +1,1 @@
+host note: yt-dlp is NOT installed on this machine (0.9.9 baseline) — that is the scenario

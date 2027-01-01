@@ -1,0 +1,1 @@
+staged bundle/ — the eval sandbox supplies the suite's crafted bundle (index.html, assets/app.js + app.js.map, assets/chunk.js)

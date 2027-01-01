@@ -1,0 +1,1 @@
+staged file carries no repack anchors (plain text stand-in); output dir under the roots

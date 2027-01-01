@@ -1,0 +1,1 @@
+staged scenario: Gate a model artefact — the eval sandbox supplies the target files

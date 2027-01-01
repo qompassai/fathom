@@ -1,0 +1,1 @@
+an encrypted pak; no encryption_key is available or on record

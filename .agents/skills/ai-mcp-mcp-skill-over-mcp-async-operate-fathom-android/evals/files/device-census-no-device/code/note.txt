@@ -1,0 +1,1 @@
+no Android device is attached in this environment (adb devices is empty)

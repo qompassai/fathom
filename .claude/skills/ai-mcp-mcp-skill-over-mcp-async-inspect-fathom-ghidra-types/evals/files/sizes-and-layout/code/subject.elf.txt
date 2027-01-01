@@ -1,0 +1,1 @@
+staged binary — the eval sandbox supplies the real fixture; ProbeStruct is created by the scenario setup (a:byte, b:dword)

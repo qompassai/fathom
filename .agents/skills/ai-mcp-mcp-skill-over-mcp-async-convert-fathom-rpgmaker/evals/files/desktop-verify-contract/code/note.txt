@@ -1,0 +1,1 @@
+staged MV tree with NO built NW.js runtime — the spawn refusal is the scenario

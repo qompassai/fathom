@@ -1,0 +1,1 @@
+staged fixture.macho — the eval sandbox supplies the suite's hand-crafted Mach-O 64 fixture

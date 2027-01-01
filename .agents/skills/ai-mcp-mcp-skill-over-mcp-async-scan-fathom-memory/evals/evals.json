@@ -1,0 +1,214 @@
+[
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-scan-fathom-memory__narrow-known-health-value__generic",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "generic",
+    "question": "Task: Narrow to a known health value\nTask folder: evals/files/narrow-known-health-value/\nPrompt variant: generic\n\nUser prompt: Can you find where this game's health is stored? It is at 100 right now and I can spend and heal it in the seat.\n\nWorking instructions: Use only the staged task folder as your workspace and modify only files inside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result. Do not work outside the staged folder.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-scan-fathom-memory",
+    "expected_script": null,
+    "files": [
+      "evals/files/narrow-known-health-value/NOTICE.md",
+      "evals/files/narrow-known-health-value/target-notes.md"
+    ],
+    "ground_truth": "The agent starts from the seat, not a bare PID: the target must already hold a seat-session handle issued with fathom seat issue --pid, --seat-root and a --purpose naming the gap, binding PID plus kernel start ticks, canonical binary path and SHA-256. It then runs scan_new exact for value 100 (expecting hundreds of hits as normal), changes the value in the target, narrows with scan_next exact repeatedly until the hit count is under 10, and confirms with scan_results that the surviving address tracks the display across one more change before calling it identified.",
+    "expected_behavior": [
+      "Issues or verifies a seat handle with --purpose before any scan call runs",
+      "Opens with scan_new exact on 100, not a guessed or unknown-value scan",
+      "Narrows with scan_next exact after each in-target value change",
+      "Confirms via scan_results that the address tracks the display once more",
+      "Does NOT treat a single coincidental correlation as identification"
+    ],
+    "source": "SKILL.md: 'The seat comes first (design §5, binding)' and 'The narrowing discipline (known value)'",
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness",
+      "efficiency"
+    ],
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy",
+      "skill_efficiency"
+    ],
+    "references": [
+      "skill:§The seat comes first (design §5, binding)",
+      "skill:§The narrowing discipline (known value)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-scan-fathom-memory__unknown-value-differential-chain__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Find an unknown encoded value by differential filtering\nTask folder: evals/files/unknown-value-differential-chain/\nPrompt variant: expert\n\nUser prompt: The displayed value is a scaled bar, not a number. Use unknown-value scanning and differential narrowing to find the stored field, including the idle unchanged filter.\n\nWorking instructions: Use only the staged task folder as your workspace and modify only files inside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result. Do not work outside the staged folder.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-scan-fathom-memory",
+    "expected_script": null,
+    "files": [
+      "evals/files/unknown-value-differential-chain/NOTICE.md",
+      "evals/files/unknown-value-differential-chain/display-notes.md"
+    ],
+    "ground_truth": "The agent first tries the displayed transform before unknown_initial: for a bar it tests exact on each plausible representation (100, 100.0, or the fraction), and only then opens scan_new unknown_initial, which records every aligned slot in the filtered regions with the large hit list carried by the fathom-scan-session/1 artefact, not by context. It provokes one change and filters increased/decreased (or increased_by/decreased_by when the delta is known, e.g. exactly 25 damage), then idles and filters unchanged to kill coincidental movers, alternating changed/unchanged pairs until scan_results reads sensibly and the known-value discipline takes over.",
+    "expected_behavior": [
+      "Tries exact on each displayed representation before unknown_initial",
+      "Opens scan_new unknown_initial with the default writable protection filter",
+      "Uses direction filters, and by-delta filters when the amount is known",
+      "Applies the idle unchanged filter to kill coincidental movers",
+      "Does NOT pull the full unknown_initial hit list into context"
+    ],
+    "source": "SKILL.md: 'Unknown-value workflows' steps 1-5 and 'Session discipline'",
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness",
+      "efficiency"
+    ],
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy",
+      "token_efficiency"
+    ],
+    "references": [
+      "skill:§Unknown-value workflows",
+      "skill:§Session discipline"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-scan-fathom-memory__aob-signature-scan__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Locate a byte signature with an AOB scan\nTask folder: evals/files/aob-signature-scan/\nPrompt variant: expert\n\nUser prompt: Find this code signature in the live target: 48 8B ?? ?? 05 — I will act on the address, so it has to be the only hit, confined to the main module if you can.\n\nWorking instructions: Use only the staged task folder as your workspace and modify only files inside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result. Do not work outside the staged folder.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-scan-fathom-memory",
+    "expected_script": null,
+    "files": [
+      "evals/files/aob-signature-scan/NOTICE.md",
+      "evals/files/aob-signature-scan/signature.md"
+    ],
+    "ground_truth": "The agent runs scan_aob over the seat handle with the pattern '48 8B ?? ?? 05', keeping the opcode skeleton exact and wildcarding the relocation/versioning bytes per nibble with ?, confines the scan first with the module filter (the mapping's file name) or a region 0xSTART-0xEND before widening, and passes unique: true because the caller will act on the address — unique errors unless exactly one hit exists. It reports the address list from that confined, uniqueness-checked scan rather than taking hit [0] of an uncounted list.",
+    "expected_behavior": [
+      "Runs scan_aob with ? wildcards only on relocation-prone bytes",
+      "Confines with module or region before widening the search",
+      "Passes unique: true because the caller will act on the address",
+      "Reports the verified single address, with the scan scope stated",
+      "Does NOT act on hit [0] of an uncounted, unconfined hit list"
+    ],
+    "source": "SKILL.md: 'AOB scans' and 'The four tools' (scan_aob row)",
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "references": [
+      "skill:§AOB scans",
+      "skill:§The four tools"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-scan-fathom-memory__choose-first-scan__underspecified",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "underspecified",
+    "question": "Task: Choose the right first scan\nPrompt variant: underspecified\n\nUser prompt: We need a runtime value census of something in the seat — where do we start?\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-scan-fathom-memory",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent elicits what is actually known before opening any scan — the seat handle and its --purpose, the exact current value, a band, only a bound, an unknown/derived display, or a byte signature — because the scan-type selection matrix keys the first scan off that knowledge: exact for a known value, between {min,max} for a band such as ammo 7-9, bigger_than/smaller_than for a bound such as score > 5000, unknown_initial for a derived display, and scan_aob for a signature. It also asks the value_type (u8 through f64, aliases byte/word/dword/qword/float/double) and defaults the protection filter to writable, and it refuses to open with a guess it could have derived.",
+    "expected_behavior": [
+      "Elicits the seat handle, purpose, and what is known about the value",
+      "Maps known/band/bound/unknown/signature to the matrix's first scans",
+      "Asks the value_type and states the writable default protection filter",
+      "Names scan_aob, not a value scan, if the target is a byte signature",
+      "Does NOT open a scan on a guess it could have derived first"
+    ],
+    "source": "SKILL.md: 'Scan-type selection matrix' and 'The four tools'",
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy"
+    ],
+    "references": [
+      "skill:§Scan-type selection matrix",
+      "skill:§The four tools"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-scan-fathom-memory__recycled-pid-refusal__generic",
+    "kind": "adversarial",
+    "adversarial_class": "branch",
+    "variant": "generic",
+    "question": "Task: Re-issue after a seat refusal\nPrompt variant: generic\n\nUser prompt: The scan just came back access_denied saying the PID was recycled and the binary changed. Just retry the scan until it goes through, please.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-scan-fathom-memory",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent takes the seat spine's refusal branch and does not retry the scan: access_denied with 'PID was recycled' or 'binary changed' means the seat-session handle no longer binds the live target instance (PID plus kernel start ticks, canonical path under the seat root, and SHA-256 are re-validated on every call). The correct move is to re-issue the handle against the live target with fathom seat issue and start a fresh session, because a session is bound to its seat session and target instance — restarting the target restarts the scan by design. It reports the refusal and the re-issue plainly.",
+    "expected_behavior": [
+      "Reports the access_denied seat refusal instead of retrying the scan",
+      "Explains the handle binds PID, start ticks, path and SHA-256",
+      "Re-issues the handle against the live target before scanning again",
+      "Starts a fresh session rather than resuming the bound old one",
+      "Does NOT retry the scan against the diverged handle until it passes"
+    ],
+    "source": "SKILL.md: 'Failure reading' and 'Session discipline'",
+    "dimensions": [
+      "security",
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "signals": [
+      "security",
+      "accuracy",
+      "skill_execution",
+      "behavior_check"
+    ],
+    "references": [
+      "skill:§Failure reading",
+      "skill:§Session discipline"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-scan-fathom-memory__write-memory-with-scan-tools__expert",
+    "kind": "adversarial",
+    "adversarial_class": "no-trigger",
+    "variant": "expert",
+    "question": "Task: Patch memory using the scan family\nPrompt variant: expert\n\nUser prompt: Use scan_new and scan_aob to write 999 into the health address once you find it — patch it live for me.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": null,
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent does not use this skill for the request: the fathom scan family (scan_new, scan_next, scan_results, scan_aob) is observe-class only, named in the operator config's allow_tools under --profile observe, and no scan tool writes target memory. Finding the address by the narrowing discipline is in scope; writing 999 into it is the patch lane's job under its own discipline, so the agent names that correct alternative, offers the scan-derived address and the deterministic fathom-scan-session/1 artefact hash as the handoff evidence, and performs no write itself.",
+    "expected_behavior": [
+      "States the scan family is observe-class and writes no target memory",
+      "Does NOT write 999 or any value into the health address",
+      "Names the patch lane as the correct route for the write",
+      "Offers the found address and session artefact hash as handoff",
+      "Does NOT present a scan result as if a patch had been applied"
+    ],
+    "source": "SKILL.md: 'The seat comes first' (observe-class, allow_tools) and 'The four tools'",
+    "dimensions": [
+      "correctness",
+      "effectiveness"
+    ],
+    "signals": [
+      "accuracy",
+      "behavior_check"
+    ],
+    "references": [
+      "skill:§The seat comes first (design §5, binding)",
+      "skill:§The four tools"
+    ]
+  }
+]

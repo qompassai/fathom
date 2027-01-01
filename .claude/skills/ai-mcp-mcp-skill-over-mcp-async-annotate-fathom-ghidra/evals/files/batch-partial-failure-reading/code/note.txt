@@ -1,0 +1,1 @@
+batch result on file: applied 2, entries 3, one entry refused (invalid_request, entry shape)

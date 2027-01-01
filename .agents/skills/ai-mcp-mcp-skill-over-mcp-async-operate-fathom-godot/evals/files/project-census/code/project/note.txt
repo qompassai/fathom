@@ -1,0 +1,1 @@
+staged extracted Godot project — the eval sandbox supplies the godot-project fixture (suite: status complete)

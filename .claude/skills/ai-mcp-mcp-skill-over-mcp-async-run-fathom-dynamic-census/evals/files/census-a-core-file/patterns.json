@@ -1,0 +1,7 @@
+{
+  "patterns": [
+    {"id": "probe-magic-a", "encoding": "ascii", "value": "FATHOMDYN-PROBE-A"},
+    {"id": "probe-magic-b", "encoding": "ascii", "value": "FATHOMDYN-PROBE-B"},
+    {"id": "negative-control", "encoding": "ascii", "value": "FATHOMDYN-ABSENT-CONTROL"}
+  ]
+}

@@ -1,0 +1,1 @@
+seat handle staged by the task: seat-0000000000000000 (well-formed, unrecorded)

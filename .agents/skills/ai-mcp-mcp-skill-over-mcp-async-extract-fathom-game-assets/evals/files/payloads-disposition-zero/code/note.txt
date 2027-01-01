@@ -1,0 +1,1 @@
+staged bundle — 5 GameObject-class objects, no payload-bearing objects; that is the scenario

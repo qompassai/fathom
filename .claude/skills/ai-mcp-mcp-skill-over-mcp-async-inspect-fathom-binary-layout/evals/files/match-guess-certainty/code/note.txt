@@ -1,0 +1,1 @@
+staged scenario: Present a structural-similarity pairing as certain — the eval sandbox supplies the target files

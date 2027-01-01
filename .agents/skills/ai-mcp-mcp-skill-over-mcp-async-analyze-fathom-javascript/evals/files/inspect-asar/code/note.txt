@@ -1,0 +1,1 @@
+staged app.asar — the eval sandbox supplies the suite's crafted ASAR fixture

@@ -1,0 +1,1 @@
+both selectors for the same ingest are supplied in the prompt — that is the scenario

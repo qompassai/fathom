@@ -1,0 +1,1 @@
+validation result on file: 'int entry(int x)' — valid, zero problems

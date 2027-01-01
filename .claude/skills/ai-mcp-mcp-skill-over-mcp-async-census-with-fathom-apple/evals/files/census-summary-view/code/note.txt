@@ -1,0 +1,1 @@
+staged fixture.macho — same hand-crafted Mach-O fixture, summary detail

@@ -1,0 +1,1 @@
+no staged files — the batch is in the prompt; that is the scenario

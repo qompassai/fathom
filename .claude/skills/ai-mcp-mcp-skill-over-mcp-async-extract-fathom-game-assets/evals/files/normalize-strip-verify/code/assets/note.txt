@@ -1,0 +1,1 @@
+staged asset tree — the eval sandbox supplies the census fixture files (plain + prefixed + size-lie + non-bundles)

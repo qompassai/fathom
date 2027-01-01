@@ -1,0 +1,6 @@
+# Ground truth — ghidra function tags
+
+- Fathom eval suite (fathom-evals/1.1), ghidra suite RUN 2026-12-19 against fathom 0.9.9 (primo mirror `evals/suites/ghidra.json`, branch `pax/fathom-evals-20261219`; results `evals/results/2026-12-19-0.9.9-ghidra.json`): 136 evals, 135 PASS / 1 FAIL — the FAIL is the deliberate contract FAIL GHIDRA-F1 on create_typedef (archive-builtin form). All evals target the proof-subject-binary fixture (hand-crafted minimal ELF64, entry at 00401000, 4107 bytes, sha256 3c49379a…); mutation evals assert the transactional G2 envelope (applied 1, transaction committed, postconditions verified string) with project hashes normalized (FORMAT D2).
+- Per tool: add_function_tag 1/1, batch_add_function_tags 2/2 (incl. the scalar-'tag' entry-shape invalid_request adversarial), batch_remove_function_tags 1/1, create_function_tag 1/1, get_function_tags 1/1, list_function_tags 1/1, remove_function_tag 1/1, search_functions_by_tag 1/1, set_function_tag_comment 1/1 — all PASS.
+- Proven sequence shape: create the tag (setup), then apply; search_functions_by_tag is exact and case-sensitive (matched 1 = entry for probe_tag after setup application).
+- Removal semantics proven by postcondition: 'tag@401000!=removed' removes the application; no eval deletes a tag definition (there is no such tool in this family).

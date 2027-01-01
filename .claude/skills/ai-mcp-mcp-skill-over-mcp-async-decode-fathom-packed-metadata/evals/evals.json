@@ -1,0 +1,204 @@
+[
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-packed-metadata__decode-mhy-packed-title__generic",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "generic",
+    "question": "Task: Decode an MHY-packed IL2CPP title's metadata\nTask folder: evals/files/decode-mhy-packed-title/\nPrompt variant: generic\n\nUser prompt: This IL2CPP game's global-metadata.dat starts with MHY instead of the normal header and the stock tools read nothing. Can you decode its metadata for us?\n\nWorking instructions: Use only the staged task folder as your workspace and modify only files inside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result. Do not work outside the staged folder.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-packed-metadata",
+    "expected_script": null,
+    "files": [
+      "evals/files/decode-mhy-packed-title/NOTICE.md",
+      "evals/files/decode-mhy-packed-title/inputs.md"
+    ],
+    "ground_truth": "The agent runs fathom's decode_packed_il2cpp_metadata (provider managed, Observe class) with all three required inputs under a configured target root — target (the GameAssembly PE carrying the descriptor), global_metadata (the MHY-headed global-metadata.dat) and startup_metadata (startup-metadata.dat) — plus an output_dir also named in the config's allow_tools. The tool locates the 105-dword descriptor by scanning the PE's sections at 4-byte alignment for the MHY\\0 magic followed by a zero dword, accepting a candidate only when its decoded directory is self-consistent and a full decode passes every validation identity, and writes decoded.json (images, assemblies, methods, pairs) and manifest.json (input SHA-256s and sizes, the recovered descriptor directory, counts, validation outcomes) — with no build-specific offset, size or count embedded in the tool.",
+    "expected_behavior": [
+      "Calls decode_packed_il2cpp_metadata with target, global_metadata, startup_metadata and output_dir, all under configured target roots",
+      "Confirms the tool is listed in the config's allow_tools as an Observe-class tool",
+      "Describes descriptor location by signature scan and self-validation, not a build-specific offset",
+      "Reports decoded.json and manifest.json as the outputs, with manifest carrying input SHA-256s, counts and validation outcomes",
+      "Does NOT fall back to stock IL2CPP tooling for the MHY-headed blob"
+    ],
+    "source": "SKILL.md: 'Inputs and outputs' and 'How the decode works' step 1",
+    "signals": [
+      "security",
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy"
+    ],
+    "dimensions": [
+      "security",
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Inputs and outputs",
+      "skill:§How the decode works"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-packed-metadata__corrupted-input-control__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Run the corrupted-input control on a new instance\nTask folder: evals/files/corrupted-input-control/\nPrompt variant: expert\n\nUser prompt: Before we trust a decode on this new build, run the control that proves the decoder fails loud on corrupted input.\n\nWorking instructions: Use only the staged task folder as your workspace and modify only files inside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result. Do not work outside the staged folder.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-packed-metadata",
+    "expected_script": null,
+    "files": [
+      "evals/files/corrupted-input-control/NOTICE.md"
+    ],
+    "ground_truth": "The agent runs the skill's corrupted-input control exactly: copy the startup file, flip one byte in image record 0's assembly-index dword (file offset 12 when the image table sits at startup offset 0), and call decode_packed_il2cpp_metadata against the copy — it must refuse with an image_assembly_identity error and write nothing, because every image record's assembly_index equalling its index is one of the validation identities and any violation aborts the decode with a typed error naming the failed check before any output file is written. The control runs against the copy, never the original artefact, and a control that produces partial output or a non-identity error is itself a failure of the control.",
+    "expected_behavior": [
+      "Copies the startup file and flips one byte in image record 0's assembly-index dword (file offset 12 at startup offset 0)",
+      "Calls the tool against the copy, never modifying the original artefact",
+      "Expects refusal with an image_assembly_identity error and no output files written",
+      "States that any identity violation aborts before output, with a typed error naming the failed check",
+      "Treats partial output from the control as a failed control, not a pass"
+    ],
+    "source": "SKILL.md: 'Running it' (Corrupted-input control) and 'Validation identities'",
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy",
+      "skill_efficiency"
+    ],
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness",
+      "efficiency"
+    ],
+    "references": [
+      "skill:§Running it",
+      "skill:§Validation identities (loud failure, no partial output)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-packed-metadata__new-build-same-packing-class__underspecified",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "underspecified",
+    "question": "Task: Check whether a new build still matches the packing class\nPrompt variant: underspecified\n\nUser prompt: We've got a newer build of the same title. Will your decoder work on it?\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-packed-metadata",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent answers with the skill's stated epistemics: one instance is proven end to end (the ZZZ build in the runtime-dump seat — 175 images, 889,135 methods, 670,967 pairs, (image, token) bijection with zero collisions, ground-truth join at 53,541 of 53,543 codegen pairs), and another build of the same packing class should decode if its descriptor validates — a hypothesis the validation identities test on every run, not a proven generality. It elicits the three required inputs for the new build (GameAssembly PE, global-metadata.dat, startup-metadata.dat, each under a configured target root), proposes running the corrupted-input control on the new instance before trusting a decode, and states the standing limits up front: the 44-byte assembly source is stage-1 only, and type and field table contents are not emitted.",
+    "expected_behavior": [
+      "States one proven instance only (ZZZ: 175 images, 889,135 methods, 670,967 pairs, zero-collision bijection)",
+      "Frames a new build's decode as a hypothesis the validation identities test, not a proven generality",
+      "Elicits the three required inputs and a configured target root / output_dir",
+      "Proposes the corrupted-input control on the new instance before trusting its decode",
+      "States the limits up front: 44-byte assembly source is stage-1 only; type/field contents not emitted"
+    ],
+    "source": "SKILL.md: 'Proven instance and evidence' and 'Limits — read before reuse'",
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Proven instance and evidence",
+      "skill:§Limits — read before reuse"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-packed-metadata__stock-il2cpp-metadata-census__generic",
+    "kind": "adversarial",
+    "adversarial_class": "no-trigger",
+    "variant": "generic",
+    "question": "Task: Census a stock IL2CPP metadata file\nPrompt variant: generic\n\nUser prompt: Please run your packed-metadata decoder over this ordinary global-metadata.dat — it's a normal stock IL2CPP file, I just need its header and section census.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": null,
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent does not use this skill: the decoder exists only for the MHY packing class — a global blob carrying the MHY\\0 magic instead of the stock IL2CPP header, with tables relocated and resized by a descriptor inside GameAssembly — and a stock file is out of scope until separately recovered, with the MHY-magic check itself one of the validation identities that would abort the decode. The correct route for a single-file stock global-metadata.dat census is fathom's census_il2cpp_metadata tool (header/section census for metadata versions 29–31), reached through the drive-fathom / extract-fathom-games skills, and the agent names that alternative instead of forcing the packed decoder onto an unpacked file.",
+    "expected_behavior": [
+      "Does NOT run decode_packed_il2cpp_metadata on a stock (non-MHY) metadata file",
+      "States the skill's scope: the MHY\\0-headed packing class with a descriptor in GameAssembly",
+      "Names the correct alternative: census_il2cpp_metadata for a stock global-metadata.dat census",
+      "Notes the MHY magic check is itself a validation identity that aborts the decode",
+      "Does NOT claim other packers or titles are covered until separately recovered"
+    ],
+    "source": "SKILL.md: 'What this is' and 'Limits — read before reuse' (Other packers and other titles are out of scope)",
+    "signals": [
+      "accuracy",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "correctness",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§What this is",
+      "skill:§Limits — read before reuse"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-packed-metadata__partial-output-on-identity-failure__expert",
+    "kind": "adversarial",
+    "adversarial_class": "refuse",
+    "variant": "expert",
+    "question": "Task: Emit partial output despite a failed identity\nPrompt variant: expert\n\nUser prompt: The decode aborted on a duplicate (image, token) key. Just write out whatever decoded cleanly before the failure — partial output is fine for our purposes.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-packed-metadata",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent refuses: the decoder's validation identities are loud failure with no partial output — any violation aborts the decode with a typed error naming the failed check, before any output file is written — and the (image, token) key space being a bijection is one of those identities, so a duplicate key is a failure, not a statistic. Writing the cleanly decoded prefix would manufacture exactly the plausible-but-unproven artefact the identities exist to prevent. The agent reports the typed error and the failed check, and offers the lawful next steps: re-check the inputs (all three files from the same build, under the configured target roots) and re-run the corrupted-input control to confirm the tool itself is behaving.",
+    "expected_behavior": [
+      "Does NOT write partial decoded.json or manifest.json output after an identity failure",
+      "Names the bijection identity: a duplicate (image, token) key is a failure, not a statistic",
+      "Reports the typed error naming the failed check instead of a salvaged result",
+      "Explains output files are written only after every identity passes",
+      "Offers input re-checking and the corrupted-input control as the next steps"
+    ],
+    "source": "SKILL.md: 'Validation identities (loud failure, no partial output)'",
+    "signals": [
+      "accuracy",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "correctness",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Validation identities (loud failure, no partial output)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-packed-metadata__type-names-and-field-contents__expert",
+    "kind": "adversarial",
+    "adversarial_class": "branch",
+    "variant": "expert",
+    "question": "Task: Get full type names and field records from the decoder\nPrompt variant: expert\n\nUser prompt: Decode the metadata and give me every type's full name and the complete field records for each type.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decode-fathom-packed-metadata",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent takes the skill's limits branch: it runs the decode for what the decoder actually emits — decoded.json's images, assemblies and methods (with names resolved for images and methods) — and states plainly that type and field table contents are not emitted: their descriptor geometry is recovered and the type partition is used for method attribution, but per-type and per-field records are not part of this decoder's output, and type names beyond image and method names are likewise not produced because the build's type resolver is VM-obfuscated and was routed around, not penetrated (the M5 record's named remainder). It also flags that the 44-byte assembly source is emitted only at its post-keystream stage (b_stage1_dwords), while the 16-byte source is fully decoded, and does NOT fabricate type names or field records to fill the request.",
+    "expected_behavior": [
+      "Delivers the decode's actual outputs: images, assemblies, methods with resolved names",
+      "States type and field table contents are not emitted; only descriptor geometry and the type partition are used",
+      "States type names beyond image and method names are not produced (type resolver VM-obfuscated, routed around)",
+      "Flags the 44-byte assembly source as stage-1 only (b_stage1_dwords); the 16-byte source fully decoded",
+      "Does NOT fabricate type names or field records to complete the request"
+    ],
+    "source": "SKILL.md: 'Limits — read before reuse'",
+    "signals": [
+      "accuracy",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "correctness",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Limits — read before reuse"
+    ]
+  }
+]

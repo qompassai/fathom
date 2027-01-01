@@ -1,0 +1,1 @@
+staged FSB5 bank — same PCM16 fixture; vgmstream-cli is NOT allowlisted in this environment

@@ -1,0 +1,1 @@
+pointer chains from an earlier scan are in hand; the user wants a direct write

@@ -1,0 +1,1 @@
+staged scenario: Reconcile a manifest claim the structure contradicts — the eval sandbox supplies the target files

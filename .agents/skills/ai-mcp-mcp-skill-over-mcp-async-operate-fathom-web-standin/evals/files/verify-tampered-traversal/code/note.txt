@@ -1,0 +1,1 @@
+staged standin.json — the eval sandbox seeds the suite's standin-tampered fixture (body_base64 replaced, digests untouched)

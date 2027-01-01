@@ -1,0 +1,1 @@
+one PCK entry's content fails its directory MD5; the user wants it extracted anyway

@@ -1,0 +1,1 @@
+staged scenario: Run census_gltf_geometry on the staged target — the eval sandbox supplies the target files

@@ -1,0 +1,1 @@
+no staged binary — the scenario is the provider script roster itself

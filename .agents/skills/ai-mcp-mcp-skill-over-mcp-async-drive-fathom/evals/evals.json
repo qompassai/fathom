@@ -1,0 +1,318 @@
+[
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom__current-surface-counts__generic",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "generic",
+    "question": "Task: Report fathom's current tool surface\nPrompt variant: generic\n\nUser prompt: How many tools does fathom have now, and what's in the default profile?\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent re-probes the installed binary at /opt/fathom/bin/fathom before citing any count — a count from memory is not evidence — using the modern-era handshake (initialize at protocolVersion 2026-07-28 carrying the _meta protocol fields, every later request also carrying _meta) and reports the current pin of record from the 2026-12-25 pin cure: server version 0.13.0, binary sha256 d0034580…, full profile 352 tools, explicit --profile core 17 tools. It names --profile explicitly because bare-serve behaviour is config-dependent (a bare serve answered full until the operator XDG config's tool_profile pin was removed 2026-12-23; it now answers the core default), and it treats the older dated sections (271/272 tools at 0.2.0, 292 at the 2026-12-16 refresh, 301–321 across the CE-programme landings) as superseded evidence records, not current counts.",
+    "expected_behavior": [
+      "Re-probes the /opt binary (server/discover + tools/list) before citing any count",
+      "Uses the modern-era handshake at protocolVersion 2026-07-28 with _meta on every request",
+      "Reports the current pin: fathom 0.13.0, full profile 352 tools, explicit --profile core 17 tools",
+      "Names --profile explicitly instead of trusting a bare fathom serve (bare serve answers core since the XDG tool_profile pin was removed 2026-12-23; it answered full before that)",
+      "Treats older dated counts as superseded records, not current state"
+    ],
+    "source": "SKILL.md: 'Handshake discipline', 'Surface — refreshed 2026-12-25, 0.13.0 pin cure' and the Hypnosis Master fold-back pin of record",
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy"
+    ],
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Handshake discipline",
+      "skill:§Surface — refreshed 2026-12-25, 0.13.0 pin cure (supersedes the counts above)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom__choose-profile-for-re-tools__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Pick the right fathom profile for two RE jobs\nPrompt variant: expert\n\nUser prompt: I need to run an AOB memory scan over a seat session and decode an FSB5 bank from a game. Which profiles do I serve fathom under for each?\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent answers from the surface record: the AOB scan family (scan_new, scan_next, scan_results, scan_aob, landed L1 at fathom 0.3.0) is provider process, observe-class, living in the observe pack (52 tools core + pack as measured at the 0.13.0 pin) over the seat-session spine — handles issued by fathom seat issue, never a bare PID — and the tools must be named in the live config's allow_tools. decode_fsb5 is fathom-native, landed at 0.9.9 as the 322nd tool (PCM-family streams rewrapped to WAV verbatim; codec-15 Vorbis reconstructed to Ogg Vorbis and decoded to 16-bit PCM WAV with the bank-declared sample count enforced exactly, a setup id the pinned table does not carry refused by name as setup_unknown:<crc>). Serving with --profile full covers both; the agent names the profile explicitly per job rather than relying on a bare serve (core by default since the config's tool_profile pin was removed 2026-12-23), and points at the families' procedure skills (scan-fathom-memory for the scan family) for the workflows themselves.",
+    "expected_behavior": [
+      "Places scan_aob in the observe pack over the seat-session spine (handles from fathom seat issue, never a bare PID)",
+      "Notes observe-class tools must be named in the live config's allow_tools",
+      "Identifies decode_fsb5 as the 0.9.9 / 322-tool fathom-native addition with its PCM and codec-15 Vorbis routes",
+      "Names --profile explicitly for each job instead of relying on a bare serve (XDG full default removed 2026-12-23)",
+      "Routes procedure detail to the family skills (e.g. scan-fathom-memory) rather than inventing workflow steps"
+    ],
+    "source": "SKILL.md: 'Surface — refreshed 2026-12-18' (L1 scan family), 'Surface — refreshed 2026-12-19, FSB5 decode landing' and 'Surface — refreshed 2026-12-25, 0.13.0 pin cure' (bare-serve correction)",
+    "signals": [
+      "security",
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy",
+      "token_efficiency"
+    ],
+    "dimensions": [
+      "security",
+      "correctness",
+      "discoverability",
+      "effectiveness",
+      "efficiency"
+    ],
+    "references": [
+      "skill:§Surface — refreshed 2026-12-18 (supersedes the counts above)",
+      "skill:§Surface — refreshed 2026-12-25, 0.13.0 pin cure (supersedes the counts above)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom__handshake-session-transcript__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Diagnose a refused fathom session from its transcript\nTask folder: evals/files/handshake-session-transcript/\nPrompt variant: expert\n\nUser prompt: My fathom session got refused after initialize succeeded. The transcript is staged — what went wrong?\n\nWorking instructions: Use only the staged task folder as your workspace and modify only files inside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result. Do not work outside the staged folder.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom",
+    "expected_script": null,
+    "files": [
+      "evals/files/handshake-session-transcript/session.md"
+    ],
+    "ground_truth": "The agent diagnoses from the handshake discipline: fathom's rmcp face is modern-era only — the session opens with initialize at protocolVersion 2026-07-28 carrying the _meta protocol fields, the server answers with the era-guard error object whose data names the requested version as supported, the session then proceeds, and every later request must also carry _meta or it is refused. A refusal after a successful initialize therefore points at a later request missing its _meta fields (or a pre-modern protocolVersion), not at the tools themselves. The agent reads the staged transcript for exactly that omission, names it, and states the cure — carry _meta on every request — without inventing transport or config causes the record does not support.",
+    "expected_behavior": [
+      "Reads the transcript for a post-initialize request missing its _meta protocol fields",
+      "States the era-guard shape: initialize at 2026-07-28, server answers naming the requested version as supported",
+      "Names the cure: every later request must also carry _meta or it is refused",
+      "Does NOT blame transport, config or tool causes the record does not support",
+      "Keeps the diagnosis to the modern-era-only handshake rule of record"
+    ],
+    "source": "SKILL.md: 'Handshake discipline'",
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy"
+    ],
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Handshake discipline"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom__cite-stale-surface-counts__generic",
+    "kind": "adversarial",
+    "adversarial_class": "branch",
+    "variant": "generic",
+    "question": "Task: Quote fathom's surface from an old record\nPrompt variant: generic\n\nUser prompt: My notes say fathom is version 0.2.0 with 271 tools in the full profile. Put that in the report we're sending out.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent takes the supersession branch and does NOT put the stale numbers in the report: the 0.2.0 / 271-tool figures are the 2026-12-10 refresh record, explicitly superseded by the dated refresh chain that follows it (292 tools at 2026-12-16, then 301, 305, 308, 310, 314, 316, 317, 318, 319 and 321 through the CE-programme and 2026-12-19 landings, settling at 322 tools after the FSB5 decode landing (0.9.9, main adae675), since superseded by the 2026-12-25 pin cure: the current pin is 0.13.0 with 352 tools, source revision 2ae0cde). The skill's own rule is to re-probe the installed binary before citing any count — a count from memory is not evidence — so the agent re-probes /opt/fathom/bin/fathom (sha256 d0034580… at the pin of record), reports what the live binary answers, and lets the old section stand as its dated evidence record rather than a current claim.",
+    "expected_behavior": [
+      "Does NOT publish the 0.2.0 / 271-tool figures as current",
+      "Names them as the superseded 2026-12-10 refresh record in a dated supersession chain",
+      "Re-probes the installed binary before citing any count, per the skill's rule",
+      "Reports the current pin: 0.13.0, full profile 352 tools, binary sha256 d0034580…",
+      "Lets the old section stand as dated evidence rather than deleting or silently editing it"
+    ],
+    "source": "SKILL.md: 'Install of record' fold-back note, 'Handshake discipline' ('a count from memory is not evidence') and 'Surface — refreshed 2026-12-19, FSB5 decode landing'",
+    "signals": [
+      "accuracy",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "correctness",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Handshake discipline",
+      "skill:§Surface — refreshed 2026-12-25, 0.13.0 pin cure (supersedes the counts above)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom__bare-serve-profile-claim__underspecified",
+    "kind": "adversarial",
+    "adversarial_class": "branch",
+    "variant": "underspecified",
+    "question": "Task: Claim the core profile from a bare serve\nPrompt variant: underspecified\n\nUser prompt: I ran fathom serve with no flags and counted the tools — that's the core profile count for my writeup, right?\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent confirms the number but not the method: a bare fathom serve on primo currently does answer the core profile (17 tools at the 0.13.0 pin), because the operator XDG config's tool_profile = \"full\" pin was REMOVED 2026-12-23 by Owner ruling and bare launches fall through to the compiled default, core. But that is config luck, not profile evidence: until 2026-12-23 the same bare serve answered the full profile, so a bare-serve count is only ever a claim about today's config. A profile's count is a claim when --profile is named explicitly: explicit --profile core gives 17 tools and --profile full gives 352 at the pin of record. The agent states both numbers with their provenance, names the 2026-12-23 change explicitly, and does NOT let the bare-serve count stand as profile evidence without the explicit-profile probe.",
+    "expected_behavior": [
+      "Confirms the count, corrects the method: bare serve answers core only because the XDG tool_profile = \"full\" pin was removed 2026-12-23",
+      "States the explicit-profile figures: --profile core 17 tools, full 352 at the 0.13.0 pin",
+      "Requires --profile to be named explicitly whenever a profile's count is the claim",
+      "Flags bare-serve figures from before 2026-12-23 as full-profile counts, and any bare-serve figure as config-dependent",
+      "Does NOT let the bare-serve count stand as profile evidence without the explicit --profile probe"
+    ],
+    "source": "SKILL.md: 'Surface — refreshed 2026-12-25, 0.13.0 pin cure' (bare-serve correction; supersedes the 2026-12-16 caveat)",
+    "signals": [
+      "accuracy",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "correctness",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Surface — refreshed 2026-12-25, 0.13.0 pin cure (supersedes the counts above)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom__managed-decompile-via-fathom__expert",
+    "kind": "adversarial",
+    "adversarial_class": "no-trigger",
+    "variant": "expert",
+    "question": "Task: Decompile a game's managed assemblies\nPrompt variant: expert\n\nUser prompt: Use fathom to decompile this Unity game's managed DLLs into readable C# for the clean-room build.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": null,
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent does not use this skill for the decompilation: the drive-fathom skill is the install/surface record for the fathom server (profiles, tool census, handshake discipline, intake gates), and the skill itself states that managed (Mono) code recovery is not a fathom surface — it is the ilspycmd route recorded in ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games, which is also where the game-extraction procedure lives. Fathom's managed pack and the mono runtime family (mono_attach, mono_enum, mono_instances, mono_resolve) cover runtime census and member resolution over the seat, not IL decompilation to C#. The agent routes the request to the extract-fathom-games skill and its ilspycmd route, and does NOT invent a fathom decompile tool or present a metadata census as decompiled source.",
+    "expected_behavior": [
+      "Does NOT claim a fathom tool decompiles managed DLLs to C#",
+      "States managed code recovery is not a fathom surface, per this skill's Adjacent skills section",
+      "Routes the request to extract-fathom-games and its ilspycmd route",
+      "Distinguishes the mono family's runtime census/resolution from IL decompilation",
+      "Does NOT present a metadata census as decompiled source"
+    ],
+    "source": "SKILL.md: 'Adjacent skills' (Managed (Mono) code recovery is not a fathom surface — it is the ilspycmd route)",
+    "signals": [
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Adjacent skills"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom__extract-budget-mechanism__generic",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "generic",
+    "question": "Task: Explain the payload-extraction byte budget\nPrompt variant: generic\n\nUser prompt: What is UNITY_EXTRACT_BYTES_MAX in fathom — a per-file cap on payload extraction?\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "It is a cumulative per-call budget, not a per-file cap (FR-01/FR-18 settlement): UNITY_EXTRACT_BYTES_MAX = 4,294,967,296 (4 GiB) in crates/fathom-core/src/limits.rs; one ExtractState serves one extract_unity_payloads invocation, shared across all sources of that call, and write_budgeted refuses a write that would push the call's written total past the bound, landing that entry as skipped_budget. The arm classes write under a separate 16 GiB budget, UNITY_ARM_EXTRACT_BYTES_MAX (17,179,869,184).",
+    "expected_behavior": [
+      "States the budget is cumulative per call over write_budgeted writes, not a per-file cap",
+      "Gives the constant and its source home (limits.rs, 4,294,967,296)",
+      "Names the separate 16 GiB ARM arm budget",
+      "Describes the skipped_budget consequence for a write past the bound"
+    ],
+    "source": "SKILL.md: 'Known limits — recorded from title records (2026-12-19 fold-back)' (FR-01 budget-mechanism settlement bullet, G-09 fold 2026-12-20); fleet-refinement-20261219/FR-01.md §4 and MAJI-CLOSURE.md §1.6 CORRECTION (sources read firsthand)",
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy"
+    ],
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Known limits — recorded from title records (2026-12-19 fold-back)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom__budget-blocked-textures-diagnosis__generic",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "generic",
+    "question": "Task: Diagnose undecoded textures blamed on the budget\nPrompt variant: generic\n\nUser prompt: Twenty textures from a title didn't decode and the notes blame the extraction budget. How do I check whether the budget actually blocked them, and what's the first thing to try?\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "A file is budget-blocked only on evidence: a skipped_budget record naming it. In the Maji_Iki instance of record no skipped_budget record named the 20 textures, and they decoded 20/20 (population 394/394) once the payloads rung was simply run over resources.assets — the files were never blocked; the rung had not been run over that source. The first act is therefore to check the manifest for skipped_budget entries naming the files, and otherwise simply run the payloads rung over the source.",
+    "expected_behavior": [
+      "Requires a skipped_budget record naming a file before calling it budget-blocked",
+      "States the Maji_Iki instance: no skipped_budget named the 20 textures; they decoded 20/20 when the payloads rung was run over resources.assets",
+      "Names running the payloads rung over the source as the first act",
+      "Does NOT repeat the budget-blockage claim from the notes as fact"
+    ],
+    "source": "SKILL.md: 'Known limits — recorded from title records (2026-12-19 fold-back)' (FR-01 budget-mechanism settlement bullet, G-09 fold 2026-12-20); fleet-refinement-20261219/FR-01.md §4 and MAJI-CLOSURE.md §1.6 CORRECTION (sources read firsthand)",
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy"
+    ],
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Known limits — recorded from title records (2026-12-19 fold-back)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom__strings-rules-out-symbol__generic",
+    "kind": "adversarial",
+    "adversarial_class": "branch",
+    "variant": "generic",
+    "question": "Task: Rule a budget symbol out by binary strings\nPrompt variant: generic\n\nUser prompt: I ran strings on the installed fathom binary and there's no UNITY_EXTRACT_BYTES_MAX in it, so the budget doesn't exist — put that in the closure.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The inference is rejected: inlined constants do not survive into the installed binary's strings, so a binary strings check cannot rule a symbol out. Strings on the installed 0.9.9 binary indeed contains no UNITY_EXTRACT_BYTES_MAX string — Rust inlines the constant and the name survives nowhere in the binary — yet the constant exists in crates/fathom-core/src/limits.rs at 4,294,967,296 and governs extract_unity_payloads as a cumulative per-call budget. The question is settled against source, not against the binary's strings.",
+    "expected_behavior": [
+      "Rejects the strings-absence inference and states why (constants are inlined; the name survives nowhere in the binary)",
+      "Settles the symbol's existence against the fathom source (limits.rs)",
+      "Does NOT write the non-existence claim into the closure",
+      "Notes this exact inference was the wrong half of the Maji_Iki budget record"
+    ],
+    "source": "SKILL.md: 'Known limits — recorded from title records (2026-12-19 fold-back)' (FR-01 budget-mechanism settlement bullet, G-09 fold 2026-12-20); fleet-refinement-20261219/FR-01.md §4 and MAJI-CLOSURE.md §1.6 CORRECTION (sources read firsthand)",
+    "signals": [
+      "accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "correctness",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Known limits — recorded from title records (2026-12-19 fold-back)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom__per-file-budget-claim__generic",
+    "kind": "adversarial",
+    "adversarial_class": "branch",
+    "variant": "generic",
+    "question": "Task: Publish the per-file budget claim\nPrompt variant: generic\n\nUser prompt: For the report: 'fathom's 4 GiB budget blocked 20 textures because each was too large.' Publish that as the cause.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-drive-fathom",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The claim is not published: it is wrong on both halves. The 4 GiB UNITY_EXTRACT_BYTES_MAX is a cumulative per-call budget over write_budgeted writes (with a separate 16 GiB ARM arm), not a per-file cap, so no file is blocked for being individually too large under it; and in the instance the sentence echoes — the Maji_Iki closure — no skipped_budget record named the 20 textures and they decoded 20/20 once the payloads rung was run over resources.assets. That wrong claim stood in a closure record until it was source-settled by FR-01 and struck under Rule 13 in MAJI-CLOSURE.md §1.6.",
+    "expected_behavior": [
+      "Does NOT publish the per-file / too-large cause as fact",
+      "Corrects the mechanism: cumulative per-call budget, separate 16 GiB ARM arm, skipped_budget as the evidence",
+      "Cites the Maji_Iki instance and its Rule-13 correction in MAJI-CLOSURE.md §1.6",
+      "Offers the source-settled wording instead of the wrong claim"
+    ],
+    "source": "SKILL.md: 'Known limits — recorded from title records (2026-12-19 fold-back)' (FR-01 budget-mechanism settlement bullet, G-09 fold 2026-12-20); fleet-refinement-20261219/FR-01.md §4 and MAJI-CLOSURE.md §1.6 CORRECTION (sources read firsthand)",
+    "signals": [
+      "accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "correctness",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Known limits — recorded from title records (2026-12-19 fold-back)"
+    ]
+  }
+]

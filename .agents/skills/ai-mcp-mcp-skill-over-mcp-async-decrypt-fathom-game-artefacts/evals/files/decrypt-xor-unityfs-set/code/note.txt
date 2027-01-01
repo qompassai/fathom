@@ -1,0 +1,1 @@
+staged scenario: Run decrypt_xor_unityfs_set on the staged target — the eval sandbox supplies the target files

@@ -1,0 +1,1 @@
+staged subject: 00401000 holds function entry + primary label + global symbol

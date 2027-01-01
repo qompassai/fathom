@@ -1,0 +1,1 @@
+the requested output dir /tmp/outside-roots-probe is outside every configured root

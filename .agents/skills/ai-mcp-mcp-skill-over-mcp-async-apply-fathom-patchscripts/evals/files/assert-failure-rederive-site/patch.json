@@ -1,0 +1,12 @@
+{
+  "format": "fathom-patch-script/1",
+  "name": "freeze-hud-timers",
+  "patches": [
+    {"name": "timer-nop",
+     "site": {"kind": "aob", "pattern": "F3 0F 11 45 ?? 8B", "module": "game.exe", "offset": 0},
+     "expect": "f30f1145ec", "write": "9090909090"},
+    {"name": "flag-off",
+     "site": {"kind": "module_offset", "module": "game.exe", "offset": 812340},
+     "expect": "02", "write": "00"}
+  ]
+}

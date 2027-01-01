@@ -1,0 +1,1 @@
+quantity 'q' in the staged bar sets tolerance {abs: 0.1, rel: 0.1} — that is the scenario

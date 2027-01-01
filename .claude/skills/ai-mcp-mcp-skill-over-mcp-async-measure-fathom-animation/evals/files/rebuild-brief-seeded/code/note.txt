@@ -1,0 +1,1 @@
+census ac_7259f236ceafa50e is the seeded digest-bound census (suite fixture)

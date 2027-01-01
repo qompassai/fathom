@@ -1,0 +1,1 @@
+staged standin.json — the eval sandbox seeds the suite's standin-valid fixture (2 entries)

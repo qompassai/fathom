@@ -1,0 +1,1 @@
+{"declaration":"decl.json","exit_code":1,"tool":"intake_screen","items":[{"path":"item1.txt","outcome":"verdict","verdict":"SCREEN_HELD"},{"path":"item2.bin","outcome":"verdict","verdict":"SCREEN_HELD"}],"run_dir":"state/intake/runs/r0","stat_card":{"items_in":2,"items_held":2,"items_cleared":0,"items_blocked":0,"items_refused":0,"bytes_hashed":85,"bytes_extracted":0}}

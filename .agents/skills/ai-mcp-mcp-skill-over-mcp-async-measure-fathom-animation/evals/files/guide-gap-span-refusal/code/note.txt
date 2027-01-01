@@ -1,0 +1,1 @@
+the proposed step window 25000–30000 ms strictly spans gap_0001 (26000–30000 ms)

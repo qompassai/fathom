@@ -1,0 +1,1 @@
+staged subject: the 00400018 → 00401000 DATA reference is the ELF e_entry edge

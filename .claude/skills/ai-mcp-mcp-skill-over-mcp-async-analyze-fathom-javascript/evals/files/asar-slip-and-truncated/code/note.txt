@@ -1,0 +1,1 @@
+staged slip.asar + truncated.asar — the eval sandbox supplies the suite's slip and 12-byte truncated fixtures

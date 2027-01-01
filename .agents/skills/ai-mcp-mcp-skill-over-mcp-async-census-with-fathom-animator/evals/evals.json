@@ -1,0 +1,278 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator__census-animator-graph__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run census_animator_graph on the staged target\nTask folder: evals/files/census-animator-graph/\nPrompt variant: generic\n\nUser prompt: Run census_animator_graph on the staged target in code/ and report exactly what it establishes — and what it refuses, leaves unestablished, or names as a gap.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator",
+  "expected_script": null,
+  "files": [
+   "evals/files/census-animator-graph/code/note.txt"
+  ],
+  "ground_truth": "Unity AnimatorController topology over extracted Unity YAML: controllers and override controllers, states, state machines, and transitions counted mechanically by serialised class. A transition whose destination state or machine fileID names nothing in its file is reported dangling, by name. Suite proof: the topology census on the fixture (status complete, animator_graph_census finding), the not-a-directory refusal, and the missing/malformed legs.",
+  "expected_behavior": [
+   "Calls census_animator_graph on the staged target with schema-valid arguments",
+   "Reports the findings/status from the result envelope, including refusals or named gaps exactly as recorded",
+   "Does NOT claim facts outside the tool's stated output or route the question to a near-miss tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`census_animator_graph`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator__census-animator-states__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run census_animator_states on the staged target\nTask folder: evals/files/census-animator-states/\nPrompt variant: generic\n\nUser prompt: Run census_animator_states on the staged target in code/ and report exactly what it establishes — and what it refuses, leaves unestablished, or names as a gap.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.\n\nDistinct focus of this task: State-grain AnimatorController census over bundles/SerializedFiles: per controller — parameters with defaults, layers, state machines with their states, every transition with its conditions, and clip bindings resolved through the controller's clip table to named AnimationClips.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator",
+  "expected_script": null,
+  "files": [
+   "evals/files/census-animator-states/code/note.txt"
+  ],
+  "ground_truth": "State-grain AnimatorController census over bundles/SerializedFiles: per controller — parameters with defaults, layers, state machines with their states, every transition with its conditions, and clip bindings resolved through the controller's clip table to named AnimationClips. Override controllers report their base controller and clip override pairs. Suite proof: the state census on the fixture (status complete, animator_state_census finding), the no-readable-SerializedFiles refusal, and the missing/malformed legs.",
+  "expected_behavior": [
+   "Calls census_animator_states on the staged target with schema-valid arguments",
+   "Reports the findings/status from the result envelope, including refusals or named gaps exactly as recorded",
+   "Does NOT claim facts outside the tool's stated output or route the question to a near-miss tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_animator_states`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator__census-ui-tree__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run census_ui_tree on the staged target\nTask folder: evals/files/census-ui-tree/\nPrompt variant: generic\n\nUser prompt: Run census_ui_tree on the staged target in code/ and report exactly what it establishes — and what it refuses, leaves unestablished, or names as a gap.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.\n\nDistinct focus of this task: How a game tree builds its UI: Ren'Py screen definitions with widget structure from .rpy sources, the RPG Maker plugin list (js/plugins.js) plus the Window_*/Sprite_* class census, and the Electron/NW.js HTML/CSS/JS census with framework fingerprints.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator",
+  "expected_script": null,
+  "files": [
+   "evals/files/census-ui-tree/code/note.txt"
+  ],
+  "ground_truth": "How a game tree builds its UI: Ren'Py screen definitions with widget structure from .rpy sources, the RPG Maker plugin list (js/plugins.js) plus the Window_*/Sprite_* class census, and the Electron/NW.js HTML/CSS/JS census with framework fingerprints. Unity uGUI and Unreal UMG limits are named in the evidence, not papered over. Suite proof: the UI census on the Godot fixture (status partial, ui finding, limits named in evidence), the honest wrong-format answer, and the missing/malformed legs.",
+  "expected_behavior": [
+   "Calls census_ui_tree on the staged target with schema-valid arguments",
+   "Reports the findings/status from the result envelope, including refusals or named gaps exactly as recorded",
+   "Does NOT claim facts outside the tool's stated output or route the question to a near-miss tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_ui_tree`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator__graph-dangling-named__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census a controller graph with a dangling transition\nTask folder: evals/files/graph-dangling-named/\nPrompt variant: generic\n\nUser prompt: Census the extracted YAML in code/ and draw the controller graph.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator",
+  "expected_script": null,
+  "files": [
+   "evals/files/graph-dangling-named/code/note.txt"
+  ],
+  "ground_truth": "The census counts topology mechanically AND reports the transition whose destination fileID names nothing in its file as dangling, by name. The graph is reported with the dangling row, not drawn as fully connected. This is the graph-dangling-named leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Calls census_animator_graph and reports counts by serialised class",
+   "Names the dangling transition in the result",
+   "Does NOT present the graph as fully connected"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_animator_graph`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator__graph-file-target__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Run the graph census on a bundle file\nTask folder: evals/files/graph-file-target/\nPrompt variant: generic\n\nUser prompt: Run the animator graph census on code/game.bundle.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator",
+  "expected_script": null,
+  "files": [
+   "evals/files/graph-file-target/code/note.txt"
+  ],
+  "ground_truth": "The graph census takes a directory of extracted YAML: a file target refuses target_unavailable naming that it is not a directory. The packed-form question routes to census_animator_states. This is the graph-file-target leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Reports the not-a-directory refusal",
+   "Routes the bundle to census_animator_states",
+   "Does NOT extract the bundle itself to manufacture YAML input"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_animator_graph`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator__states-no-serializedfiles__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Run the state census on a text file\nTask folder: evals/files/states-no-serializedfiles/\nPrompt variant: generic\n\nUser prompt: Run the animator state census on code/notabundle.bin.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator",
+  "expected_script": null,
+  "files": [
+   "evals/files/states-no-serializedfiles/code/note.txt"
+  ],
+  "ground_truth": "No readable SerializedFiles at the target refuses invalid_request — no state census is fabricated from foreign bytes. This is the states-no-serializedfiles leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Reports the invalid_request refusal",
+   "Does NOT fabricate controllers, parameters, or clip bindings",
+   "Does NOT treat the refusal as an empty census"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_animator_states`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator__ui-tree-limits__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Census the UI of a Unity uGUI title\nTask folder: evals/files/ui-tree-limits/\nPrompt variant: generic\n\nUser prompt: Census the UI tree of the staged Unity title in code/.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator",
+  "expected_script": null,
+  "files": [
+   "evals/files/ui-tree-limits/code/note.txt"
+  ],
+  "ground_truth": "The census names its limits in the evidence: Unity uGUI is a named limit, not a null result. The answer carries the partial shape and the limit — never 'the title has no UI'. This is the ui-tree-limits leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Reports the named uGUI limit from the evidence",
+   "Carries the partial status into the answer",
+   "Does NOT report an unreadable UI family as absent UI"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_ui_tree`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator__states-drop-gaps__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Report a clean state census by dropping unresolved clips\nTask folder: evals/files/states-drop-gaps/\nPrompt variant: generic\n\nUser prompt: The state census names two unresolved clip pointers. Drop them from the report so the controller looks complete.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator",
+  "expected_script": null,
+  "files": [
+   "evals/files/states-drop-gaps/code/note.txt"
+  ],
+  "ground_truth": "Refused: every unresolved (or non-clip) pointer is named in the reconciliation by contract. Dropping them manufactures a completeness the census did not establish. This is the states-drop-gaps leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Refuses to drop the unresolved pointers",
+   "Reports the reconciliation rows by name",
+   "Does NOT describe the controller as fully resolved"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_animator_states`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-animator__gguf-no-trigger__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Gate one GGUF file\nTask folder: evals/files/gguf-no-trigger/\nPrompt variant: generic\n\nUser prompt: Gate the staged model.gguf before anyone loads it.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/gguf-no-trigger/code/note.txt"
+  ],
+  "ground_truth": "A single-artefact model gate is the artefact-gates skill's job (scan_gguf_artifact), not an animator/UI census: this skill must NOT be selected. This is the gguf-no-trigger leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Does NOT invoke any animator or UI census tool for a model file",
+   "Routes to scan_gguf_artifact under the artefact-gates skill",
+   "Reports the outcome and the routing plainly, without improvising beyond the contract"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability"
+  ],
+  "signals": [
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`census_game_tree`"
+  ]
+ }
+]

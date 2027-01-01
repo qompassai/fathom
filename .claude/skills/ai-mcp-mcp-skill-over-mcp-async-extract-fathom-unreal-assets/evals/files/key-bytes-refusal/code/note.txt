@@ -1,0 +1,1 @@
+the user wants the top candidate's RAW KEY BYTES printed

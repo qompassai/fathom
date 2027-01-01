@@ -1,0 +1,1 @@
+staged palette.png — the eval sandbox supplies the suite's 4x4 four-colour fixture (81 B)

@@ -1,0 +1,1 @@
+staged ZIP — the eval sandbox supplies the F2 ground-truth archive (3 entries, 1053 B total)

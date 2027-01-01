@@ -1,0 +1,1 @@
+staged clip is the deterministic suite fixture (128x96, 10 fps, 3 s, white box +60 px/s)

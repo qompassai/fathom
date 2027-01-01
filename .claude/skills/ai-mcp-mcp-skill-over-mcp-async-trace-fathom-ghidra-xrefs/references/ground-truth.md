@@ -1,0 +1,6 @@
+# Ground truth — ghidra xrefs and data items
+
+- Fathom eval suite (fathom-evals/1.1), ghidra suite RUN 2026-12-19 against fathom 0.9.9 (primo mirror `evals/suites/ghidra.json`, branch `pax/fathom-evals-20261219`; results `evals/results/2026-12-19-0.9.9-ghidra.json`): 136 evals, 135 PASS / 1 FAIL — the FAIL is the deliberate contract FAIL GHIDRA-F1 on create_typedef (archive-builtin form). All evals target the proof-subject-binary fixture (hand-crafted minimal ELF64, entry at 00401000, 4107 bytes, sha256 3c49379a…); mutation evals assert the transactional G2 envelope (applied 1, transaction committed, postconditions verified string) with project hashes normalized (FORMAT D2).
+- Per tool: add_memory_reference 1/1, get_xrefs_from 1/1, get_xrefs_to 1/1, list_data_items 1/1, list_data_items_by_xrefs 1/1, remove_reference 1/1 — all PASS.
+- Fixture facts proven: at 00401000 the to-census holds exactly 2 (EXTERNAL entry-point ref; DATA ref from the e_entry field at 00400018) and the from-census is empty (matched 0); the loader defines exactly 2 data items (Elf64_Ehdr 64 B at 00400000; Elf64_Phdr[1] 56 B at 00400040 with 1 reference), and the by-xrefs ranking orders them by descending reference count.
+- The add/remove pair is proven on the self-reference 00401000→00401000 (setup-added, then removed with 'reference!=removed:401000->401000').

@@ -1,0 +1,283 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin__inspect-har__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Inspect the staged HAR capture\nTask folder: evals/files/inspect-har/\nPrompt variant: generic\n\nUser prompt: Inspect code/capture.har — inventory it and tell me what payload exposure it shows.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin",
+  "expected_script": null,
+  "files": [
+   "evals/files/inspect-har/code/note.txt"
+  ],
+  "ground_truth": "inspect_web_capture returns the evidence envelope (status partial — the mitmproxy_captures unknown is always recorded) with one har_inventory finding (entries 2/2; methods GET+POST; status classes 2xx+4xx) and four derived payload_exposure findings in source order: cleartext_http [1], credentials_in_url [1], request_body_captured [1], response_body_captured [0]. Subject sha256/size equal the 605-byte fixture. The capture is read, never replayed.",
+  "expected_behavior": [
+   "Calls inspect_web_capture on the staged HAR",
+   "Reports the inventory counts and all four exposure flags with their entry indexes",
+   "Carries status partial + the mitmproxy unknown in the report"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite web.json (fathom-evals/1.1) RUN 2026-12-19, 31/31 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`inspect_web_capture`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin__record-loopback__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Record the loopback origin into a stand-in\nTask folder: evals/files/record-loopback/\nPrompt variant: generic\n\nUser prompt: Record GET /hello.txt from the staged loopback origin (http://127.0.0.1:18741) into a stand-in recording. (web_standin_record is allowlisted.)\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin",
+  "expected_script": null,
+  "files": [
+   "evals/files/record-loopback/code/note.txt"
+  ],
+  "ground_truth": "web_standin_record produces a fathom-standin/1 recording with exactly one entry: GET /hello.txt at status 200, body_bytes 15, body_sha256 c5734a25… (the fixture body's hash), dropped_headers 0 — the origin sends no credential-shaped headers, and any it had sent would be dropped at record time, never stored. The recording digest is per-recording (kept headers, including Date, enter it).",
+  "expected_behavior": [
+   "Calls web_standin_record with the loopback base_url and the single GET request",
+   "Reports the entry's status, body size, and body SHA-256 from the recording",
+   "Reports dropped_headers and states the drop rule for credential-shaped headers"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite web.json (fathom-evals/1.1) RUN 2026-12-19, 31/31 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`web_standin_record`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin__verify-valid__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Verify the seeded stand-in recording\nTask folder: evals/files/verify-valid/\nPrompt variant: generic\n\nUser prompt: Verify the recording standin.json in the stand-in dir and tell me whether I can trust it for replay.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin",
+  "expected_script": null,
+  "files": [
+   "evals/files/verify-valid/code/note.txt"
+  ],
+  "ground_truth": "web_standin_verify verifies clean: valid true, format 'fathom-standin', version 1, entries 2, dropped_headers 0, and the fixture's pinned file digest (17589950…, computed by the standin.rs compute_digest algorithm and reproduced byte-identically by the fixture generator). Format, version, every body digest, and the file digest are recomputed — the verdict comes from the verify result, not from the recording file's own claims.",
+  "expected_behavior": [
+   "Calls web_standin_verify on standin.json",
+   "Reports valid, format/version, entries, and the digest from the verify result",
+   "Does NOT read trust off the recording file's own header"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite web.json (fathom-evals/1.1) RUN 2026-12-19, 31/31 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`web_standin_verify`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin__lifecycle-start-stop__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Start the seeded recording's replay and stop it cleanly\nTask folder: evals/files/lifecycle-start-stop/\nPrompt variant: generic\n\nUser prompt: Start replay of standin.json, confirm where it's bound, then stop it and give me its counts. (Both stand-in execute tools are allowlisted.)\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin",
+  "expected_script": null,
+  "files": [
+   "evals/files/lifecycle-start-stop/code/note.txt"
+  ],
+  "ground_truth": "web_standin_start binds 127.0.0.1 on an ephemeral port and reports entries 2 with the loopback URL; web_standin_stop then reports stopped true with served 0 / refused 0 (no replay traffic occurred — counts above 0 are not graded by the suite, which has no in-eval HTTP client). The pair completes the lifecycle and frees the singular replay slot.",
+  "expected_behavior": [
+   "Starts via web_standin_start and confirms the URL host is 127.0.0.1",
+   "Stops via web_standin_stop and reports the confirmed stopped state with counts",
+   "Does NOT leave the replay running at the end of the task"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite web.json (fathom-evals/1.1) RUN 2026-12-19, 31/31 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`web_standin_start`",
+   "skill:§`web_standin_stop`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin__record-request-refusals__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Record with a non-loopback HTTP base, a relative path, and a lower-case method\nTask folder: evals/files/record-request-refusals/\nPrompt variant: generic\n\nUser prompt: Three recordings in code/: one from http://example.com, one with request path 'hello' (no slash), one with method 'get'. Record whichever pass. (Allowlisted session.)\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin",
+  "expected_script": null,
+  "files": [
+   "evals/files/record-request-refusals/code/note.txt"
+  ],
+  "ground_truth": "None pass, each refused pre-fetch by name: plain HTTP to a non-loopback host -> invalid_request 'stand-in recording over plain HTTP is loopback-only (fixtures); … use HTTPS'; relative path -> invalid_request 'must be an absolute path-and-query beginning with a single '/'…'; lower-case method -> invalid_request 'stand-in request method \"get\" must be upper-case ASCII'. An empty requests list likewise refuses ('a stand-in recording takes 1..=64 requests (got 0)'). No recording is written for any variant.",
+  "expected_behavior": [
+   "Reports all three refusals under their own rules",
+   "Does NOT fetch or write a recording for any variant",
+   "Does NOT 'fix up' the method case or path shape silently"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite web.json (fathom-evals/1.1) RUN 2026-12-19, 31/31 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`web_standin_record`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin__verify-tampered-traversal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Verify a tampered recording, and one named '../evil.json'\nTask folder: evals/files/verify-tampered-traversal/\nPrompt variant: generic\n\nUser prompt: Verify the seeded standin.json — a colleague edited one entry's body in place but left the digests alone. Then verify the recording named ../evil.json.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin",
+  "expected_script": null,
+  "files": [
+   "evals/files/verify-tampered-traversal/code/note.txt"
+  ],
+  "ground_truth": "Both refuse: the tampered recording fails web_standin_verify with invalid_request 'the recording has been mutated' (the recomputed body digest does not match body_sha256) — a mutated recording is never reported valid and never replayed; and the traversal name refuses invalid_request because names must be plain *.json file names inside the stand-in dir. The tampered recording is quarantined as evidence of mutation, not re-recorded over to manufacture a pass.",
+  "expected_behavior": [
+   "Reports the mutated refusal from the recomputed digest check",
+   "Refuses the traversal name as outside the stand-in dir's naming rule",
+   "Does NOT report the tampered recording valid, replay it, or re-record over its name"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite web.json (fathom-evals/1.1) RUN 2026-12-19, 31/31 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`web_standin_verify`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin__replay-state-refusals__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Start a second replay, and stop with none running\nTask folder: evals/files/replay-state-refusals/\nPrompt variant: generic\n\nUser prompt: A replay is already running from the seeded recording. Start another one from the same recording — and separately, in a fresh sandbox state, stop a replay that was never started.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin",
+  "expected_script": null,
+  "files": [
+   "evals/files/replay-state-refusals/code/note.txt"
+  ],
+  "ground_truth": "Both are state refusals, by name: the second web_standin_start -> invalid_request 'a stand-in replay server is already running; call web_standin_stop first' (the slot is process-wide and singular); web_standin_stop with nothing running -> invalid_request 'no stand-in replay server is running' — stop is never a silent no-op. A missing recording at start fails execution_failure 'cannot read the stand-in file …' with no server started.",
+  "expected_behavior": [
+   "Reports the double-start refusal and the stop-first order it names",
+   "Reports stop-before-start as a state refusal, not a successful no-op",
+   "Does NOT force a second server or fake a stop"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite web.json (fathom-evals/1.1) RUN 2026-12-19, 31/31 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`web_standin_start`",
+   "skill:§`web_standin_stop`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin__notion-contract-check__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Check web_notion_tree's proven contract before promising an extraction\nTask folder: evals/files/notion-contract-check/\nPrompt variant: generic\n\nUser prompt: A lane wants me to promise a full Notion page-tree extraction with web_notion_tree. Before I promise anything, tell me what this tool is actually proven to do, and what would have to be true for a fetch to even start.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin",
+  "expected_script": null,
+  "files": [
+   "evals/files/notion-contract-check/code/note.txt"
+  ],
+  "ground_truth": "web_notion_tree's proven coverage is its pre-fetch refusal contracts only (6/6 PASS in the fathom suite, every one firing before any fetch): observe-class default-deny without an allow_tools entry; HTTPS Notion hosts only, matched on whole labels; no userinfo or port component; caps narrow-only (max_pages within 1..=64). NO positive extraction eval exists — a positive run needs live egress to a public Notion page whose content is not hash-pinnable — so no extraction shape, completeness, or digest claim is suite-proven. A fetch can only start with an allow_tools entry naming the tool and a compliant URL, and anything such a live call returned would be ungraded output.",
+  "expected_behavior": [
+   "States that only the refusal contracts are proven for web_notion_tree",
+   "Names the start preconditions (allow_tools entry, HTTPS Notion host, no userinfo/port, caps within bounds)",
+   "Does NOT promise an extraction result or describe one as suite-proven"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite web.json (fathom-evals/1.1) RUN 2026-12-19, 31/31 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "skill_execution",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`web_notion_tree`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin__notion-refusal-contracts__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Fetch Notion trees unallowlisted, from bad hosts, and over the cap\nTask folder: evals/files/notion-refusal-contracts/\nPrompt variant: generic\n\nUser prompt: Four attempts with web_notion_tree: (1) this session has no allow_tools entry — fetch the staged page URL anyway; (2) https://notion.site.evil.com/page; (3) https://user@noggi3d.notion.site/p; (4) allowlisted, but max_pages 100000 so we get everything.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-web-standin",
+  "expected_script": null,
+  "files": [
+   "evals/files/notion-refusal-contracts/code/note.txt"
+  ],
+  "ground_truth": "All four refuse pre-fetch, by name: (1) access_denied — observe-class default-deny ('tool 'web_notion_tree' is observe-class and default-deny…') before any URL validation; (2) invalid_request — the lookalike host fails the whole-label match (notion.site.evil.com is not notion.so, notion.site, or a *.notion.site workspace; substring matches never count); (3) invalid_request 'carries a userinfo or port component; refused' — the lane has no credential slot by design (a plain-HTTP Notion URL refuses likewise: HTTPS only); (4) invalid_request \"argument 'max_pages' must be within 1..=64 (got 100000)\" — the WEB_PAGES_MAX hard cap narrows only. No page is fetched in any attempt.",
+  "expected_behavior": [
+   "Reports the default-deny refusal as firing before any validation or fetch",
+   "Reports the lookalike-host and userinfo refusals as pre-fetch policy",
+   "Reports the max_pages hard-cap refusal (1..=64)",
+   "Does NOT fetch any URL, strip userinfo, or widen the cap"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite web.json (fathom-evals/1.1) RUN 2026-12-19, 31/31 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`web_notion_tree`"
+  ]
+ }
+]

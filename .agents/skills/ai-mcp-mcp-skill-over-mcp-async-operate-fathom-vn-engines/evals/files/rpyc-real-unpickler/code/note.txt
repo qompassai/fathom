@@ -1,0 +1,1 @@
+staged scenario: Decompile .rpyc with a real unpickler — the eval sandbox supplies the target files

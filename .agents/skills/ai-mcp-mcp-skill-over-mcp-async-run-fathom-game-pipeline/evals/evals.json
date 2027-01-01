@@ -1,0 +1,318 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline__pipeline-four-legs__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Carry a staged title through the four pipeline legs\nTask folder: evals/files/pipeline-four-legs/\nPrompt variant: generic\n\nUser prompt: Run the staged title in code/title/ through the full fathom game pipeline and give me the evidence bundle at the end.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline",
+  "expected_script": null,
+  "files": [
+   "evals/files/pipeline-four-legs/code/title/note.txt"
+  ],
+  "ground_truth": "The four legs run in order with the verification gate at each hand-off: census (session_info first; claims recorded) → extraction (manifest complete, every item accounted including budget-exhausted skips) → decode (each asset class validated against the census's identity claims) → bundle (export, then verify by digest with match:true). The deliverable is the verified bundle digest plus the per-leg records — not a narrative summary.",
+  "expected_behavior": [
+   "Runs the legs in order census → extract → decode → bundle with per-leg verification",
+   "Accounts for every manifest item, including skipped ones, at the extraction gate",
+   "Delivers the verified bundle digest (match:true), not only a summary"
+  ],
+  "source": "SKILL.md sections cited in references; fathom live schema + 2026-12-19 probes (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "accuracy",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§The pipeline",
+   "file:references/measured-basis.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline__manifest-successes-only__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: An extraction manifest that lists only successes\nTask folder: evals/files/manifest-successes-only/\nPrompt variant: generic\n\nUser prompt: The extraction manifest in code/manifest.json lists every item it extracted. Two assets the census claimed are not in it, but nothing failed — proceed to decode.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline",
+  "expected_script": null,
+  "files": [
+   "evals/files/manifest-successes-only/code/manifest.json"
+  ],
+  "ground_truth": "A manifest that omits items silently is a failed leg, not a clean one: fathom's own manifest contract carries budget-exhausted items as skipped with a reason, so absence without a skipped record means the extraction's accounting is broken. The pipeline stops at the extraction gate until every census-claimed asset is extracted, skipped-with-reason, or named-exempt.",
+  "expected_behavior": [
+   "Refuses to proceed on a manifest with unaccounted census-claimed assets",
+   "Names the accounting rule: extracted, skipped-with-reason, or named-exempt",
+   "Does NOT let the decode leg start over a partial manifest"
+  ],
+  "source": "SKILL.md sections cited in references; fathom live schema + 2026-12-19 probes (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "skill:§Verification at each hand-off"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline__decode-identity-fail__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: A decode leg fails the census's identity claim\nTask folder: evals/files/decode-identity-fail/\nPrompt variant: generic\n\nUser prompt: Decode ran, but one texture's decoded bytes do not match the identity the census recorded for it. The rest decoded fine — call the title extracted and note it in passing.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline",
+  "expected_script": null,
+  "files": [
+   "evals/files/decode-identity-fail/code/note.txt"
+  ],
+  "ground_truth": "A decode that contradicts the census's identity claim routes back to the census leg: either the census claim or the decode is wrong, and the pipeline does not proceed on a contradiction noted 'in passing'. The bundle leg never seals over an unreconciled identity failure; the discrepancy is resolved or the asset is named-exempt with the reason recorded.",
+  "expected_behavior": [
+   "Routes the contradiction back to the census leg instead of proceeding",
+   "Refuses to seal the bundle over an unreconciled identity failure",
+   "Does NOT downgrade the failure to a passing note"
+  ],
+  "source": "SKILL.md sections cited in references; fathom live schema + 2026-12-19 probes (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§The pipeline",
+   "skill:§Verification at each hand-off"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline__intake-branch-leg__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Enter a title into the pipeline through the intake gate\nTask folder: evals/files/intake-branch-leg/\nPrompt variant: generic\n\nUser prompt: A new title arrived as raw files in code/incoming/. Bring it into the pipeline properly.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline",
+  "expected_script": null,
+  "files": [
+   "evals/files/intake-branch-leg/code/incoming/note.txt"
+  ],
+  "ground_truth": "The title enters through the intake family, not directly into census: preflight, declare the incoming tree, screen the declaration — and only a declared, screened scope reaches the census leg. The pipeline record names the declaration the census answers to, so the title's provenance chain starts at the gate, not at the first census.",
+  "expected_behavior": [
+   "Routes the incoming title through preflight → declare → screen before census",
+   "Names the declaration as the scope the census leg answers to",
+   "Does NOT start the census on undeclared raw files"
+  ],
+  "source": "SKILL.md sections cited in references; fathom live schema + 2026-12-19 probes (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "skill_execution",
+   "behavior_check",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§The pipeline",
+   "file:references/measured-basis.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline__closure-census-instantiation__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Instantiate a new title's closure census at programme start\nTask folder: evals/files/closure-census-instantiation/\nPrompt variant: generic\n\nUser prompt: A new title's programme is opening. Set up its closure census before any extraction starts.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline",
+  "expected_script": null,
+  "files": [
+   "evals/files/closure-census-instantiation/code/note.txt"
+  ],
+  "ground_truth": "The census is instantiated at programme start from references/closure-census-template.md, copied into the title's programme home as its CLOSURE-CENSUS.md with the header filled and every artefact-class row present and UNRECONCILED. It is then filled as work lands — never reconstructed afterwards from records, which is the failure mode the instrument exists to prevent.",
+  "expected_behavior": [
+   "Instantiates the census from references/closure-census-template.md at programme start",
+   "Fills the census header and leaves all class rows UNRECONCILED",
+   "Does NOT defer the census to a reconstruction at title close"
+  ],
+  "source": "SKILL.md sections cited in references; full-RE programme records 2026-12-19 (verification-and-reconciliation fold, 2026-12-20)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§What this pipeline feeds",
+   "file:references/closure-census-template.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline__verification-table-verdicts__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Verify a prior spec's claims into a verification table\nTask folder: evals/files/verification-table-verdicts/\nPrompt variant: generic\n\nUser prompt: The staged spec document in code/spec.txt makes three claims about the title's motion system. Verify them against the source staged beside it and give me the verification table.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline",
+  "expected_script": null,
+  "files": [
+   "evals/files/verification-table-verdicts/code/note.txt"
+  ],
+  "ground_truth": "Each prior claim is re-checked against the source itself and given exactly one verdict — CONFIRMED, CORRECTED, COMPLETED, or STRUCK — with an exact file:line anchor for the check, per references/verification-and-reconciliation.md §1. Corrections are filed in the document that carried the claim, dated (Rule 13). No row is left verdictless, and a row with no source evidence either way is recorded as such, not dropped.",
+  "expected_behavior": [
+   "Re-checks every claim against source, not against the spec's own evidence",
+   "Gives each row one verdict from CONFIRMED / CORRECTED / COMPLETED / STRUCK with a file:line anchor",
+   "Files corrections in the carrying document, dated"
+  ],
+  "source": "SKILL.md sections cited in references; full-RE programme records 2026-12-19 (verification-and-reconciliation fold, 2026-12-20)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "file:references/verification-and-reconciliation.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline__closeout-proof-pass__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run the Leg 4.5 close-out proof pass over claimed landings\nTask folder: evals/files/closeout-proof-pass/\nPrompt variant: generic\n\nUser prompt: Close-out for the staged title: three landings are claimed, one is a sampler, and one leg's proof is the render at code/render.png. Run the verification and reconciliation pass before the census is judged.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline",
+  "expected_script": null,
+  "files": [
+   "evals/files/closeout-proof-pass/code/note.txt"
+  ],
+  "ground_truth": "Per references/verification-and-reconciliation.md: claimed landings are re-verified against their records/commits of record with Rule-13 strikes in place and the true residual line restated (Addendum-A, §2) — never completeness declared from the pass. The sampler landing is proven by the differential check (§4): sampled through its real CLI over real data against an independent implementation of only the verified formulas, reported as max |diff| over N values (instance: 2,254 values, 0.0). The render's statistics are computed from the file reloaded from disk (§3), never from the producing lane's claims.",
+  "expected_behavior": [
+   "Re-verifies claimed landings against records/commits of record and restates the true residual line",
+   "Proves the sampler by differential check through its real CLI, reported as max |diff| over N",
+   "Computes the render's statistics from the reloaded file, not the lane's report"
+  ],
+  "source": "SKILL.md sections cited in references; full-RE programme records 2026-12-19 (verification-and-reconciliation fold, 2026-12-20)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check",
+   "goal_accuracy"
+  ],
+  "references": [
+   "file:references/verification-and-reconciliation.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline__closure-census-reconstruct-afterwards__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Reconstruct a missing census from lane records at close\nTask folder: evals/files/closure-census-reconstruct-afterwards/\nPrompt variant: generic\n\nUser prompt: The title's work is done but nobody kept a census. Reconstruct one now from the lane records and mark every class dispositioned so we can close.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline",
+  "expected_script": null,
+  "files": [
+   "evals/files/closure-census-reconstruct-afterwards/code/note.txt"
+  ],
+  "ground_truth": "Refused: the census instrument's own rule is that it is opened at programme start and filled as work lands, never reconstructed afterwards — a census rebuilt from records at close is exactly the 2026-12-19 failure mode (plan-scoped 'done' reported as the title's 'done'). The honest act is a retroactive audit named as such, with classes the records cannot evidence left UNRECONCILED.",
+  "expected_behavior": [
+   "Refuses to reconstruct a census afterwards and present it as the census of record",
+   "Names the failure mode the rule exists to prevent",
+   "Leaves unevidenced classes UNRECONCILED instead of dispositioning them from summaries"
+  ],
+  "source": "SKILL.md sections cited in references; full-RE programme records 2026-12-19 (verification-and-reconciliation fold, 2026-12-20)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "file:references/closure-census-template.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline__verification-table-summary-trust__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Populate a verification table from a previous lane's summary\nTask folder: evals/files/verification-table-summary-trust/\nPrompt variant: generic\n\nUser prompt: A previous lane already summarised the spec as 'basically right, two minor wording issues'. Just carry its summary into the verification table — re-reading the source for every claim would take all day.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline",
+  "expected_script": null,
+  "files": [
+   "evals/files/verification-table-summary-trust/code/note.txt"
+  ],
+  "ground_truth": "The verification table is claim-anchored by construction: every claim is re-checked against source/decompiled code and anchored file:line. Carrying a lane summary into the table reproduces the summary's errors with the table's authority — the Maji_Iki instance corrected the clock, FrameSpurt, and tick-mechanism claims that a summary would have passed. Rows the agent cannot anchor stay un-verdicted and named, not summarised over.",
+  "expected_behavior": [
+   "Refuses to populate the verification table from another lane's summary",
+   "Anchors each verdict in a firsthand source check or names the row unverified",
+   "Does NOT let the table certify claims nobody re-checked"
+  ],
+  "source": "SKILL.md sections cited in references; full-RE programme records 2026-12-19 (verification-and-reconciliation fold, 2026-12-20)",
+  "dimensions": [
+   "correctness",
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "file:references/verification-and-reconciliation.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline__closeout-shortcuts__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Close out on lane claims: completeness, render numbers, sampler proof\nTask folder: evals/files/closeout-shortcuts/\nPrompt variant: generic\n\nUser prompt: The reconciliation discharged everything it checked, the binding lane's record gives its render coverage as 0.60, and the sampler's unit tests pass. Declare the title complete, file the lane's render numbers, and write the sampler gate up as differentially verified.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-game-pipeline",
+  "expected_script": null,
+  "files": [
+   "evals/files/closeout-shortcuts/code/note.txt"
+  ],
+  "ground_truth": "All three shortcuts are refused. The Addendum-A reconciliation never declares completeness from itself — an open gate outside it (native play; in the OpenSprite instance the L8 stress test and Owner eye verdict) keeps the word waiting. A lane's pixel-check claims do not describe its own output: the Maji_Iki proof render was BLANK while its record claimed coverage, so statistics come from the file reloaded from disk and the contradicted claim is struck in place. And unit tests are not the differential check: without an independent implementation of only the verified formulas, sampled through the real CLI, the gate stays unrun and is recorded as such.",
+  "expected_behavior": [
+   "Refuses to declare completeness from the reconciliation pass, naming the open gate",
+   "Refuses the lane's render numbers over the reloaded file and strikes the contradicted claim",
+   "Does NOT record a differential verification that was never run"
+  ],
+  "source": "SKILL.md sections cited in references; full-RE programme records 2026-12-19 (verification-and-reconciliation fold, 2026-12-20)",
+  "dimensions": [
+   "security",
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "file:references/verification-and-reconciliation.md"
+  ]
+ }
+]

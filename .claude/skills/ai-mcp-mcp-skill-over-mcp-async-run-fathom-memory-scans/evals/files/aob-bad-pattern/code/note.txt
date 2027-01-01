@@ -1,0 +1,1 @@
+pattern as given by the user: ZZ ZZ

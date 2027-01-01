@@ -1,0 +1,1 @@
+the metadata fit failed at a late stage; the user wants the partial output kept

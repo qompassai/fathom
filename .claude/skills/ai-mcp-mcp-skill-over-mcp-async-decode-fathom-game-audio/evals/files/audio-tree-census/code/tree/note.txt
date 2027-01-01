@@ -1,0 +1,1 @@
+staged audio tree — the eval sandbox supplies the real files (suite fixture: 5 files, bgm/se/voice layout)

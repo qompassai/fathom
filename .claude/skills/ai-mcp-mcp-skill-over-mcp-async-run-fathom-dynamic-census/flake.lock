@@ -1,0 +1,44 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1797887933,
+        "narHash": "sha256-ucoqayfFAx2rXDuoeWM8K3c9iuP7YGgUxqmG9aLMbEQ=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "efdebbee251d09c87c475cbae68acb32e5dee5ec",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "efdebbee251d09c87c475cbae68acb32e5dee5ec",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "skill-lib": "skill-lib"
+      }
+    },
+    "skill-lib": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "path": "../skill-lib",
+        "type": "path"
+      },
+      "original": {
+        "path": "../skill-lib",
+        "type": "path"
+      },
+      "parent": []
+    }
+  },
+  "root": "root",
+  "version": 7
+}

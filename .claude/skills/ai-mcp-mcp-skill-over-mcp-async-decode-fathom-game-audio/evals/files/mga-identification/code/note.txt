@@ -1,0 +1,1 @@
+staged scenario: .mga files staged from a title's ASAR with their first bytes visible — the eval sandbox supplies the files

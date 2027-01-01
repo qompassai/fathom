@@ -1,0 +1,1 @@
+staged scenario: Recover Cubism models from a zip carrying scripts — the eval sandbox supplies the target files

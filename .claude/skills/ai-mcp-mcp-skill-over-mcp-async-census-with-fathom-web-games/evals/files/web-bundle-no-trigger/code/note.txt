@@ -1,0 +1,1 @@
+staged scenario: Inspect a Unity bundle — the eval sandbox supplies the target files

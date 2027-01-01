@@ -1,0 +1,1 @@
+staged scenario: Read a Spine JSON export with the binary reader — the eval sandbox supplies the target files

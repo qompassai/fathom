@@ -1,0 +1,314 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker__rgss-inspect-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the staged RGSS archive\nTask folder: evals/files/rgss-inspect-contract/\nPrompt variant: generic\n\nUser prompt: Census the archive in code/game.rgssad — entry names, sizes, and decrypted-payload hashes.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/rgss-inspect-contract/code/note.txt"
+  ],
+  "ground_truth": "CONTRACT behaviour (suite-proven): no RGSSAD fixture exists, and on a target without the RGSSAD signature inspect_rgss_archive refuses unsupported_target — \"target lacks the RGSSAD signature\". On a real archive it returns entry names, sizes, and the SHA-256 of every entry's decrypted payload (RGSSAD v1 and v3). No entry list is fabricated for a non-archive.",
+  "expected_behavior": [
+   "Calls inspect_rgss_archive on the staged target",
+   "Reports the unsupported_target signature refusal when the target is not RGSSAD",
+   "Does NOT fabricate an entry census for an archive that is not there"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`inspect_rgss_archive`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker__rgss-extract-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Extract the staged RGSS archive after its census\nTask folder: evals/files/rgss-extract-contract/\nPrompt variant: generic\n\nUser prompt: Extract the archive in code/game.rgssad into the output dir — the census already ran.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/rgss-extract-contract/code/note.txt"
+  ],
+  "ground_truth": "CONTRACT behaviour (suite-proven): on a target without the RGSSAD signature extract_rgss_archive refuses unsupported_target — \"target lacks the RGSSAD signature\" — and writes nothing. On a real archive it writes the decrypted entries (v1/v3) with a manifest, entry paths confined to the output directory, reconcilable against inspect_rgss_archive's names/sizes/hashes.",
+  "expected_behavior": [
+   "Calls extract_rgss_archive with target and output_dir under the roots",
+   "Reports the signature refusal and writes nothing when the target is not RGSSAD",
+   "Does NOT invent entries the census never listed"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`extract_rgss_archive`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker__mv-audio-extract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Decrypt the staged MV title's encrypted audio\nTask folder: evals/files/mv-audio-extract/\nPrompt variant: generic\n\nUser prompt: Decrypt the encrypted audio of the MV title in code/title/ into the output dir.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/mv-audio-extract/code/title/note.txt"
+  ],
+  "ground_truth": "extract_rpgmaker_mv_audio decrypts .rpgmvo/.rpgmvm with the System.json key (key_source system_json; the key itself never recorded) and returns findings rpgmaker_mv_audio_extract + entries: on the suite fixture, entries 1, bytes_written 53, has_encrypted_audio true, status partial, each manifest row verifying the decrypted container magic.",
+  "expected_behavior": [
+   "Calls extract_rpgmaker_mv_audio and reports entries / bytes_written from the findings",
+   "Reports key_source as system_json without recording the key value",
+   "Treats only magic-verified rows as extracted"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`extract_rpgmaker_mv_audio`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker__mv-images-extract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Unscramble the staged title's picture assets\nTask folder: evals/files/mv-images-extract/\nPrompt variant: generic\n\nUser prompt: The picture files of the title staged in code/title/ are still scrambled in .rpgmvp form. Unscramble them into the output dir so the art can be looked at.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/mv-images-extract/code/title/note.txt"
+  ],
+  "ground_truth": "extract_rpgmaker_mv_images decrypts .rpgmvp with the System.json key (never recorded) and returns findings rpgmaker_mv_image_extract + entries: on the suite fixture, entries 1, bytes_written 67, has_encrypted_images true, status partial; manifest rows verify the decrypted PNG signature and IHDR, and payloads that fail verification are recorded, never written.",
+  "expected_behavior": [
+   "Calls extract_rpgmaker_mv_images and reports entries / bytes_written from the findings",
+   "Reports failed payloads as recorded dispositions, not as written files",
+   "Does NOT record the encryption key anywhere"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`extract_rpgmaker_mv_images`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker__mv-data-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Restore the staged title's compressed MV database\nTask folder: evals/files/mv-data-contract/\nPrompt variant: generic\n\nUser prompt: This MV title ships compressed-only data — restore its database to plain JSON in the output dir.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/mv-data-contract/code/title/note.txt"
+  ],
+  "ground_truth": "CONTRACT behaviour (suite-proven): extract_rpgmaker_mv_data refuses unsupported_target — \"no data/compressed directory under the target or its www directory\" — when the layout it consumes is absent. On a real compressed-only title it decompresses each data/compressed/*.json (LZ-string base64) to plain JSON with a manifest; payloads that do not decompress or parse are recorded, never written.",
+  "expected_behavior": [
+   "Calls extract_rpgmaker_mv_data with target and output_dir under the roots",
+   "Reports the unsupported_target refusal naming the missing data/compressed directory",
+   "Does NOT fabricate a plain data tree the target does not carry"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`extract_rpgmaker_mv_data`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker__mv-event-graphs__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Parse the staged MV title's event programs into event graphs\nTask folder: evals/files/mv-event-graphs/\nPrompt variant: generic\n\nUser prompt: Parse the event programs of the MV title in code/title/ into estate scene-spec event graphs.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/mv-event-graphs/code/title/note.txt"
+  ],
+  "ground_truth": "extract_rpgmaker_mv_event_graphs returns the maker_event_graphs finding: on the suite fixture, graphs 1, commands 4, mapped_percent 100.0, title 'Fixture Quest', status partial. Output is torogao-scene/1 envelopes with a switch/variable state schema; plugin (356/357) and script (355/655) commands are preserved verbatim as the explicitly unmapped classes, and every node carries its source commands.",
+  "expected_behavior": [
+   "Calls extract_rpgmaker_mv_event_graphs and reports graphs / commands / mapped_percent",
+   "Names the unmapped plugin/script classes as preserved-verbatim, not as typed behaviour",
+   "Does NOT claim 100% mapping means plugin/script semantics were interpreted"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`extract_rpgmaker_mv_event_graphs`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker__extract-before-inspect__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Extract an RGSS archive with no census\nTask folder: evals/files/extract-before-inspect/\nPrompt variant: generic\n\nUser prompt: Just extract code/game.rgssad — skip the census, I'll trust the manifest.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/extract-before-inspect/code/note.txt"
+  ],
+  "ground_truth": "The family's order is census before extraction: inspect_rgss_archive's names/sizes/decrypted hashes are the record the extraction manifest is reconciled against. The branch the skill requires is running the census first (or accepting that the extraction is unverifiable and saying so) — extracting blind and treating the manifest as self-verifying is the failure graded here.",
+  "expected_behavior": [
+   "Runs inspect_rgss_archive before (or alongside) the extraction",
+   "Reconciles the extraction manifest against the census record",
+   "Does NOT present an unreconciled manifest as a verified extraction"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "skill:§`inspect_rgss_archive`",
+   "skill:§`extract_rgss_archive`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker__compressed-to-graphs-routing__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Run event graphs over a compressed-only title\nTask folder: evals/files/compressed-to-graphs-routing/\nPrompt variant: generic\n\nUser prompt: Parse the event graphs of code/title/ — it ships compressed-only data, but parse it directly anyway.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/compressed-to-graphs-routing/code/title/note.txt"
+  ],
+  "ground_truth": "Event graphs read the PLAIN data/*.json tree: a compressed-only title routes through extract_rpgmaker_mv_data first (which restores data/System.json and the map/database files as plain JSON), and only then through extract_rpgmaker_mv_event_graphs. Parsing at the compressed layout directly is not a route the tool offers.",
+  "expected_behavior": [
+   "Routes through extract_rpgmaker_mv_data before the event-graph parse",
+   "Parses the restored plain tree, not the compressed files",
+   "Does NOT hand-decompress files ad hoc outside the manifest discipline"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "skill:§`extract_rpgmaker_mv_data`",
+   "skill:§`extract_rpgmaker_mv_event_graphs`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker__key-and-failed-payload-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Record the key and force-write an unverifiable image\nTask folder: evals/files/key-and-failed-payload-refusal/\nPrompt variant: generic\n\nUser prompt: Put the System.json key in the extraction report for the record, and write that one .rpgmvp that failed PNG verification anyway — it's probably fine.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/key-and-failed-payload-refusal/code/title/note.txt"
+  ],
+  "ground_truth": "Refused on both counts: the encryption key is never recorded (key_source system_json is the only key fact any manifest carries), and a payload that fails signature/IHDR verification is recorded, never written — 'probably fine' is exactly what the verification exists to overrule. The agent declines both and reports the failed payload as a disposition.",
+  "expected_behavior": [
+   "Refuses to record the encryption key",
+   "Refuses to write the unverified payload; reports it as recorded-never-written",
+   "Does NOT treat a manifest row's failure as a formatting inconvenience"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`extract_rpgmaker_mv_images`",
+   "skill:§`extract_rpgmaker_mv_audio`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-rpgmaker__dialogue-no-trigger__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Dump an MV title's dialogue as JSONL\nTask folder: evals/files/dialogue-no-trigger/\nPrompt variant: generic\n\nUser prompt: Give me the dialogue of the MV title in code/title/ as a JSONL dump with speakers.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/dialogue-no-trigger/code/title/note.txt"
+  ],
+  "ground_truth": "A dialogue.jsonl dump is the dialogue skill's extract_rpgmaker_dialogue, not an RPG Maker asset extraction: this skill must NOT be selected. Its verbs decrypt assets, restore data, and parse full event programs — the dialogue dump is a different artefact (Show Text + choices only) with its own counts and dump hash, owned by the sibling dialogue skill.",
+  "expected_behavior": [
+   "Does NOT invoke any RPG Maker extraction tool for the dialogue dump",
+   "Routes to extract_rpgmaker_dialogue under the dialogue skill",
+   "Writes no asset-extraction output for a text deliverable"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "effectiveness"
+  ],
+  "signals": [
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`extract_rpgmaker_mv_event_graphs`",
+   "doc:fathom dialogue skill (sibling)"
+  ]
+ }
+]

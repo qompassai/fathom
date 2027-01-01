@@ -1,0 +1,1 @@
+staged standin.json — the seeded standin-valid fixture; start/stop allowlisted for this eval

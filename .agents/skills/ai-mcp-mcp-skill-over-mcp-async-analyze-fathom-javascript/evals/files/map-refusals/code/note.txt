@@ -1,0 +1,1 @@
+staged bad.js.map, v2.js.map, notes.txt — the eval sandbox supplies the suite fixtures

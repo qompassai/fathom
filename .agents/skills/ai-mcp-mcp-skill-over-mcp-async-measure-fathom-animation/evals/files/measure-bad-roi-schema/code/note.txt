@@ -1,0 +1,1 @@
+the staged ROI document's schema line reads wrong/1 — that is the scenario

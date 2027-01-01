@@ -1,0 +1,1 @@
+a .usmap whose classes disagree with the package's payloads; the user wants partial decodes

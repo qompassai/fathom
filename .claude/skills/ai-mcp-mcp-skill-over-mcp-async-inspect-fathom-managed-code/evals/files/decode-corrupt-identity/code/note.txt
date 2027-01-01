@@ -1,0 +1,1 @@
+staged corrupted instance — one byte flipped in image record 0's assembly-index dword (the packed-metadata skill's own control)

@@ -1,0 +1,1 @@
+staged clip is the same deterministic fixture; the ROI names region 'box' (x axis, primary)

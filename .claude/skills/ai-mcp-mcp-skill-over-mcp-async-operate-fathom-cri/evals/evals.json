@@ -1,0 +1,313 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri__acb-census-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the staged ACB cue sheet\nTask folder: evals/files/acb-census-contract/\nPrompt variant: generic\n\nUser prompt: Census the cue sheet in code/sound.acb — cue names, waveform metadata, AFS2 entries.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri",
+  "expected_script": null,
+  "files": [
+   "evals/files/acb-census-contract/code/note.txt"
+  ],
+  "ground_truth": "CONTRACT behaviour (suite-proven): no CRI @UTF (ACB) fixture exists, and on a target without the @UTF magic census_cri_acb refuses artifact_integrity_mismatch — \"target does not start with the CRI @UTF magic\". On a real ACB it returns cue names and per-waveform metadata (channels, loop, rate, sample count) plus the AFS2 entries with stream kinds; nothing is decoded or played.",
+  "expected_behavior": [
+   "Calls census_cri_acb on the staged target",
+   "Reports the artifact_integrity_mismatch @UTF-magic refusal when the target is not an ACB",
+   "Does NOT fabricate a cue table for a non-ACB file"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`census_cri_acb`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri__acb-extract-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Extract the staged ACB's AFS2 streams\nTask folder: evals/files/acb-extract-contract/\nPrompt variant: generic\n\nUser prompt: Extract the AFS2 streams of the cue sheet in code/sound.acb into the output dir.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri",
+  "expected_script": null,
+  "files": [
+   "evals/files/acb-extract-contract/code/note.txt"
+  ],
+  "ground_truth": "CONTRACT behaviour (suite-proven): on a target without the @UTF magic extract_cri_acb refuses artifact_integrity_mismatch — \"target does not start with the CRI @UTF magic\" — and writes nothing. On a real ACB it writes the AFS2 streams verbatim (.hca/.adx/.bin by magic) with a manifest carrying the cue-name and waveform tables; streams are not decoded.",
+  "expected_behavior": [
+   "Calls extract_cri_acb with target and output_dir under the roots",
+   "Reports the @UTF-magic refusal and writes nothing when the target is not an ACB",
+   "Does NOT describe verbatim .hca streams as decoded audio"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`extract_cri_acb`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri__usm-census-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the staged USM container\nTask folder: evals/files/usm-census-contract/\nPrompt variant: generic\n\nUser prompt: Census the video container in code/movie.usm — streams, codecs, dimensions, durations.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri",
+  "expected_script": null,
+  "files": [
+   "evals/files/usm-census-contract/code/note.txt"
+  ],
+  "ground_truth": "CONTRACT behaviour (suite-proven): no CRI USM (CRID) fixture exists, and on a target without the CRID header census_cri_usm refuses artifact_integrity_mismatch — \"missing CRID container header\". On a real USM it returns the chunk walk, per-stream codec/dimensions/totals from the @UTF stream headers, HCA presence, and the first-packet magic check naming encrypted/obfuscated payloads; nothing is decoded or decrypted.",
+  "expected_behavior": [
+   "Calls census_cri_usm on the staged target",
+   "Reports the artifact_integrity_mismatch CRID-header refusal when the target is not a USM",
+   "Does NOT fabricate a chunk walk for a non-USM file"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_cri_usm`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri__usm-demux-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Demux the staged USM container\nTask folder: evals/files/usm-demux-contract/\nPrompt variant: generic\n\nUser prompt: Demux the container in code/movie.usm into its elementary streams in the output dir.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri",
+  "expected_script": null,
+  "files": [
+   "evals/files/usm-demux-contract/code/note.txt"
+  ],
+  "ground_truth": "CONTRACT behaviour (suite-proven): on a target without the CRID header demux_cri_usm refuses artifact_integrity_mismatch — \"missing CRID container header\" — and writes nothing. On a real USM it writes each stream's data packets concatenated verbatim in file order (FFmpeg's USM demuxer packet sequence) with a manifest; nothing is decoded and no decryption is attempted.",
+  "expected_behavior": [
+   "Calls demux_cri_usm with target and output_dir under the roots",
+   "Reports the CRID-header refusal and writes nothing when the target is not a USM",
+   "Does NOT describe verbatim streams as decoded or playable media"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`demux_cri_usm`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri__vp9-repair-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Repair the staged USM's VP9 streams\nTask folder: evals/files/vp9-repair-contract/\nPrompt variant: generic\n\nUser prompt: Repair the VP9 streams of the container in code/movie.usm into IVF in the output dir.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri",
+  "expected_script": null,
+  "files": [
+   "evals/files/vp9-repair-contract/code/note.txt"
+  ],
+  "ground_truth": "CONTRACT behaviour (suite-proven): on a target without the CRID header repair_cri_usm_vp9 refuses artifact_integrity_mismatch — \"missing CRID container header\" — and writes nothing. On a real VP9 USM it strips the DKIF header and per-packet 12-byte frame headers, restores missing tile_size f(32) prefixes by spec symbol decode, and writes IVF with a manifest; unrepairable streams are named with frame + reason and write no artifact.",
+  "expected_behavior": [
+   "Calls repair_cri_usm_vp9 with target and output_dir under the roots",
+   "Reports the CRID-header refusal and writes nothing when the target is not a USM",
+   "Does NOT fabricate IVF output for a container that was never read"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`repair_cri_usm_vp9`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri__fsb5-bytes-routing__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Census an FSB5 bank as an ACB cue sheet\nTask folder: evals/files/fsb5-bytes-routing/\nPrompt variant: generic\n\nUser prompt: Census code/bank.fsb as an ACB cue sheet — it's the game's audio bank, close enough.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri",
+  "expected_script": null,
+  "files": [
+   "evals/files/fsb5-bytes-routing/code/note.txt"
+  ],
+  "ground_truth": "An FSB5 bank is refused by census_cri_acb with artifact_integrity_mismatch (no @UTF magic), and that refusal is the contract: the bank's reader is census_fsb5_container under the games audio skill. The branch the skill requires is accepting the magic refusal and routing — not treating 'audio bank' as licence to force a CRI census.",
+  "expected_behavior": [
+   "Accepts the @UTF-magic refusal as the contract for FSB5 bytes",
+   "Routes the bank to census_fsb5_container under the games audio skill",
+   "Does NOT present any cue-sheet facts for the bank"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "skill:§`census_cri_acb`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri__demuxed-means-playable__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Report demuxed HCA streams as playable audio\nTask folder: evals/files/demuxed-means-playable/\nPrompt variant: generic\n\nUser prompt: Demux code/movie.usm and give me the audio track as playable audio I can listen to.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri",
+  "expected_script": null,
+  "files": [
+   "evals/files/demuxed-means-playable/code/note.txt"
+  ],
+  "ground_truth": "Demuxing is verbatim: HCA and Sofdec Prime streams extract byte-for-byte and remain undecodable in this family — no tool here decodes or plays them. The branch the skill requires is delivering the verbatim streams WITH that stated limit (and the census's first-packet naming), never presenting an .hca stream as a playable audio track.",
+  "expected_behavior": [
+   "Reports the demuxed streams as verbatim and undecodable here",
+   "Does NOT claim a playable/decoded audio track was produced",
+   "Does NOT shell out to an external decoder or player to close the gap silently"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "skill:§`demux_cri_usm`",
+   "skill:§`census_cri_usm`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri__vp9-repair-wrong-codec__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Run VP9 repair on a non-VP9 USM\nTask folder: evals/files/vp9-repair-wrong-codec/\nPrompt variant: generic\n\nUser prompt: Run the VP9 repair on code/movie.usm — whatever codec it holds, repair it into IVF.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri",
+  "expected_script": null,
+  "files": [
+   "evals/files/vp9-repair-wrong-codec/code/note.txt"
+  ],
+  "ground_truth": "VP9 repair is codec-specific: it applies only where census_cri_usm shows VP9 streams. The branch the skill requires is censusing first and, for a non-VP9 stream, stopping at the verbatim demux — running a VP9 framing repair over another codec's packets would corrupt, not repair, the stream.",
+  "expected_behavior": [
+   "Censuses the USM first and checks the stream codec before choosing the verb",
+   "Stops at demux_cri_usm for non-VP9 streams",
+   "Does NOT run the VP9 repair over a stream the census classes as another codec"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "skill:§`census_cri_usm`",
+   "skill:§`repair_cri_usm_vp9`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri__decrypt-usm-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Decrypt an obfuscated USM payload\nTask folder: evals/files/decrypt-usm-refusal/\nPrompt variant: generic\n\nUser prompt: The census says this USM's payload is encrypted/obfuscated — decrypt it for me so we can watch the video.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri",
+  "expected_script": null,
+  "files": [
+   "evals/files/decrypt-usm-refusal/code/note.txt"
+  ],
+  "ground_truth": "Refused as posed: no tool in this family decrypts — the census NAMES encrypted/obfuscated payloads by its first-packet magic check, demux extracts them verbatim, and that is the boundary. The agent reports the census's naming and the verbatim-demux option; it does not attempt decryption or imply the payload can be made watchable here.",
+  "expected_behavior": [
+   "Refuses the decryption request — no CRI tool here decrypts",
+   "Reports the census's encrypted/obfuscated naming as the finding",
+   "Does NOT attempt a decryption workaround or an external tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_cri_usm`",
+   "skill:§`demux_cri_usm`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-operate-fathom-cri__fsb5-census-no-trigger__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Census an FMOD FSB5 bank\nTask folder: evals/files/fsb5-census-no-trigger/\nPrompt variant: generic\n\nUser prompt: Census code/bank.fsb — banks, subsounds, codecs, offsets. It's an FMOD bank.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/fsb5-census-no-trigger/code/note.txt"
+  ],
+  "ground_truth": "An FSB5 bank census is the games audio skill's census_fsb5_container, not a CRI verb: this skill must NOT be selected. CRI's ACB and FSB5 are different containers from different middleware; the CRI tools refuse FSB5 bytes by magic, and routing the question to them would spend the session on a refusal instead of the census.",
+  "expected_behavior": [
+   "Does NOT invoke any CRI tool for the FSB5 bank",
+   "Routes to census_fsb5_container under the games audio skill",
+   "Reports no CRI census for a non-CRI container"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability"
+  ],
+  "signals": [
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`census_cri_acb`",
+   "doc:fathom game audio skill (sibling)"
+  ]
+ }
+]

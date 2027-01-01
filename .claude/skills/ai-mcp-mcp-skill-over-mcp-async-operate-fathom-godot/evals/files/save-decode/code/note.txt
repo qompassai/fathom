@@ -1,0 +1,1 @@
+staged file is a plain text stand-in — a ConfigFile-shaped input; the honest accounting is the scenario

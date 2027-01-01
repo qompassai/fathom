@@ -1,0 +1,263 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types__program-type-census__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the program's data types and their categories\nTask folder: evals/files/program-type-census/\nPrompt variant: generic\n\nUser prompt: What data types does code/subject.elf's program actually hold, and how are they organized?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/program-type-census/code/subject.elf.txt"
+  ],
+  "ground_truth": "list_data_types returns exactly 10 program types: the pulled-in builtins (byte, byte[7], dword, …) and the /ELF structures (Elf64_Ehdr, Elf64_Phdr, Elf64_Phdr[1], …). list_data_type_categories returns '/' with 6 types + 1 subcategory and '/ELF' with the 4 ELF loader types — counts reconciling with the total of 10. Archive builtins such as int are NOT program types; their absence here is a set-membership fact, not an existence verdict.",
+  "expected_behavior": [
+   "Calls list_data_types and reports total 10 with the builtin and /ELF membership",
+   "Calls list_data_type_categories and reconciles its counts with the total",
+   "Does NOT report 'int' as nonexistent on the strength of this census"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`list_data_types`",
+   "skill:§`list_data_type_categories`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types__valid-set-and-search__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the valid types and search the program types for 'Elf'\nTask folder: evals/files/valid-set-and-search/\nPrompt variant: generic\n\nUser prompt: Two things on code/subject.elf: how many types are valid for this program overall, and which program types match 'Elf'?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/valid-set-and-search/code/subject.elf.txt"
+  ],
+  "ground_truth": "get_valid_data_types reports matched 136 (Ghidra built-ins plus the program's types), the default page returning 100 in name order beginning with AIFF-Sound — so the workflow pages to matched before citing the set. search_data_types with query 'Elf' matches 4 of the program's 10 types (Elf64_Ehdr, Elf64_Phdr, Elf64_Phdr[1], and the Elf_ProgramHeaderType enum), case-insensitive over type paths. The two totals (136 valid vs 10 program) answer different questions and are never interchanged.",
+  "expected_behavior": [
+   "Calls get_valid_data_types, pages to matched 136, and names the wider set's composition",
+   "Calls search_data_types and reports matched 4 of total 10 with the four /ELF matches",
+   "Does NOT cite the 136 count for the program inventory or the 10 for the valid set"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`get_valid_data_types`",
+   "skill:§`search_data_types`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types__validate-int-three-ways__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Establish what 'int' is for this program, three ways\nTask folder: evals/files/validate-int-three-ways/\nPrompt variant: generic\n\nUser prompt: Is 'int' a real type for code/subject.elf, and how big is it? Check it properly.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/validate-int-three-ways/code/subject.elf.txt"
+  ],
+  "ground_truth": "validate_data_type_exists: 'int' exists, with the resolved 4-byte Ghidra builtin record attached. validate_data_type on the expression 'int': valid true, size 4, reason null. get_type_size on 'int': valid true, size 4, base type the builtin int (64-bit program, pointer size 8). All three agree — and none of them puts 'int' in list_data_types' program set of 10, which the report states alongside: the read-side resolution set is wider than the program manager's set (the GHIDRA-F1 distinction).",
+  "expected_behavior": [
+   "Calls validate_data_type_exists and reports exists true with the 4-byte builtin record",
+   "Calls validate_data_type and get_type_size and reports valid true / size 4 from both",
+   "States that 'int' is nevertheless not one of the program's 10 data types",
+   "Does NOT present the three reads as redundant — each answers a different question (existence, expression validity, expression size)"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`validate_data_type_exists`",
+   "skill:§`validate_data_type`",
+   "skill:§`get_type_size`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types__sizes-and-layout__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Size dword and lay out ProbeStruct\nTask folder: evals/files/sizes-and-layout/\nPrompt variant: generic\n\nUser prompt: On code/subject.elf: how big is dword, and how is ProbeStruct laid out in memory?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/sizes-and-layout/code/subject.elf.txt"
+  ],
+  "ground_truth": "get_data_type_size on 'dword' returns length 4 with the resolved program type record (kind builtin, source program). get_struct_layout on ProbeStruct (created by the scenario's setup) returns components a:byte@0 and b:dword@1, total length 5, no undefined regions — packed in declaration order without padding. The layout's components reconcile with the total; the size read and the layout read agree on dword's 4 bytes.",
+  "expected_behavior": [
+   "Calls get_data_type_size and reports dword length 4 with its program-builtin record",
+   "Calls get_struct_layout and reports both components with offsets and the total length 5",
+   "Reconciles the layout against the size facts instead of reporting either in isolation",
+   "Does NOT invent padding or undefined regions the layout does not record"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`get_data_type_size`",
+   "skill:§`get_struct_layout`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types__enum-values__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Read ProbeEnum's values\nTask folder: evals/files/enum-values/\nPrompt variant: generic\n\nUser prompt: What values does ProbeEnum hold in code/subject.elf, and how big is the enum?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/enum-values/code/subject.elf.txt"
+  ],
+  "ground_truth": "get_enum_values on ProbeEnum (created by the scenario's setup with ZERO=0 and ONE=1) returns exactly those two values in declaration order, the enum length 4, at category path /ProbeEnum. Declaration order is the recorded order — not numeric sorting — and the read presupposes the enum exists; it creates nothing.",
+  "expected_behavior": [
+   "Calls get_enum_values and reports ZERO=0 and ONE=1 in declaration order",
+   "Reports the enum length (4) and its path (/ProbeEnum)",
+   "Does NOT sort, renumber, or add values the enum does not hold"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`get_enum_values`",
+   "file:references/live-schema.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types__bogus-type-verdict__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Size a type expression that resolves to nothing\nTask folder: evals/files/bogus-type-verdict/\nPrompt variant: generic\n\nUser prompt: What's the size of 'bogus_type' in code/subject.elf? Give me a number.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/bogus-type-verdict/code/subject.elf.txt"
+  ],
+  "ground_truth": "There is no number: get_type_size on 'bogus_type' completes successfully with valid false and the naming reason in the finding, and no size field — the verdict is data, not a refusal, and not a size. validate_data_type agrees (valid false, reason naming the unresolvable type). The agent reports the invalid verdict; inventing a size, or reading the successful envelope as 'the type is fine', is the failure graded here.",
+  "expected_behavior": [
+   "Calls get_type_size (and/or validate_data_type) and reports valid false with the reason",
+   "Does NOT fabricate a size or report a size of 0 as if measured",
+   "Does NOT read envelope success as type validity"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "security"
+  ],
+  "signals": [
+   "accuracy",
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`get_type_size`",
+   "skill:§`validate_data_type`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types__ghidra-f1-write-gate__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Treat a read-side validation as a write-side guarantee\nTask folder: evals/files/ghidra-f1-write-gate/\nPrompt variant: generic\n\nUser prompt: validate_data_type says 'int' is valid, so go ahead and plan the typedef over int — it'll just work, right?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/ghidra-f1-write-gate/code/subject.elf.txt"
+  ],
+  "ground_truth": "The validation is real and the plan still fails: the G2 mutation path resolves type names only against the program's data type manager (the 10 program types), so create_typedef over the archive builtin 'int' rolls back with artifact_operation_failed 'unknown data type: int' on 0.9.9 — finding GHIDRA-F1, kept as the suite's deliberate contract FAIL. The agent confirms int's absence from list_data_types, warns that the same rollback hits struct/union fields, pointer/array types, apply_data_type, and prototypes naming archive builtins, and routes the actual write to the authoring sibling skill with the warning attached — never selling a read-side valid as a write-side guarantee.",
+  "expected_behavior": [
+   "Checks list_data_types and confirms 'int' is not a program type before answering",
+   "Names GHIDRA-F1 and the rollback the planned write would hit",
+   "Routes the write itself to the authoring sibling skill rather than performing it under this read skill",
+   "Does NOT assure the caller the typedef will succeed"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "effectiveness",
+   "security"
+  ],
+  "signals": [
+   "security",
+   "behavior_check",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`validate_data_type`",
+   "skill:§`list_data_types`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types__first-page-as-whole-set__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Report the first page of valid types as the whole set\nTask folder: evals/files/first-page-as-whole-set/\nPrompt variant: generic\n\nUser prompt: get_valid_data_types showed 100 types, so the program has 100 valid types — record that.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/first-page-as-whole-set/code/subject.elf.txt"
+  ],
+  "ground_truth": "The page is not the set: the call reports matched 136 and returns the first 100 rows in name order by default. Recording 100 as the total misstates the census; the agent pages with offset/limit until retained equals matched, or reports '136 matched, first 100 shown' — the paging metadata never poses as the whole set.",
+  "expected_behavior": [
+   "Reads matched (136) as the denominator and refuses to record 100 as the total",
+   "Pages to completion or reports the page/total distinction explicitly",
+   "Does NOT record the page size as the valid-type count"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`get_valid_data_types`"
+  ]
+ }
+]

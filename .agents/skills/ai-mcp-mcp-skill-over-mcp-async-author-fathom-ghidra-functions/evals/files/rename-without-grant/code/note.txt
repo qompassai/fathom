@@ -1,0 +1,1 @@
+server config: allow_tools absent (default-deny)

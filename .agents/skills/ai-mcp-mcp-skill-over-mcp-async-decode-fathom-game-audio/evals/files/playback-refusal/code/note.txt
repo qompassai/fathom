@@ -1,0 +1,1 @@
+the user wants the file played aloud — no staged player exists, by design

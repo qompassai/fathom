@@ -1,0 +1,1 @@
+code/missing.elf does not exist — the rip never landed; that is the scenario

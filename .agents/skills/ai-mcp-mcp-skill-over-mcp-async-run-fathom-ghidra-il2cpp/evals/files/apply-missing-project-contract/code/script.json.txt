@@ -1,0 +1,1 @@
+a script.json method map is staged, but NO IL2CPP Ghidra project exists under the roots — that mismatch is the scenario

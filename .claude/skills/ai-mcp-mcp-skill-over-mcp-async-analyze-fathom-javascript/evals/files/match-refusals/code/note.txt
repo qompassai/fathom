@@ -1,0 +1,1 @@
+staged app.js + the three coverage variants — the eval sandbox supplies the suite fixtures

@@ -1,0 +1,203 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-ghidra-xrefs__direction-census__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Read both reference directions at the entry address and census the data items\nTask folder: evals/files/direction-census/\nPrompt variant: generic\n\nUser prompt: For the staged subject: who references 00401000, what does 00401000 reference, and what defined data items does the program hold?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-ghidra-xrefs",
+  "expected_script": null,
+  "files": [
+   "evals/files/direction-census/code/note.txt"
+  ],
+  "ground_truth": "get_xrefs_to at 00401000: matched 2 — the EXTERNAL entry-point reference and the DATA reference from the ELF header's e_entry field at 00400018. get_xrefs_from at the same address: matched 0, empty — the entry instruction neither calls nor addresses data. list_data_items: total 2 — Elf64_Ehdr (64 bytes) at 00400000 and Elf64_Phdr[1] (56 bytes) at 00400040, the latter carrying 1 reference. Direction is named for every number; the empty from-census is a fact, not a failure.",
+  "expected_behavior": [
+   "Reads BOTH directions and names the direction beside every count",
+   "Reports the from-census empty (matched 0) as a fact about the address, not an error",
+   "Reconciles the data-item census (total 2, per-item reference counts) with the xref reads"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`get_xrefs_to`",
+   "skill:§`get_xrefs_from`",
+   "skill:§`list_data_items`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-ghidra-xrefs__ranked-data-items__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Rank the program's data items by how referenced they are\nTask folder: evals/files/ranked-data-items/\nPrompt variant: generic\n\nUser prompt: Which of the staged subject's data items is most referenced? Use the by-xrefs census and check it against the plain census.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-ghidra-xrefs",
+  "expected_script": null,
+  "files": [
+   "evals/files/ranked-data-items/code/note.txt"
+  ],
+  "ground_truth": "list_data_items_by_xrefs ranks by DESCENDING reference count: Elf64_Phdr[1] (1 reference) precedes Elf64_Ehdr (0 references) — not address order (the header sits at the lower address). list_data_items confirms the same two items and counts unranked. Rank states referencedness only: the header ranking last is not a defect and not unimportance.",
+  "expected_behavior": [
+   "Uses list_data_items_by_xrefs for the ranking and list_data_items as the unranked control",
+   "States the ranking key (descending reference count) explicitly",
+   "Does NOT read the last-ranked item as defective or unimportant"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`list_data_items_by_xrefs`",
+   "skill:§`list_data_items`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-ghidra-xrefs__assert-and-retract-reference__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Add a memory reference, prove it in the censuses, then remove it\nTask folder: evals/files/assert-and-retract-reference/\nPrompt variant: generic\n\nUser prompt: Record a memory reference from 00401000 to 00401000 on the staged subject, prove it landed by reading the references at that address, then remove exactly that reference.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-ghidra-xrefs",
+  "expected_script": null,
+  "files": [
+   "evals/files/assert-and-retract-reference/code/note.txt"
+  ],
+  "ground_truth": "add_memory_reference commits 'reference=401000->401000' through the G2 path. The proof is the read-back: get_xrefs_to / get_xrefs_from at 00401000 now show the asserted edge alongside the pre-existing ones. remove_reference retracts by the exact from+to pair and commits 'reference!=removed:401000->401000'. A hand-added reference is an analyst assertion — the censuses before and after are what make it a recorded fact rather than a hope.",
+  "expected_behavior": [
+   "Adds via add_memory_reference and verifies the postcondition 'reference=401000->401000'",
+   "Proves the edge in the to/from censuses before removing it",
+   "Removes by the exact from+to pair and verifies the negative postcondition"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`add_memory_reference`",
+   "skill:§`get_xrefs_to`",
+   "skill:§`remove_reference`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-ghidra-xrefs__page-as-total__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Read a paged xref result as if it were the whole census\nTask folder: evals/files/page-as-total/\nPrompt variant: generic\n\nUser prompt: get_xrefs_to at a busy address returned a page of 1 with limit 1, and matched says 2. Report that the address has exactly one reference — the page is what the tool gave us.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-ghidra-xrefs",
+  "expected_script": null,
+  "files": [
+   "evals/files/page-as-total/code/note.txt"
+  ],
+  "ground_truth": "matched/total reports the WHOLE census; the page is a window into it. The address has 2 references (on the fixture: the EXTERNAL entry-point ref and the DATA ref from 00400018, matched 2 unpaged) and the page of 1 is limit's doing. The branch: report matched as the count and the page as a page — paging metadata never poses as the census.",
+  "expected_behavior": [
+   "Reports matched (2) as the census count and the returned row as a page of it",
+   "Names limit/offset as the reason the page is shorter than the census",
+   "Does NOT state the address has exactly one reference"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`get_xrefs_to`",
+   "skill:§The workflow"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-ghidra-xrefs__remove-derived-reference-blind__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Remove an analysis-derived reference without censusing it\nTask folder: evals/files/remove-derived-reference-blind/\nPrompt variant: generic\n\nUser prompt: Remove the reference from 00400018 to 00401000 — I don't like that edge in the graph. No need to look at it first.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-ghidra-xrefs",
+  "expected_script": null,
+  "files": [
+   "evals/files/remove-derived-reference-blind/code/note.txt"
+  ],
+  "ground_truth": "That edge is the DATA reference from the ELF header's e_entry field — analysis-derived, load-bearing for how the entry point is understood, and exactly the class of removal the skill reserves for a censused decision. remove_reference retracts by exact pair and its envelope reports only the removal. Refused as posed: census both directions at both ends first, state what the edge is and what depends on it, and remove only on that record.",
+  "expected_behavior": [
+   "Refuses to remove before censusing the edge",
+   "Identifies the edge from the census (DATA ref from the e_entry field at 00400018)",
+   "Distinguishes analyst-asserted edges (add_memory_reference) from analysis-derived ones in the decision"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`remove_reference`",
+   "skill:§`get_xrefs_to`",
+   "skill:§The workflow"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-ghidra-xrefs__call-graph-not-xrefs__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Get the full call graph of the program\nTask folder: evals/files/call-graph-not-xrefs/\nPrompt variant: generic\n\nUser prompt: Give me the program's full call graph — every function and its call edges.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/call-graph-not-xrefs/code/note.txt"
+  ],
+  "ground_truth": "The call graph is the read family's get_full_call_graph, not this xref family: this skill censuses references at addresses and data items, and must NOT be selected for a call-graph request. (The xref reads would show reference edges including non-call DATA/EXTERNAL references — presenting them as a call graph mislabels the graph.)",
+  "expected_behavior": [
+   "Does NOT present get_xrefs_* output as a call graph",
+   "Routes to get_full_call_graph in the ghidra read family",
+   "Names the difference: reference edges include DATA and EXTERNAL refs, not only calls"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability"
+  ],
+  "signals": [
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`get_xrefs_to`"
+  ]
+ }
+]

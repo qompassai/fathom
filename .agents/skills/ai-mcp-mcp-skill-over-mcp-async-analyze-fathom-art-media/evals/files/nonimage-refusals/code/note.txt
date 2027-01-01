@@ -1,0 +1,1 @@
+staged fake.png — plain-text bytes in a .png-named file (the suite's art-nonimage fixture)

@@ -1,0 +1,1 @@
+staged binary — the eval sandbox supplies the known-ZIP fixture (suite: 625 bytes examined, status partial)

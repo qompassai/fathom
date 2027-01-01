@@ -1,0 +1,1 @@
+code/bad.fsb carries the .fsb name but not the FSB5 magic

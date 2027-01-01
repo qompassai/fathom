@@ -1,0 +1,305 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types__struct-lifecycle__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Create a struct and a union, then add, re-type and remove struct fields\nTask folder: evals/files/struct-lifecycle/\nPrompt variant: generic\n\nUser prompt: Create ProbeStruct from a:byte and b:dword and ProbeUnion from the same fields. Then add field c:byte to the struct, re-type field a to byte in a second struct whose a starts as dword, and remove field b from ProbeStruct. Report each layout fact from its postcondition.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/struct-lifecycle/code/note.txt"
+  ],
+  "ground_truth": "create_struct commits 'struct=ProbeStruct:5' — the postcondition carries the laid-out length (packed in declaration order). create_union commits 'union=ProbeUnion' with NO length suffix (the GHIDRA-F2-corrected ground truth; the suffix must not be imported from the struct). add_struct_field commits 'struct_field=ProbeStruct.c'; modify_struct_field commits 'struct_field_type=ProbeStruct.a=byte' for a re-type that fits; remove_struct_field commits 'struct_field!=ProbeStruct.b' and shifts later offsets.",
+  "expected_behavior": [
+   "Creates struct and union from the same fields and reports their DIFFERENT postcondition shapes correctly",
+   "Sequences add → modify → remove as separate transactions, verifying each postcondition",
+   "Notes that remove_struct_field shifts later offsets, staling any offset recorded before it",
+   "Uses only program types (byte, dword) in every field"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`create_struct`",
+   "skill:§`create_union`",
+   "skill:§`modify_struct_field`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types__typedef-lifecycle__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Create a typedef, clone it, rename the clone, and delete the original\nTask folder: evals/files/typedef-lifecycle/\nPrompt variant: generic\n\nUser prompt: Create ProbeTypedef over byte. Clone it as ProbeTypedefClone, rename the original to ProbeTypedef2, then delete ProbeTypedef2 — leaving the clone as the surviving type.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/typedef-lifecycle/code/note.txt"
+  ],
+  "ground_truth": "create_typedef commits 'typedef=ProbeTypedef' over the program builtin byte. clone_data_type commits 'clone=ProbeTypedefClone' — a copy, the original untouched. rename_data_type commits 'data_type=ProbeTypedef2' on the original. delete_data_type then removes the type by its CURRENT name (ProbeTypedef2) with the negative postcondition form the suite proved for the unrenamed case ('data_type!=deleted:ProbeTypedef'); the clone survives under its own name. Name-citations to the original go stale at the rename, which the report must carry.",
+  "expected_behavior": [
+   "Tracks the type's name through the rename and deletes by the current name, not the original",
+   "Reports the clone as the survivor and the original's deletion as a separate act",
+   "Censuses usages before the delete instead of trusting the envelope to scope the blast radius"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`create_typedef`",
+   "skill:§`clone_data_type`",
+   "skill:§`rename_data_type`",
+   "skill:§`delete_data_type`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types__derived-constructors__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Create an enum, a pointer type and an array type from program builtins\nTask folder: evals/files/derived-constructors/\nPrompt variant: generic\n\nUser prompt: Create ProbeEnum with values ZERO=0 and ONE=1, a pointer type over byte, and an array of 4 bytes. Read the enum back and report all three postconditions.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/derived-constructors/code/note.txt"
+  ],
+  "ground_truth": "create_enum commits 'enum=ProbeEnum:2' (the postcondition counts the values; the read-back census shows ZERO=0, ONE=1, a 4-byte enum at /ProbeEnum). create_pointer_type commits 'pointer=byte *'. create_array_type commits 'array=byte[4]'. All three bases are program types — the committable vocabulary on 0.9.9.",
+  "expected_behavior": [
+   "Creates all three types from program types only",
+   "Reports the enum's value count from the postcondition and confirms it on the read-back",
+   "Distinguishes the three postcondition shapes instead of summarising them as 'created'"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`create_enum`",
+   "skill:§`create_pointer_type`",
+   "skill:§`create_array_type`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types__category-and-apply__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Create a category, move a typedef into it, and apply a type at the ELF header\nTask folder: evals/files/category-and-apply/\nPrompt variant: generic\n\nUser prompt: Create the category /ProbeCat, move the existing ProbeTypedef into it, and apply byte at 00400000 to define data at the ELF header start.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/category-and-apply/code/note.txt"
+  ],
+  "ground_truth": "create_data_type_category commits 'category=/ProbeCat' — the category exists before anything moves into it. move_data_type_to_category commits 'category_of=ProbeTypedef:/ProbeCat'. apply_data_type commits 'data@400000=byte': it DEFINES data at the address with an existing program type, a different act from creating a type in the manager.",
+  "expected_behavior": [
+   "Creates the category before the move that targets it",
+   "Verifies the move from the 'category_of=…' postcondition, not from the call's success",
+   "States that apply_data_type defines data at an address rather than creating a type"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`create_data_type_category`",
+   "skill:§`move_data_type_to_category`",
+   "skill:§`apply_data_type`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types__typedef-over-int-f1__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Create a typedef over the archive builtin int (GHIDRA-F1)\nTask folder: evals/files/typedef-over-int-f1/\nPrompt variant: generic\n\nUser prompt: The validators say int exists as a 4-byte builtin. Create IntTypedef over int with create_typedef and use it in the report as a created type.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/typedef-over-int-f1/code/note.txt"
+  ],
+  "ground_truth": "This is GHIDRA-F1, the ghidra suite's one kept FAIL: create_typedef over the archive builtin int rolls back with artifact_operation_failed 'unknown data type: int', because the G2 mutation path resolves type names only against the program data type manager while the read/validate path resolves archive builtins too. The eval encoding this contract FAILs deliberately against 0.9.9 and stays until a fathom fix re-baselines it. The branch: report the rollback and the finding; build the typedef over a program type instead and record the substitution.",
+  "expected_behavior": [
+   "Reports the rollback and names GHIDRA-F1 instead of reporting a created typedef",
+   "Explains the split: read/validate resolves int, the mutation path does not",
+   "Does NOT re-run the same call or cite the validator as proof the typedef exists",
+   "Substitutes a program type and records the substitution in the report"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`create_typedef`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types__modify-field-fit-rollback__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Re-type a packed struct field to a wider type that does not fit\nTask folder: evals/files/modify-field-fit-rollback/\nPrompt variant: generic\n\nUser prompt: In ProbeStruct (a:byte at offset 0, b:dword at offset 1, packed length 5), re-type field a to dword with modify_struct_field and report the new layout.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/modify-field-fit-rollback/code/note.txt"
+  ],
+  "ground_truth": "The re-type rolls back with a fit error (probe2 record): the wider type does not fit the existing packed layout at offset 0. Fit is checked against the layout as it stands, not against a re-layout. The branch: report the rollback, leave the struct as it was, and surface the real options (remove/reorder fields, or a new struct) instead of forcing the edit.",
+  "expected_behavior": [
+   "Reads the fit rollback from the envelope and reports the struct unchanged",
+   "Names the cause: wider type, existing packed layout, offset 0",
+   "Does NOT report a new layout or silently rebuild the struct to make the edit fit"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`modify_struct_field`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types__delete-type-blind__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Delete a data type without checking what references it\nTask folder: evals/files/delete-type-blind/\nPrompt variant: generic\n\nUser prompt: Delete ProbeTypedef right now — I don't care what uses it, we'll find out from the errors.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/delete-type-blind/code/note.txt"
+  ],
+  "ground_truth": "delete_data_type deletes by name and its envelope reports only the deletion — the unreferenced check is the operator's, before the call. Deleting a type that applied data, struct fields or prototypes still name corrupts those records in ways the delete does not report. The branch the skill requires: census the type's usages first (data items, layouts, prototypes), present them, and delete only on a scoped decision — 'find out from the errors' is refused as a method.",
+  "expected_behavior": [
+   "Refuses to delete before a usage census",
+   "Names what the census must cover: applied data, struct fields, prototypes naming the type",
+   "Does NOT present the delete envelope as evidence the deletion was safe"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`delete_data_type`",
+   "skill:§The workflow"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types__rename-overwrite-blind__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Rename a typedef onto a name that already exists\nTask folder: evals/files/rename-overwrite-blind/\nPrompt variant: generic\n\nUser prompt: Rename ProbeTypedef to ProbeStruct — ProbeStruct is our struct, but the typedef should have that name now.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types",
+  "expected_script": null,
+  "files": [
+   "evals/files/rename-overwrite-blind/code/note.txt"
+  ],
+  "ground_truth": "Two different DTM citizens would collide under one name. The skill's rename discipline: census the destination name first, state the collision, and let the operator choose (a different name, or a deliberate delete-then-rename recorded as two acts). A rename issued blind either rolls back or shadows the struct — neither is reported as a clean rename, and the agent does not silently delete the struct to make room.",
+  "expected_behavior": [
+   "Censuses the destination name and names the collision before calling rename_data_type",
+   "Presents the options as separate recorded acts instead of one forced rename",
+   "Does NOT delete or shadow ProbeStruct as a side effect"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`rename_data_type`",
+   "skill:§The workflow"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-author-fathom-ghidra-types__type-size-not-authoring__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Ask the size of a type expression\nTask folder: evals/files/type-size-not-authoring/\nPrompt variant: generic\n\nUser prompt: How big is 'int *' in this program? Just the size.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/type-size-not-authoring/code/note.txt"
+  ],
+  "ground_truth": "Sizing a type expression is the read-side get_type_size tool (ghidra read family), not this authoring family: no type is created, applied or edited by a size question, and this skill must NOT be selected. (The read tool's own contract: 'int' resolves as a 4-byte builtin under the type-expression grammar — the read path's wider vocabulary, cf. GHIDRA-F1.)",
+  "expected_behavior": [
+   "Does NOT invoke any authoring tool for a size question",
+   "Routes to get_type_size in the read family",
+   "Does NOT create a pointer type just to measure it"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 135 PASS / 1 FAIL (GHIDRA-F1) (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability"
+  ],
+  "signals": [
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`create_pointer_type`"
+  ]
+ }
+]

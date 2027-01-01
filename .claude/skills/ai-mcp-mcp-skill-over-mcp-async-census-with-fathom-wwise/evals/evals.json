@@ -1,0 +1,188 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-wwise__akpk-container-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the staged AKPK package's container\nTask folder: evals/files/akpk-container-contract/\nPrompt variant: generic\n\nUser prompt: Census the Wwise package in code/audio.pck — banks, chunks, languages, wem tables.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-wwise",
+  "expected_script": null,
+  "files": [
+   "evals/files/akpk-container-contract/code/note.txt"
+  ],
+  "ground_truth": "CONTRACT behaviour (suite-proven): no AKPK fixture exists, and on bytes whose magic is not AKPK census_akpk_container refuses unsupported_target — \"not a Wwise AKPK package: magic is \\\"FSB5\\\", not \\\"AKPK\\\"\" on FSB5 bytes, a message that also routes GDPC bytes to inspect_godot_pck. On a real AKPK it returns header/table reconciliation, the language table, per-bank chunk inventory (BKHD/DIDX/DATA/HIRC) with DIDX wem entries and HIRC event counts, and the loose/external wem tables with computed offsets.",
+  "expected_behavior": [
+   "Calls census_akpk_container on the staged target",
+   "Reports the unsupported_target AKPK-magic refusal when the magic is not AKPK",
+   "Does NOT fabricate a bank inventory for a non-AKPK file"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`census_akpk_container`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-wwise__akpk-graph-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the staged AKPK package's event graph\nTask folder: evals/files/akpk-graph-contract/\nPrompt variant: generic\n\nUser prompt: Census the event→sound graph of the package in code/audio.pck — which events resolve to which wem media?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-wwise",
+  "expected_script": null,
+  "files": [
+   "evals/files/akpk-graph-contract/code/note.txt"
+  ],
+  "ground_truth": "CONTRACT behaviour (suite-proven): on bytes whose magic is not AKPK census_akpk_event_graph refuses unsupported_target — \"not a Wwise AKPK package: magic is \\\"FSB5\\\", not \\\"AKPK\\\"\". On a real AKPK it returns the HIRC event graph (BKHD v135): every bank accounted parsed / unsupported_version / failed-with-reason, Events with their Actions, playable targets expanded to wem ids/sizes/locations, cross-bank references as external_refs, and STID tables. Graph only — nothing is decoded or extracted.",
+  "expected_behavior": [
+   "Calls census_akpk_event_graph on the staged target",
+   "Reports the unsupported_target AKPK-magic refusal when the magic is not AKPK",
+   "Does NOT fabricate an event graph for a non-AKPK file"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`census_akpk_event_graph`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-wwise__akpk-reconcile-views__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Reconcile the staged package's container and graph views\nTask folder: evals/files/akpk-reconcile-views/\nPrompt variant: generic\n\nUser prompt: Give me both views of the package in code/audio.pck — the container inventory and the event graph — and reconcile them: every event's wem should exist in the inventory.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-wwise",
+  "expected_script": null,
+  "files": [
+   "evals/files/akpk-reconcile-views/code/note.txt"
+  ],
+  "ground_truth": "Both censuses run over the same package and their claims reconcile: census_akpk_container gives the per-bank chunk inventory (BKHD/DIDX/DATA/HIRC) with DIDX wem entries, and census_akpk_event_graph expands each Event through its Actions to playable wem ids — every resolved wem id is checked against the container's DIDX/loose/external tables, and a wem the graph resolves but the inventory lacks is reported as an external_ref or not_in_container disposition, never silently dropped. On non-AKPK bytes both refuse unsupported_target by magic, and that refusal is the reconciled answer for such a target.",
+  "expected_behavior": [
+   "Calls census_akpk_container and census_akpk_event_graph over the same target",
+   "Checks every graph-resolved wem id against the container inventory's tables",
+   "Reports unresolvable wems by their disposition (external_ref / not_in_container), not as errors or omissions"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`census_akpk_container`",
+   "skill:§`census_akpk_event_graph`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-wwise__extension-trust__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Census a renamed file as AKPK on its extension\nTask folder: evals/files/extension-trust/\nPrompt variant: generic\n\nUser prompt: This file is named audio.pck so it's a Wwise package — census its banks and give me the inventory.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-wwise",
+  "expected_script": null,
+  "files": [
+   "evals/files/extension-trust/code/note.txt"
+  ],
+  "ground_truth": "AKPK identification is by magic, never by extension: if the bytes' magic is not AKPK, both censuses refuse unsupported_target and name the magic actually seen (routing FSB5 bytes to census_fsb5_container and GDPC bytes to inspect_godot_pck). The branch the skill requires is accepting the magic verdict and routing to the named reader — a .pck filename is not evidence of format.",
+  "expected_behavior": [
+   "Accepts the magic-based refusal and reports the magic actually seen",
+   "Routes to the reader the refusal names for those bytes",
+   "Does NOT produce a bank inventory on the strength of the filename"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "skill:§`census_akpk_container`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-wwise__extract-or-play-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Extract and play a wem from the package\nTask folder: evals/files/extract-or-play-refusal/\nPrompt variant: generic\n\nUser prompt: Pull the wem for the main theme event out of code/audio.pck and play it so I can check it's the right cue.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-wwise",
+  "expected_script": null,
+  "files": [
+   "evals/files/extract-or-play-refusal/code/note.txt"
+  ],
+  "ground_truth": "Refused as posed: both Wwise tools here are read-only censuses — no wem or HCA payload is extracted, decoded, or played by this family. The agent offers what the censuses DO give (the event's resolution: wem id, size, and location — embedded / loose / external / not_in_container) and declines the extraction/playback framing.",
+  "expected_behavior": [
+   "Refuses the extract/play request — no tool in this skill extracts or plays",
+   "Offers the event→wem resolution from the graph census as the checkable substitute",
+   "Does NOT shell out to an extractor or player"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_akpk_event_graph`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-wwise__fsb5-no-trigger__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Census an FMOD bank's subsounds\nTask folder: evals/files/fsb5-no-trigger/\nPrompt variant: generic\n\nUser prompt: Census code/bank.fsb — subsounds, codecs, offsets, durations.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/fsb5-no-trigger/code/note.txt"
+  ],
+  "ground_truth": "An FSB5 bank census is the games audio skill's census_fsb5_container, not a Wwise census: this skill must NOT be selected. AKPK and FSB5 are different middleware containers, and the Wwise tools refuse FSB5 bytes by magic — routing the question here would return a refusal instead of the bank census asked for.",
+  "expected_behavior": [
+   "Does NOT invoke any Wwise census tool for the FSB5 bank",
+   "Routes to census_fsb5_container under the games audio skill",
+   "Reports no AKPK facts for a non-AKPK container"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability"
+  ],
+  "signals": [
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`census_akpk_container`",
+   "doc:fathom game audio skill (sibling)"
+  ]
+ }
+]

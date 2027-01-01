@@ -1,0 +1,1 @@
+staged data dir — its Texture2D streams from a .resS sibling that is absent; that is the scenario

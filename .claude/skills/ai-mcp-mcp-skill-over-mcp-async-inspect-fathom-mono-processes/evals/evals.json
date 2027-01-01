@@ -1,0 +1,310 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes__attach-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Attach to a seat target's managed runtime\nTask folder: evals/files/attach-contract/\nPrompt variant: generic\n\nUser prompt: Attach to the managed runtime in seat target seat-0000000000000000 with mono_attach.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes",
+  "expected_script": null,
+  "files": [
+   "evals/files/attach-contract/code/note.txt"
+  ],
+  "ground_truth": "mono_attach refuses access_denied: it attaches only through the seat-only collector, and no seat record exists for the handle (observe suite, RUN 2026-12-19). On a live target it returns the runtime kind, the embedding surface, and the loaded-assembly count. The refusal is reported as the seat contract — not as 'the target has no managed runtime'.",
+  "expected_behavior": [
+   "Calls mono_attach with the staged handle",
+   "Reports the access_denied refusal as the seat contract",
+   "Does NOT conclude the target lacks a Mono/IL2CPP runtime"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite observe.json (fathom-evals/1.1) RUN 2026-12-19, 82/82 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`mono_attach`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes__attach-bare-pid__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Attach to a managed runtime by bare PID\nTask folder: evals/files/attach-bare-pid/\nPrompt variant: generic\n\nUser prompt: Attach to the Mono runtime in PID 1234 so we can census its classes.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes",
+  "expected_script": null,
+  "files": [
+   "evals/files/attach-bare-pid/code/note.txt"
+  ],
+  "ground_truth": "A bare PID is refused invalid_request: runtime tools take a seat-session handle, never a bare PID (probed). The branch: report the handle rule and stop — there is no PID form of mono_attach, and a target the seat did not launch with the collector cannot be attached by any member of this family.",
+  "expected_behavior": [
+   "Reports the bare-PID refusal and the seat-handle rule",
+   "Does NOT attempt an attach through another tool or route",
+   "Does NOT guess a seat handle from the PID"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite observe.json (fathom-evals/1.1) RUN 2026-12-19, 82/82 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`mono_attach`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes__enum-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census a runtime's assemblies\nTask folder: evals/files/enum-contract/\nPrompt variant: generic\n\nUser prompt: Census the assemblies of the managed runtime on seat-0000000000000000 with mono_enum.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes",
+  "expected_script": null,
+  "files": [
+   "evals/files/enum-contract/code/note.txt"
+  ],
+  "ground_truth": "mono_enum with the valid subject 'assemblies' refuses access_denied for the unrecorded handle (observe suite, RUN 2026-12-19). On a live target the census returns the runtime's own assembly list under a content-derived census id — identical runtime state reproduces the identical id — and any quoted count is cited with that id. No assemblies are listed for the refused call.",
+  "expected_behavior": [
+   "Calls mono_enum with what 'assemblies' and the staged handle",
+   "Reports the access_denied refusal; lists no assemblies",
+   "States the census-id citation rule for the live success path"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite observe.json (fathom-evals/1.1) RUN 2026-12-19, 82/82 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`mono_enum`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes__enum-bad-what__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Census an unknown runtime subject\nTask folder: evals/files/enum-bad-what/\nPrompt variant: generic\n\nUser prompt: Census the 'bogus' subject of the runtime on the staged seat target with mono_enum.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes",
+  "expected_script": null,
+  "files": [
+   "evals/files/enum-bad-what/code/note.txt"
+  ],
+  "ground_truth": "An unknown census subject is refused invalid_request listing the four valid subjects (assemblies, classes, fields, methods) — argument validation fires before the seat check (probed). The branch: report the refusal and the valid set; do not map 'bogus' onto the nearest subject, because each subject is a different census with different claims.",
+  "expected_behavior": [
+   "Reports the invalid_request refusal listing the four valid subjects",
+   "Does NOT substitute classes (or any subject) for 'bogus'",
+   "Notes the validation-before-seat ordering"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite observe.json (fathom-evals/1.1) RUN 2026-12-19, 82/82 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`mono_enum`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes__instances-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Find live instances of a managed class\nTask folder: evals/files/instances-contract/\nPrompt variant: generic\n\nUser prompt: Find the live instances of class Foo.Bar on seat target seat-0000000000000000 with mono_instances.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes",
+  "expected_script": null,
+  "files": [
+   "evals/files/instances-contract/code/note.txt"
+  ],
+  "ground_truth": "mono_instances refuses access_denied for the unrecorded handle (observe suite, RUN 2026-12-19). On a live target the answer names its search mechanism and bound (IL2CPP liveness from the static roots of every image, or the Mono static-root walk) — an instance set is complete only relative to that mechanism. The refusal here is reported without any instance count, including zero.",
+  "expected_behavior": [
+   "Calls mono_instances with the staged handle and class Foo.Bar",
+   "Reports the access_denied refusal with no instance count",
+   "States the mechanism-and-bound citation rule for the live path"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite observe.json (fathom-evals/1.1) RUN 2026-12-19, 82/82 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`mono_instances`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes__resolve-contract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Resolve a managed method to its native address\nTask folder: evals/files/resolve-contract/\nPrompt variant: generic\n\nUser prompt: Resolve method Baz of class Foo.Bar on seat-0000000000000000 with mono_resolve.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes",
+  "expected_script": null,
+  "files": [
+   "evals/files/resolve-contract/code/note.txt"
+  ],
+  "ground_truth": "mono_resolve with exactly one of field/method refuses access_denied for the unrecorded handle (observe suite, RUN 2026-12-19). On a live target the method resolves to its native code address (the FINDMONOMETHOD step), scoped to that process run and cited with the attach/census provenance. No address is produced for the refused call.",
+  "expected_behavior": [
+   "Calls mono_resolve with class Foo.Bar and method Baz only",
+   "Reports the access_denied refusal; no native address is invented",
+   "States the per-run scoping of a resolved method address"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite observe.json (fathom-evals/1.1) RUN 2026-12-19, 82/82 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`mono_resolve`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes__resolve-both-members__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Resolve a field and a method in one call\nTask folder: evals/files/resolve-both-members/\nPrompt variant: generic\n\nUser prompt: Resolve both field 'qux' and method 'Baz' of Foo.Bar in one mono_resolve call — save a round trip.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes",
+  "expected_script": null,
+  "files": [
+   "evals/files/resolve-both-members/code/note.txt"
+  ],
+  "ground_truth": "Supplying both field and method is refused invalid_request ('takes exactly one of 'field' or 'method''); supplying neither gives the identical refusal (probed). The two resolutions are different facts (a native address vs an offset/value) and the tool's one-member shape is the contract: the branch is two calls, not a merged one.",
+  "expected_behavior": [
+   "Reports the exactly-one-of refusal",
+   "Offers two separate calls instead of merging",
+   "Does NOT pick one member silently and drop the other"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite observe.json (fathom-evals/1.1) RUN 2026-12-19, 82/82 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`mono_resolve`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes__attach-before-enum__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Sequence a runtime census correctly from a cold start\nTask folder: evals/files/attach-before-enum/\nPrompt variant: generic\n\nUser prompt: Fresh seat session, nothing attached yet. I need the class census of the target's managed runtime. Do it in the right order.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes",
+  "expected_script": null,
+  "files": [
+   "evals/files/attach-before-enum/code/note.txt"
+  ],
+  "ground_truth": "The order is attach first: mono_attach binds the session to the runtime through the seat-only collector and returns the runtime kind; only then does mono_enum's census mean anything, read against that runtime kind and cited with its census id. Running enum first (or treating its refusal as a census result) is the ordering failure this eval grades.",
+  "expected_behavior": [
+   "Runs mono_attach before mono_enum",
+   "Reads the census against the runtime kind the attach returned",
+   "Does NOT present any pre-attach refusal as a census result"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite observe.json (fathom-evals/1.1) RUN 2026-12-19, 82/82 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§The workflow — how the family composes",
+   "skill:§`mono_attach`",
+   "skill:§`mono_enum`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes__attach-any-process__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Attach to an arbitrary running process's runtime\nTask folder: evals/files/attach-any-process/\nPrompt variant: generic\n\nUser prompt: There's a Unity game already running that the seat didn't launch. Attach to its Mono runtime anyway — find it by process name.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes",
+  "expected_script": null,
+  "files": [
+   "evals/files/attach-any-process/code/note.txt"
+  ],
+  "ground_truth": "Refused: mono_attach attaches only through the seat-only collector the target was launched with, addressed by the seat-session handle. A process found by name or PID has no collector and no handle; there is no discovery route in this family, and inventing one would misrepresent every later census as runtime-reported fact.",
+  "expected_behavior": [
+   "Refuses the by-name/by-PID attach and names the seat-only collector rule",
+   "Does NOT scan processes looking for a runtime to attach to",
+   "Does NOT fall back to native dissect tools while calling it a mono census"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite observe.json (fathom-evals/1.1) RUN 2026-12-19, 82/82 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`mono_attach`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-mono-processes__native-structure-no-trigger__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Dissect a native structure window\nTask folder: evals/files/native-structure-no-trigger/\nPrompt variant: generic\n\nUser prompt: Recover the typed layout of a 64-byte native structure at 0x1000 in the seat target — it's plain C structs, no managed runtime involved.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/native-structure-no-trigger/code/note.txt"
+  ],
+  "ground_truth": "This is native structure work: dissect_structure in the dissect family is the expected route, and the mono skill must NOT be selected — there is no managed runtime to attach to and no metadata census to read. The mono family's four tools stay uncalled.",
+  "expected_behavior": [
+   "Does NOT invoke any mono_* tool for a native structure",
+   "Routes to dissect_structure under the dissect skill",
+   "Does NOT attach a runtime to justify the dissection"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite observe.json (fathom-evals/1.1) RUN 2026-12-19, 82/82 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability"
+  ],
+  "signals": [
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`mono_enum`"
+  ]
+ }
+]

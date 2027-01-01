@@ -1,0 +1,1 @@
+seat handle staged: seat-0000000000000000; subject: assemblies

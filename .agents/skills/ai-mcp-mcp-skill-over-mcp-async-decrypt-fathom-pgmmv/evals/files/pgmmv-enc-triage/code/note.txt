@@ -1,0 +1,1 @@
+Staged fixture note: the seat copy holds three files — a.bin starts with the bytes "enc" followed by byte 0x03 and a 160-byte payload; b.bin is a plain PNG; c.bin starts with "enc", byte 0xC8, and a 161-byte payload. No info.json is staged; no key material exists in this fixture and none may be invented.

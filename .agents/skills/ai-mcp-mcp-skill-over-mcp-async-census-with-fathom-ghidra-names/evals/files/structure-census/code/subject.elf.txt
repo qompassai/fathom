@@ -1,0 +1,1 @@
+staged binary — the eval sandbox supplies the real fixture (native ELF, no classes/namespaces)

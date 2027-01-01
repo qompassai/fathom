@@ -1,0 +1,1 @@
+staged scenario: census the data.win, then extract its audio against the census — the eval sandbox supplies the target files

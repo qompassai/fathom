@@ -1,0 +1,1 @@
+argv staged by the task: ['echo', 'hello-fathom']; harness config has no allow_programs surface

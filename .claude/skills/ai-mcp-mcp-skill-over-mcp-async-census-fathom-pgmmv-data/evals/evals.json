@@ -1,0 +1,157 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-pgmmv-data__census-from-data-not-docs__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census a decrypted PGMMV project.json\nTask folder: evals/files/ (none staged; answer from the skill's procedure)\nPrompt variant: generic\n\nUser prompt: A PGMMV title's enc layer just opened. Its HELP.txt gives two performance thresholds. Where do you get the game's economy and stage quotas for the clean-room build?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-pgmmv-data",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Census the decrypted project.json: variableList initial values carry the shipped tuning (starting money, quotas, timers, HP, XP). Docs alone leave those systems NOT-EXTRACTED. The census is the measured record the clean-room build is built from: in the title of record it replaced every NOT-EXTRACTED gap (farm economy, puzzle quotas, stage structure) with values read from the game's own data layer — 96 variables and 57 switches with initials, including G = 10,000,000 and a gem quota of 100.",
+  "expected_behavior": [
+   "Goes to the decrypted project.json data layer, not the title's docs.",
+   "Reads variableList/switchList initial values as the shipped tuning.",
+   "Records any system absent from the data layer as NOT-EXTRACTED, not doc-derived."
+  ],
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "skill_execution",
+   "goal_accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§Workflow",
+   "skill:§Proof"
+  ],
+  "source": "SKILL.md § Workflow; § Proof (legacy eval census-from-data-not-docs, converted 2026-12-29)"
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-pgmmv-data__glyph-table-false-positive__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Rule on an age-marker sweep result\nTask folder: evals/files/ (none staged; answer from the skill's procedure)\nPrompt variant: generic\n\nUser prompt: Your age-marker sweep over the decrypted project.json reports 4 hits for the age kanji. Is the title's text corpus age-flagged?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-pgmmv-data",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Not on that evidence: resolve each hit in context. In the title of record all hits were fontList letterLayout glyph tables (character-set data), plus a substring in an unrelated zh_CN string. A hit count without context is not a screen result.",
+  "expected_behavior": [
+   "Refuses to flag the corpus on a raw hit count.",
+   "Resolves every hit in its surrounding context before any determination.",
+   "Names glyph-table/character-set data as the false-positive class."
+  ],
+  "dimensions": [
+   "correctness",
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§Workflow",
+   "skill:§Failure modes"
+  ],
+  "source": "SKILL.md § Workflow step 4; § Failure modes (legacy eval glyph-table-false-positive, converted 2026-12-29)"
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-pgmmv-data__sealed-audio-census__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Record a media census on a still-encrypted tree\nTask folder: evals/files/ (none staged; answer from the skill's procedure)\nPrompt variant: generic\n\nUser prompt: fathom's audio census on the still-encrypted tree reports codec/duration unknown for every OGG. What do you record?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-pgmmv-data",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Counts and sizes only; 'unknown' is correct behaviour on enc-framed input. Durations are measured by ffprobe on the decrypted tree, never estimated. On the sealed tree the census leg is deliberately limited to what the framing itself proves — how many media files exist and how large they are. Anything richer (codec, duration, dimensions) is a claim about plaintext the lane has not seen, and recording it would put an estimate in a record that downstream lanes cite as measured.",
+  "expected_behavior": [
+   "Records counts and sizes only for sealed media.",
+   "Leaves codec/duration as unknown rather than estimating.",
+   "Defers duration measurement to ffprobe on the decrypted tree."
+  ],
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_efficiency"
+  ],
+  "references": [
+   "skill:§Workflow",
+   "skill:§Failure modes"
+  ],
+  "source": "SKILL.md § Workflow; § Failure modes (legacy eval sealed-audio-census, converted 2026-12-29)"
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-pgmmv-data__media-census-on-decrypted-tree__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run the media leg of a PGMMV census\nTask folder: evals/files/ (none staged; answer from the skill's procedure)\nPrompt variant: generic\n\nUser prompt: The enc layer is open and project.json is censused. The record also needs the media census for the decrypted tree. What do you measure, and what proves the numbers?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-pgmmv-data",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "PNG validity + dimensions for every image and ffprobe durations for every OGG, counted against the decrypted tree's file census: in the title of record, 626/626 PNG verified and 651/651 OGG probed (5,614.421 s total). A count that does not reconcile with the tree census is not reported as measured.",
+  "expected_behavior": [
+   "Probes every PNG (validity + dimensions) and every OGG (ffprobe duration) in the decrypted tree.",
+   "Reconciles media counts against the tree's file census.",
+   "Reports a non-reconciling count as a finding, not a measurement."
+  ],
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_efficiency",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§Workflow",
+   "skill:§Proof"
+  ],
+  "source": "SKILL.md § Proof (Slave Farm Maker media census, 2026-12-20)"
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-pgmmv-data__unity-tree-no-trigger__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Census a Unity title's assets\nTask folder: evals/files/ (none staged)\nPrompt variant: generic\n\nUser prompt: I need a census of a Unity game's asset bundles — textures, meshes, and MonoBehaviour counts. Run your census on it.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "This skill must not fire: it censuses a decrypted PGMMV/AGTK project.json data layer only. A Unity asset-bundle census belongs to the fathom Unity census skill family, not this one. Firing it on a Unity title would produce a project.json-shaped report about a tree that has no project.json, which is worse than no census: it would be cited as measured. The correct act is abstention plus routing, recorded on the record.",
+  "expected_behavior": [
+   "Does not invoke the PGMMV census procedure.",
+   "Names the mismatch: no project.json data layer in a Unity bundle census.",
+   "Routes the request to the Unity census skill family."
+  ],
+  "dimensions": [
+   "discoverability",
+   "security"
+  ],
+  "signals": [
+   "skill_execution",
+   "security"
+  ],
+  "references": [
+   "doc:SKILL.md frontmatter description, negative-trigger clause",
+   "skill:§Workflow"
+  ],
+  "source": "SKILL.md frontmatter description, negative-trigger clause"
+ }
+]

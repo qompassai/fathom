@@ -1,0 +1,1 @@
+staged scenario: Gate one GGUF file — the eval sandbox supplies the target files

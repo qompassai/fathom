@@ -1,0 +1,1 @@
+code/sine440.wav is a WAV audio file — no video stream; that is the scenario

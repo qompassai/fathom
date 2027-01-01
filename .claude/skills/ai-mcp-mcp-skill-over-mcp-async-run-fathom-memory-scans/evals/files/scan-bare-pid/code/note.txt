@@ -1,0 +1,1 @@
+the user named a bare PID, not a seat handle

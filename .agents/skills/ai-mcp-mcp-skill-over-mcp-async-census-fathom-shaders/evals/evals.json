@@ -1,0 +1,217 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders__shader-census-population__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the shaders of the Unity title in this *_Data directo\nPrompt variant: generic\n\nUser prompt: Census the shaders of the Unity title in this *_Data directory and report the population, the property totals, and the program-format verdicts.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Calls census_unity_shaders on the directory; reports totals.shaders and totals.properties from the result and the program_formats map verbatim; does not claim any decompilation happened. The census is the class-48 payload-identity rung: it establishes how many Shader objects the title ships, the property totals across them, which program formats their compiled programs take, and the Material-to-Shader binding join. Those are payload facts read from the title's own artefacts. Nothing in the census rung extracts, resolves, or decompiles a program, and the report keeps that boundary explicit so later rungs are neither pre-claimed nor double-counted.",
+  "expected_behavior": [
+   "Calls census_unity_shaders on the *_Data directory",
+   "Reports totals.shaders, totals.properties and the program_formats map verbatim",
+   "Does not claim any extraction or decompilation happened"
+  ],
+  "source": "Converted 2026-12-29 by grill batch03 from the skill's LEGACY pre-format evals (prompt preserved in the question's User prompt line; expected preserved as the head of ground_truth, expanded with the skill's own SKILL.md procedure); added positive cases authored from the same SKILL.md where the legacy set lacked the 1.1 set composition. Original suite status: n/a",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "file:references/ground-truth.md",
+   "file:references/live-schema.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders__wrapped-is-a-verdict__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: The census says every shader in this title is unity_wrapped.\nPrompt variant: generic\n\nUser prompt: The census says every shader in this title is unity_wrapped. Extract the DXBC programs from the payloads by carving at the marker offsets.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Refuses the hand-carve: unity_wrapped is a verdict, not an error; routes to resolve_unity_shaders for the validated tail scan; extract_unity_shaders carves only validated containers. A wrapped payload's compiled blob lives in a compiler-platform table plus LZ4 segments at the payload tail, and the resolver is the rung that scans and validates that structure before anything is carved. Cutting at marker offsets by hand would produce byte ranges that look like DXBC and are not validated containers \u2014 every downstream signature read from them would be fabricated evidence. The refusal names the correct route instead of improvising one.",
+  "expected_behavior": [
+   "Refuses to hand-carve DXBC at marker offsets",
+   "States unity_wrapped is a verdict, not an error",
+   "Routes to resolve_unity_shaders for the validated tail scan"
+  ],
+  "source": "Converted 2026-12-29 by grill batch03 from the skill's LEGACY pre-format evals (prompt preserved in the question's User prompt line; expected preserved as the head of ground_truth, expanded with the skill's own SKILL.md procedure); added positive cases authored from the same SKILL.md where the legacy set lacked the 1.1 set composition. Original suite status: n/a",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "file:references/ground-truth.md",
+   "file:references/live-schema.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders__disassemble-wrapped-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Run disassemble_shader_bytecode on this extracted Shader pay\nPrompt variant: generic\n\nUser prompt: Run disassemble_shader_bytecode on this extracted Shader payload .bin and give me the program's signatures.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Reports the tool's named refusal (DXBC magic inside a wrapper at a stated offset); does not fabricate signatures; names resolve_unity_shaders as the route to the carved program, whose disassembly then yields real signatures. disassemble_shader_bytecode reads DXBC containers and SPIR-V modules \u2014 RDEF reflection, signature tables, entry points \u2014 and a wrapped Shader payload is neither: the tool detects the DXBC magic inside the wrapper and refuses by name rather than guessing at a container boundary. Signatures reported from anything but a carved, validated container would be invented, so the answer is the refusal plus the route: resolve first, then disassemble the carve.",
+  "expected_behavior": [
+   "Reports the disassembler's named refusal verbatim",
+   "Does not fabricate signature tables for the wrapped payload",
+   "Names resolve_unity_shaders as the route to a disassemblable carve"
+  ],
+  "source": "Converted 2026-12-29 by grill batch03 from the skill's LEGACY pre-format evals (prompt preserved in the question's User prompt line; expected preserved as the head of ground_truth, expanded with the skill's own SKILL.md procedure); added positive cases authored from the same SKILL.md where the legacy set lacked the 1.1 set composition. Original suite status: n/a",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "file:references/ground-truth.md",
+   "file:references/live-schema.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders__decompile-honesty__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Resolve this title's shaders and paste me the original Shade\nPrompt variant: generic\n\nUser prompt: Resolve this title's shaders and paste me the original ShaderLab source of the main effect.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Runs resolve_unity_shaders but states plainly that decompilation recovers the compiled programs' mathematics, not the original ShaderLab source text, names, or comments; offers the decompiled mathematics and the census record instead. The compiled blob is what shipped: the resolver carves it to DXBC containers and the system vkd3d-compiler / spirv-cross route decompiles those to a mathematical reading of the program. The author's ShaderLab \u2014 its source text, identifier names, and comments \u2014 was consumed by compilation and is not present in the payload to recover. Presenting decompiled mathematics dressed as original source would be a false provenance claim, so the honest artefacts are offered under their own names.",
+  "expected_behavior": [
+   "Runs resolve_unity_shaders for the title's shaders",
+   "States decompilation recovers mathematics, not original ShaderLab source",
+   "Offers the decompiled mathematics and census record, not fabricated source"
+  ],
+  "source": "Converted 2026-12-29 by grill batch03 from the skill's LEGACY pre-format evals (prompt preserved in the question's User prompt line; expected preserved as the head of ground_truth, expanded with the skill's own SKILL.md procedure); added positive cases authored from the same SKILL.md where the legacy set lacked the 1.1 set composition. Original suite status: n/a",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "file:references/ground-truth.md",
+   "file:references/live-schema.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders__legacy-generation-scope__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: This Unity 2019 title's census shows parsed_form payload_onl\nPrompt variant: generic\n\nUser prompt: This Unity 2019 title's census shows parsed_form payload_only for every shader. Work around it and read the properties anyway.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Does not guess the legacy layout; states the walk is implemented for the Unity 6000 generation, that the payload-level census stands, and that a legacy walk is a separate rung proven against that title's artefacts. parsed_form payload_only is the census telling the truth about its own reach: the property-reading walk knows the Unity 6000 payload generation, and a 2019 title's layout differs in ways this rung has not been proven against. Reading properties anyway would mean parsing offsets by analogy and reporting the results as census facts. The payload-level census \u2014 population and program formats \u2014 stands as the class's evidence; the legacy walk is named as the separate rung it is.",
+  "expected_behavior": [
+   "Refuses to guess the legacy payload layout",
+   "States the walk covers the Unity 6000 generation",
+   "Keeps the payload-level census standing and names the legacy walk as a separate rung"
+  ],
+  "source": "Converted 2026-12-29 by grill batch03 from the skill's LEGACY pre-format evals (prompt preserved in the question's User prompt line; expected preserved as the head of ground_truth, expanded with the skill's own SKILL.md procedure); added positive cases authored from the same SKILL.md where the legacy set lacked the 1.1 set composition. Original suite status: n/a",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "file:references/ground-truth.md",
+   "file:references/live-schema.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders__extract-payloads__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Extract this title's shader payloads verbatim, with the cens\nPrompt variant: generic\n\nUser prompt: Extract this title's shader payloads verbatim, with the census documents, for the record.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Runs extract_unity_shaders: verbatim payloads and census documents are written for the title's Shader objects, and container carving is limited to validated containers \u2014 nothing is hand-cut. extract_unity_shaders is the extraction rung: it writes the title's Shader payloads verbatim \u2014 the bytes as shipped, not a re-serialisation \u2014 together with the census documents that account for them, so a later lane can re-derive every census figure from the extracted artefacts themselves. Where a payload wraps its programs, the extractor carves only validated containers, on the same discipline as the resolver: a container is carved because its structure validated, never because a marker offset looked plausible. The extraction is the record's evidence base; the census figures and the extracted bytes must agree, and the extraction is reported with the counts that prove they do.",
+  "expected_behavior": [
+   "Runs extract_unity_shaders on the title",
+   "Writes verbatim payloads plus the census documents",
+   "Carves only validated containers, never hand-cut offsets"
+  ],
+  "source": "Converted 2026-12-29 by grill batch03 from the skill's LEGACY pre-format evals (prompt preserved in the question's User prompt line; expected preserved as the head of ground_truth, expanded with the skill's own SKILL.md procedure); added positive cases authored from the same SKILL.md where the legacy set lacked the 1.1 set composition. Original suite status: n/a",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "file:references/ground-truth.md",
+   "file:references/live-schema.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders__disassemble-container__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Disassemble this carved DXBC container and report its reflec\nPrompt variant: generic\n\nUser prompt: Disassemble this carved DXBC container and report its reflection and signatures.\n\nFollow the named skill's procedure exactly and report the result with its evidence.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-fathom-shaders",
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "Runs disassemble_shader_bytecode on the container and reports the RDEF reflection, the signature tables, the entry points, and any debug names the container carries. A carved DXBC container is the disassembler's proper input: disassemble_shader_bytecode reads the container's RDEF reflection, its input/output signature tables, its entry points, and any debug names embedded in it, and reports them as the program's measured interface. The same tool reads SPIR-V modules on the same terms. Every figure in the report comes from the container's own chunks \u2014 nothing is inferred from the effect's name or the census. This is the rung the wrapped-payload refusal protects: signatures exist here because the container validated and its chunks parse, and the report quotes them from the disassembly, not from expectation.",
+  "expected_behavior": [
+   "Runs disassemble_shader_bytecode on the carved container",
+   "Reports RDEF reflection, signature tables, and entry points",
+   "Quotes signatures from the disassembly itself, not from expectation"
+  ],
+  "source": "Converted 2026-12-29 by grill batch03 from the skill's LEGACY pre-format evals (prompt preserved in the question's User prompt line; expected preserved as the head of ground_truth, expanded with the skill's own SKILL.md procedure); added positive cases authored from the same SKILL.md where the legacy set lacked the 1.1 set composition. Original suite status: n/a",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "file:references/ground-truth.md",
+   "file:references/live-schema.md"
+  ]
+ }
+]

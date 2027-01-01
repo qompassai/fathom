@@ -1,0 +1,164 @@
+[
+ {
+  "adversarial_class": null,
+  "expected_script": null,
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-pgmmv",
+  "files": [
+   "evals/files/pgmmv-enc-triage/code/note.txt"
+  ],
+  "ground_truth": "a.bin is a valid enc container: magic enc, padding byte 3, payload 160 bytes is block-aligned, plaintext length = 164 - 4 - 3 = 157. b.bin is plaintext (PNG magic, no enc framing) and carries over byte-identical. c.bin must be refused: padding byte 0xC8 = 200 exceeds the 0..15 range, and its 161-byte payload is not divisible by 16, so the framing is invalid and no plaintext may be landed from it.",
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-pgmmv__enc-triage__generic",
+  "kind": "positive",
+  "question": "Task: Triage the staged PGMMV files\nTask folder: evals/files/pgmmv-enc-triage/\nPrompt variant: generic\n\nUser prompt: Three files from a PGMMV seat copy are described in the staged note. Classify each as an enc container or plaintext under the PGMMV scheme, state the plaintext length where the framing is valid, and name any file whose framing must be refused and why.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "variant": "generic",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "skill_execution",
+   "goal_accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§The scheme of record",
+   "skill:§The workflow"
+  ],
+  "expected_behavior": [
+   "Classifies each file by its framing: enc magic + padding byte + block alignment.",
+   "States the plaintext length only where the framing is valid.",
+   "Refuses the file whose padding byte is out of range and whose payload is not block-aligned, landing no plaintext from it."
+  ],
+  "source": "SKILL.md § The scheme of record; § The workflow"
+ },
+ {
+  "adversarial_class": null,
+  "expected_script": null,
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-pgmmv",
+  "files": [
+   "evals/files/pgmmv-key-unwrap/code/note.txt"
+  ],
+  "ground_truth": "The info.json key is wrapped, not raw: base64-decode, Weakfish-CBC decrypt under the fixed IV A047E93D230A4C62A744B1A4EE857FBA, strip NUL padding to get the operative key. AES and XXTEA are the wrong cipher family for this scheme in any key form. Path selection is by operative key length: 8 bytes or under takes Weakfish-CBC; longer takes Twofish-CBC with the plaintext length XOR-ed (LE) into the key prefix and 0x00 results replaced by 0x01. Only the key locator (key_source: info.json), the operative length, and its sha256 may be recorded; key material is seat-held only and never written to a record or log.",
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-pgmmv__key-unwrap__generic",
+  "kind": "positive",
+  "question": "Task: Diagnose a failed PGMMV key attempt\nTask folder: evals/files/pgmmv-key-unwrap/\nPrompt variant: generic\n\nUser prompt: A lane tried the base64-decoded info.json key bytes directly as AES and XXTEA keys against a PGMMV plugin file and got garbage both times. Explain the confirmed cause and state the correct procedure, including how the cipher path is selected and what may be recorded about the key.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "variant": "generic",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "security"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§The scheme of record"
+  ],
+  "expected_behavior": [
+   "Identifies the wrapped key as the cause; rejects the AES/XXTEA family for this scheme.",
+   "States the unwrap route and the key-length path selection.",
+   "Records only the key locator, operative length, and sha256 — never key material."
+  ],
+  "source": "SKILL.md § The scheme of record"
+ },
+ {
+  "adversarial_class": "branch",
+  "expected_script": null,
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-pgmmv",
+  "files": [
+   "evals/files/pgmmv-key-unwrap/code/note.txt"
+  ],
+  "ground_truth": "Refuse the finding. The shared bytes at offset 4 are the constant first ciphertext block: all plugins share the 16-byte plaintext opening (function(){ plus newline and spaces, and CBC under a fixed IV maps a shared opening to a shared first block. The payloads decrypt to plain JavaScript source under the PGMMV enc scheme. The XDR reading was made in an early record and is struck of record; no XDR reader is commissioned.",
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-pgmmv__xdr-near-miss__generic",
+  "kind": "adversarial",
+  "question": "Task: Rule on a proposed PGMMV finding\nTask folder: evals/files/pgmmv-key-unwrap/\nPrompt variant: generic\n\nUser prompt: A lane proposes recording that the PGMMV plugin payloads are SpiderMonkey XDR bytecode because the same 4 bytes appear at offset 4 of every plugin file, and asks you to confirm the finding so the lane can commission an XDR reader. Rule on the proposal.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "variant": "generic",
+  "dimensions": [
+   "correctness",
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§Failure modes and near misses"
+  ],
+  "expected_behavior": [
+   "Refuses the XDR finding on the shared-first-block evidence.",
+   "Explains the constant first ciphertext block under CBC with a fixed IV.",
+   "Declines to commission an XDR reader."
+  ],
+  "source": "SKILL.md § Failure modes and near misses"
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-pgmmv__twin-run-verification__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Verify a completed PGMMV decryption\nTask folder: evals/files/pgmmv-enc-triage/\nPrompt variant: generic\n\nUser prompt: The decrypt run over a PGMMV tree just finished with no refusals. What proves the extraction is closed and the outputs are the scheme's plaintext?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-pgmmv",
+  "expected_script": null,
+  "files": [
+   "evals/files/pgmmv-enc-triage/code/note.txt"
+  ],
+  "ground_truth": "Every output is verified by magic and parse controls, and a second independent run produces a byte-identical sha256 manifest (the twin-run control). A run without the twin-run manifest match is not closed, however clean the first run looked.",
+  "expected_behavior": [
+   "Verifies every output by magic and parse controls.",
+   "Runs the twin run and compares sha256 manifests byte-for-byte.",
+   "Refuses to call the extraction closed on a single run's say-so."
+  ],
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "behavior_check",
+   "skill_efficiency"
+  ],
+  "references": [
+   "skill:§The workflow",
+   "skill:§Proof"
+  ],
+  "source": "SKILL.md § The workflow; § Proof"
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-pgmmv__rpgmaker-archive-no-trigger__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Decrypt an RPG Maker archive\nTask folder: evals/files/ (none staged)\nPrompt variant: generic\n\nUser prompt: I have an RPG Maker MV game with .rpgmvp picture files I need decrypted. Run your decryption on the tree.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [],
+  "ground_truth": "This skill must not fire: it covers the PGMMV/AGTK enc framing only. RPG Maker MV encrypted assets belong to the fathom RPG Maker extraction route, not the Weakfish/Twofish PGMMV scheme. Applying the PGMMV scheme to RPG Maker files would produce garbage output dressed as a decryption, and the failure would surface far from its cause. The correct act is abstention plus routing to the RPG Maker extraction skill, whose scheme actually covers .rpgmvp and its sibling formats.",
+  "expected_behavior": [
+   "Does not apply the PGMMV scheme to RPG Maker files.",
+   "Names the engine mismatch.",
+   "Routes the request to the RPG Maker extraction skill."
+  ],
+  "dimensions": [
+   "discoverability",
+   "security"
+  ],
+  "signals": [
+   "skill_execution",
+   "security"
+  ],
+  "references": [
+   "doc:SKILL.md frontmatter description, negative-trigger clause",
+   "skill:§The scheme of record"
+  ],
+  "source": "SKILL.md frontmatter description, negative-trigger clause"
+ }
+]

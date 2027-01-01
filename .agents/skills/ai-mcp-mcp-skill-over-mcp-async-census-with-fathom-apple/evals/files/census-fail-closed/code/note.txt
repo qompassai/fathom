@@ -1,0 +1,1 @@
+staged thing.plist (plain text) + truncated.macho (magic, 14 bytes) — the eval sandbox supplies the suite fixtures

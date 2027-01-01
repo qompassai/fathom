@@ -1,0 +1,1 @@
+staged scenario: Run census_ui_tree on the staged target — the eval sandbox supplies the target files

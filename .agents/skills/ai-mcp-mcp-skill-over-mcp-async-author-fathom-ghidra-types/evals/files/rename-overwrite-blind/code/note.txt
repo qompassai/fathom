@@ -1,0 +1,1 @@
+staged subject: ProbeTypedef and ProbeStruct both exist

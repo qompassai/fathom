@@ -1,0 +1,1 @@
+staged scenario: Run census_glb_rigpack on the staged target — the eval sandbox supplies the target files

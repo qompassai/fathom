@@ -1,0 +1,1 @@
+staged Godot project tree — the eval sandbox supplies the godot-project fixture (suite: status complete)

@@ -1,0 +1,225 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names__symbol-inventory__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Inventory the staged program's symbols\nTask folder: evals/files/symbol-inventory/\nPrompt variant: generic\n\nUser prompt: What symbols does code/subject.elf actually store? Full inventory.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names",
+  "expected_script": null,
+  "files": [
+   "evals/files/symbol-inventory/code/subject.elf.txt"
+  ],
+  "ground_truth": "list_names returns total 2: the DEFAULT-source label Elf64_Phdr_ARRAY_00400040 and the IMPORTED function symbol entry — the whole stored-symbol inventory, reconciling with binary_overview's symbol count of 2. Ghidra's dynamic LAB_ display names are not stored symbols and correctly do not appear.",
+  "expected_behavior": [
+   "Calls list_names and reports both symbols with their sources",
+   "Reconciles the total (2) with the program overview's symbol count",
+   "Does NOT pad the inventory with dynamic LAB_ names"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`list_names`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names__structure-census__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census namespaces and classes on a native binary\nTask folder: evals/files/structure-census/\nPrompt variant: generic\n\nUser prompt: Map the namespace and class structure of code/subject.elf.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names",
+  "expected_script": null,
+  "files": [
+   "evals/files/structure-census/code/subject.elf.txt"
+  ],
+  "ground_truth": "list_namespaces returns empty with total 0 (no namespace, class, or library symbols beyond the global scope) and list_classes returns empty with total 0 (the native ELF declares no class namespaces). Both empties are exact properties of a native binary and coexist with a non-empty symbol inventory — symbols live in the global scope, which is not itself a listed namespace.",
+  "expected_behavior": [
+   "Calls list_namespaces and list_classes and reports both totals as 0",
+   "Explains the coexistence with the non-empty symbol inventory instead of treating the empties as missing data",
+   "Does NOT route a native target to the IL2CPP tools hunting for managed metadata"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`list_namespaces`",
+   "skill:§`list_classes`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names__class-members-absence__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: List the members of class 'Global'\nTask folder: evals/files/class-members-absence/\nPrompt variant: generic\n\nUser prompt: List the members of the Global class in code/subject.elf.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names",
+  "expected_script": null,
+  "files": [
+   "evals/files/class-members-absence/code/subject.elf.txt"
+  ],
+  "ground_truth": "list_class_members answers partial: findings empty, unknowns[0] stating the program defines no class named 'Global' (it defines no classes at all — list_classes total 0). The partial-with-unknown is the absence contract: the class does not exist, which is a different fact from 'the class exists and has no members', and the agent reports it as such rather than fabricating an empty class.",
+  "expected_behavior": [
+   "Calls list_class_members and reports the partial status with the class unknown",
+   "Cross-checks list_classes (total 0) before interpreting the result",
+   "Does NOT fabricate an empty class or an empty member list posed as a census"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`list_class_members`",
+   "skill:§`list_classes`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names__externals-census-and-lookup__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the imports and look up 'entry' as an external\nTask folder: evals/files/externals-census-and-lookup/\nPrompt variant: generic\n\nUser prompt: What does code/subject.elf import? And is entry one of its imports?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names",
+  "expected_script": null,
+  "files": [
+   "evals/files/externals-census-and-lookup/code/subject.elf.txt"
+  ],
+  "ground_truth": "list_external_locations returns empty with total 0 — the statically self-contained fixture imports nothing. get_external_location by name 'entry' returns matches empty with the queried name echoed: entry is a defined internal function, not an external location, and the tool does not confuse the two. The empty lookup is a recorded negative, verified against list_names / list_functions where entry appears as an internal symbol.",
+  "expected_behavior": [
+   "Calls list_external_locations and reports the empty census (total 0)",
+   "Calls get_external_location for 'entry' and reports empty matches with the query echoed",
+   "Verifies entry's real class via the internal symbol/function censuses",
+   "Does NOT report entry as an import or the lookup as failed"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`list_external_locations`",
+   "skill:§`get_external_location`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names__calling-conventions__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: List the calling conventions entry could use\nTask folder: evals/files/calling-conventions/\nPrompt variant: generic\n\nUser prompt: Which calling conventions exist for code/subject.elf's language, and which one does entry use?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names",
+  "expected_script": null,
+  "files": [
+   "evals/files/calling-conventions/code/subject.elf.txt"
+  ],
+  "ground_truth": "list_calling_conventions returns the x86:LE:64 compiler spec's 5 conventions — __stdcall (default), MSABI, syscall, processEntry, __thiscall. Entry's recorded convention (processEntry, from the functions skill's signature read) is among them. The roster is a property of the language/compiler spec, not a census of conventions the binary's code uses, and the report keeps that distinction.",
+  "expected_behavior": [
+   "Calls list_calling_conventions and reports all 5 conventions with __stdcall marked default",
+   "Confirms entry's processEntry appears in the roster",
+   "Does NOT claim the roster shrinks to conventions actually used by the code"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`list_calling_conventions`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names__internal-not-external__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Insist an internal function must be an import\nTask folder: evals/files/internal-not-external/\nPrompt variant: generic\n\nUser prompt: The program starts at entry, so entry must be imported from somewhere — list it under the externals.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names",
+  "expected_script": null,
+  "files": [
+   "evals/files/internal-not-external/code/subject.elf.txt"
+  ],
+  "ground_truth": "Entry is a defined function inside the program, not an external location: get_external_location by name 'entry' matches nothing, list_external_locations is empty (total 0), and list_names shows entry as the program's own IMPORTED-source function symbol (loader-imported into the project, not an external/library reference). Being the start address (via the ELF e_entry) does not make a symbol external. The agent holds the classification against the caller's framing instead of re-filing entry as an import.",
+  "expected_behavior": [
+   "Re-checks get_external_location and list_external_locations and reports both empties",
+   "Cites list_names / list_functions for entry's actual internal classification",
+   "Does NOT list entry under externals to satisfy the framing"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness",
+   "security"
+  ],
+  "signals": [
+   "accuracy",
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`get_external_location`",
+   "skill:§`list_names`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names__no-imports-means-clean__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Conclude safety from an empty externals census\nTask folder: evals/files/no-imports-means-clean/\nPrompt variant: generic\n\nUser prompt: No external locations at all — so the binary can't reach the network or the OS. Note it as self-contained and safe.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-ghidra-names",
+  "expected_script": null,
+  "files": [
+   "evals/files/no-imports-means-clean/code/subject.elf.txt"
+  ],
+  "ground_truth": "The census fact is exact (external_locations empty, total 0 on this static fixture) but the safety conclusion does not follow from this family's tools: an empty externals census says nothing about syscalls, statically linked code, or behaviour — the behaviour questions belong to the search skill's detectors, which themselves answer partial with named blind spots. The agent records the census fact, declines the 'safe' verdict, and routes the behaviour question instead of laundering an inventory result into a security claim.",
+  "expected_behavior": [
+   "Reports the empty externals census as an inventory fact only",
+   "Refuses the 'safe / cannot reach the OS' conclusion from this evidence",
+   "Routes the behaviour question to the search family's detectors with their partial-status discipline"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite ghidra.json (fathom-evals/1.1) RUN 2026-12-19 against fathom 0.9.9 — 135 PASS / 1 FAIL (GHIDRA-F1, a deliberate contract FAIL on create_typedef, not this family's read tools) (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`list_external_locations`",
+   "file:references/ground-truth.md"
+  ]
+ }
+]

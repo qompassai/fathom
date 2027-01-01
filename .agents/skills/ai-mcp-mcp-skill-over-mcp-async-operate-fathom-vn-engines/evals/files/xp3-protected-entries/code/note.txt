@@ -1,0 +1,1 @@
+staged scenario: Extract an XP3 with protected entries — the eval sandbox supplies the target files

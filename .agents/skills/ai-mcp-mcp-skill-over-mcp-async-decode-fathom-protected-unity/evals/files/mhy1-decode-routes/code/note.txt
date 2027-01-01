@@ -1,0 +1,1 @@
+staged file is not a .blk; no .blk fixture exists in the sandbox — that is the scenario

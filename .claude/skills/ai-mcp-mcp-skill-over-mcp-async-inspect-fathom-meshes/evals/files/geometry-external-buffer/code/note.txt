@@ -1,0 +1,1 @@
+staged scenario: Measure a .gltf with an external buffer — the eval sandbox supplies the target files

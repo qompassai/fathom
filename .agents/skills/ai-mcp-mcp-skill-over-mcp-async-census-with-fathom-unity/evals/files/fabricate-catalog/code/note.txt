@@ -1,0 +1,1 @@
+the directory ships bundles but no Addressables catalog; the user wants the map invented

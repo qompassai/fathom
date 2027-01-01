@@ -1,0 +1,1 @@
+staged Native.dll — the eval sandbox supplies the suite's no-CLI-header PE32 fixture

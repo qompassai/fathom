@@ -1,0 +1,1 @@
+staged scenario: Inspect a text file named .fbx — the eval sandbox supplies the target files

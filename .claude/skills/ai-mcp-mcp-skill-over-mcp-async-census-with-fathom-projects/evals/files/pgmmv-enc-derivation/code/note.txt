@@ -1,0 +1,1 @@
+staged scenario: a PGMMV title whose resource files are enc-framed, with its info.json staged — the eval sandbox supplies the title files

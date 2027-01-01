@@ -1,0 +1,1 @@
+staged scenario: Run inspect_system4_afa on the staged target — the eval sandbox supplies the target files

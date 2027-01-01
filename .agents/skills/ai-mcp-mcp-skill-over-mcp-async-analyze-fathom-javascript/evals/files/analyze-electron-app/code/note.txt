@@ -1,0 +1,1 @@
+staged app/ — the eval sandbox supplies the suite's crafted Electron fixture (package.json, main.js, preload.js, lib/util.js)

@@ -1,0 +1,1 @@
+staged file is plain text, not a PE image (no MZ signature)

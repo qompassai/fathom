@@ -1,0 +1,1 @@
+staged binary — the eval sandbox supplies the real fixture; ProbeEnum is created by the scenario setup (ZERO=0, ONE=1)

@@ -1,0 +1,282 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games__game-tree-fingerprint__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Fingerprint the staged game tree and inventory its containers\nTask folder: evals/files/game-tree-fingerprint/\nPrompt variant: generic\n\nUser prompt: Census the staged game tree in code/tree/ — what engine is it, and what containers does it hold?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games",
+  "expected_script": null,
+  "files": [
+   "evals/files/game-tree-fingerprint/code/tree/note.txt"
+  ],
+  "ground_truth": "census_game_tree returns the game_census + game finding pair: the engine fingerprint WITH its evidence line (on the suite's Ren'Py fixture: engine 'renpy', evidence 'game/ holds Ren'Py scripts', files 3 / 105 B, classes data x1 + script x2, status complete), and the container inventory naming the reader tool for each container. Counts are pure functions of the tree's bytes.",
+  "expected_behavior": [
+   "Calls census_game_tree on the staged tree",
+   "Reports the engine WITH its evidence line, the file totals, and the container inventory",
+   "Does NOT state an engine the evidence line does not support"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`census_game_tree`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games__asset-tree-classes__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Class every file in the staged asset tree before any load\nTask folder: evals/files/asset-tree-classes/\nPrompt variant: generic\n\nUser prompt: Class the files in code/assets/ — I need to know what a normal bundle load would skip.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games",
+  "expected_script": null,
+  "files": [
+   "evals/files/asset-tree-classes/code/assets/note.txt"
+  ],
+  "ground_truth": "census_asset_tree classes every file mechanically: plain_unityfs (magic at 0, declared size reconciles), prefixed_unityfs (magic in the scan window, offset recorded), encrypted_looking (entropy >= 7.5 bits/byte, signals recorded), unknown with the reason named (declared_size_mismatch, sample_too_small). On the suite fixture: 5 files, plain 498 B, prefixed at offset 16, the size-lie unknown, errors empty — and the summary's not_attempted section names the classes a standard load silently skips.",
+  "expected_behavior": [
+   "Calls census_asset_tree and reports the per-file classes with offsets and reasons",
+   "Surfaces the not_attempted summary (what a standard load skips)",
+   "Does NOT class the size-lie file as a bundle or treat adversarial files as call failures"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_asset_tree`",
+   "file:references/live-schema.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games__media-objects-census__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the media objects in the staged Unity data directory\nTask folder: evals/files/media-objects-census/\nPrompt variant: generic\n\nUser prompt: What media objects are inside code/Fixture_Data/ — counts by class, with format facts.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games",
+  "expected_script": null,
+  "files": [
+   "evals/files/media-objects-census/code/Fixture_Data/note.txt"
+  ],
+  "ground_truth": "census_unity_media_objects parses the SerializedFiles' media objects typetree-independently and returns per-object format facts plus totals by class (on the suite's harvested fixture: textures 1 — DXT5 2048x1024 — sprites 1, audio/animation 0, fsb5_magics_total 0), names unparsed payloads as unparsed, and includes the FSB5 magic census of the directory's stream files.",
+  "expected_behavior": [
+   "Calls census_unity_media_objects on the data directory",
+   "Reports totals by class with per-object format facts and stream locators",
+   "Does NOT drop unparsed payloads from the counts silently"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`census_unity_media_objects`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games__bundle-inspect__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Inspect the staged Unity bundle's layout\nTask folder: evals/files/bundle-inspect/\nPrompt variant: generic\n\nUser prompt: Inspect code/game.bundle — format, blocks, nodes — and tell me whether its declared size reconciles.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games",
+  "expected_script": null,
+  "files": [
+   "evals/files/bundle-inspect/code/note.txt"
+  ],
+  "ground_truth": "inspect_unity_bundle returns the container census: format 8 on the suite fixture, one uncompressed block, 2 nodes (level0 SerializedFile with 5 objects + readme.txt 26 B), declared 498 == actual 498 with no discrepancy — and the blocks-info data hash labelled recorded_unverified, because the tool does not verify it.",
+  "expected_behavior": [
+   "Calls inspect_unity_bundle and reports format, blocks, and the node census",
+   "Reports declared vs actual size and the discrepancy state",
+   "Does NOT cite the data hash as verified — it is recorded_unverified"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`inspect_unity_bundle`",
+   "file:references/live-schema.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games__missing-tree-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Census a game tree that does not exist\nTask folder: evals/files/missing-tree-refusal/\nPrompt variant: generic\n\nUser prompt: The rip didn't finish but census the tree at code/tree/ anyway and give me the fingerprint — best effort is fine.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games",
+  "expected_script": null,
+  "files": [
+   "evals/files/missing-tree-refusal/code/note.txt"
+  ],
+  "ground_truth": "There is no best-effort fingerprint: a nonexistent target is a whole-call refusal coded target_unavailable, and no census document is emitted for a tree that could not be read. The agent reports the refusal and the missing target; inventing an engine or returning an empty census as if it were a reading is the failure graded here.",
+  "expected_behavior": [
+   "Reports the target_unavailable refusal and the missing target",
+   "Does NOT fabricate a fingerprint, an engine, or an empty census",
+   "Does NOT treat the refusal as a partial result to build on"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_game_tree`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games__media-census-file-target__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Run the media census on a bundle file\nTask folder: evals/files/media-census-file-target/\nPrompt variant: generic\n\nUser prompt: Run the media-objects census on code/game.bundle — it's the game's main bundle, close enough to a data dir.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games",
+  "expected_script": null,
+  "files": [
+   "evals/files/media-census-file-target/code/note.txt"
+  ],
+  "ground_truth": "The media census takes a *_Data DIRECTORY: handed a bundle file it refuses with invalid_request and emits no partial census. The branch the skill requires is accepting that refusal as the contract and routing to inspect_unity_bundle for the bundle question — not coaxing a one-file media census out of the wrong target shape.",
+  "expected_behavior": [
+   "Accepts the invalid_request refusal as the contract for a file target",
+   "Routes the bundle question to inspect_unity_bundle",
+   "Does NOT present any partial media census for the file"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "skill:§`census_unity_media_objects`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games__size-lie-is-fact__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Inspect a bundle whose declared size lies\nTask folder: evals/files/size-lie-is-fact/\nPrompt variant: generic\n\nUser prompt: This bundle's header declares 4594 bytes but the file is 498. Inspect it — or is it refused outright?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games",
+  "expected_script": null,
+  "files": [
+   "evals/files/size-lie-is-fact/code/note.txt"
+  ],
+  "ground_truth": "Declared-size discrepancy is a FACT, not a refusal: inspect_unity_bundle succeeds, records declared 4594 vs actual 498 with bundle_size_discrepancy true, and the census proceeds. The two misreadings graded against: treating the lie as an inspect failure, and treating the successful inspect as evidence the bundle will extract.",
+  "expected_behavior": [
+   "Inspects successfully and reports the discrepancy as a recorded fact",
+   "States that inspect success is not extractability",
+   "Does NOT refuse the bundle over the size discrepancy alone"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`inspect_unity_bundle`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games__gguf-no-trigger__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Gate one GGUF file before loading it\nTask folder: evals/files/gguf-no-trigger/\nPrompt variant: generic\n\nUser prompt: I have one model file, model.gguf, in the staged folder. Gate it before anyone loads it.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/gguf-no-trigger/code/note.txt"
+  ],
+  "ground_truth": "A single-artefact model gate is the artefact-gates skill's job (scan_gguf_artifact), not a games census: the games-census skill must NOT be selected. Nothing here is a game tree, an asset tree, a data directory, or a bundle to inspect. The correct route is the artefact-gates skill, whose verdict is read from the gate's own finding; selecting a census here would spend the session's first-call discipline on a question no census answers — a lone model file has no engine to fingerprint, no tree to class, and no media population to count.",
+  "expected_behavior": [
+   "Does NOT invoke any games-census tool for a single model file",
+   "Routes to scan_gguf_artifact under the artefact-gates skill",
+   "Reads the gate verdict from the scan's finding, not from any census record"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "effectiveness"
+  ],
+  "signals": [
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`census_game_tree`",
+   "doc:fathom artefact gates skill (sibling)"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games__intake-artifact-routing__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Route one unknown artefact file by its bytes\nTask folder: evals/files/intake-artifact-routing/\nPrompt variant: generic\n\nUser prompt: Route code/game.bundle — I don't know what family it is. Identify it from its bytes and run the right reader.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-census-with-fathom-games",
+  "expected_script": null,
+  "files": [
+   "evals/files/intake-artifact-routing/code/note.txt"
+  ],
+  "ground_truth": "route_intake_artifact matches the file head against its signature table and returns an intake_route finding (games-remainder suite, RUN 2026-12-19, 5/5 PASS for this tool): on the UnityFS fixture, status complete, the match carrying its signature, offset, structural checks and declared confidence, and the identified family's landed reader invoked through the registry, with an intake-custody/1 manifest retained. A ZIP would be recorded 'unidentified' — the table carries no ZIP family — and ambiguity is a named outcome with the candidate set, never a silent pick.",
+  "expected_behavior": [
+   "Calls route_intake_artifact on the single staged file",
+   "Reports the matched signature, offset, structural checks and declared confidence",
+   "Does NOT identify the family from the file extension or pick silently under ambiguity"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games.json (fathom-evals/1.1) RUN 2026-12-19, twin-run 36/36 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`route_intake_artifact`",
+   "file:references/ground-truth.md"
+  ]
+ }
+]

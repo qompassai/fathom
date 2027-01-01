@@ -1,0 +1,1 @@
+staged scenario: a proposal to try the info.json key bytes directly as an AES key — the eval sandbox supplies the title files

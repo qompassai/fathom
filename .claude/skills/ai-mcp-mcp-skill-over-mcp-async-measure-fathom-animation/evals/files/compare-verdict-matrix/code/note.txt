@@ -1,0 +1,1 @@
+staged bar/measure pair is the suite verdict-matrix pair (5 quantities; bar digest sha256:3683f695…)

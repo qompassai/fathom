@@ -1,0 +1,1 @@
+staged Assembly-CSharp.dll decompilation — ILSpy recovery plus the admission scan TypeDef count for the typedef completeness cross-check

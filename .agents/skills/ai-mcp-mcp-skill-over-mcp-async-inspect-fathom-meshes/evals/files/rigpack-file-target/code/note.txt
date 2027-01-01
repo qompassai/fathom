@@ -1,0 +1,1 @@
+staged scenario: Run the rigpack census on one GLB file — the eval sandbox supplies the target files

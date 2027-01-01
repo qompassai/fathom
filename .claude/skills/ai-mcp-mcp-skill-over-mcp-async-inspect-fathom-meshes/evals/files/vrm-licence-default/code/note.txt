@@ -1,0 +1,1 @@
+staged scenario: Default an unrecognised VRM licence to MIT — the eval sandbox supplies the target files

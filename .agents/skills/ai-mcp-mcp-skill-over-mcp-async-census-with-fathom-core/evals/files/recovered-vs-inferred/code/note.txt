@@ -1,0 +1,1 @@
+staged scenario: a drama-format census whose commandIds are corpus-evidenced only — the eval sandbox supplies the census record

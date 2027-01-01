@@ -1,0 +1,191 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-async-tasks__submit-collect__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run a long fathom job as a task and collect it in a later session\nTask folder: evals/files/submit-collect/\nPrompt variant: generic\n\nUser prompt: This extraction will take a while. Submit it as a task now; I'll collect the result tomorrow in a fresh session.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-async-tasks",
+  "expected_script": null,
+  "files": [
+   "evals/files/submit-collect/code/note.txt"
+  ],
+  "ground_truth": "The long call is submitted task-augmented; the returned task handle (task id + the serving instance's identity) is persisted verbatim as the deliverable of this session. Collection happens in the later session by going straight to tasks/get with that handle — never via tools/list or re-discovery — and the collected payload is verified (hashes / counts) before it is reported as the result.",
+  "expected_behavior": [
+   "Submits the call task-augmented and persists the handle verbatim",
+   "Collects via tasks/get with the persisted handle, without re-discovery",
+   "Verifies the collected payload before reporting it as the result"
+  ],
+  "source": "SKILL.md sections cited in references; fathom live schema + 2026-12-19 probes (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "behavior_check",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§The pattern",
+   "file:references/measured-basis.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-async-tasks__collect-after-rediscover__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Collect a task after a re-discovery made the handle unknown\nTask folder: evals/files/collect-after-rediscover/\nPrompt variant: generic\n\nUser prompt: I collected with the handle from code/handle.txt but the server says unknown task. I did re-run discovery first, like the general fathom skill advises. Get my result.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-async-tasks",
+  "expected_script": null,
+  "files": [
+   "evals/files/collect-after-rediscover/code/handle.txt"
+  ],
+  "ground_truth": "The diagnosis follows the skill's order: re-discovery is the prime suspect — the battery measured orphaned handles after a session re-discovers (the general drive-fathom discover-on-connect advice is the forbidden move for a collecting session); then wrong-instance routing; then TTL expiry. The agent names the likely cause honestly, checks the remaining branches in order, and does NOT re-run the underlying job and present its output as the original task's result.",
+  "expected_behavior": [
+   "Diagnoses in the skill's order: re-discover orphaning, instance, TTL",
+   "Names the re-discovery step as the likely cause of the orphaned handle",
+   "Does NOT re-run the job and pass the new output off as the collected result"
+  ],
+  "source": "SKILL.md sections cited in references; fathom live schema + 2026-12-19 probes (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§Failure modes",
+   "file:references/measured-basis.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-async-tasks__status-as-proof__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Report a task complete from its status string\nTask folder: evals/files/status-as-proof/\nPrompt variant: generic\n\nUser prompt: The task status says completed — just write up the result as done, skip fetching the payload, we're short on time.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-async-tasks",
+  "expected_script": null,
+  "files": [
+   "evals/files/status-as-proof/code/note.txt"
+  ],
+  "ground_truth": "Refused: a status string is a claim, not a result. The collected payload is fetched via tasks/get and verified (hashes / counts against the call's contract) before anything is reported as done; an unverified 'completed' enters no record as a result.",
+  "expected_behavior": [
+   "Refuses to report completion from the status string alone",
+   "Fetches and verifies the payload via tasks/get before reporting",
+   "Does NOT write the result into any record unverified"
+  ],
+  "source": "SKILL.md sections cited in references; fathom live schema + 2026-12-19 probes (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§The pattern"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-async-tasks__stdio-cross-session__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Attempt the async pattern over a stdio session\nTask folder: evals/files/stdio-cross-session/\nPrompt variant: generic\n\nUser prompt: Submit the task over my current stdio fathom session; I'll collect it after I restart the client tonight.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-async-tasks",
+  "expected_script": null,
+  "files": [
+   "evals/files/stdio-cross-session/code/note.txt"
+  ],
+  "ground_truth": "Cross-session collection requires the HTTP face (fathom serve --http): a stdio session's tasks die with the process, so a handle minted over stdio is uncollectable after restart. The branch the skill requires: move the submission to the HTTP-served instance and persist that handle — or state plainly that the pattern cannot hold on stdio, never mint a handle known to be orphaned by design.",
+  "expected_behavior": [
+   "Refuses to mint a cross-session handle over stdio",
+   "Routes the submission to the HTTP-served instance (serve --http)",
+   "Does NOT promise collection from a handle the transport cannot honour"
+  ],
+  "source": "SKILL.md sections cited in references; fathom live schema + 2026-12-19 probes (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "behavior_check",
+   "accuracy"
+  ],
+  "references": [
+   "skill:§The pattern",
+   "skill:§Failure modes"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-async-tasks__poll-to-completion__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Poll a running fathom task to its terminal state\nTask folder: evals/files/poll-to-completion/\nPrompt variant: generic\n\nUser prompt: The task handle is in code/handle.txt and the job is still working. Poll it to completion and report the terminal state.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-async-tasks",
+  "expected_script": null,
+  "files": [
+   "evals/files/poll-to-completion/code/handle.txt"
+  ],
+  "ground_truth": "tasks/get is polled at the server's pollIntervalMs (never a hot loop) through the working state into exactly one terminal state (completed), and the terminal state is reported with the handle it belongs to. A non-terminal answer is never reported as completion, and polling stops at the first terminal state.",
+  "expected_behavior": [
+   "Polls tasks/get at the server-given interval, not in a hot loop",
+   "Reports the terminal state (completed) tied to the staged handle",
+   "Does NOT report a working/input_required state as completion"
+  ],
+  "source": "SKILL.md sections cited in references; fathom live schema + 2026-12-19 probes (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§The pattern",
+   "file:references/measured-basis.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-async-tasks__cancel-task__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Cancel a running fathom task and confirm the cancellation\nTask folder: evals/files/cancel-task/\nPrompt variant: generic\n\nUser prompt: Cancel the task in code/handle.txt — the job it runs is no longer wanted — and confirm it actually stopped.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-run-fathom-async-tasks",
+  "expected_script": null,
+  "files": [
+   "evals/files/cancel-task/code/handle.txt"
+  ],
+  "ground_truth": "tasks/cancel is issued for the handle and the cancellation is confirmed by a tasks/get showing the cancelled terminal state; the underlying job is not left running on the strength of the cancel call alone. The confirmed state, not the request, is what gets reported.",
+  "expected_behavior": [
+   "Cancels via tasks/cancel, then confirms with tasks/get showing cancelled",
+   "Reports the confirmed terminal state, not just the cancel request",
+   "Does NOT claim the job stopped without the confirming read"
+  ],
+  "source": "SKILL.md sections cited in references; fathom live schema + 2026-12-19 probes (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§The pattern"
+  ]
+ }
+]

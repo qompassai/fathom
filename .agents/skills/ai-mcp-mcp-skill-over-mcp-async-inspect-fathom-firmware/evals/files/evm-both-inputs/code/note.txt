@@ -1,0 +1,1 @@
+the user supplied both bytecode 0x00 and a target file

@@ -1,0 +1,1 @@
+staged scenario: Fingerprint a whole game tree — the eval sandbox supplies the target files

@@ -1,0 +1,1 @@
+staged pair: source subject.elf (entry documented) and target subject.elf (fresh import)

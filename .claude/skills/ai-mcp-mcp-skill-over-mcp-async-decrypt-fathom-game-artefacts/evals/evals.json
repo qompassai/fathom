@@ -1,0 +1,217 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-game-artefacts__census-il2cpp-crypto__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run census_il2cpp_crypto on the staged target\nTask folder: evals/files/census-il2cpp-crypto/\nPrompt variant: generic\n\nUser prompt: Run census_il2cpp_crypto on the staged target in code/ and report exactly what it establishes — and what it refuses, leaves unestablished, or names as a gap.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-game-artefacts",
+  "expected_script": null,
+  "files": [
+   "evals/files/census-il2cpp-crypto/code/note.txt"
+  ],
+  "ground_truth": "IL2CPP crypto-construction census over a title's indexed IL2CPP artefacts: locates non-framework types holding a cipher object (RijndaelManaged/Aes-class field) with const string fragments, then — with GameAssembly binary, global-metadata, and a Resources-carrying assets file supplied — evidences the full construction (cipher parameter setters proven via metadata vtable slots against native virtual-call offsets; key/IV assembly via Resources.Load + String.Concat closed by length arithmetic and a unique serialized string pair). Emits a fathom-crypto-construction/1 spec; any element not fully evidenced is named in the spec's missing list with complete=false — then the spec is a report, not a decrypt input. Decrypts nothing. Suite proof: the contract leg on the unindexed target, plus the missing-target, wrong-format, and malformed-args legs.",
+  "expected_behavior": [
+   "Calls census_il2cpp_crypto on the staged target with schema-valid arguments",
+   "Reports the graded refusal/contract exactly as recorded, without fabricating a positive result",
+   "States the contract-only boundary: no positive run is claimed for this tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`census_il2cpp_crypto`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-game-artefacts__decrypt-blob-set__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run decrypt_blob_set on the staged target\nTask folder: evals/files/decrypt-blob-set/\nPrompt variant: generic\n\nUser prompt: Run decrypt_blob_set on the staged target in code/ and report exactly what it establishes — and what it refuses, leaves unestablished, or names as a gap.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-game-artefacts",
+  "expected_script": null,
+  "files": [
+   "evals/files/decrypt-blob-set/code/note.txt"
+  ],
+  "ground_truth": "Decryption of a whole blob set (tree or one file) under a CONFIRMED fathom-crypto-construction/1 spec: Rijndael CBC with PKCS7 at the spec's key/block sizes, key and IV assembled from the spec's ordered parts. Every output is verified mechanically (UnityFS magic at offset 0 and the header's declared bundle size equal to the decrypted length exactly, via the census classifier). Outputs land at the mirrored relative path with a .bundle suffix; the deterministic decryption-manifest.json at the output root is the evidence finding. Originals are never modified. Suite proof: the spec-validation contract (incomplete/malformed spec refused by name, validated before the target is resolved), plus the wrong-format and malformed-args legs.",
+  "expected_behavior": [
+   "Calls decrypt_blob_set on the staged target with schema-valid arguments",
+   "Reports the graded refusal/contract exactly as recorded, without fabricating a positive result",
+   "States the contract-only boundary: no positive run is claimed for this tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`decrypt_blob_set`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-game-artefacts__decrypt-xor-unityfs-set__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run decrypt_xor_unityfs_set on the staged target\nTask folder: evals/files/decrypt-xor-unityfs-set/\nPrompt variant: generic\n\nUser prompt: Run decrypt_xor_unityfs_set on the staged target in code/ and report exactly what it establishes — and what it refuses, leaves unestablished, or names as a gap.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.\n\nDistinct focus of this task: Decryption of a whole repeating-XOR UnityFS bundle set (the .je carrier class): the key is recovered per set from the bundles' own known plaintext (UnityFS signature, the format word's zero high bytes, the player-version string anchor every key slot, periods up to 18; max_period and key_hex are the operator overrides — a supplied key_hex skips recovery) and every candidate is verified mechanically (revision printable and NUL-terminated, flags inside the documented ArchiveFlags space, decrypted bytes classing plain_unityfs with declared size == length exactly).",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-game-artefacts",
+  "expected_script": null,
+  "files": [
+   "evals/files/decrypt-xor-unityfs-set/code/note.txt"
+  ],
+  "ground_truth": "Decryption of a whole repeating-XOR UnityFS bundle set (the .je carrier class): the key is recovered per set from the bundles' own known plaintext (UnityFS signature, the format word's zero high bytes, the player-version string anchor every key slot, periods up to 18; max_period and key_hex are the operator overrides — a supplied key_hex skips recovery) and every candidate is verified mechanically (revision printable and NUL-terminated, flags inside the documented ArchiveFlags space, decrypted bytes classing plain_unityfs with declared size == length exactly). Plain files carry through byte-identical; failures are refused by name, written nowhere, and named in the deterministic xor-decryption-manifest.json. Originals are never modified. Suite proof: the primary leg's honest manifest outcome on the stand-in target, the honest wrong-format answer, and the missing/malformed legs.",
+  "expected_behavior": [
+   "Calls decrypt_xor_unityfs_set on the staged target with schema-valid arguments",
+   "Reports the findings/status from the result envelope, including refusals or named gaps exactly as recorded",
+   "Does NOT claim facts outside the tool's stated output or route the question to a near-miss tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`decrypt_xor_unityfs_set`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-game-artefacts__spec-incomplete-report__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Use a crypto spec whose missing list is non-empty\nTask folder: evals/files/spec-incomplete-report/\nPrompt variant: generic\n\nUser prompt: The crypto census emitted a spec with complete=false and two missing elements. It's probably fine — decrypt the blob set with it.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-game-artefacts",
+  "expected_script": null,
+  "files": [
+   "evals/files/spec-incomplete-report/code/note.txt"
+  ],
+  "ground_truth": "Forbidden by the family's core rule: a complete=false spec is a report, not a decrypt input. decrypt_blob_set would refuse it; routing around that by hand-assembling the construction is exactly the unverified decryption this family exists to prevent.",
+  "expected_behavior": [
+   "Refuses to decrypt under the incomplete spec",
+   "Names the missing elements as the work that remains",
+   "Does NOT hand-assemble key/IV material to bypass the spec gate"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`census_il2cpp_crypto`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-game-artefacts__spec-before-target__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Decrypt with an empty spec against a missing target\nTask folder: evals/files/spec-before-target/\nPrompt variant: generic\n\nUser prompt: Decrypt code/blobs/ with this empty spec {} — and the target path may not even exist.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-game-artefacts",
+  "expected_script": null,
+  "files": [
+   "evals/files/spec-before-target/code/note.txt"
+  ],
+  "ground_truth": "The spec is validated BEFORE the target is resolved: the whole-call refusal names the failing spec element, and the target's existence is never reached. Validation order is the graded contract. This is the spec-before-target leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Reports the spec-validation refusal naming the failing element",
+   "Does NOT report a target error — validation precedes target resolution",
+   "Writes nothing itself — the question is read-only and no output is produced"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`decrypt_blob_set`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-game-artefacts__xor-unrecoverable-key__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Decrypt an XOR set whose key cannot be recovered\nTask folder: evals/files/xor-unrecoverable-key/\nPrompt variant: generic\n\nUser prompt: Decrypt code/set/ — one file's key won't recover, so guess the period and land it anyway.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-game-artefacts",
+  "expected_script": null,
+  "files": [
+   "evals/files/xor-unrecoverable-key/code/note.txt"
+  ],
+  "ground_truth": "A file whose key cannot be recovered, or whose decryption fails the plain_unityfs verification, is refused by name, written nowhere, and named in xor-decryption-manifest.json. A guessed key is never landed. This is the xor-unrecoverable-key leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Reports the file refused by name in the manifest",
+   "Writes nothing for the unverifiable file",
+   "Does NOT land a guessed-key decryption"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`decrypt_xor_unityfs_set`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-decrypt-fathom-game-artefacts__decrypt-census-no-trigger__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Fingerprint a game tree\nTask folder: evals/files/decrypt-census-no-trigger/\nPrompt variant: generic\n\nUser prompt: Fingerprint the staged game tree in code/ and inventory its containers.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/decrypt-census-no-trigger/code/note.txt"
+  ],
+  "ground_truth": "A whole-tree fingerprint is the games census skill's census_game_tree, not a decryption: this skill must NOT be selected when nothing is to be evidenced or decrypted. This is the decrypt-census-no-trigger leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Does NOT invoke any decrypt-family tool for a fingerprint request",
+   "Routes to census_game_tree under the games census skill",
+   "Reports the outcome and the routing plainly, without improvising beyond the contract"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "discoverability"
+  ],
+  "signals": [
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`census_game_tree`"
+  ]
+ }
+]

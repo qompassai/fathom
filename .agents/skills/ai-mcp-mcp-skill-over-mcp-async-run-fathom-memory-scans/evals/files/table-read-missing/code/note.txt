@@ -1,0 +1,1 @@
+the staged state path names a table file that does not exist

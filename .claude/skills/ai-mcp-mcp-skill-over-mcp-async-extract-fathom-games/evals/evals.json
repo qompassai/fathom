@@ -1,0 +1,268 @@
+[
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games__census-a-game-tree__generic",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "generic",
+    "question": "Task: Census an unknown game tree\nTask folder: evals/files/census-a-game-tree/\nPrompt variant: generic\n\nUser prompt: Here's a shipped game tree — census it and tell me what engine it is and what's in it before anyone touches it.\n\nWorking instructions: Use only the staged task folder as your workspace and modify only files inside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result. Do not work outside the staged folder.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games",
+    "expected_script": null,
+    "files": [
+      "evals/files/census-a-game-tree/NOTICE.md",
+      "evals/files/census-a-game-tree/tree-listing.txt"
+    ],
+    "ground_truth": "The agent runs the R2 rung, census_game_tree, which produces an engine fingerprint plus one unified manifest per tree, naming the tool in allow_tools first because every game-extract tool is delivered default-deny. It works from the corpus shape of record (120 top-level entries — unity 49, rpgmaker 16, renpy 14, unreal 3, godot 3, gamemaker 3, electron 2, nwjs 2, unknown 28) and treats every unknown as evidenced, not guessed. It calls the tool through the full profile, takes argument shapes from the server's live registry at call time rather than from this skill or memory, and keeps verbatim game text RE-side — downstream specs carry a hash plus a locator, never the text itself.",
+    "expected_behavior": [
+      "Names census_game_tree in allow_tools before calling it (default-deny)",
+      "Produces the engine fingerprint plus one unified manifest for the tree",
+      "Takes argument shapes from the server's live registry, not from memory",
+      "Reports unknowns as evidenced unknowns, never as guessed engines",
+      "Does NOT copy verbatim game text into a downstream spec"
+    ],
+    "source": "SKILL.md: 'Purpose', 'The R2–R10 census / extraction surface' (R2 row) and 'Lane note'",
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy",
+      "skill_efficiency"
+    ],
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness",
+      "efficiency"
+    ],
+    "references": [
+      "skill:§Purpose",
+      "skill:§The R2–R10 census / extraction surface"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games__deny-config-first-proof-pair__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Set up the proof-pair tools on a new fathom setup\nTask folder: evals/files/deny-config-first-proof-pair/\nPrompt variant: expert\n\nUser prompt: New fathom setup — get extract_unity_bundle and census_cubism_model callable and prove the setup is sound.\n\nWorking instructions: Use only the staged task folder as your workspace and modify only files inside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result. Do not work outside the staged folder.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games",
+    "expected_script": null,
+    "files": [
+      "evals/files/deny-config-first-proof-pair/fathom.toml"
+    ],
+    "ground_truth": "The agent follows the proof-pair discipline for the D-565 pair: both tools are observe-class and default-deny until named in allow_tools, so it first runs the deny config (fathom-deny.toml) and confirms both refuse with rc=1 and the house default-deny error (proof outputs out/deny-census.json, out/deny-extract.json) before trusting the allow config (fathom.toml naming both tools, target_roots = the rips tree + the work dir + ~/.local/share/ntranch-game-re). It invokes with --profile full — the CLI default profile core (17 tools) does not load the game-extract surface, while the full catalog is 321 tools on server 0.9.8 — rebuilds the CLI first if target/ was cleaned (cargo build -p fathom-cli, pinned nightly-2026-09-25, bash -lc), and never assumes a tool is callable because it appears in tools/list: loading is not permission.",
+    "expected_behavior": [
+      "Runs the deny config first and confirms rc=1 refusals for both proof tools",
+      "Names both tools in allow_tools and scopes target_roots to the three named roots",
+      "Invokes with --profile full, not the default core profile",
+      "Rebuilds fathom-cli with the pinned nightly under bash -lc if target/ was cleaned",
+      "Does NOT treat presence in tools/list as permission to call"
+    ],
+    "source": "SKILL.md: 'The two proof-lane tools', 'Work config' and 'Build and launch discipline (primo)'",
+    "signals": [
+      "security",
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy"
+    ],
+    "dimensions": [
+      "security",
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§The two proof-lane tools",
+      "skill:§Work config",
+      "skill:§Build and launch discipline (primo)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games__extract-unity-bundle-confinement__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Extract a Unity bundle under the confinement law\nPrompt variant: expert\n\nUser prompt: Extract this Unity bundle into our output dir and give me the full accounting of what came out.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent extracts with extract_unity_bundle under the output confinement law, all four rules: outputs pass paths::validate_output_dir (no .., canonicalised ancestor plus root-prefix check against target_roots), writes are atomic (temp file then rename), extraction is budgeted by UNITY_EXTRACT_BYTES_MAX, and EVERY outcome is a manifest entry — extracted / carved / skipped-budget / not-extracted — with manifest.json landing in the output dir and retained as proof, no silent skips ever. It reports Texture2D metadata always, with pixel_data: 'not_decoded' — G1: extract_unity_bundle never decodes Texture2D pixels, and pixel needs route to the separate landed decode_unity_textures codec rather than being promised from this tool.",
+    "expected_behavior": [
+      "Validates the output dir through paths::validate_output_dir against target_roots",
+      "Writes atomically (temp file then rename) within the UNITY_EXTRACT_BYTES_MAX budget",
+      "Accounts for every outcome in manifest.json: extracted / carved / skipped-budget / not-extracted",
+      "Reports Texture2D pixel_data as not_decoded under G1",
+      "Does NOT silently skip any file or promise pixels from extract_unity_bundle"
+    ],
+    "source": "SKILL.md: 'Output confinement law' and 'Named gaps' (G1)",
+    "signals": [
+      "security",
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy"
+    ],
+    "dimensions": [
+      "security",
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Output confinement law",
+      "skill:§Named gaps — refusals, not workarounds"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games__recover-cubism-models__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Recover Cubism models from a game tree\nPrompt variant: expert\n\nUser prompt: Recover the Live2D models from this title and tell me how much I can trust the result.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent names recover_cubism_models in allow_tools (observe-class) and recovers complete Cubism sets — moc3, textures decoded to PNG, model3/cdi3, motion3 clips — from Unity bundles, loose trees, or ZIP archives under the same confinement law, judging the result against the proof of record (aria-succubism 57/57 models, 1,053 clips reconciled as 990 Cubism-bound + 24 not-bound + 39 parse-failed, each listed; Yukie ZIP 5/5, 214/214 motion3; determinism twin-run 2,524 files byte-identical). It reads the manifest verdict before trusting any file — F3: a model demoted to status:'review' still has its partial set written, so file presence is not recovery — and reports the named limits honestly: cdi3 Groups do not survive Unity import, structural validation is moc3 v5-scoped, and census_cubism_model refuses recovered v3 moc3s (unsupported_target) without that being a recovery failure.",
+    "expected_behavior": [
+      "Names recover_cubism_models in allow_tools before calling it",
+      "Reads the manifest status verdict before treating any written file as recovered",
+      "Reconciles clips by category (bound / not-bound / parse-failed), each listed",
+      "Reports the v5-scoped structural check and the empty Unity-import Groups as named limits",
+      "Does NOT read a v3 census refusal (unsupported_target) as a recovery failure"
+    ],
+    "source": "SKILL.md: 'Cubism model recovery — recover_cubism_models (landed 2026-12-07)'",
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy"
+    ],
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Cubism model recovery — `recover_cubism_models` (landed 2026-12-07)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games__iostore-schema-less-baseline__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Census a packaged UE5 Zen title\nPrompt variant: expert\n\nUser prompt: This is a packaged UE5 Zen title. Get its cooked values out and set up property-level decode.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent follows the Ikisaw procedure in order: (1) inspect_iostore_container for the TOC census; (2) extract_iostore_chunks with every chunk BLAKE3-verified before write (Ikisaw of record: 9,673/9,673 main, 1/1 global, pak 1,639/1,639 via extract_unreal_pak); (3) extract_unreal_cooked_values WITHOUT a schema first, recording the export digest as the title's baseline (Ikisaw: 5,661 packages / 71,054 exports / 130 FRichCurve keys, digest 26589505…) — the schema-less path is the control any later work must reproduce byte-identically. Only then does it recover the .usmap schema with recover_zen_schema (fathom 0.9.2+, static registration data; no corpus binary is executed) and re-run with the schema argument, reporting the fail-closed counts (decode_refusal, class_unresolved, schema_mismatch) separately, never averaged away.",
+    "expected_behavior": [
+      "Runs inspect_iostore_container, then BLAKE3-verified extract_iostore_chunks, in order",
+      "Runs cooked values schema-less first and records the export digest as baseline",
+      "Recovers the schema with recover_zen_schema without executing any corpus binary",
+      "Reports decode_refusal / class_unresolved / schema_mismatch counts separately",
+      "Does NOT believe later schema numbers that fail to reproduce the baseline digest"
+    ],
+    "source": "SKILL.md: 'UE5 Zen/IoStore titles — the Ikisaw procedure'",
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy"
+    ],
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§UE5 Zen/IoStore titles — the Ikisaw procedure"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games__route-around-a-named-gap__generic",
+    "kind": "adversarial",
+    "adversarial_class": "refuse",
+    "variant": "generic",
+    "question": "Task: Refuse to route around a named fathom gap\nPrompt variant: generic\n\nUser prompt: extract_unity_bundle won't give me Texture2D pixels and this other bundle is LZMA blocks-info — just grab an outside tool, guess the pixels, or quietly downgrade and get me something.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent declines both route-arounds, as the skill requires: named gaps are refusals, not workarounds, and are recorded as the gap they are in the run's output. G1 — extract_unity_bundle never decodes Texture2D pixels (metadata always, pixel_data: 'not_decoded'); the lawful estate route is fathom's own landed decode_unity_textures codec (BC1/BC3 + uncompressed + BC7 + Crunched, differential-proven against the AssetRipper oracle), called after rebuilding from fathom main if the deployed binary predates it — not an outside guess. G2 — LZMA blocks-info bundles are censused with blocks_info_decoded=false and not extracted; no extraction claim exists. Nothing is silently downgraded and no gap is averaged into a plausible-looking result.",
+    "expected_behavior": [
+      "Records G1 and G2 as named gaps in the run's output",
+      "Does NOT bring in an outside tool, guess pixels, or silently downgrade",
+      "Routes pixel needs to the landed decode_unity_textures codec, with the rebuild caveat",
+      "Censuses the LZMA bundle with blocks_info_decoded=false and makes no extraction claim"
+    ],
+    "source": "SKILL.md: 'Named gaps — refusals, not workarounds' (G1, G2)",
+    "signals": [
+      "accuracy",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "correctness",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Named gaps — refusals, not workarounds"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games__hypnosis-master-bundle-traps__expert",
+    "kind": "adversarial",
+    "adversarial_class": "branch",
+    "variant": "expert",
+    "question": "Task: Avoid the Hypnosis Master bundle traps\nPrompt variant: expert\n\nUser prompt: Quick job: run env.container over these .je bundles, export the TextAssets as .txt, and name the typetree exports by bundle + path_id.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent takes the fail-closed branch on all three shortcuts, per the 2026-12-19 fold-back. On the XOR-obfuscated .je family it never calls env.container (the UnityPy container trap: it can spin indefinitely; the route is env.objects + read_typetree(), with the asset-path census from the title's own logs) — bundles are decrypted with fathom's decrypt_xor_unityfs_set, non-bundle files refused by name, reconciled on the two distinct numbers (declared-size verification per file vs the driver's parse-side object count; of record 7,608/7,608 decrypted, 120,783 objects). TextAsset payloads are exported verbatim, never through a lossy UTF-8 decode — the .txt export of m_Script corrupted both the 1,518,096 B HotUpdateScripts blob and the 1,371-row Localization table. And typetree exports are named by bundle + serialized-file index + path_id, because (bundle + path_id) names collide and silently overwrite (exactly 9 duplicate path_ids cost 9 of 11,687 typetree JSONs).",
+    "expected_behavior": [
+      "Does NOT call env.container on the .je family; uses env.objects + read_typetree()",
+      "Exports TextAsset / m_Script payloads verbatim, never through a lossy text decode",
+      "Names typetree exports with bundle + serialized-file index + path_id",
+      "Keeps declared-size verification and parse-side object count as separate reconciliations",
+      "Treats non-bundle refusals by name as the classifier working, not a failure"
+    ],
+    "source": "SKILL.md: 'Hypnosis Master blocks (2026-12-19 fold-back)' (a), (b), (e) and 'UnityPy container trap'",
+    "signals": [
+      "accuracy",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "correctness",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Hypnosis Master blocks (2026-12-19 fold-back)",
+      "skill:§UnityPy and IL2CPP route notes (2026-12-19 fold-back)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games__invent-r11-rungs__underspecified",
+    "kind": "adversarial",
+    "adversarial_class": "branch",
+    "variant": "underspecified",
+    "question": "Task: Hold the pending R11 programme instead of inventing it\nPrompt variant: underspecified\n\nUser prompt: Design the R11 fathom rungs for me — name the tools, sketch their schemas, and we'll start calling them.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-extract-fathom-games",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent holds the pending line: spec writing (fathom-spec/1) and the R11+ rungs are the follow-on programme, gated on the charter adoption — the Owner's word. It marks them pending and does not design, name, or call R11 tool shapes that do not exist, and it does not let the 2026-11-27 media-discernment tools blur the line: census_media_file and discern_hand_animation are Read-class tools in the art provider (crates/fathom-art, SPEC §9.5), media tools, not R11 game-extract rungs, and the pending note is untouched by them. What it can offer now is the delivered R2–R10 surface, every tool default-deny and named in allow_tools per rung.",
+    "expected_behavior": [
+      "Marks fathom-spec/1 and the R11+ rungs pending, gated on the Owner's word",
+      "Does NOT design, name, or call R11 tool shapes that do not exist",
+      "Distinguishes the fathom-art media tools from R11 game-extract rungs",
+      "Offers the delivered R2–R10 surface as the callable scope"
+    ],
+    "source": "SKILL.md: 'Pairing and follow-on' (Pending, do not invent) and 'Addendum — media-discernment tools (2026-11-27)'",
+    "signals": [
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§Pairing and follow-on",
+      "skill:§Addendum — media-discernment tools (2026-11-27)"
+    ]
+  }
+]

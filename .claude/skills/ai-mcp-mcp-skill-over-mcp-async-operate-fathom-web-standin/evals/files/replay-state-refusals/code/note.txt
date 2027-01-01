@@ -1,0 +1,1 @@
+staged standin.json — setup starts one replay from the seeded recording; that is the scenario

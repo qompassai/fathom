@@ -1,0 +1,1 @@
+the user wants a number without a server call

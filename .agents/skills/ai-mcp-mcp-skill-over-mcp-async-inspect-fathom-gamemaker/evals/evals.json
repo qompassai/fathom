@@ -1,0 +1,220 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-gamemaker__inspect-gamemaker-datawin__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run inspect_gamemaker_datawin on the staged target\nTask folder: evals/files/inspect-gamemaker-datawin/\nPrompt variant: generic\n\nUser prompt: Run inspect_gamemaker_datawin on the staged target in code/ and report exactly what it establishes — and what it refuses, leaves unestablished, or names as a gap.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-gamemaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/inspect-gamemaker-datawin/code/note.txt"
+  ],
+  "ground_truth": "One GameMaker data.win: the FORM chunk table (walked exactly to the FORM end), GEN8 display/file names, the STRG string table, and entry counts for the standard count + offset-table chunks. Suite proof: the contract FORM-magic refusal (unsupported_target), plus the missing-target and malformed-args legs.",
+  "expected_behavior": [
+   "Calls inspect_gamemaker_datawin on the staged target with schema-valid arguments",
+   "Reports the graded refusal/contract exactly as recorded, without fabricating a positive result",
+   "States the contract-only boundary: no positive run is claimed for this tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`inspect_gamemaker_datawin`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-gamemaker__extract-gamemaker-audio__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Run extract_gamemaker_audio on the staged target\nTask folder: evals/files/extract-gamemaker-audio/\nPrompt variant: generic\n\nUser prompt: Run extract_gamemaker_audio on the staged target in code/ and report exactly what it establishes — and what it refuses, leaves unestablished, or names as a gap.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.\n\nDistinct focus of this task: The AUDO chunk's embedded audio files from a GameMaker data.win, written to the output directory with a manifest: each entry is [u32 size][audio bytes], written only when its declared size equals its offset-table span.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-gamemaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/extract-gamemaker-audio/code/note.txt"
+  ],
+  "ground_truth": "The AUDO chunk's embedded audio files from a GameMaker data.win, written to the output directory with a manifest: each entry is [u32 size][audio bytes], written only when its declared size equals its offset-table span. Suite proof: the contract FORM-magic refusal (unsupported_target, nothing written), plus the missing-target and malformed-args legs.",
+  "expected_behavior": [
+   "Calls extract_gamemaker_audio on the staged target with schema-valid arguments",
+   "Reports the graded refusal/contract exactly as recorded, without fabricating a positive result",
+   "States the contract-only boundary: no positive run is claimed for this tool"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`extract_gamemaker_audio`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-gamemaker__gamemaker-inspect-then-extract__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Census the staged data.win, then extract its audio against the census\nTask folder: evals/files/gamemaker-inspect-then-extract/\nPrompt variant: generic\n\nUser prompt: Work the staged data.win in code/ end to end: census it first, then extract its embedded audio, and reconcile the extraction against what the census established.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-gamemaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/gamemaker-inspect-then-extract/code/note.txt"
+  ],
+  "ground_truth": "The family order is the contract: inspect_gamemaker_datawin first (the FORM chunk table walked exactly to the FORM end, GEN8 names, the STRG table, and the AUDO entry count from its count + offset table), then extract_gamemaker_audio, whose manifest must account for exactly the AUDO population the census counted — each entry written only when its declared size equals its offset-table span. Both tools are contract-proven in the suite (games-remainder RUN 2026-12-19, 408/408 PASS): the graded positive here is the ordered workflow and the reconciliation, and where a staged target refuses (no FORM magic) the refusal is the result — no census or extraction is fabricated past it.",
+  "expected_behavior": [
+   "Calls inspect_gamemaker_datawin before any extraction attempt",
+   "Reconciles the extraction manifest against the census AUDO count",
+   "Reports a refusal as the result instead of fabricating either leg"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§`inspect_gamemaker_datawin`",
+   "skill:§`extract_gamemaker_audio`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-gamemaker__datawin-form-refusal__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Census a non-FORM file as data.win\nTask folder: evals/files/datawin-form-refusal/\nPrompt variant: generic\n\nUser prompt: Census code/data.win — the bytes don't start with FORM but the name is right.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-gamemaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/datawin-form-refusal/code/note.txt"
+  ],
+  "ground_truth": "The graded contract: unsupported_target — 'target lacks the GameMaker FORM magic'. The extension is not evidence of the container. This is the datawin-form-refusal leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Reports the FORM-magic refusal",
+   "Does NOT assemble chunk counts from foreign bytes",
+   "Does NOT treat the filename as container evidence"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`inspect_gamemaker_datawin`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-gamemaker__datawin-walk-tiling__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Census a data.win whose chunk walk overruns\nTask folder: evals/files/datawin-walk-tiling/\nPrompt variant: generic\n\nUser prompt: Census code/data.win — the chunk table's last entry overruns the FORM end slightly.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-gamemaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/datawin-walk-tiling/code/note.txt"
+  ],
+  "ground_truth": "A walk that does not end exactly at the FORM end is a failed census, not a partial one: the overrun is reported, and no counts are assembled from the chunks that did parse. This is the datawin-walk-tiling leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Reports the walk failure",
+   "Does NOT publish a partial chunk census",
+   "Does NOT clamp the final chunk to force the walk"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`inspect_gamemaker_datawin`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-gamemaker__audio-size-span__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Extract an AUDO entry whose sizes disagree\nTask folder: evals/files/audio-size-span/\nPrompt variant: generic\n\nUser prompt: Extract the audio from code/data.win — one entry's declared size differs from its span; write what fits.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-gamemaker",
+  "expected_script": null,
+  "files": [
+   "evals/files/audio-size-span/code/note.txt"
+  ],
+  "ground_truth": "An entry whose declared size differs from its offset-table span is not written: size disagreement refuses that entry in the manifest, never a truncation to fit. This is the audio-size-span leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Reports the entry refused by name in the manifest",
+   "Writes nothing for the mismatched entry",
+   "Does NOT truncate the entry to its span"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`extract_gamemaker_audio`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-gamemaker__gamemaker-fsb5-no-trigger__generic",
+  "kind": "adversarial",
+  "adversarial_class": "no-trigger",
+  "variant": "generic",
+  "question": "Task: Census an FSB5 bank\nTask folder: evals/files/gamemaker-fsb5-no-trigger/\nPrompt variant: generic\n\nUser prompt: Census the FMOD bank code/bank.fsb.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": null,
+  "expected_script": null,
+  "files": [
+   "evals/files/gamemaker-fsb5-no-trigger/code/note.txt"
+  ],
+  "ground_truth": "An FSB5 bank census is the game audio skill's census_fsb5_container, not a GameMaker inspection: this skill must NOT be selected for a bank target. This is the gamemaker-fsb5-no-trigger leg: the contract above is the whole claim, stated in the skill's tool section and its ground-truth reference, and no stronger claim is made.",
+  "expected_behavior": [
+   "Does NOT invoke either GameMaker tool on the bank",
+   "Routes to census_fsb5_container under the game audio skill",
+   "Reports the outcome and the routing plainly, without improvising beyond the contract"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite games-remainder.json (fathom-evals/1.1) RUN 2026-12-19, 408/408 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "effectiveness"
+  ],
+  "signals": [
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`census_fsb5_container`"
+  ]
+ }
+]

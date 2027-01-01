@@ -1,0 +1,1 @@
+staged scenario: Census an FSB5 bank — the eval sandbox supplies the target files

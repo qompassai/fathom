@@ -1,0 +1,1 @@
+staged scenario: Verify RPA content from segment hashes — the eval sandbox supplies the target files

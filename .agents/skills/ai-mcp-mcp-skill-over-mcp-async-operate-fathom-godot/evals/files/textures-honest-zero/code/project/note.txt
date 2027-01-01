@@ -1,0 +1,1 @@
+staged fixture texture.ctex — the suite run accounted 0 decodable textures; that is the scenario

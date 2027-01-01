@@ -1,0 +1,1 @@
+staged scenario: Census the exception directory of a text stand-in — the eval sandbox supplies the target files

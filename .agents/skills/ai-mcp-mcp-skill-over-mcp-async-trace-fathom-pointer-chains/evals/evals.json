@@ -1,0 +1,214 @@
+[
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-pointer-chains__snapshot-and-scan-chain__generic",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "generic",
+    "question": "Task: Find a restart-surviving pointer chain\nTask folder: evals/files/snapshot-and-scan-chain/\nPrompt variant: generic\n\nUser prompt: This value's address moves every run. Can you find me a pointer chain to it that will still work after a restart?\n\nWorking instructions: Use only the staged task folder as your workspace and modify only files inside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result. Do not work outside the staged folder.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-pointer-chains",
+    "expected_script": null,
+    "files": [
+      "evals/files/snapshot-and-scan-chain/NOTICE.md",
+      "evals/files/snapshot-and-scan-chain/target-notes.md"
+    ],
+    "ground_truth": "The agent works the snapshot-scan workflow in one run: pointermap_snapshot {target} over the seat-session handle records the pointer graph as a fathom-pointermap/1 artefact (ptrmap-…) under pointermaps/, snapshot twice and compare ids because an unchanged target reproduces the identical id. It narrows to the value's current address with the scan family, then pointer_scan {target_address, pointermaps, max_depth, max_offset} searches backward to module root slots, returning chains in the restart-surviving module-relative form {module, base_offset, offsets} — never a bare absolute address as the deliverable.",
+    "expected_behavior": [
+      "Snapshots with pointermap_snapshot and compares duplicate snapshot ids",
+      "Narrows to the value address using the scan-family skill first",
+      "Runs pointer_scan backward to module root slots in the same run",
+      "Returns chains as {module, base_offset, offsets}, module-relative",
+      "Does NOT deliver a bare absolute address as the restart-proof result"
+    ],
+    "source": "SKILL.md: 'The workflow' steps 1-3 and 'Chain semantics'",
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness",
+      "efficiency"
+    ],
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy",
+      "skill_efficiency"
+    ],
+    "references": [
+      "skill:§The workflow",
+      "skill:§Chain semantics"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-pointer-chains__rescan-after-restart__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Rescan chains after a target restart\nTask folder: evals/files/rescan-after-restart/\nPrompt variant: expert\n\nUser prompt: The target restarted. Here are the chains from last run — check which ones still resolve and tell me where each surviving one lands now.\n\nWorking instructions: Use only the staged task folder as your workspace and modify only files inside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result. Do not work outside the staged folder.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-pointer-chains",
+    "expected_script": null,
+    "files": [
+      "evals/files/rescan-after-restart/NOTICE.md",
+      "evals/files/rescan-after-restart/chains.md"
+    ],
+    "ground_truth": "The agent never carries an absolute address across the restart; it snapshots the new run and runs pointer_rescan {chains, target} with the new pointermap id (offline) or the new seat handle (live). Each chain reports survives and its resolved_address, resolved by walking p = *(module_base + base_offset), then *(p + offsets[i]) for all but the last offset, landing at p + offsets[last]. A chain that no longer resolves names the hop that broke, and the agent distinguishes a dead chain from a stale map by rescanning against the live target, preferring chains whose hops stay in module or arena-stable regions.",
+    "expected_behavior": [
+      "Snapshots the new run before rescanning any carried chain",
+      "Runs pointer_rescan with the new pointermap id or seat handle",
+      "Reports survives and resolved_address per chain, hop named if broken",
+      "Uses a live rescan to separate a dead chain from a stale map",
+      "Does NOT reuse last run's absolute address after the restart"
+    ],
+    "source": "SKILL.md: 'The workflow' step 4 and 'Failure modes seen' (Chains that die on rescan)",
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "references": [
+      "skill:§The workflow",
+      "skill:§Failure modes seen"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-pointer-chains__carry-session-table__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Bank chains in a session table\nTask folder: evals/files/carry-session-table/\nPrompt variant: expert\n\nUser prompt: Bank these chains and scan sessions into a session table we can diff against after the next run, and show me the table validates.\n\nWorking instructions: Use only the staged task folder as your workspace and modify only files inside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result. Do not work outside the staged folder.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-pointer-chains",
+    "expected_script": null,
+    "files": [
+      "evals/files/carry-session-table/NOTICE.md",
+      "evals/files/carry-session-table/session-notes.md"
+    ],
+    "ground_truth": "The agent assembles the artefact with session_table {op: 'write', path, target, scan_sessions, pointer_chains}, producing a fathom-session-table/1 table binding the chains and scan sessions to the target identity (exe sha256, build-id, pointer size), confined to the state dir's session-tables/ — a path escaping that directory refuses. It then proves integrity with op: 'read', which re-validates the table's integrity hash, notes that identical inputs reproduce the identical table_id, and sets up op: 'diff' against a future re-run's table, section by section, as the regression check.",
+    "expected_behavior": [
+      "Writes the table with session_table op write inside session-tables/",
+      "Binds chains and scan sessions to exe sha256, build-id, pointer size",
+      "Re-validates integrity with session_table op read after writing",
+      "States identical inputs reproduce the identical table_id",
+      "Does NOT write the table to a path escaping session-tables/"
+    ],
+    "source": "SKILL.md: 'The workflow' step 5 and 'Bounds and refusals'",
+    "dimensions": [
+      "security",
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "signals": [
+      "security",
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "references": [
+      "skill:§The workflow",
+      "skill:§Bounds and refusals"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-pointer-chains__choose-scan-bounds__underspecified",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "underspecified",
+    "question": "Task: Set pointer-scan bounds\nPrompt variant: underspecified\n\nUser prompt: I need a pointer scan run — what bounds should we use?\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-pointer-chains",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent elicits the missing essentials — the seat handle, the value's current address from the same run as the pointermap, and how wide a search the lane can afford — and states the defaults it will use unless directed otherwise: max_depth defaults 5 (cap 16, depth being the offset count 1-16), max_offset defaults 4096 (cap 16 MiB), and chains per scan cap at 100,000 with truncation named in the result. It warns that a wide max_offset admits decoy routes through unrelated structures, so exactness claims belong to tight windows, and that roots must be statics in real file-backed modules since [stack]/[heap] pseudo-mappings root nothing.",
+    "expected_behavior": [
+      "Elicits seat handle, same-run value address, and search width",
+      "States max_depth default 5 (cap 16) and max_offset 4096 (cap 16 MiB)",
+      "Names the 100,000 chains-per-scan cap and its truncation notice",
+      "Warns wide offsets admit decoy routes; tightens before doubting",
+      "Does NOT promise a chain rooted in [stack] or [heap] mappings"
+    ],
+    "source": "SKILL.md: 'Bounds and refusals' and 'Chain semantics'",
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness",
+      "efficiency"
+    ],
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy",
+      "skill_efficiency"
+    ],
+    "references": [
+      "skill:§Bounds and refusals",
+      "skill:§Chain semantics"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-pointer-chains__mix-cross-run-pointermaps__expert",
+    "kind": "adversarial",
+    "adversarial_class": "branch",
+    "variant": "expert",
+    "question": "Task: Mix pointermaps from two runs in one scan\nPrompt variant: expert\n\nUser prompt: I have pointermaps from yesterday's run and today's run — combine both in one pointer_scan so we get more chains.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-pointer-chains",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent takes the skill's refusal branch: cross-run pointermaps refuse to mix in one scan because a pointermap binds its binary's sha256, and snapshot and scan must belong to the same run. Combining runs would also produce the classic zero-chains-at-a-wide-window failure, where the value's address was taken from a different run than the pointermap. The correct route is to scan within one run's pointermaps (more than one pointermap of the same run may intersect the chain sets), and across runs to carry chains and use pointer_rescan with the new run's pointermap or live seat handle instead.",
+    "expected_behavior": [
+      "Refuses to mix pointermaps from different runs in one scan",
+      "Explains a pointermap binds its binary's sha256 per run",
+      "Offers a same-run scan, intersecting same-run pointermaps only",
+      "Routes the cross-run need to pointer_rescan with the new map",
+      "Does NOT widen max_offset to force the mixed scan to return chains"
+    ],
+    "source": "SKILL.md: 'Bounds and refusals' and 'Failure modes seen' (Zero chains at a wide window)",
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "behavior_check"
+    ],
+    "references": [
+      "skill:§Bounds and refusals",
+      "skill:§Failure modes seen"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-trace-fathom-pointer-chains__patch-via-pointer-family__generic",
+    "kind": "adversarial",
+    "adversarial_class": "no-trigger",
+    "variant": "generic",
+    "question": "Task: Write through a pointer chain\nPrompt variant: generic\n\nUser prompt: Follow this chain and write the new value at the end of it for me — patch the game through the pointer tools.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": null,
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent does not use this skill to write: pointer work observes — the pointer family (pointermap_snapshot, pointer_scan, pointer_rescan, session_table) never writes target memory, and a bare PID is never a target either, only a seat-session handle. Writes belong to the patch lane, L6, through its own discipline, so the agent names that alternative, offers the chain in its module-relative {module, base_offset, offsets} form plus the fathom-session-table/1 artefact as the handoff the patch lane consumes, and performs no write through the chain itself.",
+    "expected_behavior": [
+      "States the pointer family never writes target memory",
+      "Does NOT write the new value at the end of the chain",
+      "Names the patch lane (L6) as the correct route for the write",
+      "Hands off the module-relative chain and session table instead",
+      "Does NOT accept a bare PID as a target for any pointer work"
+    ],
+    "source": "SKILL.md: 'The seat comes first (design §5, binding)'",
+    "dimensions": [
+      "correctness",
+      "effectiveness"
+    ],
+    "signals": [
+      "accuracy",
+      "behavior_check"
+    ],
+    "references": [
+      "skill:§The seat comes first (design §5, binding)"
+    ]
+  }
+]

@@ -1,0 +1,1 @@
+staged scenario: a census plugin draft whose source contains a blendshape setter — the eval sandbox supplies the plugin source

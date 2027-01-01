@@ -1,0 +1,1 @@
+staged scenario: Census a non-FORM file as data.win — the eval sandbox supplies the target files

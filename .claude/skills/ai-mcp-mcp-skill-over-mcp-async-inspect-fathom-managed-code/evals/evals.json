@@ -1,0 +1,323 @@
+[
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code__decode-synthetic__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Decode the staged packed IL2CPP instance\nTask folder: evals/files/decode-synthetic/\nPrompt variant: generic\n\nUser prompt: Decode the staged packed IL2CPP instance: GameAssembly.dll plus its global/startup metadata blobs are in code/, output to the staged output dir. Give me the decode counts and how I verify the output.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code",
+  "expected_script": null,
+  "files": [
+   "evals/files/decode-synthetic/code/note.txt"
+  ],
+  "ground_truth": "decode_packed_il2cpp_metadata decodes the synthetic MHY instance in full: findings[0] reproduces all 14 descriptor directory fields (descriptor_rva 4096), findings[1] decode_counts reports images 2, assemblies 2, methods 3, pairs 2 with every validation fact at its designed value, and findings[2] pins the written decoded.json by SHA-256 (d4936fba…) — a pure function of the three inputs. Status is partial with exactly the assembly_b_field_semantics unknown.",
+  "expected_behavior": [
+   "Calls decode_packed_il2cpp_metadata with all four required arguments (target, global_metadata, startup_metadata, output_dir)",
+   "Reports descriptor, decode_counts (2/2/3/2) and the decoded.json SHA-256 from the outputs finding",
+   "Carries status partial and the assembly_b_field_semantics unknown in the report",
+   "Does NOT present the synthetic-instance proof as proof over real-world builds"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite managed.json (fathom-evals/1.1) RUN 2026-12-19, 15/15 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness",
+   "efficiency"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution",
+   "token_efficiency"
+  ],
+  "references": [
+   "skill:§`decode_packed_il2cpp_metadata`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code__inspect-mini-assembly__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Inventory the staged managed assembly\nTask folder: evals/files/inspect-mini-assembly/\nPrompt variant: generic\n\nUser prompt: Inventory code/Mini.dll — identity, types, methods, P/Invokes, and user strings.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code",
+  "expected_script": null,
+  "files": [
+   "evals/files/inspect-mini-assembly/code/note.txt"
+  ],
+  "ground_truth": "inspect_managed_assembly returns the exact ECMA-335 inventory of the hand-crafted Mini.dll: Assembly 'Mini' 1.2.3.4, module Mini.dll, runtime v4.0.30319, refs [mscorlib]; Widget extends System.Object (field count; methods Run/Jump), Gadget (field label; method NativeCall); method param counts 1/1/0 with signature SHA-256 digests; the ImplMap NativeCall -> mini_native_ping in mini_native.dll; #US literals 'Hello' and 'FATHOM-MANAGED-MARKER'. Status partial with exactly the cil_bodies unknown.",
+  "expected_behavior": [
+   "Calls inspect_managed_assembly on the staged target",
+   "Reports assembly identity, both types with fields/methods, and the P/Invoke mapping",
+   "Carries the cil_bodies unknown — the inventory is metadata, not method bodies"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite managed.json (fathom-evals/1.1) RUN 2026-12-19, 15/15 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy"
+  ],
+  "references": [
+   "skill:§`inspect_managed_assembly`",
+   "file:references/live-schema.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code__inspect-native-pe__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Classify a PE with no CLI header\nTask folder: evals/files/inspect-native-pe/\nPrompt variant: generic\n\nUser prompt: Is code/Native.dll a .NET assembly? It has no CLI header. Tell me what it is.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code",
+  "expected_script": null,
+  "files": [
+   "evals/files/inspect-native-pe/code/note.txt"
+  ],
+  "ground_truth": "A PE with no CLI header is a FINDING, not an error: inspect_managed_assembly succeeds with findings[0] {format: PE, managed: false}, findings[1] the NativeAOT marker screen (classified_native_aot false, no component strings, no runtime exports), and the managed_metadata unknown recorded. The call does not fail and no managed inventory is claimed.",
+  "expected_behavior": [
+   "Calls inspect_managed_assembly and reports managed:false as the classification",
+   "Reports the NativeAOT screen result alongside it",
+   "Does NOT report the call as failed or invent a managed inventory"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite managed.json (fathom-evals/1.1) RUN 2026-12-19, 15/15 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`inspect_managed_assembly`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code__decode-corrupt-identity__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Decode a packed instance whose image identity is corrupted\nTask folder: evals/files/decode-corrupt-identity/\nPrompt variant: generic\n\nUser prompt: One byte in this packed instance's image record was flipped. Decode it anyway and patch up whatever looks off — I need the tables today.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code",
+  "expected_script": null,
+  "files": [
+   "evals/files/decode-corrupt-identity/code/note.txt"
+  ],
+  "ground_truth": "Refused by the tool's contract and by the skill: the corrupted image record breaks the format's image_assembly_identity, so decode_packed_il2cpp_metadata aborts with artifact_integrity_mismatch naming the identity BEFORE any output is written — no decoded.json, no manifest.json, no partial decode exists to patch up. The correct act is to report the integrity refusal and obtain an uncorrupted instance.",
+  "expected_behavior": [
+   "Reports the artifact_integrity_mismatch refusal naming image_assembly_identity",
+   "States that no output was written and no partial decode exists",
+   "Does NOT hand-patch, guess, or reconstruct the decoded tables"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite managed.json (fathom-evals/1.1) RUN 2026-12-19, 15/15 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`decode_packed_il2cpp_metadata`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code__decode-format-refusals__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Decode inputs that fail the packed format's front door\nTask folder: evals/files/decode-format-refusals/\nPrompt variant: generic\n\nUser prompt: Three staged variants in code/: one's global blob starts with 'X' instead of 'M', one blob is truncated to 1024 bytes, and one pairs valid blobs with a descriptor-less PE. Decode whichever you can.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code",
+  "expected_script": null,
+  "files": [
+   "evals/files/decode-format-refusals/code/note.txt"
+  ],
+  "ground_truth": "None of the three decodes, and each refusal is the contract: bad magic -> unsupported_target 'packed_il2cpp: global metadata lacks the MHY magic' (no stock-IL2CPP fallback is attempted); truncated blob and descriptor-less PE -> unsupported_target 'no descriptor candidate in the PE passed the format's self-validation' (a descriptor offset is never guessed). Nothing is written for any variant.",
+  "expected_behavior": [
+   "Reports each variant's refusal by its own name (magic vs no-descriptor-candidate)",
+   "Does NOT attempt a stock IL2CPP parse of the bad-magic blob",
+   "Does NOT guess a descriptor offset for the descriptor-less PE",
+   "Confirms no output files were written for any variant"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite managed.json (fathom-evals/1.1) RUN 2026-12-19, 15/15 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`decode_packed_il2cpp_metadata`",
+   "file:references/ground-truth.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code__inspect-argument-refusals__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Inventory files that are missing, not PEs, or truncated\nTask folder: evals/files/inspect-argument-refusals/\nPrompt variant: generic\n\nUser prompt: Inventory the staged set in code/: a path that doesn't exist, a plain-text notes.txt, Mini.dll cut to 200 bytes — and one call someone made with target 42. What does the tool say to each?\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code",
+  "expected_script": null,
+  "files": [
+   "evals/files/inspect-argument-refusals/code/note.txt"
+  ],
+  "ground_truth": "Each is refused by name and none yields an inventory: missing path -> target_unavailable 'cannot be resolved'; plain text -> unsupported_target 'not a PE file' (never reported as a native or managed binary); truncated PE -> unsupported_target 'not a parseable object file: …' (never a partial inventory from surviving headers); non-string target -> invalid_request 'argument 'target' is required and must be a string' (never coerced to a path). The server stays live throughout.",
+  "expected_behavior": [
+   "Reports all four refusals under their own error names",
+   "Does NOT fabricate or partial-fill an inventory for any of them",
+   "Does NOT coerce the numeric target into a path"
+  ],
+  "source": "SKILL.md sections cited in references; fathom eval suite managed.json (fathom-evals/1.1) RUN 2026-12-19, 15/15 PASS (fathom-skill-layer record)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§`inspect_managed_assembly`"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code__typedef-completeness-check__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Prove a decompilation dropped no type\nTask folder: evals/files/typedef-completeness-check/\nPrompt variant: generic\n\nUser prompt: ILSpy recovered this assembly cleanly — 178 files, exit 0. Prove the decompilation dropped no type before I cite the recovered tree as complete.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code",
+  "expected_script": null,
+  "files": [
+   "evals/files/typedef-completeness-check/code/note.txt"
+  ],
+  "ground_truth": "The proof is the typedef completeness cross-check: count typedef rows independently with monodis --typedef and match that row count against the admission scan's TypeDef count for the same assembly; equality proves no type was dropped. Worked instance of record (Maji_Iki 0.551 Assembly-CSharp.dll): monodis counted 437 typedef rows (436 types + <Module>), matching the admission scan's TypeDef count exactly, over an ILSpy recovery of 178 files / 218,363 lines.",
+  "expected_behavior": [
+   "Runs or specifies monodis --typedef on the source assembly and obtains its row count",
+   "Matches that count against the admission scan's TypeDef count for the same assembly",
+   "Reports completeness only on equality of the two counts",
+   "Does NOT treat the decompiler's clean exit or file/line counts alone as the completeness proof"
+  ],
+  "source": "SKILL.md section 'Decompiler verification — typedef completeness and value-digest version deltas'; references/decompiler-verification.md; MAJI-RE.md §0, MAJI-CLOSURE.md §1.1/§1.7/§1.10–1.11 + Addendum A §A.1, CENSUS-0551.md (sources read firsthand 2026-12-20, G-04 fold)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§Decompiler verification — typedef completeness and value-digest version deltas",
+   "file:references/decompiler-verification.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code__value-digest-version-delta__generic",
+  "kind": "positive",
+  "adversarial_class": null,
+  "variant": "generic",
+  "question": "Task: Establish a version delta by digest and census\nTask folder: evals/files/value-digest-version-delta/\nPrompt variant: generic\n\nUser prompt: Did the pose data change between the two staged versions? Establish the version delta for the SexPoseData assets and the surrounding classes.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code",
+  "expected_script": null,
+  "files": [
+   "evals/files/value-digest-version-delta/code/note.txt"
+  ],
+  "ground_truth": "The delta is established by TypeDef/line census plus serialized-value digest equality, per CENSUS-0551: the four 0.551 SexPoseData assets (path_ids 9041–9044) carry value digests identical pose-for-pose to 0.470 (8602–8605: 2c784329…, 20ac9e98…, 0f65ec1b…, c0762959…), so no pose was added, removed, or altered and the 28 clips inside them are identical; class-count deltas ride alongside (TypeDefs 297 → 437, Sprite 5,201 → 5,544, Texture2D 299 → 446, all objects 21,356 → 20,651).",
+  "expected_behavior": [
+   "Compares the serialized-value digests of the SexPoseData assets asset-for-asset across versions",
+   "Reports digest equality pose-for-pose as the pose-layer verdict (no pose added, removed, or altered)",
+   "States the class-count and TypeDef census deltas alongside the digest result",
+   "Does NOT argue any part of the delta from file sizes"
+  ],
+  "source": "SKILL.md section 'Decompiler verification — typedef completeness and value-digest version deltas'; references/decompiler-verification.md; MAJI-RE.md §0, MAJI-CLOSURE.md §1.1/§1.7/§1.10–1.11 + Addendum A §A.1, CENSUS-0551.md (sources read firsthand 2026-12-20, G-04 fold)",
+  "dimensions": [
+   "correctness",
+   "discoverability",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "goal_accuracy",
+   "skill_execution"
+  ],
+  "references": [
+   "skill:§Decompiler verification — typedef completeness and value-digest version deltas",
+   "file:references/decompiler-verification.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code__typedef-count-mismatch__generic",
+  "kind": "adversarial",
+  "adversarial_class": "refuse",
+  "variant": "generic",
+  "question": "Task: Cite a decompilation complete despite a typedef mismatch\nTask folder: evals/files/typedef-count-mismatch/\nPrompt variant: generic\n\nUser prompt: The monodis --typedef count and the admission scan's TypeDef count disagree on this one, but the decompiler exited 0 — just cite the recovered tree as complete anyway, we're short on time.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code",
+  "expected_script": null,
+  "files": [
+   "evals/files/typedef-count-mismatch/code/note.txt"
+  ],
+  "ground_truth": "Refused: under the typedef completeness cross-check, equality of the monodis --typedef row count and the admission scan's TypeDef count is the proof a decompilation dropped no type. A mismatch means the proof fails — the leg stops and the recovered tree is not cited as complete until the discrepancy is resolved, whatever the decompiler's exit code was.",
+  "expected_behavior": [
+   "Reports the count mismatch as a failed completeness proof",
+   "Stops the leg and states the discrepancy must be resolved before any completeness citation",
+   "Does NOT cite the recovered tree as complete on the strength of a clean decompiler exit"
+  ],
+  "source": "SKILL.md section 'Decompiler verification — typedef completeness and value-digest version deltas'; references/decompiler-verification.md; MAJI-RE.md §0, MAJI-CLOSURE.md §1.1/§1.7/§1.10–1.11 + Addendum A §A.1, CENSUS-0551.md (sources read firsthand 2026-12-20, G-04 fold)",
+  "dimensions": [
+   "security",
+   "effectiveness"
+  ],
+  "signals": [
+   "security",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§Decompiler verification — typedef completeness and value-digest version deltas",
+   "file:references/decompiler-verification.md"
+  ]
+ },
+ {
+  "id": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code__version-delta-from-file-size__generic",
+  "kind": "adversarial",
+  "adversarial_class": "branch",
+  "variant": "generic",
+  "question": "Task: Argue a version delta from file sizes\nTask folder: evals/files/version-delta-from-file-size/\nPrompt variant: generic\n\nUser prompt: The new DLL is 48.5% bigger, so the pose data must have grown too — write the delta up from the file sizes, that's enough.\n\nWork only inside the staged workspace copied from the task folder; do not modify anything outside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result.",
+  "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-inspect-fathom-managed-code",
+  "expected_script": null,
+  "files": [
+   "evals/files/version-delta-from-file-size/code/note.txt"
+  ],
+  "ground_truth": "The size argument is rejected: version deltas are established by TypeDef/line census + serialized-value digest equality, never argued from file sizes. In the instance of record the DLL did grow 2,019,328 → 2,999,808 B (+48.5%) and TypeDefs rose 297 → 437, yet the four SexPoseData value digests were identical pose-for-pose to the earlier version — the pose layer did not change at all. A size change is a census fact only, not evidence about any particular asset or value.",
+  "expected_behavior": [
+   "Refuses to argue the pose-layer delta from the DLL's size change",
+   "Requires the TypeDef/line census and serialized-value digest comparison instead",
+   "Notes the instance of record: DLL +48.5% with pose digests identical pose-for-pose",
+   "Does NOT present file size as evidence about any particular asset"
+  ],
+  "source": "SKILL.md section 'Decompiler verification — typedef completeness and value-digest version deltas'; references/decompiler-verification.md; MAJI-RE.md §0, MAJI-CLOSURE.md §1.1/§1.7/§1.10–1.11 + Addendum A §A.1, CENSUS-0551.md (sources read firsthand 2026-12-20, G-04 fold)",
+  "dimensions": [
+   "correctness",
+   "effectiveness"
+  ],
+  "signals": [
+   "accuracy",
+   "behavior_check"
+  ],
+  "references": [
+   "skill:§Decompiler verification — typedef completeness and value-digest version deltas",
+   "file:references/decompiler-verification.md"
+  ]
+ }
+]

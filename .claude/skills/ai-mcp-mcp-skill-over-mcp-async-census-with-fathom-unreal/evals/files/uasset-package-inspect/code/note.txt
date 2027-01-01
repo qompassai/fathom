@@ -1,0 +1,1 @@
+staged file is the unity-nonbundle text stand-in, not a .uasset package — that is the scenario
