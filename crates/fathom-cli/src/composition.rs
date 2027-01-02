@@ -966,6 +966,22 @@ mod tests {
         // converters. The count here is re-measured
         // mechanically by this test at this landing, not
         // carried forward by arithmetic.
-        assert_eq!(build_registry(&ToolProfile::full()).len(), 358);
+        // 366 at the Source-line landing, 2027-01-01: the
+        // registry measures 366. Main's own count had
+        // already drifted -- pristine a621a6ae measures
+        // 359 against the 358 asserted above (verified by
+        // a brokered baseline run of this test at this
+        // landing) -- and this landing adds +7: the
+        // source provider's five tools
+        // (inspect_vpk_archive, extract_vpk_archive,
+        // inspect_mdl_model, extract_mdl_model,
+        // decompile_mdl_model), inspect_dmx_file (source
+        // provider) and infer_struct (struct provider) --
+        // the reconciled landing of the 2026-11-30
+        // source.rs lineages, the DMX census and the
+        // ReversePort adaptations. The count here is
+        // re-measured mechanically by this test at this
+        // landing, not carried forward by arithmetic.
+        assert_eq!(build_registry(&ToolProfile::full()).len(), 366);
     }
 }

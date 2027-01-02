@@ -283,6 +283,14 @@ pub const GAME_EXTRACT_BYTES_MAX: u64 = 12_884_901_888;
 /// chunks while keeping the parse a bounded memory event.
 pub const IOSTORE_TOC_BYTES_MAX: u64 = 1_073_741_824;
 
+/// Largest DMX target the Source census will open. DMX
+/// model sources and SFM sessions are text or compact
+/// binary element graphs; the largest real file in the
+/// oracle corpus is under 5 MB, and this bound admits
+/// session files two hundred times that size while keeping
+/// the parse a bounded memory event.
+pub const DMX_TARGET_BYTES_MAX: u64 = 1_073_741_824;
+
 /// Largest pak target the Unreal reader will open. The
 /// pak reader streams bounded ranges (footer, SHA-1-
 /// verified index, per-entry spans) and never
@@ -344,6 +352,34 @@ pub const XP3_INDEX_BYTES_MAX: u64 = 268_435_456;
 
 /// Largest segment count accepted for one XP3 entry.
 pub const XP3_SEGMENTS_MAX: usize = 1_024;
+
+/// Largest VPK directory tree the Source census will
+/// materialise.
+pub const SOURCE_TREE_BYTES_MAX: u64 = 268_435_456;
+
+/// Largest entry count the Source census will walk in
+/// one VPK.
+pub const SOURCE_ENTRIES_MAX: usize = 100_000;
+
+/// Largest bone count the MDL census will walk.
+pub const SOURCE_BONES_MAX: usize = 4_096;
+
+/// Largest count for any one MDL section array (meshes,
+/// flexes, sequences, and peers).
+pub const SOURCE_SECTIONS_MAX: usize = 100_000;
+
+/// Seconds one Crowbar X decompile invocation may run
+/// before the process group is killed (Lane B wrap,
+/// carried at the 2026-12-04 canonical landing).
+pub const SOURCE_DECOMPILE_TIMEOUT_SECS: u64 = 300;
+
+/// Files one decompile run may deposit before the set is
+/// refused as a runaway (Lane B wrap, carried 2026-12-04).
+pub const SOURCE_OUTPUT_FILES_MAX: usize = 4_096;
+
+/// Largest single MDL (or companion) file the Source
+/// tools will read whole.
+pub const MDL_BYTES_MAX: u64 = 268_435_456;
 
 /// Largest stored AIN scenario the System4 census will
 /// read into memory.

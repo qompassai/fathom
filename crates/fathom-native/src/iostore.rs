@@ -1886,6 +1886,7 @@ mod tests {
             model_gate: None,
             ooz_decoder,
             signing_key_file: None,
+            source_engine: None,
             state_dir: root.join("state"),
             target_roots: vec![root.canonicalize().unwrap()],
             tool_profile: fathom_core::profile::ToolProfile::default(),

@@ -36,6 +36,7 @@ pub mod cubism_recover;
 pub mod cubism_write;
 pub mod dialogue;
 pub mod dispatch;
+pub mod dmx;
 pub mod dragonbones;
 pub mod engine;
 pub mod fmod_strings_bank;
@@ -87,6 +88,9 @@ pub mod rpyc;
 pub mod sections;
 pub mod shader_bytecode;
 pub mod skipdata_census;
+pub mod source;
+pub mod source_decompile;
+pub mod source_wrap;
 pub mod spec;
 pub mod spine;
 pub mod spine_grammar;
@@ -94,6 +98,7 @@ pub mod spine_skel;
 pub mod srd_data;
 pub mod srpg_database;
 pub mod srpg_studio;
+pub mod structinfer;
 pub mod swift_demangle;
 pub mod system4;
 pub mod tauri;
@@ -2860,6 +2865,38 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "infer_struct",
+            ToolClass::Read,
+            "struct",
+            "Infer the layout of an unknown binary format from 2-32 sample \
+             files: constant/magic runs, lengths, counts, checksums, times, \
+             offsets, strings, record tables, trailers, and a Kaitai draft. \
+             The layout is a hypothesis from the samples, not a proof.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "files": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "minItems": 2,
+                        "maxItems": 32,
+                        "description": "Sample files of one format, under a target root. 3+ that differ in size find counts and lengths."
+                    },
+                    "max_kb": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 65536,
+                        "description": "KiB read per sample (default 1024). Whole-file checksums need the whole file under this."
+                    }
+                },
+                "required": ["files"],
+                "additionalProperties": false
+            }),
+        ),
+        Arc::new(structinfer::infer_struct),
+    );
+    registry.register(
+        descriptor(
             "inspect_artifact",
             ToolClass::Read,
             "artifact",
@@ -3283,6 +3320,23 @@ pub fn register(registry: &mut Registry) {
     );
     registry.register(
         descriptor(
+            "inspect_dmx_file",
+            ToolClass::Read,
+            "source",
+            "Census one DMX file (Valve Datamodel eXchange): the header and \
+             encoding facts for the keyvalues2 text encoding and binary \
+             versions 1-5 and 9, the full element and attribute census with \
+             reference accounting, and the Source 1 model / animation / \
+             session sections \u{2014} joints, the combination-operator flex \
+             system (input controls, domination rules, vertex delta states \
+             with their corrected flags), channels and logs, and session \
+             structure \u{2014} when that vocabulary is present",
+            target_schema(),
+        ),
+        Arc::new(dmx::inspect_dmx_file),
+    );
+    registry.register(
+        descriptor(
             "inspect_mhy1_container",
             ToolClass::Read,
             "unity",
@@ -3541,6 +3595,93 @@ pub fn register(registry: &mut Registry) {
             target_schema(),
         ),
         Arc::new(kirikiri::inspect_xp3_archive),
+    );
+    registry.register(
+        descriptor(
+            "inspect_vpk_archive",
+            ToolClass::Read,
+            "source",
+            "Census one Valve VPK _dir archive: version, tree size, \
+             per-entry paths, CRC32s, preload sizes, archive \
+             placement (embedded vs numbered chunk), totals",
+            target_schema(),
+        ),
+        Arc::new(source::inspect_vpk_archive),
+    );
+    registry.register(
+        descriptor(
+            "extract_vpk_archive",
+            ToolClass::Observe,
+            "source",
+            "Extract a Valve VPK _dir archive's entries into an \
+             output directory under a target root, with a manifest: \
+             an entry is written only when its stored CRC32 \
+             verifies over preload + remainder; CRC mismatches, \
+             missing external chunks, unsafe paths and budget \
+             overruns are recorded by name, never written",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(source::extract_vpk_archive),
+    );
+    registry.register(
+        descriptor(
+            "inspect_mdl_model",
+            ToolClass::Read,
+            "source",
+            "Census one Source .mdl model (versions 44-49, 54): \
+             header, bones, hitbox sets, textures and CD paths, \
+             skin families, body parts and meshes, the flex \
+             system (descriptors, controllers, rules with \
+             reconstructed expressions), pose parameters, \
+             attachments, IK chains, animations and sequences, \
+             plus companion-file presence",
+            target_schema(),
+        ),
+        Arc::new(source::inspect_mdl_model),
+    );
+    registry.register(
+        descriptor(
+            "extract_mdl_model",
+            ToolClass::Observe,
+            "source",
+            "Decompile one Source .mdl with its .vvd/.vtx (and \
+             .ani) companions into QC + SMD + VTA under an output \
+             directory, with a manifest gating each stage \
+             (skeleton, geometry incl. LODs, flexes, animations) \
+             separately; companion checksums must agree with the \
+             MDL or the run refuses",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(source_decompile::extract_mdl_model),
+    );
+    registry.register(
+        descriptor(
+            "decompile_mdl_model",
+            ToolClass::Execute,
+            "source",
+            "Decompile a Source .mdl model set with the pinned \
+             Crowbar X engine (operator-configured source_engine \
+             path, hashed into the evidence): refuses incomplete \
+             sets (missing .vvd or .dx90.vtx) and unsupported \
+             versions before the engine runs, bounds the \
+             invocation (process group, capped output, timeout), \
+             and censuses the emitted QC/SMD/VTA set, \
+             cross-checked against the clean-room MDL census, \
+             before depositing it with a manifest (Lane B wrap, \
+             carried at the 2026-12-04 canonical landing as the \
+             clean-room build's validation/oracle path)",
+            target_and(
+                json!({"output_dir": {"type": "string", "description": "Output directory under a configured target root"}}),
+                &["output_dir"],
+            ),
+        ),
+        Arc::new(source_wrap::decompile_mdl_model),
     );
     registry.register(
         descriptor(

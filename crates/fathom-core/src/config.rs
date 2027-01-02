@@ -93,6 +93,10 @@ pub struct ConfigFile {
     pub providers: Option<ProvidersFile>,
     /// File holding the base64 Ed25519 signing seed (32 bytes).
     pub signing_key_file: Option<PathBuf>,
+    /// Explicit path to the pinned Crowbar X decompiler the
+    /// Source rung wraps (`decompile_mdl_model`). Absent means
+    /// the decompile backend is unavailable, never faked.
+    pub source_engine: Option<PathBuf>,
     /// Directory for all analysis state.
     pub state_dir: Option<PathBuf>,
     /// Roots every target path must canonicalize under.
@@ -332,6 +336,7 @@ pub struct Config {
     pub model_gate: Option<PathBuf>,
     pub ooz_decoder: Option<PathBuf>,
     pub signing_key_file: Option<PathBuf>,
+    pub source_engine: Option<PathBuf>,
     pub state_dir: PathBuf,
     pub target_roots: Vec<PathBuf>,
     pub tool_profile: ToolProfile,
@@ -442,6 +447,7 @@ impl Config {
                 .ooz_decoder
                 .or_else(|| Some(PathBuf::from(DEFAULT_OOZ_DECODER))),
             signing_key_file: form.signing_key_file,
+            source_engine: form.source_engine,
             state_dir,
             target_roots,
             tool_profile,
@@ -490,6 +496,7 @@ impl Config {
             model_gate: Some(PathBuf::from(DEFAULT_MODEL_GATE)),
             ooz_decoder: Some(PathBuf::from(DEFAULT_OOZ_DECODER)),
             signing_key_file: None,
+            source_engine: None,
             state_dir: default_state_dir(),
             target_roots: Vec::new(),
             tool_profile: ToolProfile::default(),

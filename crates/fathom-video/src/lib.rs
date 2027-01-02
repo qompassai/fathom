@@ -462,6 +462,7 @@ mod tests {
                 iostore_aes_key: None,
                 ooz_decoder: None,
                 signing_key_file: None,
+                source_engine: None,
                 state_dir: state_dir.clone(),
                 target_roots: vec![target_root],
                 tool_profile: fathom_core::profile::ToolProfile::default(),
